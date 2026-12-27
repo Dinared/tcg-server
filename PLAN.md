@@ -243,7 +243,7 @@ restart, and the hidden-card tests pass.
 
 **Done when** a full game can be played using only buttons, with cards landing in the right place.
 
-### Phase 6: Our Magic plugin
+### Phase 6: Our Magic plugin (done)
 - Mat: lands, creatures, other permanents, library, graveyard, exile, command zone
 - Buttons: play to the right row, tap and untap, untap all, attach, stack identical lands and tokens, mulligan, commander to and from its zone
 - 20 or 40 life, commander damage per opponent, other player counters such as poison

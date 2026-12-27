@@ -114,6 +114,7 @@ export class RemoteGame {
   counter(ids: string[], color: string, by: number) { this.do({ do: 'counter', ids, color, by }) }
   untapAll() { this.do({ do: 'all', turn: 0 }) }
   stat(index: number, by: number, seat = this.me) { this.do({ do: 'stat', index, op: '+', n: by, seat }) }
+  damage(from: number, by: number) { this.do({ do: 'damage', from, by }) }
   peek(id: string) { this.do({ do: 'peek', id }) }
   browse(zone: string, n?: number) { this.do({ do: 'browse', zone, ...(n ? { n } : {}) }) }
   roll(sides: number, n = 1) { this.send({ do: 'roll', sides, n }) }

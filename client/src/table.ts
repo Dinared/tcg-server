@@ -1,7 +1,7 @@
 import { PCFShadowMap, Vector3, WebGLRenderer } from 'three'
 import { action, parseLine, parseScripts, type Context as Lines, type Local } from '../../shared/commands.ts'
 import { CARD_H, CARD_W, GAP, MAT_D, seats as makeSeats, toSeat, toTable, type Seat } from '../../shared/layout.ts'
-import { type Button, buttonsFor, type Done, type Field, isOn, press } from '../../shared/ours.ts'
+import { type Button, buttonsFor, freePlace, homeOf, tokenPlaces, type Done, type Field, isOn, press } from '../../shared/ours.ts'
 import type { PlayerInfo, Profile, Proposal, RoomInfo, ToClient, ToServer } from '../../shared/messages.ts'
 import type { Gaze } from '../../shared/types.ts'
 import { HAND, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
@@ -90,14 +90,22 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     }
     redraw()
   }
-  const label = (p: PlayerInfo) => [p.name, ...p.stats.map((n, i) => `${info.stats[i]} ${n}`), ...(game.info.hidden.includes(p.seat) ? ['cards hidden'] : []), ...(p.online ? [] : ['away'])].join(' · ')
+  /** Counters our plugin adds show up once they are used. */
+  const extra = new Set(info.ours?.stats?.map(s => s.label)), versus = info.ours?.versus
+  let allStats = false
+  const label = (p: PlayerInfo) => [p.name, ...p.stats.flatMap((n, i) => (n || !extra.has(info.stats[i]) ? [`${info.stats[i]} ${n}`] : [])), ...(versus ? Object.entries(p.damage).map(([s, n]) => `${n} from ${game.player(Number(s))?.name ?? '?'}`) : []), ...(game.info.hidden.includes(p.seat) ? ['cards hidden'] : []), ...(p.online ? [] : ['away'])].join(' · ')
   function drawStats() {
     const p = game.player(me), box = $('stats'); box.hidden = !(p && info.stats.length) && !info.globals.length
     const line = (label: string, n: number, change: (by: number) => void, set: (to: number) => void) => el('div', { className: 'row' }, el('span', { textContent: label }), ...(watching ? [el('b', { textContent: String(n) })] : [
       ...[-5, -1].map(k => el('button', { textContent: `−${-k}`, ariaLabel: `${label} minus ${-k}`, onclick: () => change(k) })),
       el('button', { className: 'stat', textContent: String(n), title: 'Click to type a number', ariaLabel: `${label}: ${n}. Set it`, onclick: () => ask(label, String(n), t => { if (/^-?\d+$/.test(t.trim())) set(Math.max(-999_999, Math.min(999_999, Number(t)))) }) }),
       ...[1, 5].map(k => el('button', { textContent: `+${k}`, ariaLabel: `${label} plus ${k}`, onclick: () => change(k) }))]))
-    box.replaceChildren(...(p ? info.stats.map((s, i) => line(s, p.stats[i], n => game.stat(i, n), n => game.send({ do: 'stat', index: i, op: '=', n }))) : []),
+    box.replaceChildren(...(p ? info.stats.flatMap((s, i) => (extra.has(s) && !allStats && !p.stats[i] ? [] : [line(s, p.stats[i], n => game.stat(i, n), n => game.send({ do: 'stat', index: i, op: '=', n }))])) : []),
+      ...(p && versus ? game.players.flatMap(q => {
+        const n = p.damage[q.seat] ?? 0; if (q.seat === me || (!n && !allStats)) return []
+        const row = line(`${versus.label} from ${q.name}`, n, by => game.damage(q.seat, by), to => game.damage(q.seat, to - n)); row.title = `Also goes off your ${versus.stat.toLowerCase()}. ${versus.limit} is the limit`; if (n >= versus.limit) row.classList.add('over'); return [row]
+      }) : []),
+      ...(p && !watching && (extra.size || versus) ? [el('button', { textContent: allStats ? 'Show less' : versus ? `${versus.label}, ${[...extra][0]?.toLowerCase()} and more` : 'More', className: 'more', onclick: () => { allStats = !allStats; drawStats() } })] : []),
       ...info.globals.map((s, i) => line(`${s} (shared)`, game.info.globals[i] ?? 0, n => game.send({ do: 'global', index: i, op: '+', n }), n => game.send({ do: 'global', index: i, op: '=', n }))))
   }
   /** Whose turn it is, and the phases to click through. */
@@ -115,6 +123,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   let given: { x: number; z: number; until: number }[] = []
   function free(n: number): { x: number; z: number }[] {
     const seat = seats[me], now = Date.now(); given = given.filter(g => g.until > now)
+    if (info.ours?.tokens && !watching) { const at = tokenPlaces(field()!, n, given); given.push(...at.map(p => ({ ...p, until: now + 1200 }))); return at }
     const taken = [...game.views().filter(c => c.zone === TABLE), ...given].map(c => toSeat(seat, c.x, c.z)), out: { x: number; z: number }[] = []
     // Places our plugin has a use for stay free as long as possible.
     const kept = (info.ours?.slots ?? []).flatMap(s => Array.from({ length: s.max }, (_, i) => ({ x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0) })))
@@ -124,7 +133,11 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     // Places given away a moment ago may not be filled yet.
     const all = out.map(p => toTable(seat, p.x, p.z)); given.push(...all.map(p => ({ ...p, until: now + 1200 }))); return all
   }
-  const put = (ids: string[], up: boolean, reveal = false) => { const at = free(ids.length); game.place(ids.map((id, i) => ({ id, ...at[i] })), up, reveal) }
+  const put = (ids: string[], up: boolean, reveal = false) => {
+    // Cards known to us go where cards of their kind go.
+    const f = field(), views = ids.map(id => f?.views.find(v => v.id === id))
+    if (up && f && ids.length === 1 && views[0]?.front) { const home = homeOf(f.ours, views[0]); if (home) { const { x, z } = freePlace(f, home, views[0]); return game.place([{ id: ids[0], x, z }], up, reveal) } }
+ const at = free(ids.length); game.place(ids.map((id, i) => ({ id, ...at[i] })), up, reveal) }
   const browse = (seat: number, zone: string) => {
     const z = game.zone(zone)!, seen = game.open(seat, zone)
     if (seat === SHARED && watching && seen) return pileWindow(game, z.label, seen, null, put)
@@ -207,7 +220,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     toolbar([
       ...(watching ? [] : [
         ...(deck && info.ours ? [...info.ours.bar.map(barItem), ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : deck ? [...(plain.some(a => a.button && a.kind === 'DRAWCARD') ? [] : [['Draw', () => game.draw(), 'D'] as MenuItem]), ...extra, ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : []),
-        ['Dice', dieMenu()], [deck ? 'Decks' : 'Load a deck', () => void deckWindow(game)], ...(info.ours ? [] : [['Make a card', local.spawn] as MenuItem]),
+        ['Dice', dieMenu()], [deck ? 'Decks' : 'Load a deck', () => void deckWindow(game)], ...(info.ours && !info.ours.tokens ? [] : [[info.ours ? 'Make a token' : 'Make a card', local.spawn] as MenuItem]),
       ] as MenuItem[]),
       ...(game.players.length < 2 ? [['Invite', () => void invite()] as MenuItem] : []),
       ['Menu', [['Library', library, 'L'], ['Invite others', () => void invite()], ...(watching ? [] : [['You: name, portrait, playmat', you], ['Options and chat buttons', () => optionsWindow(game, drawCanned)]] as MenuItem[]), ['Help', () => toggleHelp(help)]]],
@@ -256,7 +269,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
-  if (import.meta.env?.DEV) Object.assign(window, { __t: { gl, game, cards, camera, figures, room, dice, redraw, put, free, run, input, marks, info } })
+  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, room, dice, redraw, put, free, run, input, marks, info } })
 
   return {
     players: () => void players(),

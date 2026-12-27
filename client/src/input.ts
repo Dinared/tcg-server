@@ -48,7 +48,7 @@ export function connect(o: Context) {
   const mine = (c: Card) => game.mine(c.view)
   const inHand = (c: Card) => c.view.holder === me && c.view.zone === HAND
   /** A prize, for example: each one lies in its own place. */
-  const spread = (c: Card) => c.view.holder === me && !!game.zone(c.view.zone)?.grid
+  const spread = (c: Card) => c.view.holder === me && !!room.ours?.spread[game.zone(c.view.zone)?.label ?? '']
   const focus = (id: string | null) => { if (id === cards.focus) return; const old = cards.focus; cards.focus = id; cards.nudge(old); cards.nudge(id); redraw() }
   const pick = () => (handOpen && !drag && cards.handAt(mouse.x)) || cards.pick(ray.ray, c => cards.dragged.has(c.view.id))
   /** The player whose figure is under the mouse, unless a card is in front of it. */

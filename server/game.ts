@@ -25,7 +25,7 @@ export interface GameCard {
   /** Made during the game. Tokens are gone once they leave the table. */
   made: boolean
 }
-export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean }
+export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
 export interface GameData { prints: Print[]; seats: Record<number, SeatState>; shared: Record<string, GameCard[]>; table: GameCard[]; globals: number[]; turn: TableInfo['turn']; arrows: Arrow[] }
 export interface Rules extends ZoneSet {
   version: 2
@@ -63,6 +63,7 @@ export class Game {
   constructor(rules: Rules, data: GameData = emptyGame()) {
     this.rules = rules; this.data = data
     for (const z of rules.zones) if (z.shared) data.shared[z.key] ??= []
+    for (const s of Object.values(data.seats)) { s.damage ??= {}; for (const r of rules.stats.slice(s.stats.length)) s.stats.push(r.initial) }
     if (data.globals.length !== rules.globals.length) data.globals = rules.globals.map(g => g.initial)
   }
 
@@ -70,10 +71,10 @@ export class Game {
   private seat(n: number): SeatState { const s = this.data.seats[n]; if (!s) throw new Refused('You are not at the table'); return s }
   get seats() { return Object.keys(this.data.seats).map(Number) }
   sit(seat: number) {
-    this.data.seats[seat] = { piles: Object.fromEntries(this.rules.zones.filter(z => !z.shared).map(z => [z.key, []])), stats: this.rules.stats.map(s => s.initial), list: [], hidden: false }
+    this.data.seats[seat] = { piles: Object.fromEntries(this.rules.zones.filter(z => !z.shared).map(z => [z.key, []])), stats: this.rules.stats.map(s => s.initial), list: [], hidden: false, damage: {} }
   }
   leave(seat: number) {
-    this.remove(seat); delete this.data.seats[seat]
+    this.remove(seat); delete this.data.seats[seat]; for (const s of Object.values(this.data.seats)) delete s.damage?.[seat]
     // Cards of others that this player held go back to their owners.
     for (const c of this.data.table) if (c.holder === seat) c.holder = c.owner
     if (this.data.turn.seat === seat) this.data.turn.seat = null
@@ -219,7 +220,7 @@ export class Game {
     // The first card of a list lies on top, which is the end of a pile.
     for (const l of [...s.list].reverse()) this.pile(seatOf(l.zone, seat), l.zone).push(this.create(seat, l.print, l.zone, false))
     for (const l of Object.values(this.rules.loads)) if (l.shuffle) this.mix(seatOf(l.to, seat), l.to)
-    s.stats = this.rules.stats.map(q => q.initial)
+    s.stats = this.rules.stats.map(q => q.initial); s.damage = {}
     return { log: [], moved: [], shuffled: `${seat}/${this.rules.deck}` }
   }
   /** Puts new cards on the table, such as tokens. */
@@ -367,6 +368,14 @@ export class Game {
         say(who === seat ? `: ${r.label} is now ${t.stats[c.index]}` : `sets ${r.label} of ${seatName(who)} to ${t.stats[c.index]}`, t.stats[c.index] < old ? 'playerstatminus' : 'playerstatplus')
         break
       }
+      case 'damage': {
+        const v = this.rules.ours?.versus, who = c.seat ?? seat, t = d.seats[who]; if (!v || !t || !d.seats[c.from]) throw new Refused('There is no such counter')
+        const list = t.damage ??= {}, old = list[c.from] ?? 0, now = Math.max(0, Math.min(9999, old + c.by)), i = this.rules.stats.findIndex(q => q.label === v.stat); if (now === old) break
+        if (now) list[c.from] = now; else delete list[c.from]
+        if (i >= 0) t.stats[i] -= now - old
+        say(`${who === seat ? '' : `sets for ${seatName(who)}`}: ${v.label.toLowerCase()} from ${seatName(c.from)} is now ${now} of ${v.limit}${i >= 0 ? `, ${v.stat} ${t.stats[i]}` : ''}`, now > old ? 'playerstatminus' : 'playerstatplus')
+        break
+      }
       case 'global': {
         const r = this.rules.globals[c.index]; if (!r) throw new Refused('There is no such counter')
         const old = d.globals[c.index]; d.globals[c.index] = sum(old, c.op, c.n); say(`: ${r.label} is now ${d.globals[c.index]}`, d.globals[c.index] < old ? 'globalstatminus' : 'globalstatplus')
@@ -476,6 +485,7 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     case 'devolve': return str(m.id) ? { do: 'devolve', id: m.id } : null
     case 'attach': return ids && (m.to === null || str(m.to)) ? { do: 'attach', ids, to: m.to } : null
     case 'stat': { const q = sumOf(); return q && (m.seat === undefined || whole(m.seat, 9, 0)) ? { do: 'stat', ...q, ...(m.seat === undefined ? {} : { seat: m.seat }) } : null }
+    case 'damage': return whole(m.from, 9, 0) && whole(m.by, 9999) && (m.seat === undefined || whole(m.seat, 9, 0)) ? { do: 'damage', from: m.from, by: m.by, ...(m.seat === undefined ? {} : { seat: m.seat }) } : null
     case 'global': { const q = sumOf(); return q && { do: 'global', ...q } }
     case 'turnto': case 'phase': return whole(m.n, 9999, 0) ? { do: m.do, n: m.n } : m.by === 1 || m.by === -1 ? { do: m.do, by: m.by } : null
     case 'peek': return str(m.id) ? { do: 'peek', id: m.id } : null

@@ -1,0 +1,87 @@
+{
+  "extends": "magic",
+  "peek": 0.17,
+  "zones": {
+    "Library": { "at": [2.65, -0.24] },
+    "Graveyard": { "at": [2.65, 0.74] },
+    "Exiled": { "at": [2.65, -1.22] },
+    "Command": { "at": [-2.72, 0.74], "open": true, "grid": { "columns": 3, "rows": 1, "step": [0.13, 0] } },
+    "Sideboard": { "at": [-2.65, -0.24] }
+  },
+  "shared": [],
+  "slots": [
+    { "key": "creatures", "label": "Creatures", "row": true, "at": [-1.95, -1.14], "step": [0.65, 0], "max": 7, "stack": { "of": ["token"], "by": [0.12, 0.05], "max": 5 } },
+    { "key": "others", "label": "Other permanents", "row": true, "at": [-1.95, -0.2], "step": [0.65, 0], "max": 7, "stack": { "of": ["token"], "by": [0.12, 0.05], "max": 5 } },
+    { "key": "lands", "label": "Lands", "row": true, "at": [-1.95, 0.74], "step": [0.65, 0], "max": 7, "stack": { "of": ["land"], "by": [0.12, 0.05], "max": 5 } },
+    { "key": "spell", "label": "Spell", "at": [-2.65, -1.22], "max": 1 }
+  ],
+  "home": { "land": "lands", "creature": "creatures", "spell": "spell", "other": "others" },
+  "tokens": "creatures",
+  "stays": ["equipment"],
+  "stats": [{ "label": "Poison", "initial": 0 }, { "label": "Energy", "initial": 0 }, { "label": "Experience", "initial": 0 }, { "label": "Commander tax", "initial": 0 }],
+  "versus": { "label": "Commander damage", "limit": 21, "stat": "Life" },
+  "counters": {
+    "green": { "name": "+1/+1 counters", "die": ["#2c8a3f", "#ffffff"], "at": [0.8, 0.66] },
+    "blue": { "name": "Loyalty", "die": ["#2b5fb8", "#ffffff"], "at": [0.8, 0.86] },
+    "red": { "die": ["#b3352a", "#ffffff"], "at": [0.5, 0.66] }
+  },
+  "conditions": [],
+  "tags": { "token": ["Type", "\\bToken\\b"], "legendary": ["Type", "Legendary"] },
+  "kinds": [
+    { "key": "creature", "when": { "Type": "^[^/]*Creature" } },
+    { "key": "spell", "when": { "Type": "^(?!.*Token)[^/]*(Instant|Sorcery)" } },
+    { "key": "aura", "when": { "Type": "^[^/]*\\bAura" } },
+    { "key": "equipment", "when": { "Type": "^[^/]*(Equipment|Fortification)" } },
+    { "key": "walker", "when": { "Type": "^[^/]*Planeswalker" } },
+    { "key": "land", "when": { "Type": "^[^/]*\\bLand\\b" } },
+    { "key": "permanent", "when": { "Type": "^[^/]*(Artifact|Enchantment|Battle)" } }
+  ],
+  "hand": {
+    "land": [{ "label": "Play", "do": { "place": "home" } }, { "label": "Play tapped", "do": { "place": "home", "tapped": true } }],
+    "creature": [{ "label": "Cast", "do": { "place": "home" } }, { "label": "Face down", "do": { "place": "home", "down": true } }],
+    "spell": [{ "label": "Cast", "do": { "place": "spell" } }, { "label": "Onto the battlefield", "do": { "place": "others" } }],
+    "aura": [{ "label": "Cast on…", "do": { "attach": "pick" } }, { "label": "Cast", "do": { "place": "home" } }],
+    "other": [{ "label": "Cast", "do": { "place": "home" } }, { "label": "Tapped", "do": { "place": "home", "tapped": true } }],
+    "*": [{ "label": "Discard", "do": { "to": "Graveyard" }, "row": 1 }, { "label": "Exile", "do": { "to": "Exiled" }, "row": 1 }, { "label": "Bottom of library", "do": { "to": "Library", "at": "bottom" }, "row": 1 }]
+  },
+  "table": {
+    "land": [{ "label": "Tapped", "do": { "turn": 1 } }],
+    "creature": [{ "label": "Tapped", "do": { "turn": 1 } }, { "label": "+1/+1 counter", "do": { "counter": "green", "by": 1 } }, { "label": "−1", "do": { "counter": "green", "by": -1 } }],
+    "walker": [
+      { "label": "Loyalty +1", "do": { "counter": "blue", "by": 1 } }, { "label": "+2", "do": { "counter": "blue", "by": 2 } }, { "label": "−1", "do": { "counter": "blue", "by": -1 } }, { "label": "−2", "do": { "counter": "blue", "by": -2 } }, { "label": "−3", "do": { "counter": "blue", "by": -3 } }
+    ],
+    "aura": [{ "label": "Attach to…", "do": { "attach": "pick" } }],
+    "equipment": [{ "label": "Attach to…", "do": { "attach": "pick" } }, { "label": "Tapped", "do": { "turn": 1 } }],
+    "spell": [{ "label": "Onto the battlefield", "do": { "place": "others" } }],
+    "hidden": [{ "label": "Tapped", "do": { "turn": 1 } }, { "label": "Turn face up", "do": { "flip": true } }],
+    "other": [{ "label": "Tapped", "do": { "turn": 1 } }, { "label": "Counter +1", "do": { "counter": "white", "by": 1 } }, { "label": "−1", "do": { "counter": "white", "by": -1 } }],
+    "*": [
+      { "label": "Graveyard", "do": { "to": "Graveyard" }, "row": 1 }, { "label": "Exile", "do": { "to": "Exiled" }, "row": 1 }, { "label": "To hand", "do": { "to": "Hand" }, "row": 1 },
+      { "label": "Command zone", "do": { "to": "Command" }, "tag": "legendary", "row": 1 }
+    ]
+  },
+  "attached": [{ "label": "Move to…", "do": { "attach": "pick" } }, { "label": "Take off", "do": { "place": "home" } }, { "label": "Graveyard", "do": { "to": "Graveyard" } }],
+  "spread": {
+    "Command": [
+      { "label": "Cast, then tax +2", "do": [{ "place": "home" }, { "stat": "Commander tax", "by": 2 }] }, { "label": "Cast", "do": { "place": "home" } }, { "label": "To hand", "do": { "to": "Hand" } }
+    ]
+  },
+  "drop": { "aura": "attach", "equipment": "attach" },
+  "bar": [
+    { "label": "Draw", "do": { "run": "/draw" } },
+    { "label": "Untap all", "do": { "all": 0 } },
+    { "label": "Tidy up", "do": { "tidy": true } },
+    { "label": "Set up", "menu": [
+      { "label": "Commander: 40 life", "do": { "run": "/p=40" } },
+      { "label": "20 life", "do": { "run": "/p=20" } },
+      { "label": "Draw 7 cards", "do": { "run": "/draw 7" } },
+      { "label": "Mulligan: shuffle hand into library, draw 7", "do": [{ "move": { "from": "Hand", "to": "Library", "n": 1000 } }, { "run": "/shuffle; /draw 7" }] }
+    ] },
+    { "label": "Library", "menu": [
+      { "label": "Look at the top card", "do": { "run": "/vp1pt1" } },
+      { "label": "Look at the top 2 cards", "do": { "run": "/vp1pt2" } },
+      { "label": "Look at the top 3 cards", "do": { "run": "/vp1pt3" } },
+      { "label": "Mill a card", "do": { "move": { "from": "Library", "to": "Graveyard", "n": 1 } } }
+    ] }
+  ]
+}

@@ -5,23 +5,32 @@ import type { CardView } from './types.ts'
 import { HAND, seatOf, TABLE, type Zone, type ZoneSet } from './zones.ts'
 
 /** A place on the mat for cards in play. It only decides where buttons put cards; anything can be dragged anywhere. */
-export interface Slot { key: string; label: string; at: [number, number]; /** From one place to the next. */ step?: [number, number]; max: number }
+export interface Slot { key: string; label: string; at: [number, number]; /** From one place to the next. */ step?: [number, number]; max: number
+  /** A strip across the mat instead of single places. */
+  row?: true
+  /** Equal cards of these kinds or tags lie on each other, each one a bit further. */
+  stack?: { of: string[]; by: [number, number]; max: number } }
 export interface Grid { columns: number; rows: number; step: [number, number] }
 /** What a button does. Zones go by their Lackey label. */
 export type Play =
-  | { place: string; down?: boolean }
+  /** `home` is the slot for the kind of the card. */
+  | { place: string; down?: boolean; tapped?: boolean }
   /** To the card in a slot, or to one the player clicks. */
   | { attach: string }
   | { evolve: 'match' | 'pick' } | { devolve: true }
-  | { to: string }
+  | { to: string; at?: 'bottom' }
   /** Whatever lies there goes to the pile of its owner first. */
   | { replace: string; old: string }
   | { counter: string; by?: number; toggle?: true } | { turn: number } | { switch: string } | { turnup: string[] }
   | { move: { from: string; to: string; n: number; reveal?: true } } | { run: string }
+  /** Turns all cards, adds to a player's counter, puts the rows in order, turns this card over. */
+  | { all: number } | { stat: string; by: number } | { tidy: true } | { flip: true }
 export interface Button {
   label: string; do?: Play | Play[]; menu?: Button[]
   /** Only for cards in this slot, or not in it. */
   in?: string; not?: string
+  /** Only for cards with this tag, or with a counter or attached cards. */
+  tag?: string
   /** Buttons with another number stand on a line of their own. */
   row?: number
 }
@@ -30,14 +39,26 @@ export interface Ours {
   extends: string
   /** How much of each attached card shows. */
   peek: number
-  zones: Record<string, { at: [number, number]; grid?: Grid }>
+  zones: Record<string, { at: [number, number]; grid?: Grid; /** Everybody may see these cards, whatever Lackey's plugin says. */ open?: true }>
   shared: { label: string; at: [number, number] }[]
   slots: Slot[]
-  counters: Record<string, { worth?: number; /** Physical counters, from large to small, in single counters. */ chips?: number[]; marker?: 'poison' | 'burn'; /** Middle of the counters on the card, 0 to 1. */ at?: [number, number] }>
+  counters: Record<string, { worth?: number; /** Physical counters, from large to small, in single counters. */ chips?: number[]; marker?: 'poison' | 'burn'; /** Shown as a die of this colour: ground and ink. */ die?: [string, string]; /** What it is called, when Lackey's plugin only names the colour. */ name?: string; /** Middle of the counters on the card, 0 to 1. */ at?: [number, number] }>
   /** Counters that go away, together with the turn of the card, when it leaves its slot or evolves. */
   conditions: string[]
   /** The first one whose patterns all fit. `from` finds what a card evolves from. */
   kinds: { key: string; when: Record<string, string>; from?: [field: string, pattern: string] }[]
+  /** More about a card: a field that fits a pattern. */
+  tags?: Record<string, [field: string, pattern: string]>
+  /** The slot for each kind, with `other` for the rest. */
+  home?: Record<string, string>
+  /** Where new tokens go. */
+  tokens?: string
+  /** Kinds that stay on the table when the card they are attached to leaves it. */
+  stays?: string[]
+  /** More counters for each player. They show once they are used. */
+  stats?: { label: string; initial: number }[]
+  /** Damage counted for each opponent. It also goes off `stat`. */
+  versus?: { label: string; limit: number; stat: string }
   /** A number printed on the card that a counter is compared with. */
   limit?: { field: string; counter: string; label: string }
   /** Size of a coin, 1 being the ordinary one. */
@@ -50,14 +71,15 @@ export interface Ours {
   drop: Record<string, 'attach' | 'evolve'>
 }
 /** Fields go by any spelling of capitals. */
-export function kindOf(o: Ours, fields: Record<string, string>): { kind?: string; from?: string; limit?: number } {
+export function kindOf(o: Ours, fields: Record<string, string>): { kind?: string; from?: string; limit?: number; tags?: string[] } {
   const get = (name: string) => { for (const k in fields) if (k.toLowerCase() === name.toLowerCase()) return fields[k]; return '' }
   const k = o.kinds.find(q => Object.entries(q.when).every(([f, p]) => new RegExp(p, 'i').test(get(f)))), from = k?.from && new RegExp(k.from[1], 'i').exec(get(k.from[0]))?.[1], limit = o.limit ? parseInt(get(o.limit.field)) : NaN
-  return { ...(k ? { kind: k.key } : {}), ...(from ? { from: from.trim() } : {}), ...(limit ? { limit } : {}) }
+  const tags = Object.entries(o.tags ?? {}).filter(([, [field, p]]) => new RegExp(p, 'i').test(get(field))).map(t => t[0])
+  return { ...(k ? { kind: k.key } : {}), ...(from ? { from: from.trim() } : {}), ...(limit ? { limit } : {}), ...(tags.length ? { tags } : {}) }
 }
 /** Lays the zones out the way ours says. Zones that Lackey's plugin no longer has are left out; their names are returned. */
 export function layOut<T extends ZoneSet>(set: T, o: Ours): { set: T; missing: string[] } {
-  const zones = set.zones.map((z): Zone => { const { grid: _, ...rest } = z, p = !z.shared && o.zones[z.label]; return p ? { ...rest, x: p.at[0], z: p.at[1], ...(p.grid ? { grid: p.grid } : {}) } : rest })
+  const zones = set.zones.map((z): Zone => { const { grid: _, ...rest } = z, p = !z.shared && o.zones[z.label]; return p ? { ...rest, x: p.at[0], z: p.at[1], ...(p.grid ? { grid: p.grid } : {}), ...(p.open ? { owner: true, others: true } : {}) } : rest })
   for (const s of o.shared) { const z: Zone = { key: `*${s.label}`, label: s.label, owner: true, others: true, shared: true, x: s.at[0], z: s.at[1] }, i = zones.findIndex(q => q.key === z.key); if (i < 0) zones.push(z); else zones[i] = z }
   return { set: { ...set, zones }, missing: Object.keys(o.zones).filter(l => !set.zones.some(z => z.label === l && !z.shared)) }
 }
@@ -77,13 +99,52 @@ const covers = (a: { x: number; z: number }, b: { x: number; z: number }) => Mat
 /** The slot a card lies in: the nearest one it covers. */
 export function slotOf(f: Field, v: CardView): string | null {
   if (v.zone !== TABLE || v.holder !== f.me) return null
-  const p = local(f, v), near = f.ours.slots.flatMap(s => places(s).map(q => ({ key: s.key, d: covers(p, q) ? Math.hypot(p.x - q.x, p.z - q.z) : Infinity }))).sort((a, b) => a.d - b.d)[0]
+  const p = local(f, v), band = f.ours.slots.filter(s => s.row).map(s => ({ s, d: Math.abs(p.z - s.at[1]) })).sort((a, b) => a.d - b.d)[0]
+  if (band) { const { s, d } = band; if (d < CARD_H * 0.52 && p.x > s.at[0] - 0.45 && p.x < s.at[0] + (s.max - 1) * (s.step?.[0] ?? 0) + 0.75) return s.key }
+  const near = f.ours.slots.flatMap(s => places(s).map(q => ({ key: s.key, d: covers(p, q) ? Math.hypot(p.x - q.x, p.z - q.z) : Infinity }))).sort((a, b) => a.d - b.d)[0]
   return near && near.d < Infinity ? near.key : null
 }
 export const inSlot = (f: Field, key: string) => hosts(f).filter(v => slotOf(f, v) === key)
+/** Nothing sets this card apart from others with its name. */
+const same = (f: Field, s: Slot, v: CardView) => !!s.stack && !!v.front && [v.front.kind ?? '', ...v.front.tags ?? []].some(k => s.stack!.of.includes(k)) && !v.note && !Object.keys(v.counters).length && !f.views.some(q => q.on === v.id)
+/** Where an equal card goes on a stack that lies there, if there is one with room. */
+function stackTop(f: Field, s: Slot, v: CardView): { x: number; z: number } | null {
+  if (!s.stack || !same(f, s, v)) return null
+  const { by, max } = s.stack, like = inSlot(f, s.key).filter(h => h.id !== v.id && h.faceUp && !h.turn && h.front?.name === v.front!.name && same(f, s, h)).map(h => local(f, h))
+  const at = (x: number, z: number) => like.some(p => Math.abs(p.x - x) < 0.02 && Math.abs(p.z - z) < 0.02)
+  for (const p of like) { if (at(p.x + by[0], p.z + by[1])) continue; let n = 1; while (at(p.x - n * by[0], p.z - n * by[1])) n++; if (n < max) return { x: p.x + by[0], z: p.z + by[1] } }
+  return null
+}
+/** Puts every row in order: equal cards on stacks, and closer together when there are many. */
+export function tidy(f: Field): { id: string; x: number; z: number }[] {
+  // Tokens are made in one row, whatever they are; here they move to the row of their kind.
+  const rows = f.ours.slots.filter(s => s.row), row = (v: CardView) => { const now = slotOf(f, v), home = v.front?.tags?.includes('token') ? homeOf(f.ours, v) : undefined; return rows.some(s => s.key === now) && rows.some(s => s.key === home) ? home : now }
+  return rows.flatMap(s => {
+    const groups: CardView[][] = [], step = s.step?.[0] ?? CARD_W, by = s.stack?.by ?? [0, 0]
+    for (const v of hosts(f).filter(h => row(h) === s.key).sort((a, b) => local(f, a).x - local(f, b).x)) {
+      const g = same(f, s, v) ? groups.find(q => q.length < s.stack!.max && q[0].front?.name === v.front!.name && q[0].turn === v.turn && q[0].faceUp === v.faceUp && same(f, s, q[0])) : undefined
+      if (g) g.push(v); else groups.push([v])
+    }
+    const card = (g: CardView[]) => (g[0].turn % 2 ? CARD_H : CARD_W), wide = groups.map(g => card(g) + (g.length - 1) * by[0] + step - CARD_W), all = wide.reduce((a, b) => a + b, 0), room = s.max * step, last = wide.at(-1) ?? 0, k = all > room ? (room - last) / (all - last) : 1
+    let x = s.at[0] - CARD_W / 2
+    return groups.flatMap((g, i) => { const left = x + card(g) / 2; x += wide[i] * k; return g.map((v, j) => ({ id: v.id, ...toTable(f.seat, left + j * by[0], s.at[1] + j * by[1]) })) })
+  })
+}
+/** Places for new tokens: next to each other in their row, several at once as a stack. */
+export function tokenPlaces(f: Field, n: number, avoid: { x: number; z: number }[]): { x: number; z: number }[] {
+  const s = f.ours.slots.find(q => q.key === f.ours.tokens)!, out: { x: number; z: number }[] = [], { by, max } = s.stack ?? { by: [0, 0], max: 1 }
+  while (out.length < n) { const p = freePlace(f, s.key, undefined, [...avoid, ...out]), q = toSeat(f.seat, p.x, p.z); for (let j = 0; j < max && out.length < n; j++) out.push(toTable(f.seat, q.x + j * by[0], q.z + j * by[1])) }
+  return out
+}
+export const homeOf = (o: Ours, v: CardView) => o.home?.[v.front?.kind ?? ''] ?? o.home?.other
 /** The next free place of a slot. When all are taken the card lies across them: rules may allow more than usual. */
-export function freePlace(f: Field, key: string): { x: number; z: number; full: string | null } {
-  const s = f.ours.slots.find(q => q.key === key)!, taken = hosts(f).map(v => local(f, v)), all = places(s), free = all.find(p => !taken.some(t => covers(t, p)))
+export function freePlace(f: Field, key: string, v?: CardView, avoid: { x: number; z: number }[] = []): { x: number; z: number; full: string | null } {
+  const s = f.ours.slots.find(q => q.key === key)!, onto = v && stackTop(f, s, v); if (onto) return { ...toTable(f.seat, onto.x, onto.z), full: null }
+  const taken = [...hosts(f).filter(h => h.id !== v?.id).map(h => local(f, h)), ...avoid.map(p => toSeat(f.seat, p.x, p.z))], all = places(s), free = all.find(p => !taken.some(t => covers(t, p)))
+  if (!free && s.row) {
+    const n = Math.max(0, inSlot(f, key).length + avoid.length - s.max), k = n % Math.max(1, s.max - 1)
+    return { ...toTable(f.seat, s.at[0] + (k + 0.5) * (s.step?.[0] ?? 0), s.at[1] + 0.07 * (1 + Math.floor(n / Math.max(1, s.max - 1)))), full: `The row of ${s.label.toLowerCase()} is full. "Tidy up" makes room` }
+  }
   const extra = Math.max(0, inSlot(f, key).length - s.max), last = all[extra % all.length], p = free ?? { x: last.x + (s.max === 1 ? 0.14 * (extra + 1) : 0.06), z: last.z + 0.28 * (s.max === 1 ? 0.5 * (extra + 1) : 1 + Math.floor(extra / all.length)) }
   return { ...toTable(f.seat, p.x, p.z), full: free ? null : `${s.label} is full already, so the card lies across` }
 }
@@ -102,9 +163,19 @@ export function perform(play: Play, f: Field, id: string | null): Done {
     return f.views.some(q => q.zone === a && q.holder === seatOf(a, f.me)) ? done([{ do: 'transfer', from: a, to: b, pick: 'top', n, at: 'top', up: true, ...(reveal ? { reveal } : {}) }]) : done([], `There are no cards in ${from}`)
   }
   if ('turnup' in play) { const ids = play.turnup.flatMap(s => inSlot(f, s)).filter(q => !q.faceUp).map(q => q.id); return ids.length ? done([{ do: 'flip', ids }]) : done([], 'All of them are face up already') }
+  if ('all' in play) return done([{ do: 'all', turn: play.all }])
+  if ('stat' in play) { const i = room.stats.indexOf(play.stat); return i < 0 ? done([]) : done([{ do: 'stat', index: i, op: '+', n: play.by }]) }
+  if ('tidy' in play) { const moves = tidy(f); return moves.length ? done([{ do: 'place', moves }]) : done([], 'There is nothing to tidy up') }
   if (!v) return done([])
-  if ('place' in play) { const p = freePlace(f, play.place); return done([{ do: 'place', moves: [{ id: v.id, x: p.x, z: p.z }], up: !play.down }], ...(p.full ? [p.full] : [])) }
-  if ('to' in play) { const z = zoneKey(f, play.to); return z ? done([{ do: 'pile', ids: [v.id], zone: z, at: 'top', all: true }]) : done([], `This game has no ${play.to}`) }
+  if ('flip' in play) return done([{ do: 'flip', ids: [v.id] }])
+  if ('place' in play) { const key = play.place === 'home' ? homeOf(f.ours, v) : play.place; if (!key) return done([]); const p = freePlace(f, key, play.down || play.tapped ? undefined : v); return done([{ do: 'place', moves: [{ id: v.id, x: p.x, z: p.z }], up: !play.down }, ...(play.tapped ? [{ do: 'turn' as const, ids: [v.id], turn: 1 }] : [])], ...(p.full ? [p.full] : [])) }
+  if ('to' in play) { const z = zoneKey(f, play.to); if (z) {
+    // Equipment, for example, stays behind.
+    const stay = f.views.filter(q => q.on === v.id && q.holder === f.me && f.ours.stays?.includes(q.front?.kind ?? '')), moves: { id: string; x: number; z: number }[] = []
+    for (const q of stay) { const p = freePlace(f, homeOf(f.ours, q)!, undefined, moves); moves.push({ id: q.id, x: p.x, z: p.z }) }
+    return done([...(moves.length ? [{ do: 'place', moves } as const] : []), { do: 'pile', ids: [v.id], zone: z, at: play.at ?? 'top', all: true }])
+  }
+  return done([], `This game has no ${play.to}`) }
   if ('replace' in play) {
     const z = zoneKey(f, play.replace), old = zoneKey(f, play.old); if (!z || !old) return done([], `This game has no ${play.replace}`)
     const there = f.views.filter(q => q.zone === z).map(q => q.id); return done([...(there.length ? [{ do: 'pile', ids: there, zone: old, at: 'top' } as const] : []), { do: 'pile', ids: [v.id], zone: z, at: 'top' }])
@@ -134,15 +205,15 @@ export function change(n: number, chips: number[]): { chip: number; n: number }[
 /** The buttons for one card. */
 export function buttonsFor(f: Field, id: string): Button[] {
   const v = f.views.find(q => q.id === id), o = f.ours; if (!v) return []
-  const fits = (l: Button[] | undefined) => (l ?? []).filter(b => { if (b.do && 'devolve' in b.do && !f.views.some(q => q.on === id && q.under)) return false; const s = b.in || b.not ? slotOf(f, v) : null; return (!b.in || b.in === s) && (!b.not || b.not !== s) })
+  const fits = (l: Button[] | undefined) => (l ?? []).filter(b => { if (b.tag && !v.front?.tags?.includes(b.tag)) return false; if (b.do && 'devolve' in b.do && !f.views.some(q => q.on === id && q.under)) return false; const s = b.in || b.not ? slotOf(f, v) : null; return (!b.in || b.in === s) && (!b.not || b.not !== s) }), always = o.table['*'] ?? []
   if (v.zone === HAND && v.holder === f.me) {
-    const kind = o.hand[v.front?.kind ?? ''] ?? o.hand.other ?? [], from = matches(f, v)
+    const kind = [...o.hand[v.front?.kind ?? ''] ?? o.hand.other ?? [], ...o.hand['*'] ?? []], from = matches(f, v)
     // One button for each card it can go on.
     return kind.flatMap(b => (b.do && 'evolve' in b.do && b.do.evolve === 'match' ? from.map((h): Button => ({ label: `${b.label} ${h.front!.name.replace(/ \([^()]*\)$/, '')}${from.length > 1 ? ` (${o.slots.find(s => s.key === slotOf(f, h))?.label.toLowerCase() ?? 'table'})` : ''}`, do: { evolve: 'match' }, target: h.id } as Button & { target: string })) : [b]))
   }
   if (v.zone !== TABLE) return o.spread[room(f, v.zone)] ?? []
   if (v.holder !== f.me) return []
-  return v.on ? o.attached : fits(v.front ? o.table[v.front.kind ?? ''] ?? o.table.other : o.table.hidden)
+  return v.on ? fits(o.attached) : fits([...(v.front ? o.table[v.front.kind ?? ''] ?? o.table.other : o.table.hidden) ?? [], ...always])
 }
 const room = (f: Field, key: string) => f.lines.room.zones.find(z => z.key === key)?.label ?? ''
 /** Runs all parts of a button. */

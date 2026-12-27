@@ -54,6 +54,8 @@ export const isBox = (k: DieKind) => k === 'd6' || k === 'd3' || k === 'any'
 /** Corners for the physics. */
 export const corners = (k: DieKind): Vector3[] => (k === 'd4' ? D4 : FACES[k].flatMap(f => f.corners))
 
+/** Turns the die so that this side lies upwards, its number towards +x. */
+export const upright = (f: Face) => basis(f).invert()
 const basis = (f: Face) => new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(f.up, f.normal, f.up.clone().cross(f.normal)))
 
 /** Which face points up, or null when the die is leaning. */

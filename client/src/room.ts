@@ -21,9 +21,13 @@ const drawMat = (i: number, info: MatInfo | null, zones: Zone[], slots: Slot[]) 
   }
   g.globalAlpha = 1; g.textAlign = 'center'; g.textBaseline = 'middle'
   const places = [
-    ...zones.filter(z => z.key !== HAND).flatMap(z => Array.from({ length: z.grid ? z.grid.columns * z.grid.rows : 1 }, (_, i) => { const c = cell(z, i); return { label: z.label, x: z.x + c.x, z: z.z + c.z, dash: false } })),
-    ...slots.flatMap(s => Array.from({ length: s.max }, (_, i) => ({ label: s.label, x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0), dash: true }))),
+    ...zones.filter(z => z.key !== HAND).flatMap(z => Array.from({ length: z.grid && z.grid.step[0] > CARD_W / 2 ? z.grid.columns * z.grid.rows : 1 }, (_, i) => { const c = cell(z, i); return { label: z.label, x: z.x + c.x, z: z.z + c.z, dash: false } })),
+    ...slots.filter(s => !s.row).flatMap(s => Array.from({ length: s.max }, (_, i) => ({ label: s.label, x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0), dash: true }))),
   ]
+  for (const s of slots) if (s.row) {
+    const px = (x: number) => (x / MAT_W + 0.5) * 1220, x = px(s.at[0] - CARD_W / 2 - 0.04), w = px(s.at[0] + (s.max - 1) * (s.step?.[0] ?? 0) + CARD_W / 2 + 0.04) - x, h = (CARD_H + 0.03) * 200, y = (s.at[1] / MAT_D + 0.5) * 712 - h / 2
+    g.beginPath(); g.roundRect(x, y, w, h, 10); g.fillStyle = '#0000001f'; g.fill(); g.strokeStyle = '#ffffff45'; g.lineWidth = 2; g.stroke(); g.fillStyle = '#ffffff8c'; g.font = '600 26px system-ui'; g.fillText(s.label, x + w / 2, y + h / 2)
+  }
   for (const z of places) {
     const x = (z.x / MAT_W + 0.5) * 1220, y = (z.z / MAT_D + 0.5) * 712, w = CARD_W * 200, h = CARD_H * 200
     g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, 8); g.fillStyle = '#0000002e'; g.fill(); g.strokeStyle = '#ffffff80'; g.lineWidth = 2; g.setLineDash(z.dash ? [9, 6] : []); g.stroke()

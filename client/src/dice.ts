@@ -1,14 +1,14 @@
 import { BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Quaternion, type Scene, type Vector3 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { COIN_HALF, COIN_R, D4_SIDES, D6_HALF, FACES, isBox, type Face } from '../../shared/dice.ts'
+import { upright, COIN_HALF, COIN_R, D4_SIDES, D6_HALF, FACES, isBox, type Face } from '../../shared/dice.ts'
 import type { DieKind, RollResult } from '../../shared/types.ts'
 import { paint } from './textures.ts'
 
 const plastic = (o: object) => new MeshStandardMaterial({ roughness: 0.32, ...o })
-function d6(): Mesh {
+function d6(ground = '#fbfaf6', ink = ''): Mesh {
   const at: Record<number, number[][]> = { 1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]], 5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]] }
   const mats = FACES.d6.map(f => plastic({ map: paint(128, 128, g => {
-    g.fillStyle = '#fbfaf6'; g.fillRect(0, 0, 128, 128); g.fillStyle = f.value === 1 ? '#c8261c' : '#22242c'
+    g.fillStyle = ground; g.fillRect(0, 0, 128, 128); g.fillStyle = ink || (f.value === 1 ? '#c8261c' : '#22242c')
     for (const [x, y] of at[f.value]) { g.beginPath(); g.arc(32 + x * 32, 32 + y * 32, f.value === 1 ? 17 : 12, 0, 7); g.fill() }
   }) }))
   return new Mesh(new RoundedBoxGeometry(D6_HALF * 2, D6_HALF * 2, D6_HALF * 2, 4, 0.024), mats)
@@ -17,8 +17,8 @@ const LOOKS: Partial<Record<DieKind, [ground: string, ink: string, size: number]
   d4: ['#1f7a5c', '#fff3c9', 34], d8: ['#24539e', '#ffffff', 52], d10: ['#9c2f3f', '#ffffff', 46], tens: ['#3d3f4a', '#ffd36b', 38], d12: ['#a8641c', '#fff6dd', 54], d20: ['#5a2fb0', '#ffe9a8', 50],
 }
 /** A solid with numbers printed on its sides. */
-function solid(kind: DieKind): Mesh {
-  const [ground, ink, font] = LOOKS[kind]!, pos: number[] = [], uv: number[] = [], size = 160
+function solid(kind: DieKind, look = LOOKS[kind]!): Mesh {
+  const [ground, ink, font] = look, pos: number[] = [], uv: number[] = [], size = 160
   const faces: (Omit<Face, 'value'> & { value?: number; numbers?: number[] })[] = kind === 'd4' ? D4_SIDES : FACES[kind], rows = Math.ceil(faces.length / 5)
   const map = paint(size * 5, size * rows, g => {
     g.fillStyle = ground; g.fillRect(0, 0, size * 5, size * rows); g.fillStyle = ink; g.font = `bold ${font}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'
@@ -56,6 +56,13 @@ function coin(): Mesh {
 }
 const make = (kind: DieKind, label: string) => (kind === 'd6' ? d6() : kind === 'coin' ? coin() : kind === 'd3' ? cube(FACES.d3.map(f => String(f.value)), '#b0458b') : isBox(kind) ? cube([label], '#4a5a70') : solid(kind))
 const models = new Map<string, Mesh>()
+/** A small die that lies on a card and shows a number: a D6, then a D20, then a cube with the number on every side. */
+export function counterDie(n: number, [ground, ink]: [string, string]): { mesh: Mesh; h: number } {
+  const kind: DieKind = n <= 6 ? 'd6' : n <= 20 ? 'd20' : 'any', key = `counter ${kind} ${ground} ${kind === 'any' ? n : ''}`; let model = models.get(key)
+  if (!model) models.set(key, model = kind === 'd6' ? d6(ground, ink) : kind === 'd20' ? solid('d20', [ground, ink, 62]) : cube([String(n)], ground))
+  const mesh = model.clone(), face = FACES[kind].find(f => (kind === 'any' ? f.normal.y > 0.9 : f.value === n))!, size = kind === 'd20' ? 0.6 : 0.52
+  mesh.quaternion.copy(upright(face)); mesh.scale.setScalar(size); return { mesh, h: size * (kind === 'd20' ? face.normal.dot(face.corners[0]) : D6_HALF) }
+}
 
 interface Throw { r: RollResult; t: number; group: Group; told: boolean; seat: number; text: string }
 const HOLD = 5, FADE = 0.7

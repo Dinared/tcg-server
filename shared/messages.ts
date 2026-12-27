@@ -33,6 +33,8 @@ export type Command =
   | { do: 'evolve'; id: string; on: string }
   /** Takes the top card off again, to the hand. */
   | { do: 'devolve'; id: string }
+  /** Damage from another player that is counted apart. */
+  | { do: 'damage'; from: number; by: number; seat?: number }
   | ({ do: 'stat'; seat?: number } & Sum)
   | ({ do: 'global' } & Sum)
   | { do: 'turnto'; n?: number; by?: number }
@@ -64,7 +66,7 @@ export type ToServer =
   | { do: 'remove'; seat: number }
 
 export interface Profile { name: string; color: string }
-export interface PlayerInfo extends Profile { seat: number; portrait: string | null; mat: string | null; online: boolean; stats: number[]; deck: string | null }
+export interface PlayerInfo extends Profile { seat: number; portrait: string | null; mat: string | null; online: boolean; stats: number[]; /** Such as commander damage, by the seat it came from. */ damage: Record<number, number>; deck: string | null }
 export interface SeenCard { id: string; front: CardFront }
 export interface TableCard {
   id: string; owner: number; holder: number; up: boolean; x: number; z: number; turn: number; front: CardFront | null

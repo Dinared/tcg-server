@@ -7,10 +7,13 @@ import type { RoomInfo } from '../../shared/messages.ts'
 import { change, type Ours } from '../../shared/ours.ts'
 import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
 import type { CardView } from '../../shared/types.ts'
+import { counterDie } from './dice.ts'
 import { fan, tilt } from './figures.ts'
 import { FrontCache, paint, sharp, type Front } from './textures.ts'
 
-const Y = new Vector3(0, 1, 0)
+const Y = new Vector3(0, 1, 0), TUMBLE = new Vector3(1, 0.3, 0.6).normalize()
+/** A tapped card swings a little too far and settles. */
+const heavy = (t: number) => { const k = t - 1; return 1 + 2.1 * k ** 3 + 1.1 * k ** 2 }
 const FACE_DOWN = new Quaternion(0, 0, 1, 0), STAND = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2)
 const UNDER = new Matrix4().makeRotationFromQuaternion(new Quaternion(0, 0, 1, 0))
 const yawQ = (a: number) => new Quaternion().setFromAxisAngle(Y, a)
@@ -55,6 +58,8 @@ const pose = (): Pose => ({ p: new Vector3(), q: new Quaternion(), s: 1 })
 export class Card {
   view: CardView
   now = pose(); from = pose(); space: Space = 'world'
+  /** Only turns, in its own place. */
+  tap = false
   t = 1; dur = 0.4; delay = 0; lift = 0; side = 0
   front: Front | null = null
   mesh: Mesh | null = null
@@ -194,12 +199,16 @@ export class CardTable {
       c.view = v; c.y = y
       this.setFront(c)
       this.setExtras(c)
-      if (opt.instant || (fresh && old === v)) { c.t = 1; continue }
+      if (opt.instant || (fresh && old === v)) {
+        // New cards, such as tokens, grow out of the table.
+        if (!opt.instant && v.zone === TABLE) { this.target(c, c.now); c.now.s = 0.02; c.now.p.y += 0.25; this.start(c, { dur: 0.45, delay: 0, lift: 0, side: 0, tap: false }) } else c.t = 1
+        continue
+      }
       const mixing = (opt.shuffled === key(v) || opt.shuffled === `*/${v.zone}`) && v.zone !== HAND
       if (!changed && !mixing) continue
-      const moved = old.zone !== v.zone
+      const moved = old.zone !== v.zone, tap = !moved && old.turn !== v.turn && old.x === v.x && old.z === v.z && old.faceUp === v.faceUp
       this.start(c, {
-        dur: mixing ? 0.75 : moved ? 0.55 : old.faceUp !== v.faceUp ? 0.5 : 0.28,
+        tap, dur: mixing ? 0.75 : tap ? 0.38 : moved ? 0.55 : old.faceUp !== v.faceUp ? 0.5 : 0.28,
         delay: mixing ? (v.index % 26) * 0.012 : moved ? order++ * 0.08 : 0,
         lift: mixing ? 0 : moved ? 0.55 : old.faceUp !== v.faceUp ? 0.5 : old.turn !== v.turn ? 0.06 : 0,
         side: mixing ? (v.index % 2 ? 0.52 : -0.52) * (0.9 + 0.1 * wobble(v.index)) : 0,
@@ -210,7 +219,7 @@ export class CardTable {
     this.dirty = true
   }
 
-  private start(c: Card, o: { dur: number; delay: number; lift: number; side: number }) {
+  private start(c: Card, o: { dur: number; delay: number; lift: number; side: number; tap: boolean }) {
     this.dirty = true
     const space: Space = c.view.zone === HAND && c.view.holder === this.me ? 'view' : 'world'
     c.from.p.copy(c.now.p); c.from.q.copy(c.now.q); c.from.s = c.now.s
@@ -242,7 +251,7 @@ export class CardTable {
     const before = c.shown ? JSON.parse(c.shown) as [Record<string, number>] : [{} as Record<string, number>]
     if (c.extras) { c.extras.removeFromParent(); for (const m of c.extras.children as Mesh[]) if (m.geometry === noteGeometry) { (m.material as MeshLambertMaterial).map?.dispose(); (m.material as MeshLambertMaterial).dispose() } c.extras = null }
     c.shown = now; this.dropBack(c); if (!now) return
-    const g = new Group(), add = (m: Mesh, x: number, y: number, h: number, upright: boolean) => { m.position.set((x - 0.5) * CARD_W, h, (y - 0.5) * CARD_H); m.userData.upright = upright; m.userData.h = h; m.castShadow = m.receiveShadow = true; g.add(m) }
+    const g = new Group(), add = (m: Mesh | Group, x: number, y: number, h: number, upright: boolean) => { m.position.set((x - 0.5) * CARD_W, h, (y - 0.5) * CARD_H); m.userData.upright = upright; m.userData.h = h; m.castShadow = m.receiveShadow = true; g.add(m) }
     let row = 0
     for (const [color, n] of Object.entries(v.counters)) {
       const own = this.ours?.counters[color], was = before[0][color] ?? 0
@@ -257,6 +266,12 @@ export class CardTable {
             if (n > was && j >= (old.get(chip) ?? 0)) { m.userData.fresh = true; c.drop = 0 }
           }
         })
+        continue
+      }
+      if (own?.die) {
+        const { mesh, h } = counterDie(n, own.die), at = own.at ?? this.spots[color] ?? [0.8, 0.7], die = new Group()
+        die.add(mesh); add(die, at[0], at[1], CARD_T / 2 + h, true); mesh.castShadow = mesh.receiveShadow = true
+        if (n !== was) { die.userData.fresh = true; die.userData.rest = mesh.quaternion.clone(); c.drop = 0 }
         continue
       }
       const at = own?.at ?? this.spots[color] ?? [0.18 + (row % 4) * 0.21, 0.36 + Math.floor(row++ / 4) * 0.22], m = new Mesh(discGeometry, own?.marker ? marker(own.marker, n) : disc(color, String(n * (this.worth[color] ?? 1))))
@@ -296,7 +311,7 @@ export class CardTable {
     }
     if (v.zone !== HAND) {
       const z = this.zones.get(v.zone)!, q = cell(z, v.index), at = toTable(seat, z.x + q.x, z.z + q.z), k = v.index + z.x * 700 + z.z * 100
-      out.p.set(at.x + wobble(k) * 0.008, 0.004 + (q.layer + 0.5) * (CARD_T + 0.0004), at.z + wobble(k + 0.5) * 0.008)
+      out.p.set(at.x + wobble(k) * 0.008, 0.004 + (v.index + 0.5) * (CARD_T + 0.0004), at.z + wobble(k + 0.5) * 0.008)
       out.q.copy(yawQ(seat.yaw + wobble(k + 0.25) * 0.02)); if (!v.faceUp) out.q.multiply(FACE_DOWN)
       return 'world'
     }
@@ -349,7 +364,7 @@ export class CardTable {
   handSize(seat: number) { return this.counts.get(`${seat}/hand`) ?? 0 }
 
   /** Smoothly moves a card whose target changed without a game event (hover, drag). */
-  nudge(id: string | null, dur = 0.14) { const c = id && this.cards.get(id); if (c) this.start(c, { dur, delay: 0, lift: 0, side: 0 }) }
+  nudge(id: string | null, dur = 0.14) { const c = id && this.cards.get(id); if (c) this.start(c, { dur, delay: 0, lift: 0, side: 0, tap: false }) }
 
   /** Advances the animations and writes all positions. Returns true while anything still moves. */
   update(dt: number): boolean {
@@ -364,7 +379,7 @@ export class CardTable {
         c.now.p.lerp(goal.p, k); c.now.q.slerp(goal.q, k); c.now.s += (goal.s - c.now.s) * k; c.t = 1; moving = true
       } else if (c.t < 1) {
         const e = ease(c.t), arc = Math.sin(Math.PI * c.t)
-        c.now.p.lerpVectors(c.from.p, goal.p, e); c.now.q.slerpQuaternions(c.from.q, goal.q, e); c.now.s = c.from.s + (goal.s - c.from.s) * e
+        c.now.p.lerpVectors(c.from.p, goal.p, e); c.now.q.slerpQuaternions(c.from.q, goal.q, c.tap ? heavy(c.t) : e); c.now.s = c.from.s + (goal.s - c.from.s) * e
         if (space === 'view') this.toWorld(c.now); else c.now.p.y += arc * c.lift
         if (c.side) c.now.p.x += c.side * arc
         moving = true
@@ -386,7 +401,7 @@ export class CardTable {
         if (c.drop < 1) { c.drop = Math.min(1, c.drop + dt / 0.55); moving = true }
         const t = c.drop, bounce = t < 0.5 ? 1 - (t / 0.5) ** 2 : 0.18 * Math.sin((t - 0.5) / 0.5 * Math.PI), yaw = this.seats[c.view.holder].yaw - c.view.turn * Math.PI / 2
         c.extras.position.copy(c.now.p); c.extras.rotation.y = yaw
-        for (const e of c.extras.children) { if (e.userData.upright) e.rotation.y = this.myYaw + Math.PI / 2 - yaw; if (e.userData.fresh) e.position.y = e.userData.h as number + bounce * 0.9 }
+        for (const e of c.extras.children) { if (e.userData.upright) e.rotation.y = this.myYaw + Math.PI / 2 - yaw; if (e.userData.fresh) e.position.y = e.userData.h as number + bounce * (e.userData.rest ? 0.35 : 0.9); if (e.userData.rest) e.children[0].quaternion.setFromAxisAngle(TUMBLE, (1 - t) ** 2 * 11).multiply(e.userData.rest as Quaternion) }
       }
     }
     for (const [mesh, n] of [[this.table[0], nt[0]], [this.table[1], nt[1]], [this.held[0], nh[0]], [this.held[1], nh[1]], [this.glow, ng]] as const) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true }

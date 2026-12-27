@@ -5,6 +5,7 @@ import type { TestContext } from 'node:test'
 import type { Print } from '../server/game.ts'
 import { type Room, Rooms, type Services } from '../server/rooms.ts'
 import { parsePluginInfo } from '../shared/lackey/plugininfo.ts'
+import type { Ours } from '../shared/ours.ts'
 import { applyState, type StateMessage, type TableView, type ToClient, type ToServer } from '../shared/messages.ts'
 import { HAND } from '../shared/zones.ts'
 
@@ -17,15 +18,15 @@ const SCRIPTS: Record<string, string> = { Maker: '<s><l>Make it</l><f>/spawnx2 [
 export function setup(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'rooms-'))
   const pictures = { state: () => 'here', wantOnly: () => {} }
-  const s = {
+  const ours = new Map<string, Ours>(), s = {
     dir, plugins: { installed: new Map([['test', { data: { info: INFO }, pictures }]]), folder: () => dir }, downloads: { keepOnly: () => {} },
     db: { find: (plugin: string, c: { name: string }): Print | undefined => (c.name.startsWith('No') ? undefined : { plugin, name: c.name, set: 'S', faces: /0end/.test(c.name) ? [c.name, 'other'] : [c.name], fields: { Text: `text ${c.name}`, Type: c.name.startsWith('Tok') ? 'Token' : '', Script: SCRIPTS[c.name] ?? '' } }), get: () => undefined },
-    sounds: { said: () => 'gamechat' }, ours: new Map(),
+    sounds: { said: () => 'gamechat' }, ours,
     fronts: { front: (p: Print) => ({ url: `/img/${p.name}`, name: p.name, text: p.fields.Text }), back: () => '/img/back', other: () => '/img/other', face: () => null },
   } as unknown as Services
   const open = () => { const r = new Rooms(s); t.after(() => r.close()); return r }
   const rooms = open(); t.after(() => rmSync(dir, { recursive: true, force: true }))
-  return { rooms, again: open, dir }
+  return { rooms, again: open, dir, ours }
 }
 export class Viewer {
   got: ToClient[] = []; view: TableView = { zones: {}, table: [] }; key: string | null = null; seat: number | null = null; closed = false

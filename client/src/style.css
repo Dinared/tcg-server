@@ -26,7 +26,7 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 #say:focus-visible { outline: 2px solid var(--accent) }
 body:not(.playing) :is(#table, #chat, #top) { display: none }
 #banner { position: fixed; z-index: 6; top: 64px; left: 50%; translate: -50%; background: #7d2f2a; border-radius: 10px; padding: 10px 18px } #banner a, #lobby a { color: #ffd36b }
-#stats { position: fixed; left: 12px; bottom: 12px; background: var(--panel); border-radius: 10px; padding: 8px 12px } #stats b { min-width: 2.2em; text-align: center; font-size: 20px } #stats button { padding: 3px 8px }
+#stats { width: fit-content; pointer-events: auto; background: var(--panel); border-radius: 10px; padding: 8px 12px } #stats b { min-width: 2.2em; text-align: center; font-size: 20px } #stats button { padding: 3px 8px } #stats .row { gap: 6px; margin: 2px 0 } #stats .row span { flex: 1; margin-right: 8px } #stats .over { color: #ff9a8c } #stats .more { margin-top: 4px; font-size: 13px }
 #left { position: fixed; right: 12px; bottom: 26px; opacity: .75; pointer-events: none }
 #menu { position: fixed; z-index: 5; min-width: 190px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 5px; box-shadow: 0 8px 30px #0008; max-height: calc(100vh - 16px); overflow: auto }
 #menu .row { padding: 2px 9px; gap: 4px } #menu .row span { flex: 1; margin-right: 14px } #menu .row button { width: 34px; justify-content: center; background: #ffffff14; padding: 3px }

@@ -90,7 +90,7 @@ export class Room {
   private all(m: ToClient, but?: Client) { for (const c of this.clients) if (c !== but) c.link.send(m) }
   private tellPlayers() {
     const players = Object.entries(this.saved.players).map(([s, p]): PlayerInfo => ({
-      seat: Number(s), name: p.name, color: p.color, portrait: p.portrait && `/up/${p.portrait}`, mat: p.mat && `/up/${p.mat}`, online: this.online(Number(s)), stats: this.game.data.seats[Number(s)].stats, deck: p.deck,
+      seat: Number(s), name: p.name, color: p.color, portrait: p.portrait && `/up/${p.portrait}`, mat: p.mat && `/up/${p.mat}`, online: this.online(Number(s)), stats: this.game.data.seats[Number(s)].stats, damage: this.game.data.seats[Number(s)].damage ?? {}, deck: p.deck,
     }))
     this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, host: this.saved.host })
   }
@@ -178,7 +178,7 @@ export class Room {
       if (o.reply && 'browse' in o.reply) c.link.send({ t: 'browse', zone: o.reply.browse, cards: o.reply.cards.map(q => ({ id: q.id, front: this.front(q.print) })), part: o.reply.part })
       if (o.shown) { const { to, from, brief } = o.shown, cards = o.shown.cards.map(q => this.front(q.print)); for (const q of this.clients) if ((brief || q.seat !== seat) && (to === null || q.seat === to)) q.link.send({ t: 'shown', by: this.name(seat), from, cards, ...(brief ? { brief } : {}) }) }
       this.after(seat, o)
-      if (command.do === 'stat' || command.do === 'restart') this.tellPlayers()
+      if (command.do === 'stat' || command.do === 'damage' || command.do === 'restart') this.tellPlayers()
     } catch (e) { if (!(e instanceof Refused)) throw e; c.link.send({ t: 'notice', text: e.message }) }
   }
   private front(print: number) { return this.s.fronts.front(this.game.data.prints[print], PRIORITY.table) }
@@ -301,7 +301,9 @@ export class Rooms {
   private withOurs(plugin: string, rules: Rules): Rules {
     const ours = this.s.ours.get(plugin); if (!ours) return { ...rules, ours: rules.ours ?? null }
     const { set, missing } = layOut(rules, ours); if (missing.length) console.error(`Our ${plugin} plugin names zones that Lackey's no longer has: ${missing.join(', ')}`)
-    return { ...set, ours, worth: Object.fromEntries(Object.entries(ours.counters).flatMap(([c, v]) => (v.worth ? [[c, v.worth]] : []))) }
+    const more = (ours.stats ?? []).filter(q => !rules.stats.some(r => r.label === q.label))
+    const cardActions = rules.cardActions.map(a => { const name = a.kind === 'ADDCOUNTER' && ours.counters[a.color ?? 'white']?.name; return name ? { ...a, label: name } : a })
+    return { ...set, cardActions, stats: [...rules.stats, ...more], ours, worth: Object.fromEntries(Object.entries(ours.counters).flatMap(([c, v]) => (v.worth ? [[c, v.worth]] : []))) }
   }
   /** Reads a saved table, also one from an earlier version. */
   private read(file: string): Saved {
