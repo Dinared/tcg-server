@@ -10,7 +10,7 @@ import type { FoundCard, Gaze, TableInfoLine } from '../shared/types.ts'
 import { HAND, zonesOf } from '../shared/zones.ts'
 import { type Card, type CardDb, field } from './cardDb.ts'
 import { openable, openPack } from './editor.ts'
-import { deckFiles, readDeck, readDeckFile } from './decks.ts'
+import { deckFiles, deckFolders, readDeck, readDeckFile } from './decks.ts'
 import { type Downloads, PRIORITY } from './downloads.ts'
 import type { Fronts } from './fronts.ts'
 import { clean, diff, emptyGame, Game, type GameData, type Outcome, parseCommand, parseSpots, type Print, Refused, type Rules, upgrade, withNames } from './game.ts'
@@ -65,7 +65,7 @@ export class Room {
   get id() { return this.saved.id }
   get here() { return this.clients.size }
   get empty() { return !this.clients.size }
-  private decks() { return join(this.s.plugins.folder(this.saved.plugin, 'files'), 'decks') }
+  private decks() { return deckFolders(this.saved.plugin, this.s.plugins.folder(this.saved.plugin, 'files')) }
   deckNames() { return deckFiles(this.decks()) }
 
   // ---- Who is here.

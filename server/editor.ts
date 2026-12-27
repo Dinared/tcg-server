@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { parseDeck, type Pack, type Sheet } from '../shared/lackey/files.ts'
 import type { DeckAnswer, EditorInfo, EditorCard } from '../shared/types.ts'
 import { type Allowed, type Card, type CardDb, field } from './cardDb.ts'
-import { deckFiles, LARGEST_DECK, readDeckFile } from './decks.ts'
+import { deckFiles, deckFolders, LARGEST_DECK, readDeckFile } from './decks.ts'
 import type { Fronts } from './fronts.ts'
 import { PRIORITY } from './downloads.ts'
 import type { Plugin, Plugins } from './plugins.ts'
@@ -83,8 +83,8 @@ export class Editor {
     return openPack(this.db, p.id, pack)
   }
 
-  // ---- Decks that come with the plugin.
-  private decks(p: Plugin) { return join(this.plugins.folder(p.id, 'files'), 'decks') }
+  // ---- Decks that come with the plugin, and ours.
+  private decks(p: Plugin) { return deckFolders(p.id, this.plugins.folder(p.id, 'files')) }
   list(p: Plugin): { plugin: string[] } { return { plugin: deckFiles(this.decks(p)) } }
   file(p: Plugin, name: string): string | null { return readDeckFile(this.decks(p), name) }
 }

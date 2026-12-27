@@ -8,12 +8,13 @@ import type { CardDb } from './cardDb.ts'
 import type { Print } from './game.ts'
 
 export const LARGEST_DECK = 1500
-/** Decks that come with a plugin. */
-export function deckFiles(folder: string): string[] {
-  return existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.dek')).map(f => f.replaceAll('\\', '/')).sort() : []
-}
+/** Where a plugin's decks are: ours stay in this repository, because an update of the plugin replaces all of its own files. */
+export const deckFolders = (plugin: string, files: string): string[] => [join(files, 'decks'), join(import.meta.dirname, '../plugins', plugin, 'decks')]
+const inside = (folder: string) => existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.dek')).map(f => f.replaceAll('\\', '/')) : []
+/** Decks that come with a plugin, and ours for it. */
+export const deckFiles = (folders: string[]): string[] => [...new Set(folders.flatMap(inside))].sort()
 /** Only names from the list can be read, whatever a browser asks for. */
-export function readDeckFile(folder: string, name: string): string | null { return deckFiles(folder).includes(name) ? decode(readFileSync(join(folder, name))) : null }
+export function readDeckFile(folders: string[], name: string): string | null { const folder = folders.find(f => inside(f).includes(name)); return folder ? decode(readFileSync(join(folder, name))) : null }
 
 /** Finds the cards of a deck list and the zones they start in. */
 export function readDeck(text: string, plugin: string, db: Pick<CardDb, 'find'>, zones: ZoneSet): { cards: { print: Print; zone: string }[]; missing: string[]; game?: string } {

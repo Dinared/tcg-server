@@ -55,3 +55,14 @@ test('only decks of the plugin can be read', async t => {
   const { editor, p, files } = await setup(t); writeFileSync(join(files, 'decks/a.dek'), 'one'); assert.deepEqual(editor.list(p), { plugin: ['a.dek'] }); assert.equal(editor.file(p, 'a.dek'), 'one')
   assert.equal(editor.file(p, '../../../cards.db'), null)
 })
+test('our own decks are listed beside those of the plugin', async t => {
+  const { editor, files } = await setup(t), magic = { id: 'magic' } as unknown as Plugin, name = 'fire_lord_azula_commander.dek'
+  writeFileSync(join(files, 'decks', 'theirs.dek'), 'theirs')
+  assert.ok(editor.list(magic).plugin.includes(name)); assert.ok(editor.list(magic).plugin.includes('theirs.dek')); assert.equal(editor.file(magic, 'theirs.dek'), 'theirs')
+  assert.equal(editor.file(magic, '../plugin.json'), null)
+  for (const own of ['fire_lord_azula_commander.dek', 'yshtola_nights_blessed_commander.dek', 'donatello_mutant_mechanic_commander.dek']) {
+    const zones = parseDeck(editor.file(magic, own)!).zones, cards = (n: string) => zones.find(z => z.name === n)!.cards, count = (n: string) => cards(n).reduce((k, c) => k + c.count, 0)
+    assert.deepEqual([count('Deck'), count('Command')], [99, 1], own)
+    assert.deepEqual(cards('Deck').filter(c => c.count > 1 && !/^(Plains|Island|Swamp|Mountain|Forest)$/.test(c.name)), [], own)
+  }
+})
