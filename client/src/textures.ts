@@ -27,13 +27,22 @@ export function setup(t: Texture): Texture {
   return t
 }
 
-export async function loadPicture(url: string, options?: ImageBitmapOptions): Promise<ImageBitmap> {
-  const r = await fetch(url)
+/** Fetches a picture, waiting while the server is still getting it. `wanted` stops the wait when nobody needs it any more. */
+export async function fetchPicture(url: string, wanted: () => boolean = () => true): Promise<Response> {
+  for (;;) {
+    const r = await fetch(url)
+    if (r.status !== 202) return r
+    await new Promise(ok => setTimeout(ok, 1200 + Math.random() * 600))
+    if (!wanted()) throw new Error('no longer needed')
+  }
+}
+export async function loadPicture(url: string, options?: ImageBitmapOptions, wanted?: () => boolean): Promise<ImageBitmap> {
+  const r = await fetchPicture(url, wanted)
   if (!r.ok) throw new Error(`${r.status} for a picture`)
   return createImageBitmap(await r.blob(), options)
 }
-export async function loadTexture(url: string): Promise<Texture> {
-  const t = new Texture(await loadPicture(url, { imageOrientation: 'flipY' }))
+export async function loadTexture(url: string, wanted?: () => boolean): Promise<Texture> {
+  const t = new Texture(await loadPicture(url, { imageOrientation: 'flipY' }, wanted))
   t.flipY = false
   return setup(t)
 }
@@ -65,9 +74,10 @@ export class Front {
   readonly unlit = sharp(new MeshBasicMaterial())
   readonly ready: Promise<void>
   users = 0
+  gone = false
   constructor(f: CardFront, changed: () => void) {
     this.show(plainFront(f))
-    this.ready = loadTexture(f.url).then(t => { this.show(t); changed() }, e => console.warn(f.name, e))
+    this.ready = loadTexture(f.url, () => !this.gone).then(t => { this.show(t); changed() }, e => console.warn(f.name, e))
   }
   private show(t: Texture) { this.lit.map?.dispose(); this.lit.map = this.unlit.map = t; this.lit.needsUpdate = this.unlit.needsUpdate = true }
   dispose() { this.lit.map?.dispose(); this.lit.dispose(); this.unlit.dispose() }
@@ -81,7 +91,7 @@ export class FrontCache {
   take(f: CardFront): Front {
     const t = this.all.get(f.url) ?? new Front(f, this.changed)
     this.all.delete(f.url); this.all.set(f.url, t); t.users++
-    for (const [k, v] of this.all) { if (this.all.size <= 400) break; if (!v.users) { this.all.delete(k); v.ready.then(() => v.dispose()) } }
+    for (const [k, v] of this.all) { if (this.all.size <= 400) break; if (!v.users) { this.all.delete(k); v.gone = true; v.ready.then(() => v.dispose()) } }
     return t
   }
   get size() { return this.all.size }

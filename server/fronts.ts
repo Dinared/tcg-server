@@ -1,0 +1,47 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import type { CardFront } from '../shared/types.ts'
+import type { Card } from './cardDb.ts'
+import type { Plugin, Plugins } from './plugins.ts'
+
+type Known = { path: string; plugin: string; priority: number } | { file: string }
+
+/** Gives pictures addresses that say nothing about the card, so an address alone cannot be used to look a card up. */
+export class Fronts {
+  private known = new Map<string, Known>()
+  private tokens = new Map<string, string>()
+  private plugins: Plugins
+  constructor(plugins: Plugins) { this.plugins = plugins }
+
+  private token(key: string, k: Known) {
+    let t = this.tokens.get(key); if (!t) this.tokens.set(key, t = randomUUID())
+    const old = this.known.get(t)
+    if (!old || !('priority' in old) || !('priority' in k) || k.priority < old.priority) this.known.set(t, k)
+    return `/img/${t}`
+  }
+  /** `priority` is how urgent the picture is when somebody asks for it and it still has to be downloaded. */
+  front(c: Card, priority: number): CardFront {
+    const type = Object.entries(c.fields).find(([k]) => k.toLowerCase() === 'type')?.[1], text = Object.entries(c.fields).find(([k]) => k.toLowerCase() === 'text')?.[1] ?? ''
+    const face = this.face(c), url = face ? this.token(`${c.plugin} ${face}`, { path: face, plugin: c.plugin, priority }) : '/img/none'
+    return { url, name: c.name, text: [type, text.replaceAll(' | ', '\n')].filter(Boolean).join('\n') }
+  }
+  face(c: Card, side = 0): string | null { return (c.faces[side] && this.plugins.installed.get(c.plugin)?.pictures.face(c.set, c.faces[side])?.path) || null }
+  file(path: string) { return this.token(`file ${path}`, { file: path }) }
+  back(p: Plugin): string {
+    const files = this.plugins.folder(p.id, 'files'), images = this.plugins.folder(p.id, 'images')
+    const at = ['jpg', 'png'].flatMap(e => [join(files, `cardback.${e}`), join(images, `general/cardback.${e}`)]).find(existsSync)
+    return at ? this.file(at) : '/img/none'
+  }
+  /** The file to send, 'waiting' while it is being fetched, or null. Asking for a picture also queues it. */
+  open(token: string, who: string): string | 'waiting' | null {
+    const k = this.known.get(token); if (!k) return null
+    if ('file' in k) return k.file
+    const p = this.plugins.installed.get(k.plugin)?.pictures; if (!p) return null
+    const state = p.state(k.path)
+    if (state === 'here') return p.file(k.path)
+    if (state === 'missing') return null
+    p.want(`view ${who}`, k.path, k.priority)
+    return 'waiting'
+  }
+}

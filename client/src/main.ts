@@ -8,27 +8,37 @@ import { LocalGame } from './game.ts'
 import { connect } from './input.ts'
 import { Figures } from './figures.ts'
 import { Room } from './room.ts'
-import { loadPicture, loadTexture } from './textures.ts'
+import { openLibrary } from './library.ts'
+import { loadPicture, loadTexture, paint } from './textures.ts'
 import { fps, log, toggleHelp, toolbar } from './ui.ts'
 
 const SCENES = {
   pokemon: { label: 'Pokémon, 2 players', game: 'pokemon', players: 2, size: 60, each: 0 },
-  magic: { label: 'Magic, 4 players', game: 'magic', players: 4, size: 100, each: 0 },
+  magic: { label: 'Magic, 4 players', game: 'magic', players: 4, size: 60, each: 0 },
   six: { label: 'Pokémon, 6 players', game: 'pokemon', players: 6, size: 60, each: 0 },
   stress: { label: 'Stress test: 6 players, 300 cards', game: 'magic', players: 6, size: 100, each: 50 },
 } as const
 const asked = new URLSearchParams(location.search).get('scene') ?? '', name = (Object.hasOwn(SCENES, asked) ? asked : 'pokemon') as keyof typeof SCENES
 const scene = SCENES[name]
 
-const res = await fetch(`/api/demo?game=${scene.game}&players=${scene.players}&size=${scene.size}`)
-if (!res.ok) { log('The server could not load the demo cards. Is LackeyCCG installed?'); throw new Error('demo failed') }
+// On the very first start the server is still installing the plugins.
+const load = async () => {
+  for (let told = false; ; told = true) {
+    const r = await fetch(`/api/demo?game=${scene.game}&players=${scene.players}&size=${scene.size}`)
+    if (r.ok) return r
+    if (!told) { log(r.status === 503 ? 'The server is installing the card plugins. The table opens when they are ready' : 'The server could not load the cards'); toolbar([['Library', () => openLibrary(scene.game)]], Object.entries(SCENES).map(([k, v]) => [k, v.label]), name, s => { location.search = `?scene=${s}` }) }
+    if (r.status !== 503) throw new Error('demo failed')
+    await new Promise(ok => setTimeout(ok, 1500))
+  }
+}
+const res = await load()
 const data = await res.json() as DemoData
 const canvas = document.getElementById('table') as HTMLCanvasElement
 const gl = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
 gl.shadowMap.enabled = true; gl.shadowMap.type = PCFShadowMap; gl.setPixelRatio(Math.min(devicePixelRatio, 2))
 
 const seats = makeSeats(scene.players), game = new LocalGame(seats, data.decks), camera = new SeatCamera(seats[game.me])
-const [back, ...faces] = await Promise.all([loadTexture(data.back), ...seats.map(s => (s.index ? loadPicture(data.portraits[(s.index - 1) % data.portraits.length]).catch(() => null) : null))])
+const [back, ...faces] = await Promise.all([loadTexture(data.back).catch(() => paint(315, 440, g => { g.fillStyle = '#5b2333'; g.fillRect(0, 0, 315, 440) })), ...seats.map(s => (s.index ? loadPicture(data.portraits[(s.index - 1) % data.portraits.length]).catch(() => null) : null))])
 const room = new Room(seats), figures = new Figures(room.scene, seats, game.me, faces), copying = new Set<number>()
 const cards = new CardTable(room.scene, seats, game.me, camera.cam, back, scene.players * scene.size, s => figures.hold(s))
 const dice = new Dice(room.scene, (r, seat) => {
@@ -56,9 +66,10 @@ const help: [string, string][] = [
 ]
 toolbar([
   ['Draw', () => game.draw(game.me), 'D'], ['Shuffle', () => game.shuffle(game.me), 'S'], ['Untap all', () => game.untapAll(game.me), 'U'],
-  ['D6', () => roll(['d6']), '6'], ['2 × D6', () => roll(['d6', 'd6'])], ['D20', () => roll(['d20']), '2'], ['Coin', () => roll(['coin']), 'C'], ['Snoop', () => void input.snoop(1), 'N'], ['Help', () => toggleHelp(help)],
+  ['D6', () => roll(['d6']), '6'], ['2 × D6', () => roll(['d6', 'd6'])], ['D20', () => roll(['d20']), '2'], ['Coin', () => roll(['coin']), 'C'], ['Snoop', () => void input.snoop(1), 'N'], ['Library', () => openLibrary(scene.game), 'L'], ['Help', () => toggleHelp(help)],
 ], Object.entries(SCENES).map(([k, v]) => [k, v.label]), name, s => { location.search = `?scene=${s}` })
 
+addEventListener('keydown', e => { if (e.key.toLowerCase() === 'l' && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target as HTMLElement).matches('select, input')) { e.preventDefault(); openLibrary(scene.game) } })
 const resize = () => { gl.setSize(innerWidth, innerHeight, false); camera.cam.aspect = innerWidth / innerHeight; camera.cam.updateProjectionMatrix(); redraw() }
 addEventListener('resize', resize); resize()
 

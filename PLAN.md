@@ -201,13 +201,14 @@ The riskiest part is whether the table feels good, so it comes first, with a fak
 
 **Done when** you like the feel, and the stress scene runs smoothly on your PC.
 
-### Phase 2: Lackey plugins and images
+### Phase 2: Lackey plugins and images (done)
 - Tolerant parsers for all the file types above, both `plugininfo` formats and all three image sources
-- Install and update from an `updatelist.txt` URL: download only files whose checksum changed, apply them together, keep the old version if it fails
-- Automatic daily check through `version.txt`, plus a "check now" button. Running games keep the version they started with
+- Install and update from an `updatelist.txt` URL: download only files whose checksum changed, apply them together, keep the old version if it fails. Wrong checksums are common
+  (24 of the 48 lists), so a file that looks sound is used anyway, unless the plugin would lose many cards
+- Automatic daily check of the update list itself (small, and never forgotten by authors the way `version.txt` can be), plus a "check now" button. Running games keep the version they started with
 - Bring the images over from your Lackey folder as links; the download queue with its 2 connections
 - Searchable card database
-- Compatibility report that loads every plugin on Lackey's list
+- Compatibility report that loads every plugin on Lackey's list: [docs/compatibility.md](docs/compatibility.md)
 
 **Done when** all 48 lists load without a parser error, and adding a changed test list makes its new cards appear without a restart.
 

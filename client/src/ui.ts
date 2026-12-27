@@ -1,4 +1,5 @@
 import type { CardFront } from '../../shared/types.ts'
+import { fetchPicture } from './textures.ts'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 export type MenuItem = [label: string, run: () => void, key?: string]
@@ -33,7 +34,8 @@ export function showPreview(f: CardFront | null, mouseX = 0) {
   shown = f; preview.hidden = !f
   if (!f) return
   preview.className = mouseX > innerWidth / 2 ? 'left' : 'right'
-  preview.querySelector('img')!.src = f.url
+  const img = preview.querySelector('img')!; img.hidden = true
+  fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false } }, () => {})
   preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.textContent = f.text
 }
 

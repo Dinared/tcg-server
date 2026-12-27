@@ -1,54 +1,34 @@
-import { randomInt, randomUUID } from 'node:crypto'
-import { closeSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { randomInt } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { CardFront, DemoData } from '../shared/types.ts'
+import { parseDeck } from '../shared/lackey/files.ts'
+import { decode } from '../shared/lackey/text.ts'
+import type { DemoData } from '../shared/types.ts'
+import type { Card, CardDb } from './cardDb.ts'
+import { PRIORITY } from './downloads.ts'
+import type { Fronts } from './fronts.ts'
+import type { Plugin } from './plugins.ts'
 
-/** Phase 1 only: borrows some pictures from the installed Lackey (read only) until phase 2 brings the real card store. */
-const LACKEY = process.env.LACKEY_DIR ?? join(homedir(), 'Games/LackeyCCGWin')
-const files = new Map<string, string>()
-const cache = new Map<string, CardFront[]>()
-
-/** Lackey sometimes saves junk under an image name, so look inside. */
-function isJpeg(path: string) {
-  let fd: number
-  try { fd = openSync(path, 'r') } catch { return false }
-  try { const b = Buffer.alloc(3); readSync(fd, b); return b.equals(Buffer.from([0xff, 0xd8, 0xff])) } finally { closeSync(fd) }
-}
-const publish = (path: string) => { const id = randomUUID(); files.set(id, path); return `/img/${id}` }
-export const imagePath = (id: string) => files.get(id)
-
-function pool(game: 'pokemon' | 'magic'): CardFront[] {
-  const known = cache.get(game)
-  if (known) return known
-  const sets = join(LACKEY, 'plugins', game, 'sets'), out: CardFront[] = []
-  const lists = game === 'pokemon' ? ['carddata2.txt', 'carddata.txt'] : ['modern-expansions3.txt']
-  for (const file of lists) {
-    const [head, ...rows] = readFileSync(join(sets, file), 'utf8').split(/\r\n|\r|\n/)
-    const text = head.split('\t').indexOf('Text')
-    for (const row of rows) {
-      const c = row.split('\t')
-      if (c.length < 3 || c[2].includes(',')) continue
-      const path = join(sets, 'setimages', c[1], `${c[2]}.jpg`)
-      if (out.length < 400 && isJpeg(path)) out.push({ url: publish(path), name: c[0], text: (c[text] ?? '').replaceAll(' | ', '\n') })
+/** Until phase 3 brings real rooms: every player gets one of the decks that come with the plugin. */
+export function demo(p: Plugin, db: CardDb, fronts: Fronts, folder: string, lackey: string | null, players: number, size: number): DemoData {
+  const all = existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.dek')) : []
+  const load = (): Card[] => {
+    for (let tries = 0; tries < 30 && all.length; tries++) {
+      try {
+        const main = parseDeck(decode(readFileSync(join(folder, all[randomInt(all.length)])))).zones[0]
+        const cards = main.cards.flatMap(c => { const got = db.find(p.id, c); return got ? Array<Card>(Math.min(c.count, 60)).fill(got) : [] })
+        if (cards.length >= size * 0.9 && cards.length <= size * 1.5) return cards.slice(0, size)
+      } catch { /* The next one may be better. */ }
     }
+    return db.random(p.id, size * 2).filter(c => !/token|emblem/i.test(c.fields.Type ?? '')).slice(0, size)
   }
-  if (!out.length) throw new Error(`no ${game} card images found in ${sets}`)
-  cache.set(game, out)
-  return out
-}
-
-let shared: { backs: Record<string, string>; portraits: string[] } | undefined
-export function demo(game: 'pokemon' | 'magic', players: number, size: number): DemoData {
-  const dir = join(LACKEY, 'images/avatars')
-  shared ??= {
-    backs: Object.fromEntries(['pokemon', 'magic'].map(g => [g, publish(join(LACKEY, 'plugins', g, 'cardback.jpg'))])),
-    portraits: ['wolf', 'penguin', 'tiger', 'bear', 'bird', 'jaguar'].filter(n => readdirSync(dir).includes(`${n}.png`)).map(n => publish(join(dir, `${n}.png`))),
-  }
-  const p = pool(game)
-  return {
-    back: shared.backs[game],
-    portraits: ['/demo/portrait.png', ...shared.portraits],
-    decks: Array.from({ length: players }, () => Array.from({ length: size }, () => p[randomInt(p.length)])),
-  }
+  const avatars = lackey ? ['wolf', 'penguin', 'tiger', 'bear', 'bird', 'jaguar'].map(n => join(lackey, 'images/avatars', `${n}.png`)).filter(existsSync) : []
+  const decks = Array.from({ length: players }, (_, i) => {
+    const cards = load()
+    for (let k = cards.length - 1; k > 0; k--) { const j = randomInt(k + 1); [cards[k], cards[j]] = [cards[j], cards[k]] }
+    // The top of a deck is at the end. All of it is queued now; what gets revealed moves ahead when the table asks for it.
+    p.pictures.wantOnly(`demo ${i}`, cards.flatMap((c, k) => { const path = fronts.face(c); return path ? [{ path, priority: k >= cards.length - 35 ? PRIORITY.top : PRIORITY.deck }] : [] }).reverse())
+    return cards.map(c => fronts.front(c, PRIORITY.table))
+  })
+  return { back: fronts.back(p), portraits: ['/demo/portrait.png', ...avatars.map(a => fronts.file(a))], decks }
 }
