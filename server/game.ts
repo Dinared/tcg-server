@@ -4,6 +4,7 @@ import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
 import { clockwise, seats as allSeats } from '../shared/layout.ts'
 import type { Arrow, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
+import type { Ours } from '../shared/ours.ts'
 import type { CardFront } from '../shared/types.ts'
 import { HAND, parsePlace, placeId, SHARED, seatOf, sharedName, TABLE, type Zone, type ZoneSet } from '../shared/zones.ts'
 
@@ -19,6 +20,8 @@ export interface GameCard {
   counters: Record<string, number>; note: string; hover: boolean; still: boolean
   /** The card it is attached to. */
   on: string | null
+  /** An earlier stage: it lies exactly under the card it is attached to. */
+  under?: boolean
   /** Made during the game. Tokens are gone once they leave the table. */
   made: boolean
 }
@@ -27,7 +30,7 @@ export interface GameData { prints: Print[]; seats: Record<number, SeatState>; s
 export interface Rules extends ZoneSet {
   version: 2
   stats: { label: string; initial: number }[]; globals: { label: string; initial: number }[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]
-  worth: Record<string, number>; peek: boolean; /** Cards may have their own backs. */ backs: boolean
+  worth: Record<string, number>; peek: boolean; /** Cards may have their own backs. */ backs: boolean; ours: Ours | null
 }
 export const emptyGame = (): GameData => ({ prints: [], seats: {}, shared: {}, table: [], globals: [], turn: { n: 1, phase: 0, seat: null }, arrows: [] })
 
@@ -108,7 +111,7 @@ export class Game {
       const up = this.sees(viewer, c), print = this.data.prints[c.print], own = !up && this.rules.backs && print.faces.length > 1 ? back(print) : null
       return {
         id: c.id, owner: c.owner, holder: c.holder, up, x: c.x, z: c.z, turn: c.turn, front: up ? front(print) : null,
-        ...(Object.keys(c.counters).length ? { counters: { ...c.counters } } : {}), ...(c.note ? { note: c.note } : {}), ...(c.hover ? { hover: true } : {}), ...(c.still ? { still: true } : {}), ...(c.on ? { on: c.on } : {}), ...(own ? { back: own } : {}),
+        ...(Object.keys(c.counters).length ? { counters: { ...c.counters } } : {}), ...(c.note ? { note: c.note } : {}), ...(c.hover ? { hover: true } : {}), ...(c.still ? { still: true } : {}), ...(c.on ? { on: c.on } : {}), ...(c.under ? { under: true } : {}), ...(own ? { back: own } : {}),
       }
     })
     return { zones, table }
@@ -140,11 +143,11 @@ export class Game {
   }
   private lying(ids: string[]) { return this.data.table.filter(c => ids.includes(c.id)) }
   private list(c: GameCard) { return c.zone === TABLE ? this.data.table : this.pile(c.holder, c.zone) }
-  private isToken(c: GameCard) { const p = this.data.prints[c.print]; return c.made && (/token|emblem|marker|counter/i.test(field(p, 'type')) || !p.faces.length) }
+  private isToken(c: GameCard) { const p = this.data.prints[c.print]; return c.made && (/token|emblem|marker|counter/i.test(field(p, 'type')) || /^tokens$/i.test(p.set) || !p.faces.length) }
   /** Cards that nothing holds on to any more: attachments of cards that left, and arrows to them. */
   private loose() {
     const here = new Set(this.data.table.map(c => c.id)), lost = (p: Point) => 'id' in p && !here.has(p.id)
-    for (const c of this.data.table) if (c.on && !here.has(c.on)) c.on = null
+    for (const c of this.data.table) if (c.on && !here.has(c.on)) { c.on = null; c.under = false }
     this.data.arrows = this.data.arrows.filter(a => !lost(a.from) && !lost(a.to))
   }
   private move(cards: GameCard[], to: string, into: (list: GameCard[], cards: GameCard[]) => void, o: Outcome, holder: (c: GameCard) => number) {
@@ -156,7 +159,7 @@ export class Game {
       if (target && c.zone === TABLE && this.isToken(c)) return
       c.zone = to; c.holder = seat
       if (target) {
-        Object.assign(c, { turn: 0, counters: {}, note: '', hover: false, still: false, on: null, up: false })
+        Object.assign(c, { turn: 0, counters: {}, note: '', hover: false, still: false, on: null, under: false, up: false })
         // A new name in every zone that somebody cannot see into: whoever saw this card before cannot recognise it later.
         if (!inside && !this.isPublic(target)) c.id = randomUUID()
       }
@@ -176,11 +179,18 @@ export class Game {
   /** Lays attached cards under their host, so that the top of each one shows. */
   private arrange(host: GameCard) {
     // The first one under the host is the last one before it in the list.
-    const t = this.data.table, on = t.filter(c => c.on === host.id).reverse(), k = SEATS[host.holder]?.yaw ? -1 : 1
+    const t = this.data.table, all = t.filter(c => c.on === host.id).reverse(), on = [...all.filter(c => c.under), ...all.filter(c => !c.under)], k = SEATS[host.holder]?.yaw ? -1 : 1
     if (!on.length) return
-    on.forEach((c, i) => { c.x = host.x; c.z = clamp(host.z - k * PEEKS * (i + 1), EDGE_Z) })
+    // Many attached cards move closer together, so they do not reach the other side of the table.
+    const peek = this.rules.ours?.peek ?? PEEKS, stages = on.filter(c => c.under).length, step = Math.min(peek, peek * 4 / Math.max(1, on.length - stages))
+    on.forEach((c, i) => { c.x = host.x; c.z = clamp(host.z - k * step * Math.max(0, i + 1 - stages), EDGE_Z) })
     const rest = t.filter(c => c.on !== host.id); rest.splice(rest.indexOf(host), 0, ...[...on].reverse())
     this.data.table = rest
+  }
+  /** Hands place, counters, note and everything attached on to another card. */
+  private pass(from: GameCard, to: GameCard) {
+    for (const a of this.data.table) if (a.on === from.id && a !== to) a.on = to.id
+    Object.assign(to, { x: from.x, z: from.z, turn: 0, on: null, under: false, counters: { ...from.counters }, note: from.note, hover: from.hover, still: from.still }); Object.assign(from, { counters: {}, note: '', turn: 0, hover: false, still: false })
   }
   private root(c: GameCard): GameCard { const h = c.on && this.data.table.find(q => q.id === c.on); return h ? h : c }
   private names(cards: GameCard[], seen: boolean[] = []) { return cards.length === 1 && (seen[0] || this.open(cards[0])) ? this.data.prints[cards[0].print].name : many(cards.length) }
@@ -282,7 +292,7 @@ export class Game {
         let cards = [...at.keys()] as GameCard[]; if (!cards.length) break
         const fresh = cards.filter(q => q.zone !== TABLE), origin = fresh[0]?.zone ?? TABLE, seen = fresh.map(q => this.open(q)), turned = cards.filter(q => q.zone === TABLE && c.up !== undefined && q.up !== c.up), names = c.reveal && fresh.length ? reveal(fresh, label(origin)) : ''
         // Dragged away from its host, a card comes off; moved together with it, it stays.
-        for (const q of cards) if (q.on && !cards.some(h => h.id === q.on)) q.on = null
+        for (const q of cards) if (q.on && !cards.some(h => h.id === q.on)) { q.on = null; q.under = false }
         cards = cards.filter(q => !q.on)
         this.move(cards, TABLE, (l, m) => l.push(...m), o, () => seat)
         this.put(cards, cards.map(q => at.get(q))); for (const q of cards) q.up = c.up ?? q.up
@@ -324,14 +334,31 @@ export class Game {
         break
       }
       case 'attach': {
-        const cards = need(this.mine(seat, c.ids, TABLE))
-        if (c.to === null) { const hosts = cards.map(q => this.root(q)); for (const q of cards) { q.on = null; q.x = clamp(q.x + 0.35, EDGE_X) } for (const h of hosts) this.arrange(h); break }
+        const cards = need(this.mine(seat, c.ids, c.to === null ? TABLE : undefined))
+        if (c.to === null) { const hosts = cards.map(q => this.root(q)); for (const q of cards) { q.on = null; q.under = false; q.x = clamp(q.x + 0.35, EDGE_X) } for (const h of hosts) this.arrange(h); break }
         const to = d.table.find(q => q.id === c.to); if (!to) break
         const host = this.root(to), own = cards.filter(q => q !== host); if (!own.length) break
+        const fresh = own.filter(q => q.zone !== TABLE); if (fresh.length) { this.move(fresh, TABLE, (l, m) => l.push(...m), o, () => seat); for (const q of fresh) q.up = true }
         // Whatever hangs on a card that gets attached moves along to the new host.
-        for (const q of own) { for (const a of d.table) if (a.on === q.id) a.on = host.id; q.on = host.id; q.turn = 0 }
+        for (const q of own) { for (const a of d.table) if (a.on === q.id) { a.on = host.id; a.under = false } q.on = host.id; q.under = false; q.turn = 0 }
         d.table = [...own, ...d.table.filter(q => !own.includes(q))]
         this.arrange(host); say(`attaches ${this.names(own)} to ${this.names([host])}`, 'pop')
+        break
+      }
+      case 'evolve': {
+        const card = need(this.mine(seat, [c.id]))[0], to = d.table.find(q => q.id === c.on); if (!to) break
+        const host = this.root(to); if (host.holder !== seat) throw new Refused('That is not your card'); if (host === card) break
+        const before = this.names([host]); if (card.zone !== TABLE) this.move([card], TABLE, (l, m) => l.push(...m), o, () => seat)
+        this.pass(host, card); card.up = true; for (const k of this.rules.ours?.conditions ?? []) delete card.counters[k]
+        Object.assign(host, { on: card.id, under: true })
+        // The stage just covered comes first below the new one.
+        d.table = [...d.table.filter(q => q !== host && q !== card), host, card]; this.arrange(card); say(`puts ${this.names([card])} on ${before}`, this.sound([card], 'pop'))
+        break
+      }
+      case 'devolve': {
+        const card = this.root(need(this.mine(seat, [c.id], TABLE))[0]), below = d.table.filter(q => q.on === card.id && q.under).at(-1); if (!below) throw new Refused('There is no earlier stage under it')
+        const name = this.names([card]), up = this.open(card); Object.assign(below, { on: null, under: false }); this.pass(card, below)
+        this.move([card], HAND, (l, m) => l.push(...m), o, this.home(HAND)); this.arrange(below); say(`takes ${up ? name : 'a card'} off ${this.names([below])}`, 'pop')
         break
       }
       case 'stat': {
@@ -445,6 +472,8 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     case 'note': return ids && text(m.text, 500) ? { do: 'note', ids, text: clean(m.text, 120) } : null
     case 'mark': return ids && (m.what === 'hover' || m.what === 'still') && flag(m.on) ? { do: 'mark', ids, what: m.what, ...(m.on === undefined ? {} : { on: m.on as boolean }) } : null
     case 'clone': { const at = parseSpots(m.at, 200); return ids && at && ids.length <= 200 ? { do: 'clone', ids, at } : null }
+    case 'evolve': return str(m.id) && str(m.on) ? { do: 'evolve', id: m.id, on: m.on } : null
+    case 'devolve': return str(m.id) ? { do: 'devolve', id: m.id } : null
     case 'attach': return ids && (m.to === null || str(m.to)) ? { do: 'attach', ids, to: m.to } : null
     case 'stat': { const q = sumOf(); return q && (m.seat === undefined || whole(m.seat, 9, 0)) ? { do: 'stat', ...q, ...(m.seat === undefined ? {} : { seat: m.seat }) } : null }
     case 'global': { const q = sumOf(); return q && { do: 'global', ...q } }

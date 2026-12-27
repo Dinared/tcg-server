@@ -1,6 +1,7 @@
-import { PCFShadowMap, WebGLRenderer } from 'three'
+import { PCFShadowMap, Vector3, WebGLRenderer } from 'three'
 import { action, parseLine, parseScripts, type Context as Lines, type Local } from '../../shared/commands.ts'
 import { CARD_H, CARD_W, GAP, MAT_D, seats as makeSeats, toSeat, toTable, type Seat } from '../../shared/layout.ts'
+import { type Button, buttonsFor, type Done, type Field, isOn, press } from '../../shared/ours.ts'
 import type { PlayerInfo, Profile, Proposal, RoomInfo, ToClient, ToServer } from '../../shared/messages.ts'
 import type { Gaze } from '../../shared/types.ts'
 import { HAND, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
@@ -60,7 +61,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   gl.shadowMap.enabled = true; gl.shadowMap.type = PCFShadowMap; gl.setPixelRatio(Math.min(devicePixelRatio, 2))
   // Seats keep their place however many players there are, so the table can grow while playing.
   const seats = makeSeats(10), spectator: Seat = { index: -1, x: 0, z: (MAT_D + GAP) / 2 + 0.6, yaw: 0 }
-  const camera = watching ? new SeatCamera(spectator, 2.4) : new SeatCamera(seats[me]), room = new Room(info.zones), figures = new Figures(room.scene, seats)
+  const camera = watching ? new SeatCamera(spectator, 2.4) : new SeatCamera(seats[me]), room = new Room(info.zones, info.ours?.slots), figures = new Figures(room.scene, seats)
   const cards = new CardTable(room.scene, seats, me, camera.cam, back, 6000, info, s => figures.hold(s))
   let awake = true
   const redraw = () => { awake = true }
@@ -115,7 +116,10 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   function free(n: number): { x: number; z: number }[] {
     const seat = seats[me], now = Date.now(); given = given.filter(g => g.until > now)
     const taken = [...game.views().filter(c => c.zone === TABLE), ...given].map(c => toSeat(seat, c.x, c.z)), out: { x: number; z: number }[] = []
-    for (const z of [-0.95, 0.05, 1.05]) for (let x = -1.35; x < 1.5; x += CARD_W + 0.07) if (out.length < n && !taken.some(t => Math.abs(t.x - x) < CARD_W && Math.abs(t.z - z) < CARD_H)) out.push({ x, z })
+    // Places our plugin has a use for stay free as long as possible.
+    const kept = (info.ours?.slots ?? []).flatMap(s => Array.from({ length: s.max }, (_, i) => ({ x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0) })))
+    if (kept.length) for (const x of [0.68, -0.68, -1.36]) if (out.length < n && ![...taken, ...kept].some(t => Math.abs(t.x - x) < CARD_W && Math.abs(t.z + 0.72) < CARD_H)) out.push({ x, z: -0.72 })
+    if (!kept.length) for (const z of [-0.95, 0.05, 1.05]) for (let x = -1.35; x < 1.5; x += CARD_W + 0.07) if (out.length < n && !taken.some(t => Math.abs(t.x - x) < CARD_W && Math.abs(t.z - z) < CARD_H)) out.push({ x, z })
     while (out.length < n) { const k = out.length; out.push({ x: -1.3 + (k % 12) * 0.12, z: -0.4 + (k % 12) * 0.05 }) }
     // Places given away a moment ago may not be filled yet.
     const all = out.map(p => toTable(seat, p.x, p.z)); given.push(...all.map(p => ({ ...p, until: now + 1200 }))); return all
@@ -137,15 +141,35 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }
   const steps = (what: (ToServer | Local)[] | string) => { if (typeof what === 'string') log(what); else for (const s of what) if ('local' in s) local[s.local](); else game.send(s) }
   const run = (line: string, ids: string[]) => { const r = parseLine(line, context(ids)); steps(r.steps); for (const e of r.errors) log(e) }
-  /** Buttons for the scripts of the selected card. */
+  // ---- Our plugin: its buttons, and what they do.
+  const field = (): Field | null => (info.ours && !watching ? { ours: info.ours, views: game.views(), me, seat: seats[me], lines: context([]) } : null)
+  function finish(d: Done, f: Field) {
+    for (const s of d.steps) if (!('local' in s) && s.do === 'place' && s.up && s.moves.every(m => f.views.find(v => v.id === m.id)?.zone !== TABLE)) input.play(s.moves, true); else steps([s])
+    for (const n of d.notes) log(n)
+    if (d.pick) { const { hint, then } = d.pick; input.pickCard(hint, id => { const now = field()!; finish(then(id, now), now) }) }
+  }
+  const buttons = (id: string) => { const f = field(); return f ? buttonsFor(f, id) : [] }
+  const pushed = (b: Button, id: string | null) => { const f = field(); if (f) finish(press(b, f, id), f) }
+  const barItem = (b: Button): MenuItem => [b.label, b.menu ? b.menu.map(barItem) : () => pushed(b, null), ...(b.do && 'run' in b.do ? ({ '/draw': ['D'], '/flip': ['C'] }[b.do.run] ?? []) : [])] as MenuItem
+
+  /** Buttons for the selected card: those of our plugin, and its scripts. */
   function drawScripts() {
-    const id = cards.selected.size === 1 ? [...cards.selected][0] : null, f = id && cards.cards.get(id)?.view.front, list = f ? parseScripts(f.script) : [], box = $('scripts')
-    box.hidden = !list.length; box.replaceChildren(...list.map(s => el('button', { textContent: s.label, title: s.line, onclick: (e: Event) => { run(s.line, [id!]); (e.currentTarget as HTMLElement).blur() } })))
+    const id = cards.focus ?? (cards.selected.size === 1 ? [...cards.selected][0] : null), v = id ? cards.cards.get(id)?.view : undefined, f = v?.zone === TABLE ? v.front : null, list = f ? parseScripts(f.script) : [], own = v ? buttons(id!) : [], box = $('scripts')
+    const button = (label: string, go: () => void, more = {}) => el('button', { textContent: label, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); go() }, ...more }), rows = [...new Set(own.map(b => b.row ?? 0))].sort()
+    const limit = info.ours?.limit, sum = limit && v ? (v.counters[limit.counter] ?? 0) * (info.worth[limit.counter] ?? 1) : 0, damage = limit && f?.limit && !v!.on ? [el('span', { textContent: `${limit.label} ${sum} of ${f.limit}`, className: sum >= f.limit ? 'over' : '' })] : []
+    box.hidden = !list.length && !own.length
+    box.replaceChildren(...rows.map((r, i) => el('div', {}, ...(i ? [] : damage), ...own.filter(b => (b.row ?? 0) === r).map(b => button(b.label, () => pushed(b, id), isOn(b, v!) ? { className: 'on', ariaPressed: 'true' } : {})))),
+      ...(list.length ? [el('div', {}, ...list.map(s => button(s.label, () => run(s.line, [id!]), { title: s.line })))] : []))
   }
   /** Keeps them at the top edge of the card, wherever you look. */
   function placeScripts() {
-    const box = $('scripts'), c = box.hidden ? undefined : cards.cards.get([...cards.selected][0]); if (!c) return
-    const p = c.now.p.clone(), k = seats[me].yaw ? 1 : -1; p.z += k * CARD_H / 2; p.project(camera.cam)
+    const box = $('scripts'), c = box.hidden ? undefined : cards.cards.get(cards.focus ?? [...cards.selected][0]); if (!c) return
+    const p = c.now.p.clone(), k = seats[me].yaw ? 1 : -1; if (c.view.zone === HAND) p.add(new Vector3(0, 0, -CARD_H / 2 * c.now.s).applyQuaternion(c.now.q)); else {
+      // Above the cards attached to it, so those can still be seen and clicked.
+      for (const q of cards.cards.values()) if (q.view.on === c.view.id && (q.now.p.z - p.z) * k > 0) p.z = q.now.p.z
+      p.z += k * CARD_H / 2
+    }
+    p.project(camera.cam)
     box.style.left = `${Math.max(120, Math.min(innerWidth - 120, (p.x + 1) / 2 * innerWidth))}px`; box.style.top = `${Math.max(60, Math.min(innerHeight - 20, (1 - p.y) / 2 * innerHeight))}px`; box.style.visibility = p.z < 1 ? '' : 'hidden'
   }
   const say = $('say') as HTMLInputElement
@@ -163,12 +187,12 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     ...(plain.some(a => a.kind === 'SPAWNCARD') ? [] : [['Make a card or token…', local.spawn] as MenuItem]), [game.info.hidden.includes(me) ? 'Show my cards on the table again' : 'Hide my cards on the table', () => game.send({ do: 'hide' })],
     ...(game.info.arrows.length ? [['Wipe all arrows and marks', () => game.send({ do: 'erase' })] as MenuItem] : []), ['For everybody (all must agree)…', everybody()],
   ]
-  const input = connect({ canvas, camera, cards, game, figures, seats, marks, redraw, browse, put, free, run, steps, tableMenu, whisper, selected: drawScripts })
+  const input = connect({ canvas, camera, cards, game, figures, seats, marks, redraw, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, whisper, selected: drawScripts })
 
   // ---- Buttons.
   const help: [string, string][] = [
     ['Hold right button', 'Look around'], ['Right click', 'Menu for a card, pile, player or the table'], ['Wheel', 'Lean straight ahead; rolling back returns to your seat'], ['Click a player', 'Look at that mat (Home goes back)'],
-    ['Drag', 'Move cards; on empty table, select several'], ['Double click', 'Tap a card, draw from the deck, look through another pile'], ['Point at a card', `Read it. F turns it over, T taps, X discards, H takes it to your hand, N writes a note, A attaches it, + and - change counters`], ['Middle button, or Shift and drag', 'Draw an arrow; a click with the middle button draws a ring'], ['Click your card', 'Shows buttons for its scripts'],
+    ['Drag', 'Move cards; on empty table, select several'], ['Double click', 'Tap a card, draw from the deck, look through another pile'], ['Point at a card', `Read it. F turns it over, T taps, X discards, H takes it to your hand, N writes a note, A attaches it, + and - change counters`], ['Middle button, or Shift and drag', 'Draw an arrow; a click with the middle button draws a ring'], ['Click your card', info.ours ? 'Shows what you can do with it, on the table, in your hand or among your prizes. A double click in your hand does the first of these' : 'Shows buttons for its scripts'],
     ['D, S, U', 'Draw, shuffle, untap all'], ['6, 2, C', 'Roll a D6, roll a D20, flip a coin'], ['Enter', 'Chat, or commands such as /draw 7, /roll d20 3, /p=20, /w 2 hello (whisper to player 2), /secret text, several joined by ;'],
   ]
   const invite = async () => { const url = `${location.origin}/t/${game.id}`; try { await navigator.clipboard.writeText(url); log('Link copied. Send it to the people you want to play with') } catch { dialog('Invite', el('p', { textContent: 'Send this link to the people you want to play with:' }), el('input', { value: url, readOnly: true })) } }
@@ -179,11 +203,11 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   function drawTools() {
     const deck = !!game.player(me)?.deck, now = `${watching} ${deck} ${game.players.length < 2}`; if (now === tools) return
     tools = now
-    const buttons = plain.filter(a => a.button && a.kind !== 'SPAWNCARD' && !/^(ROLLD|FLIPCOIN)/.test(a.kind)).map(act)
+    const extra = plain.filter(a => a.button && a.kind !== 'SPAWNCARD' && !/^(ROLLD|FLIPCOIN)/.test(a.kind)).map(act)
     toolbar([
       ...(watching ? [] : [
-        ...(deck ? [...(plain.some(a => a.button && a.kind === 'DRAWCARD') ? [] : [['Draw', () => game.draw(), 'D'] as MenuItem]), ...buttons, ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : []),
-        ['Dice', dieMenu()], [deck ? 'Decks' : 'Load a deck', () => void deckWindow(game)], ['Make a card', local.spawn],
+        ...(deck && info.ours ? [...info.ours.bar.map(barItem), ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : deck ? [...(plain.some(a => a.button && a.kind === 'DRAWCARD') ? [] : [['Draw', () => game.draw(), 'D'] as MenuItem]), ...extra, ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : []),
+        ['Dice', dieMenu()], [deck ? 'Decks' : 'Load a deck', () => void deckWindow(game)], ...(info.ours ? [] : [['Make a card', local.spawn] as MenuItem]),
       ] as MenuItem[]),
       ...(game.players.length < 2 ? [['Invite', () => void invite()] as MenuItem] : []),
       ['Menu', [['Library', library, 'L'], ['Invite others', () => void invite()], ...(watching ? [] : [['You: name, portrait, playmat', you], ['Options and chat buttons', () => optionsWindow(game, drawCanned)]] as MenuItem[]), ['Help', () => toggleHelp(help)]]],

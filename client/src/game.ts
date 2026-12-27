@@ -91,7 +91,7 @@ export class RemoteGame {
         cards.forEach((c, i) => out.push({ id: c.id, owner, holder: owner, zone, index: i, faceUp: true, front: zone === HAND || i >= cards.length - 3 ? c.front : null, ...still }))
       }
     }
-    this.view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, holder: c.holder, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, counters: c.counters ?? {}, note: c.note ?? '', hover: !!c.hover, still: !!c.still, on: c.on ?? null, front: c.front, back: c.back ?? null }))
+    this.view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, holder: c.holder, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, counters: c.counters ?? {}, note: c.note ?? '', hover: !!c.hover, still: !!c.still, on: c.on ?? null, under: !!c.under, front: c.front, back: c.back ?? null }))
     return out
   }
   player(seat: number) { return this.players.find(p => p.seat === seat) }

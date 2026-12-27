@@ -9,7 +9,11 @@ export interface Zone {
   shared: boolean
   /** Place on the mat, seen from the player. Shared zones: place beside the table. */
   x: number; z: number
+  /** Its cards lie side by side instead of on a pile. */
+  grid?: { columns: number; rows: number; step: [number, number] }
 }
+/** Where the card with this number lies, from the place of the zone. */
+export function cell(z: Zone, index: number) { const g = z.grid; return g ? { x: index % g.columns * g.step[0], z: Math.floor(index / g.columns) % g.rows * g.step[1], layer: Math.floor(index / (g.columns * g.rows)) } : { x: 0, z: 0, layer: index } }
 export interface ZoneSet { zones: Zone[]; /** Where cards are drawn from. */ deck: string; discard: string | null; loads: Record<string, { to: string; shuffle: boolean }> }
 
 export const TABLE = 'table', HAND = 'hand'

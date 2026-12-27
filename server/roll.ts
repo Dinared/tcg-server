@@ -9,15 +9,15 @@ await RAPIER.init()
 const STEP = 1 / 240, FPS = 60, MAX_SECONDS = 4
 const rnd = (a: number, b: number) => a + (b - a) * randomInt(1e9) / 1e9
 
-function shape(kind: DieKind) {
+function shape(kind: DieKind, coin: number) {
   if (isBox(kind)) return RAPIER.ColliderDesc.roundCuboid(D6_HALF - 0.02, D6_HALF - 0.02, D6_HALF - 0.02, 0.02)
-  if (kind === 'coin') return RAPIER.ColliderDesc.cylinder(COIN_HALF, COIN_R)
+  if (kind === 'coin') return RAPIER.ColliderDesc.cylinder(COIN_HALF * coin, COIN_R * coin)
   return RAPIER.ColliderDesc.convexHull(new Float32Array(corners(kind).flatMap(c => [c.x, c.y, c.z])))!
 }
 
 /** Throws the dice once. Null when one of them leans, stands on its edge or does not stop in time. */
 function simulate(req: RollRequest): { landed: Face[]; frames: number[][] } | null {
-  const seat = seats(req.seats)[req.seat], k = seat.yaw ? -1 : 1
+  const seat = seats(req.seats)[req.seat], k = seat.yaw ? -1 : 1, big = req.coin ?? 1
   const world = new RAPIER.World({ x: 0, y: -45, z: 0 })
   world.timestep = STEP
   try {
@@ -31,18 +31,18 @@ function simulate(req: RollRequest): { landed: Face[]; frames: number[][] } | nu
     for (const p of req.piles) if (p.h > 0.02) wall(CARD_W / 2, p.h / 2, CARD_H / 2, p.x, p.h / 2, p.z)
 
     const bodies = req.dice.map((kind, i) => {
-      const spread = (i - (req.dice.length - 1) / 2) * 0.45
+      const spread = (i - (req.dice.length - 1) / 2) * (kind === 'coin' ? Math.min(0.45 * big, 4.6 / req.dice.length) : 0.45)
       const q = new Quaternion(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize()
       const isCoin = kind === 'coin'
       const spin = isCoin ? 22 : 26
       const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(seat.x + k * (spread + rnd(-0.5, 0.1)), rnd(0.7, 1), seat.z + k * (MAT_D / 2 - 0.35))
+        .setTranslation(seat.x + k * (spread + rnd(-0.5, 0.1)), rnd(0.7, 1), seat.z + k * (MAT_D / 2 - (kind === 'coin' ? Math.max(0.35, COIN_R * big + 0.1) : 0.35)))
         .setRotation(isCoin ? { x: 0, y: 0, z: 0, w: 1 } : q)
         .setLinvel(k * rnd(-1.2, 1.2), isCoin ? rnd(6, 7.5) : rnd(1.5, 3), -k * (isCoin ? rnd(2.6, 4.2) : rnd(4.5, 7)))
         // A coin spins end over end, dice tumble any way.
         .setAngvel(isCoin ? { x: -k * rnd(16, spin), y: rnd(-2, 2), z: rnd(-1, 1) } : { x: rnd(-spin, spin), y: rnd(-spin, spin), z: rnd(-spin, spin) })
         .setAngularDamping(isCoin ? 0.9 : 0.4).setLinearDamping(isCoin ? 0.3 : 0.15).setCcdEnabled(true))
-      world.createCollider(shape(kind).setRestitution(isCoin ? 0.22 : 0.38).setFriction(isCoin ? 0.8 : 0.55).setDensity(1), body)
+      world.createCollider(shape(kind, big).setRestitution(isCoin ? 0.22 : 0.38).setFriction(isCoin ? 0.8 : 0.55).setDensity(1), body)
       return body
     })
 
@@ -81,7 +81,7 @@ export function roll(req: Omit<RollRequest, 'dice'> & { dice: Drawn[] }): RollRe
   const kinds = { ...req, dice: req.dice.map(d => d.kind) }
   for (let tries = 0; tries < 80; tries++) {
     const r = simulate(kinds)
-    if (r) return { fps: FPS, frames: r.frames, dice: req.dice.map((d, i) => ({ ...d, turn: relabel(d.kind, r.landed[i], d.value).toArray() })) }
+    if (r) return { ...(req.coin ? { coin: req.coin } : {}), fps: FPS, frames: r.frames, dice: req.dice.map((d, i) => ({ ...d, turn: relabel(d.kind, r.landed[i], d.value).toArray() })) }
   }
   throw new Error('no clean throw in 80 tries')
 }

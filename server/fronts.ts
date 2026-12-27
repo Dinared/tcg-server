@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { kindOf, type Ours } from '../shared/ours.ts'
 import type { CardFront } from '../shared/types.ts'
 import { field } from './cardDb.ts'
 import type { Print } from './game.ts'
@@ -13,7 +14,8 @@ export class Fronts {
   private known = new Map<string, Known>()
   private tokens = new Map<string, string>()
   private plugins: Plugins
-  constructor(plugins: Plugins) { this.plugins = plugins }
+  private ours: Map<string, Ours>
+  constructor(plugins: Plugins, ours = new Map<string, Ours>()) { this.plugins = plugins; this.ours = ours }
 
   private token(key: string, k: Known) {
     let t = this.tokens.get(key); if (!t) this.tokens.set(key, t = randomUUID())
@@ -23,9 +25,9 @@ export class Fronts {
   }
   /** `priority` is how urgent the picture is when somebody asks for it and it still has to be downloaded. */
   front(c: Print, priority: number): CardFront {
-    const script = field(c, 'script'), sound = field(c, 'sound')
+    const ours = this.ours.get(c.plugin), script = field(c, 'script'), sound = field(c, 'sound')
     const face = this.face(c), url = face ? this.token(`${c.plugin} ${face}`, { path: face, plugin: c.plugin, priority }) : '/img/none'
-    return { url, name: c.name, text: [field(c, 'type'), field(c, 'text').replaceAll(' | ', '\n')].filter(Boolean).join('\n'), ...(script ? { script } : {}), ...(sound ? { sound } : {}) }
+    return { url, name: c.name, text: [field(c, 'type'), field(c, 'text').replaceAll(' | ', '\n')].filter(Boolean).join('\n'), ...(script ? { script } : {}), ...(sound ? { sound } : {}), ...(ours ? kindOf(ours, c.fields) : {}) }
   }
   /** The other side of a double-faced card. */
   other(c: Print, priority: number): string | null { const face = this.face(c, 1); return face && this.token(`${c.plugin} ${face}`, { path: face, plugin: c.plugin, priority }) }

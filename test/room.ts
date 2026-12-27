@@ -20,7 +20,7 @@ export function setup(t: TestContext) {
   const s = {
     dir, plugins: { installed: new Map([['test', { data: { info: INFO }, pictures }]]), folder: () => dir }, downloads: { keepOnly: () => {} },
     db: { find: (plugin: string, c: { name: string }): Print | undefined => (c.name.startsWith('No') ? undefined : { plugin, name: c.name, set: 'S', faces: /0end/.test(c.name) ? [c.name, 'other'] : [c.name], fields: { Text: `text ${c.name}`, Type: c.name.startsWith('Tok') ? 'Token' : '', Script: SCRIPTS[c.name] ?? '' } }), get: () => undefined },
-    sounds: { said: () => 'gamechat' },
+    sounds: { said: () => 'gamechat' }, ours: new Map(),
     fronts: { front: (p: Print) => ({ url: `/img/${p.name}`, name: p.name, text: p.fields.Text }), back: () => '/img/back', other: () => '/img/other', face: () => null },
   } as unknown as Services
   const open = () => { const r = new Rooms(s); t.after(() => r.close()); return r }

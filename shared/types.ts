@@ -14,21 +14,24 @@ export interface CardView {
   turn: number
   counters: Record<string, number>
   note: string; hover: boolean; still: boolean; on: string | null
+  /** An earlier stage, exactly under the card it is attached to. */
+  under?: boolean
   front: CardFront | null
   /** Picture of its own back, for cards that have one. */
   back: string | null
 }
 /** `url` answers 202 while the picture is still on its way. */
-export interface CardFront { url: string; name: string; text: string; /** Lackey's script: buttons on the card. */ script?: string; sound?: string }
+export interface CardFront { url: string; name: string; text: string; /** Lackey's script: buttons on the card. */ script?: string; sound?: string; /** For our plugins: what kind of card it is, what it evolves from, and how much damage it takes. */ kind?: string; from?: string; limit?: number }
 
 /** Where a player's camera is and looks, seen from their own seat. Shared so others can see them lean in. */
 export interface Gaze { eye: number[]; yaw: number; pitch: number }
 
 /** `tens` is the second die of a D100; `any` is a blank die that shows whatever number was drawn. */
 export type DieKind = 'd3' | 'd4' | 'd6' | 'd8' | 'd10' | 'tens' | 'd12' | 'd20' | 'coin' | 'any'
-export interface RollRequest { dice: DieKind[]; seat: number; seats: number; piles: { x: number; z: number; h: number }[] }
+export interface RollRequest { dice: DieKind[]; seat: number; seats: number; /** Size of coins. */ coin?: number; piles: { x: number; z: number; h: number }[] }
 export interface RollResult {
   dice: { kind: DieKind; value: number; /** What it counts for: a D10 showing 0 is a ten. */ label: string; /** Fixed turn of the drawn die inside the simulated one. */ turn: number[] }[]
+  coin?: number
   fps: number
   /** One entry per frame; 7 numbers (position, rotation) per die. */
   frames: number[][]

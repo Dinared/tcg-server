@@ -1,0 +1,84 @@
+{
+  "extends": "pokemon",
+  "peek": 0.13,
+  "coin": 2,
+  "zones": {
+    "Deck": { "at": [2.65, -0.24] },
+    "Discard": { "at": [2.65, 0.74] },
+    "Lost Zone": { "at": [2.65, -1.22] },
+    "Prizes": { "at": [-2.7, -1.22], "grid": { "columns": 2, "rows": 3, "step": [0.67, 0.98] } }
+  },
+  "shared": [{ "label": "Stadium", "at": [0.8, 0] }],
+  "slots": [
+    { "key": "active", "label": "Active", "at": [0, -0.72], "max": 1 },
+    { "key": "bench", "label": "Bench", "at": [-1.36, 0.58], "step": [0.68, 0], "max": 5 },
+    { "key": "play", "label": "Trainer", "at": [1.36, -0.72], "max": 1 }
+  ],
+  "counters": {
+    "white": { "worth": 10, "chips": [10, 5, 1], "at": [0.5, 0.45] },
+    "blue": { "marker": "poison" },
+    "red": { "marker": "burn" }
+  },
+  "conditions": ["blue", "red"],
+  "limit": { "field": "HP", "counter": "white", "label": "Damage" },
+  "kinds": [
+    { "key": "stadium", "when": { "Stage": "Stadium" } },
+    { "key": "tool", "when": { "Stage": "Pokemon Tool|Technical Machine" } },
+    { "key": "energy", "when": { "Stage": "^Energy" } },
+    { "key": "pokemon", "when": { "Stage": "^(Trainer|Supporter)", "HP": "\\d" } },
+    { "key": "trainer", "when": { "Stage": "^(Trainer|Supporter|Item)" } },
+    { "key": "evolution", "when": { "Stage": "\\w\\)? ?- .+" }, "from": ["Stage", "\\w\\)? ?- (.+)$"] },
+    { "key": "pokemon", "when": { "Stage": "^(Basic|Baby|Legend|V-UNION)" } }
+  ],
+  "hand": {
+    "pokemon": [
+      { "label": "Active", "do": { "place": "active" } }, { "label": "Bench", "do": { "place": "bench" } },
+      { "label": "Active, face down", "do": { "place": "active", "down": true }, "row": 1 }, { "label": "Bench, face down", "do": { "place": "bench", "down": true }, "row": 1 }
+    ],
+    "evolution": [
+      { "label": "Evolve", "do": { "evolve": "match" } }, { "label": "Put on another card…", "do": { "evolve": "pick" } },
+      { "label": "Bench", "do": { "place": "bench" }, "row": 1 }, { "label": "Discard", "do": { "to": "Discard" }, "row": 1 }
+    ],
+    "energy": [{ "label": "Attach to the Active", "do": { "attach": "active" } }, { "label": "Attach to…", "do": { "attach": "pick" } }, { "label": "Discard", "do": { "to": "Discard" } }],
+    "tool": [{ "label": "Attach to the Active", "do": { "attach": "active" } }, { "label": "Attach to…", "do": { "attach": "pick" } }, { "label": "Discard", "do": { "to": "Discard" } }],
+    "stadium": [{ "label": "Play", "do": { "replace": "Stadium", "old": "Discard" } }, { "label": "Discard", "do": { "to": "Discard" } }],
+    "trainer": [{ "label": "Play", "do": { "place": "play" } }, { "label": "Discard", "do": { "to": "Discard" } }],
+    "other": [{ "label": "Play", "do": { "place": "play" } }, { "label": "Discard", "do": { "to": "Discard" } }]
+  },
+  "table": {
+    "pokemon": [
+      { "label": "+10", "do": { "counter": "white", "by": 1 } }, { "label": "+50", "do": { "counter": "white", "by": 5 } }, { "label": "+100", "do": { "counter": "white", "by": 10 } }, { "label": "−10", "do": { "counter": "white", "by": -1 } },
+      { "label": "Poisoned", "do": { "counter": "blue", "toggle": true }, "in": "active", "row": 1 }, { "label": "Burned", "do": { "counter": "red", "toggle": true }, "in": "active", "row": 1 },
+      { "label": "Asleep", "do": { "turn": 3 }, "in": "active", "row": 1 }, { "label": "Confused", "do": { "turn": 2 }, "in": "active", "row": 1 }, { "label": "Paralyzed", "do": { "turn": 1 }, "in": "active", "row": 1 },
+      { "label": "Switch with…", "do": { "switch": "active" }, "in": "active", "row": 2 }, { "label": "Make Active", "do": { "switch": "active" }, "not": "active", "row": 2 },
+      { "label": "Knocked out", "do": { "to": "Discard" }, "row": 2 }
+    ],
+    "evolution": [
+      { "label": "+10", "do": { "counter": "white", "by": 1 } }, { "label": "+50", "do": { "counter": "white", "by": 5 } }, { "label": "+100", "do": { "counter": "white", "by": 10 } }, { "label": "−10", "do": { "counter": "white", "by": -1 } },
+      { "label": "Poisoned", "do": { "counter": "blue", "toggle": true }, "in": "active", "row": 1 }, { "label": "Burned", "do": { "counter": "red", "toggle": true }, "in": "active", "row": 1 },
+      { "label": "Asleep", "do": { "turn": 3 }, "in": "active", "row": 1 }, { "label": "Confused", "do": { "turn": 2 }, "in": "active", "row": 1 }, { "label": "Paralyzed", "do": { "turn": 1 }, "in": "active", "row": 1 },
+      { "label": "Switch with…", "do": { "switch": "active" }, "in": "active", "row": 2 }, { "label": "Make Active", "do": { "switch": "active" }, "not": "active", "row": 2 },
+      { "label": "Devolve", "do": { "devolve": true }, "row": 2 }, { "label": "Knocked out", "do": { "to": "Discard" }, "row": 2 }
+    ],
+    "hidden": [{ "label": "Turn over", "do": { "turnup": ["active", "bench"] } }, { "label": "Back to hand", "do": { "to": "Hand" } }],
+    "energy": [{ "label": "Attach to…", "do": { "attach": "pick" } }, { "label": "Discard", "do": { "to": "Discard" } }],
+    "tool": [{ "label": "Attach to…", "do": { "attach": "pick" } }, { "label": "Discard", "do": { "to": "Discard" } }],
+    "other": [{ "label": "Discard", "do": { "to": "Discard" } }, { "label": "Back to hand", "do": { "to": "Hand" } }]
+  },
+  "attached": [{ "label": "Discard", "do": { "to": "Discard" } }, { "label": "Move to…", "do": { "attach": "pick" } }, { "label": "Back to hand", "do": { "to": "Hand" } }],
+  "spread": { "Prizes": [{ "label": "Take this prize", "do": { "to": "Hand" } }] },
+  "drop": { "energy": "attach", "tool": "attach", "evolution": "evolve" },
+  "bar": [
+    { "label": "Draw", "do": { "run": "/draw" } },
+    { "label": "Set up", "menu": [
+      { "label": "Draw 7 cards", "do": { "run": "/draw 7" } },
+      { "label": "No Basic Pokémon: show hand, shuffle, draw 7", "do": [{ "move": { "from": "Hand", "to": "Deck", "n": 1000, "reveal": true } }, { "run": "/shuffle; /draw 7" }] },
+      { "label": "Lay out 6 prizes", "do": { "move": { "from": "Deck", "to": "Prizes", "n": 6 } } },
+      { "label": "Turn my Pokémon face up", "do": { "turnup": ["active", "bench"] } },
+      { "label": "Put out a GX token", "do": { "run": "/spawn GX Token" } },
+      { "label": "Put out a VSTAR token", "do": { "run": "/spawn VSTAR Token" } }
+    ] },
+    { "label": "Take a prize", "do": { "move": { "from": "Prizes", "to": "Hand", "n": 1 } } },
+    { "label": "Flip a coin", "do": { "run": "/flip" } }
+  ]
+}

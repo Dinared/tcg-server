@@ -50,15 +50,15 @@ export function openMenu(x: number, y: number, title: string, items: MenuItem[])
 addEventListener('pointerdown', e => { if (!menu.contains(e.target as Node)) closeMenu() }, true)
 
 const preview = $('preview')
-let shown: CardFront | null = null
-export function showPreview(f: CardFront | null, mouseX = 0, note = '') {
-  if (f === shown) return
-  shown = f; preview.hidden = !f
+let shown: CardFront | null = null, told = ''
+export function showPreview(f: CardFront | null, mouseX = 0, more = '') {
+  if (f === shown && more === told) return
+  shown = f; told = more; preview.hidden = !f
   if (!f) return
   preview.className = mouseX > innerWidth / 2 ? 'left' : 'right'
   const img = preview.querySelector('img')!; img.hidden = true
   fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false } }, () => {})
-  preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.textContent = note ? `Note: ${note}\n${f.text}` : f.text
+  preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.textContent = more ? `${more}\n${f.text}` : f.text
 }
 
 export function selectionBox(x0: number, y0: number, x1: number, y1: number) {

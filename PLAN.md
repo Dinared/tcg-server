@@ -235,7 +235,7 @@ restart, and the hidden-card tests pass.
 
 **Done when** each supported Lackey command has a test, and the script buttons on Magic cards work.
 
-### Phase 5: Our Pokemon plugin
+### Phase 5: Our Pokemon plugin (done)
 - Mat: active, bench, prizes, deck, discard, lost zone, shared stadium
 - Buttons: active or bench (face down or up), turn over at start, set prizes, take prize, evolve (keeps damage and energy), attach, switch active, knock out (moves everything attached)
 - Damage as physical 10/50/100 counters that drop on the card and are exchanged; poison and burn markers; asleep, paralysed and confused as turned cards

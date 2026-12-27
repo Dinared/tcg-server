@@ -68,7 +68,15 @@ function plainFront(f: CardFront): Texture {
   })
 }
 
+/** Tokens have shapes of their own: a good part of their picture is empty. Rounded corners do not count. */
+function shaped(t: Texture): boolean {
+  const c = document.createElement('canvas'); c.width = 24; c.height = 34; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(t.image as ImageBitmap, 0, 0, 24, 34)
+  const d = g.getImageData(0, 0, 24, 34).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] < 40) n++
+  return n > 24 * 34 * 0.08
+}
 export class Front {
+  /** Has a shape of its own, so no card may be drawn behind it. */
+  cut = false
   readonly lit = sharp(new MeshLambertMaterial())
   /** For cards in your hand, which should not darken with the room. */
   readonly unlit = sharp(new MeshBasicMaterial())
@@ -77,7 +85,7 @@ export class Front {
   gone = false
   constructor(f: CardFront, changed: () => void) {
     this.show(plainFront(f))
-    this.ready = loadTexture(f.url, () => !this.gone).then(t => { this.show(t); changed() }, e => console.warn(f.name, e))
+    this.ready = loadTexture(f.url, () => !this.gone).then(t => { if (shaped(t)) { this.cut = true; this.lit.alphaTest = this.unlit.alphaTest = 0.5 } this.show(t); changed() }, e => console.warn(f.name, e))
   }
   private show(t: Texture) { this.lit.map?.dispose(); this.lit.map = this.unlit.map = t; this.lit.needsUpdate = this.unlit.needsUpdate = true }
   dispose() { this.lit.map?.dispose(); this.lit.dispose(); this.unlit.dispose() }

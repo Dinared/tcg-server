@@ -5,6 +5,7 @@ import { parseScripts } from '../shared/commands.ts'
 import { decode, yes } from '../shared/lackey/text.ts'
 import type { LogLine, PlayerInfo, Profile, Proposal, RoomInfo, TableView, ToClient } from '../shared/messages.ts'
 import { CARD_T, seats, toTable } from '../shared/layout.ts'
+import { layOut, type Ours } from '../shared/ours.ts'
 import type { FoundCard, Gaze } from '../shared/types.ts'
 import { HAND, zonesOf } from '../shared/zones.ts'
 import { type Card, type CardDb, field } from './cardDb.ts'
@@ -23,7 +24,7 @@ interface Saved { id: string; plugin: string; rules: Rules; players: Record<numb
 /** One open browser window. The room does not care how messages travel. */
 export interface Link { send(m: ToClient): void; close(): void }
 interface Client { link: Link; seat: number | null; seen: TableView | null }
-export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; downloads: Downloads; sounds: Pick<Sounds, 'said'> }
+export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; downloads: Downloads; sounds: Pick<Sounds, 'said'>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours> }
 
 const PROPOSALS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'clear the whole table', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game' }
 const random = (bytes: number) => randomBytes(bytes).toString('base64url')
@@ -70,8 +71,8 @@ export class Room {
       }
     }
     const c: Client = { link, seat, seen: null }; this.clients.add(c)
-    const { zones, deck, discard, loads, stats, globals, phases, actions, cardActions, chat, worth, peek } = this.saved.rules, p = this.s.plugins.installed.get(this.saved.plugin)
-    const room: RoomInfo = { id: this.id, plugin: this.saved.plugin, zones, deck, discard, loads, stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, back: p ? this.s.fronts.back(p) : '/img/none' }
+    const { zones, deck, discard, loads, stats, globals, phases, actions, cardActions, chat, worth, peek, ours } = this.saved.rules, p = this.s.plugins.installed.get(this.saved.plugin)
+    const room: RoomInfo = { id: this.id, plugin: this.saved.plugin, zones, deck, discard, loads, stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours, back: p ? this.s.fronts.back(p) : '/img/none' }
     link.send({ t: 'welcome', room, you: seat, key: seat === null ? null : this.saved.players[seat].key })
     link.send({ t: 'log', full: true, lines: this.saved.log.slice(-60) })
     this.tellPlayers(); this.tellState(null); link.send({ t: 'table', info: this.game.info() }); this.tellVote(c)
@@ -189,8 +190,8 @@ export class Room {
       : `rolls ${k > 1 ? `${k} D${s}` : `a D${s}`}: ${values.join(', ')}${k > 1 ? ` – ${values.reduce((a, b) => a + b, 0)} together` : ''}`
     // More dice than fit on a mat are only counted.
     if (dice.length > MOST_DICE) { this.log(seat, text, { sound: s === 2 ? 'flipcoin' : 'rolldie' }); this.changed(); return }
-    const piles = this.game.seats.flatMap(s => this.saved.rules.zones.filter(z => z.key !== HAND && !z.shared).map(z => ({ ...toTable(SEATS[s], z.x, z.z), h: this.game.data.seats[s].piles[z.key].length * (CARD_T + 0.0004) })))
-    this.all({ t: 'roll', seat, name: this.name(seat), text, result: roll({ dice, seat, seats: MOST_SEATS, piles }) })
+    const piles = this.game.seats.flatMap(s => this.saved.rules.zones.filter(z => z.key !== HAND && !z.shared).map(z => ({ ...toTable(SEATS[s], z.x, z.z), h: z.grid ? 0 : this.game.data.seats[s].piles[z.key].length * (CARD_T + 0.0004) })))
+    this.all({ t: 'roll', seat, name: this.name(seat), text, result: roll({ dice, seat, seats: MOST_SEATS, piles, coin: this.saved.rules.ours?.coin }) })
     this.keep(seat, text); this.changed()
   }
   /** A vote is over once everybody who is here agrees. */
@@ -290,19 +291,25 @@ export class Rooms {
   }
   private rules(plugin: string): Rules {
     const { info } = this.s.plugins.installed.get(plugin)!.data, d = info.definitions, chat = join(this.s.plugins.folder(plugin, 'files'), 'defaultchat.txt')
-    return {
+    return this.withOurs(plugin, {
       ...zonesOf(info), version: 2, stats: info.playerStats, globals: info.globalStats, phases: info.phases, actions: info.actions, cardActions: info.cardActions,
       chat: existsSync(chat) ? decode(readFileSync(chat)).split(/\r?\n/).map(l => l.trim()).filter(Boolean).slice(0, 40) : [],
-      worth: plugin === 'pokemon' ? { white: 10 } : {}, peek: yes(d.ISYOURFACEDOWNVISIBLE), backs: yes(d.ISALLOWINGMULTIPLECARDBACKS),
-    }
+      worth: {}, ours: null, peek: yes(d.ISYOURFACEDOWNVISIBLE), backs: yes(d.ISALLOWINGMULTIPLECARDBACKS),
+    })
+  }
+  /** Adds our plugin to the rules of a table. An older table gets it too: no card has to move for that. */
+  private withOurs(plugin: string, rules: Rules): Rules {
+    const ours = this.s.ours.get(plugin); if (!ours) return { ...rules, ours: rules.ours ?? null }
+    const { set, missing } = layOut(rules, ours); if (missing.length) console.error(`Our ${plugin} plugin names zones that Lackey's no longer has: ${missing.join(', ')}`)
+    return { ...set, ours, worth: Object.fromEntries(Object.entries(ours.counters).flatMap(([c, v]) => (v.worth ? [[c, v.worth]] : []))) }
   }
   /** Reads a saved table, also one from an earlier version. */
   private read(file: string): Saved {
-    const s = JSON.parse(readFileSync(file, 'utf8')) as Saved; if (s.rules.version === 2) return s
+    const s = JSON.parse(readFileSync(file, 'utf8')) as Saved; if (s.rules.version === 2) return { ...s, rules: this.withOurs(s.plugin, s.rules) }
     const { zones, deck, discard, loads } = s.rules
     // The zones stay as they were, because the cards lie in them.
     const now = this.rules(s.plugin); s.game = upgrade(s.game)
-    return { ...s, rules: { ...now, zones: zones.map(z => ({ ...z, shared: z.shared ?? false })), deck, discard, loads } }
+    return { ...s, rules: this.withOurs(s.plugin, { ...now, zones: zones.map(z => ({ ...z, shared: z.shared ?? false })), deck, discard, loads }) }
   }
   get(id: string): Room | null {
     if (!/^[\w-]{12}$/.test(id)) return null

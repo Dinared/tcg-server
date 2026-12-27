@@ -114,10 +114,10 @@ export function canned(game: RemoteGame): string[] {
   return known.map(l => l.trim()).filter(Boolean)
 }
 export function optionsWindow(game: RemoteGame, changed: () => void) {
-  const check = (label: string, k: 'snap' | 'auto') => { const i = el('input', { type: 'checkbox', checked: options[k], onchange: () => setOption(k, i.checked) }); return el('label', { className: 'row' }, i, label) }
+  const check = (label: string, k: 'snap' | 'auto' | 'drop') => { const i = el('input', { type: 'checkbox', checked: options[k], onchange: () => setOption(k, i.checked) }); return el('label', { className: 'row' }, i, label) }
   const volume = el('input', { type: 'range', min: '0', max: '100', value: String(options.volume * 100), onchange: () => { setOption('volume', Number(volume.value) / 100); sound('pop') } })
   const lines = el('textarea', { rows: 10, value: canned(game).join('\n'), ariaLabel: 'Chat buttons, one per line' })
-  const d = dialog('Options', el('label', { className: 'row' }, 'Sounds', volume), check('Cards snap to a grid when you put them down', 'snap'), check('Run the scripts of a card by themselves when you play it, where the card asks for that', 'auto'),
+  const d = dialog('Options', el('label', { className: 'row' }, 'Sounds', volume), check('Cards snap to a grid when you put them down', 'snap'), check('Run the scripts of a card by themselves when you play it, where the card asks for that', 'auto'), ...(game.room.ours ? [check('Dropping a card onto another one attaches or evolves it, when it is that kind of card', 'drop')] : []),
     el('h3', { textContent: 'Chat buttons' }), el('p', { className: 'note', textContent: 'One per line. A line may also be a command such as /draw 7, or several like /roll d20; /say Good luck' }), lines,
     el('div', { className: 'row' }, el('button', { textContent: 'Save the buttons', onclick: () => { localStorage.setItem(saidKey(game.room.plugin), lines.value); changed(); d.close() } }), el('button', { textContent: 'Use those of the plugin', onclick: () => { localStorage.removeItem(saidKey(game.room.plugin)); changed(); d.close() } })))
 }

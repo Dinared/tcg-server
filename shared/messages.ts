@@ -1,5 +1,6 @@
 import type { Action } from './lackey/plugininfo.ts'
 import type { CardFront, FoundCard, Gaze, RollResult } from './types.ts'
+import type { Ours } from './ours.ts'
 import type { ZoneSet } from './zones.ts'
 
 type Spot = { x: number; z: number }
@@ -26,7 +27,12 @@ export type Command =
   | { do: 'clone'; ids: string[]; at: Spot[] }
   /** Any card on the table. */
   | { do: 'control'; ids: string[] }
+  /** Cards from other places come to the table. */
   | { do: 'attach'; ids: string[]; /** Any card on the table, or null to take them off. */ to: string | null }
+  /** Puts a card on top of another one, which gives it its counters, its note and everything attached. */
+  | { do: 'evolve'; id: string; on: string }
+  /** Takes the top card off again, to the hand. */
+  | { do: 'devolve'; id: string }
   | ({ do: 'stat'; seat?: number } & Sum)
   | ({ do: 'global' } & Sum)
   | { do: 'turnto'; n?: number; by?: number }
@@ -63,7 +69,7 @@ export interface SeenCard { id: string; front: CardFront }
 export interface TableCard {
   id: string; owner: number; holder: number; up: boolean; x: number; z: number; turn: number; front: CardFront | null
   /** Left out when there is nothing to tell. */
-  counters?: Record<string, number>; note?: string; hover?: true; still?: true; on?: string; back?: string
+  counters?: Record<string, number>; note?: string; hover?: true; still?: true; under?: boolean; on?: string; back?: string
 }
 /** Zones a player may not look into are only a number: how many cards lie there. */
 export interface TableView { zones: Record<string, number | SeenCard[]>; table: TableCard[] }
@@ -78,7 +84,7 @@ export interface StateMessage {
   shuffled?: string
 }
 export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string }
-export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean }
+export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null }
 export interface Arrow { seat: number; from: Point; to: Point }
 export interface TableInfo { turn: { n: number; phase: number; seat: number | null }; globals: number[]; arrows: Arrow[]; hidden: number[] }
 export type ToClient =

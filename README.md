@@ -1,7 +1,7 @@
 # Card table
 
-A 3D table for card games in the browser. The plan is in [PLAN.md](PLAN.md); phases 1 (look and feel), 2 (Lackey plugins, cards and pictures), 3 (multiplayer) and
-4 (everything Lackey can do) are built.
+A 3D table for card games in the browser. The plan is in [PLAN.md](PLAN.md); phases 1 (look and feel), 2 (Lackey plugins, cards and pictures), 3 (multiplayer),
+4 (everything Lackey can do) and 5 (our Pokémon plugin) are built.
 
     npm install
     npm run dev      # then open http://127.0.0.1:3000
@@ -19,6 +19,12 @@ the middle button (or Shift) to draw an arrow. Click one of your cards to see bu
 commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/spawn Name`, `/nt`, several
 joined by `;`. Whatever changes the game for everybody, such as swapping hands or clearing the table, happens once all who are there agree.
 Sounds come from the plugin and from your installed LackeyCCG; without one there are only the plugin's.
+
+In Pokémon games the mat has places for the Active Pokémon, the bench, the prizes and a stadium for everybody. Click a card in your hand,
+on the table or among your prizes for what you can do with it: play it, attach it, evolve, damage, conditions, switch, knock out. A double
+click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. Nothing happens by itself,
+no rule is enforced, and every card can still be dragged anywhere. All of this is described in
+[plugins/pokemon/plugin.json](plugins/pokemon/plugin.json), which adds to Lackey's plugin without changing it; restart the server after editing it.
 
 The first start installs the Magic and Pokémon plugins for Lackey. Press L (Library) to search cards, install other plugins by the
 address of their `updatelist.txt`, or look for new cards now; the server also looks once a day. Only the computer that runs the server

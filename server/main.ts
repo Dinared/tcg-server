@@ -9,6 +9,7 @@ import { Downloads, PRIORITY } from './downloads.ts'
 import { Fronts } from './fronts.ts'
 import { Plugins } from './plugins.ts'
 import { Refused } from './game.ts'
+import { readOurs } from './ours.ts'
 import { Rooms } from './rooms.ts'
 import { Sounds } from './sounds.ts'
 import { connectSockets } from './sockets.ts'
@@ -48,8 +49,8 @@ function isHost(req: IncomingMessage) {
 }
 
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
-const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, log }), fronts = new Fronts(plugins)
-const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds }), uploads = new Uploads(join(DATA, 'uploads'))
+const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours)
+const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds, ours }), uploads = new Uploads(join(DATA, 'uploads'))
 
 const server = createServer(async (req, res) => {
   try {

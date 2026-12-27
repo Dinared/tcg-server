@@ -72,7 +72,7 @@ export class Dice {
     for (const d of r.dice) {
       const name = d.kind === 'any' ? `any ${d.label}` : d.kind; let model = models.get(name); if (!model) models.set(name, model = make(d.kind, d.label))
       const holder = new Group(), mesh = model.clone()
-      mesh.quaternion.fromArray(d.turn); mesh.castShadow = mesh.receiveShadow = true; holder.add(mesh); group.add(holder)
+      mesh.quaternion.fromArray(d.turn); mesh.castShadow = mesh.receiveShadow = true; if (d.kind === 'coin') mesh.scale.setScalar(r.coin ?? 1); holder.add(mesh); group.add(holder)
     }
     const t: Throw = { r, t: 0, group, told: false, seat, text }
     this.place(t); this.scene.add(group); this.active.push(t)

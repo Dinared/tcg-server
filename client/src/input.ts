@@ -1,6 +1,7 @@
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
 import { cardAction, COLORS, counterName, parseScripts } from '../../shared/commands.ts'
 import { CARD_H, CARD_W, toSeat, toTable, type Seat } from '../../shared/layout.ts'
+import { type Button, dropped, type Field } from '../../shared/ours.ts'
 import type { Point } from '../../shared/messages.ts'
 import type { CardView } from '../../shared/types.ts'
 import { HAND, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
@@ -23,6 +24,8 @@ export interface Context {
   /** Runs a command line for these cards. */
   run(line: string, ids: string[]): void
   steps(what: ReturnType<typeof cardAction>): void
+  /** What our plugin offers for a card, and doing it. */
+  field(): Field | null; buttons(id: string): Button[]; press(b: Button, id: string): void
   /** What can be done with the table as a whole. */
   tableMenu(): MenuItem[]
   whisper(seat: number): void
@@ -38,20 +41,23 @@ export function connect(o: Context) {
   const ray = new Raycaster(), mouse = new Vector2(), at = { x: 0, y: 0 }, me = game.me, seat = seats[Math.max(0, me)], { room } = game, { discard } = room, piles = room.zones.filter(z => z.key !== HAND)
   let press: { button: number; x: number; y: number; card: Card | null; moved: boolean; from: { x: number; z: number } | null } | null = null
   let drag: { ids: string[]; offsets: Vector3[]; lead: number } | null = null
-  let boxing = false, drawing = false, hoverTimer = 0, handOpen = false, attaching: string[] | null = null
+  let boxing = false, drawing = false, hoverTimer = 0, handOpen = false, picking: ((id: string) => void) | null = null
 
   const aim = (x: number, y: number) => { at.x = x; at.y = y; ray.setFromCamera(mouse.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera.cam); handOpen = press?.button !== 2 && cards.overHand(mouse.x, mouse.y, handOpen) }
   const ground = (h: number) => ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -h), new Vector3())
   const mine = (c: Card) => game.mine(c.view)
   const inHand = (c: Card) => c.view.holder === me && c.view.zone === HAND
-  const pick = () => cards.pick(ray.ray, c => cards.dragged.has(c.view.id))
+  /** A prize, for example: each one lies in its own place. */
+  const spread = (c: Card) => c.view.holder === me && !!game.zone(c.view.zone)?.grid
+  const focus = (id: string | null) => { if (id === cards.focus) return; const old = cards.focus; cards.focus = id; cards.nudge(old); cards.nudge(id); redraw() }
+  const pick = () => (handOpen && !drag && cards.handAt(mouse.x)) || cards.pick(ray.ray, c => cards.dragged.has(c.view.id))
   /** The player whose figure is under the mouse, unless a card is in front of it. */
   const behind = (c: Card | null) => {
     const hit = ray.intersectObjects(figures.roots, true)[0]
     return hit && (!c || hit.distance < c.now.p.distanceTo(ray.ray.origin)) ? { seat: hit.object.userData.seat as number } : null
   }
   const pileAt = (p: Vector3 | null) => {
-    if (p) for (const { key, shared } of piles) { const q = cards.spot(shared ? SHARED : me, key); if (Math.abs(p.x - q.x) < CARD_W * 0.7 && Math.abs(p.z - q.z) < CARD_H * 0.6) return key }
+    if (p) for (const { key, shared } of piles) { if (cards.over(shared ? SHARED : me, key, p)) return key }
     return null
   }
   /** What a command applies to: the selection when the card is part of it, else the card. */
@@ -66,14 +72,16 @@ export function connect(o: Context) {
     const id = c && inHand(c) ? c.view.id : null
     if (id !== cards.hovered) { const old = cards.hovered; cards.hovered = id; cards.nudge(old); cards.nudge(id) }
     clearTimeout(hoverTimer)
-    const f = c?.view.front ?? null, note = c?.view.note
-    if (f) hoverTimer = window.setTimeout(() => { if (!press) showPreview(f, at.x, note) }, 220); else showPreview(null)
+    const f = c?.view.front ?? null, v = c?.view, limit = room.ours?.limit, on = v && f ? [...cards.cards.values()].filter(q => q.view.on === v.id) : []
+    const about = [...(v?.note ? [`Note: ${v.note}`] : []), ...(v && limit && f?.limit && v.zone === TABLE ? [`${limit.label} ${(v.counters[limit.counter] ?? 0) * (room.worth[limit.counter] ?? 1)} of ${f.limit}`] : []), ...(on.length ? [`With ${on.map(q => q.view.front?.name ?? 'a face-down card').join(', ')}`] : [])].join('\n')
+    if (f) hoverTimer = window.setTimeout(() => { if (!press) showPreview(f, at.x, about) }, 220); else showPreview(null)
   }
 
   function beginDrag(c: Card) {
     const v = c.view
     let ids = v.zone === TABLE && cards.selected.has(v.id) ? [...cards.selected] : [v.id]
-    if (v.zone !== TABLE && v.zone !== HAND) ids = [game.top(v.zone) ?? v.id]
+    focus(null)
+    if (v.zone !== TABLE && v.zone !== HAND && !spread(c)) ids = [game.top(v.zone) ?? v.id]
     if (!cards.selected.has(ids[0])) { cards.selected.clear(); o.selected() }
     // Keep their stacking order, and their distances to the card being held. Attached cards come along.
     const all = [...cards.cards.values()].filter(q => ids.includes(q.view.id) || (q.view.on && ids.includes(q.view.on))); if (!all.length) return
@@ -105,6 +113,7 @@ export function connect(o: Context) {
     const pile = pileAt(p)
     if (pile) return game.toPile(ids, pile)
     if (!p) return
+    const host = room.ours && options.drop && views.length === 1 ? dropped(o.field()!, from.id, p.x, p.z) : null; if (host) return o.steps(host)
     const goal = snap(p), moves = views.map(({ id, by }) => ({ id, x: goal.x + by.x, z: goal.z + by.z }))
     // Cards nobody can see yet arrive face down.
     if (from.zone === TABLE) game.place(moves); else play(moves, from.faceUp)
@@ -117,6 +126,7 @@ export function connect(o: Context) {
   }
   let waiting: { id: string; line: string; until: number }[] = []
   function arrived() {
+    const c = cards.focus && cards.cards.get(cards.focus); if (cards.focus && (!c || !(inHand(c) || spread(c)))) cards.focus = null
     const ready = waiting.filter(w => cards.cards.get(w.id)?.view.zone === TABLE); waiting = waiting.filter(w => !ready.includes(w) && w.until > Date.now())
     for (const w of ready) run(w.line, [w.id])
   }
@@ -168,9 +178,11 @@ export function connect(o: Context) {
   canvas.addEventListener('pointercancel', () => { press = null; boxing = drawing = false; marks.sketch(null); hideBox(); if (drag) release(); redraw() })
   canvas.addEventListener('pointerleave', () => { if (!press) { handOpen = false; hover(null); redraw() } })
   canvas.addEventListener('dblclick', () => {
-    const c = pick(); if (!c) return
+    const c = pick(); if (!c || picking) return
+    if (spread(c)) { const b = o.buttons(c.view.id)[0]; if (b) return o.press(b, c.view.id) }
     if (c.view.zone !== TABLE && c.view.zone !== HAND && (!mine(c) || c.view.zone !== room.deck)) return browse(c.view.holder, c.view.zone)
     if (!mine(c)) return
+    if (inHand(c)) { const b = o.buttons(c.view.id)[0]; if (b) o.press(b, c.view.id); return }
     if (c.view.zone === TABLE) game.turn(targets(c), 'next'); else if (c.view.zone === room.deck) game.draw()
   })
   canvas.addEventListener('wheel', e => {
@@ -179,11 +191,14 @@ export function connect(o: Context) {
   }, { passive: false })
 
   const ring = (c: Card | null) => { const p = point(c, flat()); if (p) game.send({ do: 'arrow', from: p, to: p }) }
-  const attachTo = (ids: string[]) => { attaching = ids; hint('Click the card it should be attached to. Escape stops.') }
-  const stopAttaching = () => { attaching = null; hint(null) }
+  /** The next click on a card of the table answers a question. */
+  const pickCard = (text: string, then: (id: string) => void) => { picking = then; hint(text) }
+  const attachTo = (ids: string[]) => pickCard('Click the card it should be attached to. Escape stops.', to => game.send({ do: 'attach', ids, to }))
+  const stopPicking = () => { picking = null; hint(null) }
   function click(c: Card | null, add: boolean) {
-    if (attaching) { const ids = attaching; stopAttaching(); if (c?.view.zone === TABLE) game.send({ do: 'attach', ids, to: c.view.id }); return }
+    if (picking) { const then = picking; stopPicking(); if (c?.view.zone === TABLE) then(c.view.id); return }
     const face = behind(c)
+    focus(c && !face && room.ours && (inHand(c) || spread(c)) ? c.view.id : null)
     if (face) { cards.selected.clear(); o.selected(); return camera.visit(seats[face.seat]) }
     if (!add) cards.selected.clear()
     if (c && mine(c) && c.view.zone === TABLE) { if (add && cards.selected.has(c.view.id)) cards.selected.delete(c.view.id); else cards.selected.add(c.view.id) }
@@ -216,7 +231,8 @@ export function connect(o: Context) {
     const ids = c.view.zone === HAND ? [c.view.id] : targets(c)
     if (c.view.zone === HAND) {
       return show(c.view.front?.name ?? 'Card', [
-        ['Play', () => play([{ id: ids[0], ...o.free(1)[0] }], true)], ['Play face down', () => put(ids, false)], ...moveTo(ids, HAND), ['Show this card to…', showTo(to => game.send({ do: 'show', ids, to }))],
+        ...o.buttons(ids[0]).map((b): MenuItem => [b.label, () => o.press(b, ids[0])]),
+        ...(room.ours ? [] : [['Play', () => play([{ id: ids[0], ...o.free(1)[0] }], true)] as MenuItem]), [room.ours ? 'Face down on a free place' : 'Play face down', () => put(ids, false)], ...moveTo(ids, HAND), ['Show this card to…', showTo(to => game.send({ do: 'show', ids, to }))],
         ['Whole hand…', [['Show it to…', showTo(to => game.send({ do: 'show', zone: HAND, to }))], ['Shuffle it', () => game.shuffle(HAND)], ...(discard ? [[`Random card to ${game.zone(discard)!.label}`, () => game.send({ do: 'transfer', from: HAND, to: discard, pick: 'random', at: 'top', up: true })] as MenuItem] : []), ['Random card to the table', () => game.send({ do: 'transfer', from: HAND, to: TABLE, pick: 'random', at: 'top', up: true, spots: o.free(1) })]]],
       ])
     }
@@ -273,7 +289,7 @@ export function connect(o: Context) {
     const ids = targets(underMouse()), on = (f: (i: string[]) => void) => { if (ids.length) f(ids) }
     const keys: Record<string, () => void> = {
       d: () => game.draw(), s: () => game.shuffle(), u: () => game.untapAll(), 6: () => game.roll(6), 2: () => game.roll(20), c: () => game.roll(2),
-      home: () => camera.reset(), escape: () => { cards.selected.clear(); o.selected(); stopAttaching(); closeMenu(); showPreview(null) },
+      home: () => camera.reset(), escape: () => { cards.selected.clear(); focus(null); o.selected(); stopPicking(); closeMenu(); showPreview(null) },
       f: () => on(i => game.flip(i)), t: () => on(i => game.turn(i, 'next')), x: () => on(i => { if (discard) game.toPile(i, discard) }), h: () => on(i => game.toPile(i, HAND)), n: () => on(note), a: () => on(attachTo),
       '+': () => on(i => game.counter(i, mainColor, 1)), '=': () => on(i => game.counter(i, mainColor, 1)), '-': () => on(i => game.counter(i, mainColor, -1)),
     }
@@ -283,8 +299,8 @@ export function connect(o: Context) {
 
   return {
     /** Your hand rises when you point at it and tucks away when you look up at the others. */
-    raiseGoal: () => (handOpen ? 1 : 0.5 * Math.max(0, Math.min(1, (-0.12 - camera.pitch) / 0.2))),
-    arrived,
+    raiseGoal: () => (handOpen || (cards.focus && cards.cards.get(cards.focus)?.view.zone === HAND) ? 1 : 0.5 * Math.max(0, Math.min(1, (-0.12 - camera.pitch) / 0.2))),
+    arrived, pickCard,
     follow: () => { aim(at.x, at.y); if (drag) moveDrag() },
     play,
   }
