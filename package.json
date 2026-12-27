@@ -1,6 +1,7 @@
 {
   "name": "tcg-server",
   "private": true,
+  "license": "Unlicense",
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {
