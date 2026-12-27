@@ -11,7 +11,7 @@ import { Dice } from './dice.ts'
 import { Figures } from './figures.ts'
 import { RemoteGame, savedKey } from './game.ts'
 import { connect } from './input.ts'
-import { openLibrary } from './library.ts'
+import { openLibrary, type Page } from './library.ts'
 import { remember } from './lobby.ts'
 import { Marks } from './marks.ts'
 import { sound, soundsOf } from './options.ts'
@@ -149,7 +149,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   // ---- Commands: typed, from scripts and from the plugin's buttons.
   const context = (ids: string[]): Lines => ({ room: info, ids, me, spots: free })
   const local: Record<Local['local'], () => void> = {
-    clear: clearLog, home: () => camera.reset(), beep: () => sound('alert'), spawn: () => spawnWindow(game, free), 'hide-log': () => {},
+    clear: clearLog, home: () => camera.reset(), beep: () => sound('alert'), spawn: () => spawnWindow(game, free), packs: () => library('packs'), 'hide-log': () => {},
     fullscreen: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}),
   }
   const steps = (what: (ToServer | Local)[] | string) => { if (typeof what === 'string') log(what); else for (const s of what) if ('local' in s) local[s.local](); else game.send(s) }
@@ -211,7 +211,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const invite = async () => { const url = `${location.origin}/t/${game.id}`; try { await navigator.clipboard.writeText(url); log('Link copied. Send it to the people you want to play with') } catch { dialog('Invite', el('p', { textContent: 'Send this link to the people you want to play with:' }), el('input', { value: url, readOnly: true })) } }
   const you = () => { const d = dialog('You', profileForm((p, changed) => { game.send({ do: 'profile', profile: p }); for (const k of changed) void sharePicture(game.id, savedKey(game.id)!, k); d.close() }, 'Save'), el('p', {}, el('button', { textContent: 'Leave the table', onclick: () => leave() }))) }
   const leave = () => { const d = dialog('Leave the table?', el('p', { textContent: 'Your seat and your cards are taken off this table. To come back later, just close the page instead.' }), el('div', { className: 'row' }, el('button', { textContent: 'Leave', onclick: () => { game.send({ do: 'leave' }); d.close() } }), el('button', { textContent: 'Stay', onclick: () => d.close() }))) }
-  const library = () => openLibrary(info.plugin)
+  const library = (page?: Page) => openLibrary(info.plugin, watching ? null : {
+    play: (name, text) => game.send({ do: 'deck', name, text }), zones: info.zones.filter(z => !z.shared).map(z => ({ key: z.key, label: z.key === HAND ? 'your hand' : z.label })), pack: (title, to) => game.send({ do: 'pack', title, to }),
+  }, page)
   let tools = ''
   function drawTools() {
     const deck = !!game.player(me)?.deck, now = `${watching} ${deck} ${game.players.length < 2}`; if (now === tools) return
@@ -220,10 +222,10 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     toolbar([
       ...(watching ? [] : [
         ...(deck && info.ours ? [...info.ours.bar.map(barItem), ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : deck ? [...(plain.some(a => a.button && a.kind === 'DRAWCARD') ? [] : [['Draw', () => game.draw(), 'D'] as MenuItem]), ...extra, ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : []),
-        ['Dice', dieMenu()], [deck ? 'Decks' : 'Load a deck', () => void deckWindow(game)], ...(info.ours && !info.ours.tokens ? [] : [[info.ours ? 'Make a token' : 'Make a card', local.spawn] as MenuItem]),
+        ['Dice', dieMenu()], [deck ? 'Decks' : 'Load a deck', () => void deckWindow(game, () => library())], ...(info.ours && !info.ours.tokens ? [] : [[info.ours ? 'Make a token' : 'Make a card', local.spawn] as MenuItem]),
       ] as MenuItem[]),
       ...(game.players.length < 2 ? [['Invite', () => void invite()] as MenuItem] : []),
-      ['Menu', [['Library', library, 'L'], ['Invite others', () => void invite()], ...(watching ? [] : [['You: name, portrait, playmat', you], ['Options and chat buttons', () => optionsWindow(game, drawCanned)]] as MenuItem[]), ['Help', () => toggleHelp(help)]]],
+      ['Menu', [['Cards and deck editor', () => library(), 'L'], ['Booster packs', () => library('packs')], ['Invite others', () => void invite()], ...(watching ? [] : [['You: name, portrait, playmat', you], ['Options and chat buttons', () => optionsWindow(game, drawCanned)]] as MenuItem[]), ['Help', () => toggleHelp(help)]]],
     ])
     $('bar').querySelectorAll('button').forEach(b => { if (b.textContent === 'Load a deck') b.classList.add('main') })
   }

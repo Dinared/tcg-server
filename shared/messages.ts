@@ -57,6 +57,8 @@ export type ToServer =
   | { do: 'roll'; sides: number; n: number }
   | { do: 'random'; low: number; high: number; n: number }
   | { do: 'pick' }
+  /** Opens a booster pack into a zone. Which cards come is up to the server. */
+  | { do: 'pack'; title: string; to: string }
   | { do: 'spawn'; name?: string; card?: number; at: Spot[] }
   | { do: 'tokens' }
   | { do: 'propose'; what: Proposal } | { do: 'agree'; yes: boolean }

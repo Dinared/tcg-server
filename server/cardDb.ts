@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
-import type { CardRow } from '../shared/lackey/files.ts'
+import type { CardRow, Rule } from '../shared/lackey/files.ts'
 
 export interface Card extends CardRow { id: number; plugin: string }
 type Row = { id: number; plugin: string; name: string; setname: string; faces: string; fields: string }
@@ -77,24 +77,89 @@ export class CardDb {
   /** Finds the printing a deck asks for, or the closest one with that name. */
   find(plugin: string, want: { name: string; set?: string; image?: string }): Card | undefined {
     const same = this.db.prepare('SELECT * FROM card WHERE edition=? AND name=? ORDER BY id').all(this.live(plugin)?.id ?? -1, want.name).map(r => card({ ...r, plugin } as unknown as Row))
+    if (!same.length) return this.loose(plugin, want.name)
     const set = want.set?.toLowerCase(), image = want.image?.toLowerCase(), ofSet = same.filter(c => c.set.toLowerCase() === set)
     return ofSet.find(c => c.faces[0]?.toLowerCase() === image || c.faces.join(',').toLowerCase() === image) ?? ofSet[0] ?? same.at(-1)
   }
 
-  /** Words may be cut short; `set:BS`, `type:dragon`, `name:` and `text:` look in one column. */
-  search(plugin: string, query: string, offset = 0, limit = 60): { total: number; cards: Card[] } {
+  /** Names as other programs write them: with a set and number behind them, both sides of a card, or without the set that Lackey's Pokémon names have. */
+  private loose(plugin: string, name: string): Card | undefined {
+    const edition = this.live(plugin)?.id ?? -1, plain = name.normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").replace(/\s*\*F\*$/, '').trim()
+    // The brackets sort right before each other, so this range is every name that goes on with " (".
+    const named = (n: string) => this.db.prepare('SELECT * FROM card WHERE edition=? AND (name=? OR (name>=? AND name<?)) ORDER BY id').all(edition, n, `${n} (`, `${n} )`).map(r => card({ ...r, plugin } as unknown as Row))
+    const energy: Record<string, string> = { G: 'Grass', R: 'Fire', W: 'Water', L: 'Lightning', P: 'Psychic', F: 'Fighting', D: 'Darkness', M: 'Metal', Y: 'Fairy' }
+    const tries: [string, string?, string?][] = [[name], [plain]], a = /^(.+?) [([]([\w-]+)[)\]](?: (\S+))?$/.exec(plain), b = /^(.+) ([A-Za-z0-9-]{2,7}) (\w*\d\w*)$/.exec(plain)
+    if (a) tries.push([a[1], a[2], a[3]]); if (b) tries.push([b[1], b[2], b[3]])
+    for (const [n, s, k] of [...tries]) { if (n.includes(' // ')) tries.push([n.split(' // ')[0], s, k]); const e = /^(?:Basic )?\{(\w)\} Energy$/.exec(n); if (e && energy[e[1]]) tries.push([`${energy[e[1]]} Energy`, s, k]) }
+    for (const [n, s, k] of tries) {
+      const all = named(n); if (!all.length) continue
+      const ofSet = s ? all.filter(c => c.set.toLowerCase() === s.toLowerCase()) : [], digits = k?.replace(/^0+/, '')
+      const number = (c: Card) => [...c.faces, field(c, 'set #'), field(c, 'number')].some(t => /(\w+)$/.exec(t.replace(/\.\w+$/, ''))?.[1].replace(/^0+/, '') === digits)
+      return (digits && ofSet.find(number)) || (ofSet[0] ?? all.at(-1))
+    }
+  }
+
+  private known = new Map<number, { name: string; values?: string[] }[]>()
+  /** The columns of the card data. Counting takes a moment, so it is done once for each edition. */
+  columns(plugin: string): { name: string; values?: string[] }[] {
+    const id = this.live(plugin)?.id ?? -1; let got = this.known.get(id); if (got) return got
+    const all = new Map<string, string[]>()
+    for (const r of this.db.prepare('SELECT DISTINCT j.key k, CASE WHEN length(j.value)<24 THEN j.value END v FROM card c, json_each(c.fields) j WHERE c.edition=?').all(id)) { const k = r.k as string; const l = all.get(k) ?? all.set(k, []).get(k)!; if (l.length < 61) l.push(r.v as string) }
+    got = [...all].filter(([k]) => !k.includes('"') && !/^(script|sound)$/i.test(k)).map(([name, v]) => ({ name, ...(v.length <= 60 && !v.includes(null!) ? { values: v.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })) } : {}) }))
+    this.known.clear(); this.known.set(id, got); return got
+  }
+  /** One condition on a column, or null when there is no such column. */
+  private condition(plugin: string, column: string, op: string, value: string): { sql: string; args: SQLInputValue[] } | null {
+    const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), name = flat(column); let x: string; const args: SQLInputValue[] = []
+    if (name === 'name') x = 'c.name'; else if (name === 'set') x = 'c.setname'; else {
+      const c = this.columns(plugin).find(q => flat(q.name) === name); if (!c) return null
+      x = "coalesce(json_extract(c.fields, ?), '')"; args.push(`$."${c.name}"`)
+    }
+    if (op === ':') return { sql: `${x} LIKE ? ESCAPE '\\'`, args: [...args, `%${value.replace(/[\\%_]/g, '\\$&')}%`] }
+    if (op === '=') return { sql: `${x} = ? COLLATE NOCASE`, args: [...args, value] }
+    // Only numbers can be more or less: "X" and "*" are neither.
+    return { sql: `(${x} GLOB '[0-9.+-]*' AND CAST(${x} AS REAL) ${op} ?)`, args: [...args, ...args, Number(value)] }
+  }
+  /** Numbers of all cards that fit the rules of a booster pack. */
+  matching(plugin: string, rules: Rule[]): number[] {
+    const all = rules.map(r => { const no = /^(DOESNT|DOES NOT|ISNT|IS ?NOT|NOT)/.test(r.test), q = this.condition(plugin, r.field, /CONTAIN/.test(r.test) ? ':' : '=', r.data); return q ? { sql: no ? `NOT ${q.sql}` : q.sql, args: q.args } : { sql: no ? '1' : '0', args: [] } })
+    return this.db.prepare(`SELECT c.id FROM card c WHERE c.edition=?${all.map(q => ` AND ${q.sql}`).join('')}`).all(this.live(plugin)?.id ?? -1, ...all.flatMap(q => q.args)).map(r => r.id as number)
+  }
+  /** Names that no set of a format has. */
+  illegal(plugin: string, names: string[], sets: string[]): string[] {
+    const q = this.db.prepare('SELECT 1 FROM card WHERE edition=? AND name=? AND setname IN (SELECT value FROM json_each(?)) LIMIT 1'), id = this.live(plugin)?.id ?? -1, list = JSON.stringify(sets)
+    return names.filter(n => !q.get(id, n, list))
+  }
+
+  /** Words may be cut short; `set:BS`, `type:dragon`, `name:` and `text:` look in one column.
+   * Any column of the card data works, also with = < > <= >=, and a minus in front leaves cards out. `one` shows one printing of each card. */
+  search(plugin: string, query: string, offset = 0, limit = 60, o: { sets?: string[]; one?: boolean } = {}): { total: number; cards: Card[] } {
     const edition = this.live(plugin)?.id ?? -1, terms: string[] = []
     let set: string | undefined
-    for (const m of query.matchAll(/(?:(name|set|type|text):)?(?:"([^"]*)"|(\S+))/gi)) {
-      const words = (m[2] ?? m[3]).match(/[\p{L}\p{N}]+/gu), column = m[1]?.toLowerCase(); if (!words) continue
-      if (column === 'set') { set = m[2] ?? m[3]; continue }
+    const more: { sql: string; args: SQLInputValue[] }[] = []
+    for (const m of query.matchAll(/(-)?(?:(name|set|type|text):)?(?:(?:([\p{L}][\p{L}\p{N}_#.]*)(:|<=|>=|=|<|>))?"([^"]*)"|(\S+))/giu)) {
+      let value = m[5] ?? m[6], column = m[2]?.toLowerCase(), op = m[4] ?? ':', any = m[3]
+      if (!column && !any) { const q = /^([\p{L}][\p{L}\p{N}_#.]*)(:|<=|>=|=|<|>)(.+)$/u.exec(m[6] ?? ''); if (q) [, any, op, value] = q }
+      if (any || m[1]) {
+        const number = /[<>]/.test(op), q = any || column ? (number && !Number.isFinite(Number(value)) ? null : this.condition(plugin, any ?? column!, column === 'set' ? '=' : op, value)) : { sql: `(c.name || ' ' || c.fields) LIKE ? ESCAPE '\\'`, args: [`%${value.replace(/[\\%_]/g, '\\$&')}%`] }
+        if (q) { more.push(m[1] ? { sql: `NOT ${q.sql}`, args: q.args } : q); continue }
+      }
+      const words = (m[6] ?? value).match(/[\p{L}\p{N}]+/gu); if (!words) continue
+      if (column === 'set') { set = value; continue }
       terms.push(`${column ? `${column} : ` : ''}${words.map(w => `"${w}"`).join(' + ')}*`)
     }
     const args: SQLInputValue[] = [edition]; let where = 'c.edition=?', from = 'card c', order = 'c.name, c.id'
     if (set) { where += ' AND c.setname=?'; args.push(set) }
+    if (o.sets) { where += ' AND c.setname IN (SELECT value FROM json_each(?))'; args.push(JSON.stringify(o.sets)) }
+    for (const q of more) { where += ` AND ${q.sql}`; args.push(...q.args) }
     if (terms.length) {
       from = 'search s JOIN card c ON c.id=s.rowid'; where += ' AND search MATCH ?'; args.push(terms.join(' AND '))
       order = 'bm25(search, 12, 2, 3, 1), c.name, c.id'
+    }
+    if (o.one) {
+      const hits = `WITH hit AS MATERIALIZED (SELECT c.id, c.name, ${terms.length ? 'bm25(search, 12, 2, 3, 1)' : '0'} r FROM ${from} WHERE ${where}), one AS (SELECT max(id) id, name, min(r) r FROM hit GROUP BY name)`
+      const total = Number(this.db.prepare(`${hits} SELECT count(*) n FROM one`).get(...args)!.n), rows = this.db.prepare(`${hits} SELECT c.* FROM one JOIN card c ON c.id=one.id ORDER BY one.name=? DESC, one.r, one.name LIMIT ? OFFSET ?`).all(...args, query.trim(), limit, offset)
+      return { total, cards: rows.map(r => card({ ...r, plugin } as unknown as Row)) }
     }
     const total = Number(this.db.prepare(`SELECT count(*) n FROM ${from} WHERE ${where}`).get(...args)!.n)
     // A card with exactly the wanted name always comes first.

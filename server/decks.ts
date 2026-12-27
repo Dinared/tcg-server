@@ -3,10 +3,11 @@ import { join } from 'node:path'
 import { parseDeck } from '../shared/lackey/files.ts'
 import { decode } from '../shared/lackey/text.ts'
 import type { ZoneSet } from '../shared/zones.ts'
+import { deckZone } from './editor.ts'
 import type { CardDb } from './cardDb.ts'
 import type { Print } from './game.ts'
 
-const LARGEST = 1500
+export const LARGEST_DECK = 1500
 /** Decks that come with a plugin. */
 export function deckFiles(folder: string): string[] {
   return existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.dek')).map(f => f.replaceAll('\\', '/')).sort() : []
@@ -18,11 +19,12 @@ export function readDeckFile(folder: string, name: string): string | null { retu
 export function readDeck(text: string, plugin: string, db: Pick<CardDb, 'find'>, zones: ZoneSet): { cards: { print: Print; zone: string }[]; missing: string[]; game?: string } {
   const deck = parseDeck(text), cards: { print: Print; zone: string }[] = [], missing: string[] = []
   for (const z of deck.zones) {
-    const to = zones.loads[z.name.toLowerCase()]?.to ?? zones.zones.find(q => q.label.toLowerCase() === z.name.toLowerCase())?.key
+    const name = deckZone(z.name, Object.keys(zones.loads)) ?? z.name
+    const to = zones.loads[name.toLowerCase()]?.to ?? zones.zones.find(q => q.label.toLowerCase() === z.name.toLowerCase())?.key ?? (deck.plain ? zones.deck : undefined)
     if (!to) { missing.push(`everything in "${z.name}"`); continue }
     for (const c of z.cards) {
       const got = db.find(plugin, c); if (!got) { missing.push(c.name); continue }
-      if (cards.length + c.count > LARGEST) throw new Error(`a deck can have at most ${LARGEST} cards`)
+      if (cards.length + c.count > LARGEST_DECK) throw new Error(`a deck can have at most ${LARGEST_DECK} cards`)
       const print: Print = { plugin, name: got.name, set: got.set, faces: got.faces, fields: got.fields }
       for (let i = 0; i < c.count; i++) cards.push({ print, zone: to })
     }

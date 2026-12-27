@@ -251,9 +251,9 @@ restart, and the hidden-card tests pass.
 
 **Done when** a 4-player Commander game is comfortable.
 
-### Phase 7: Deck editor
+### Phase 7: Deck editor (done)
 - Search by any column, format filter, image grid, zones such as sideboard and commander
-- Read and write `.dek`, so decks move both ways with Lackey; paste and copy plain text lists; import your current decks
+- Read and write `.dek` files, without touching the Lackey folder; paste and copy plain text lists; import your current decks
 - Open booster packs from the plugin's pack files, into a deck or straight into a game zone
 
 **Done when** you can build a deck from nothing, and Lackey opens it.

@@ -103,9 +103,9 @@ test('seats fill up, are freed again, and only the host removes absent players',
 test('decks: zones, unknown cards, wrong files, starting again', t => {
   const room = setup(t).rooms.create('test'), a = new Viewer(room, 'Ann')
   a.do({ do: 'deck', name: 'x', text: 'garbage' }); a.do({ do: 'deck', name: 'x', file: '../../secret.dek' }); a.do({ do: 'draw', n: 1 }); assert.equal(a.got.filter(m => m.t === 'notice').length, 3)
-  a.do({ do: 'deck', name: 'x', text: '3 One\n2 Nope\nPrizes:\n1 Two\nOdd zone:\n1 Three' }); assert.equal(a.pile('Deck'), 3); assert.equal(a.pile('Prizes'), 1)
-  assert.match(JSON.stringify(a.got.at(-1)), /Nope.*Odd zone/)
-  a.do({ do: 'draw', n: 2 }); a.do({ do: 'restart' }); assert.equal(a.pile('Deck'), 3); assert.equal(a.hand().length, 0)
+  a.do({ do: 'deck', name: 'x', text: '3 One\n2 Nope\nPrizes:\n1 Two\nOdd zone:\n1 Three' }); assert.equal(a.pile('Deck'), 4); assert.equal(a.pile('Prizes'), 1)
+  assert.match(JSON.stringify(a.got.at(-1)), /Nope/)
+  a.do({ do: 'draw', n: 2 }); a.do({ do: 'restart' }); assert.equal(a.pile('Deck'), 4); assert.equal(a.hand().length, 0)
 })
 test('odd messages are ignored', t => {
   const room = setup(t).rooms.create('test'), a = new Viewer(room, 'Ann'); a.do({ do: 'deck', name: 'x', text: deck('A') }); const before = JSON.stringify(room.game.data)

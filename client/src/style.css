@@ -65,3 +65,13 @@ figure[role=button] { cursor: pointer; border-radius: 10px; position: relative }
 .profile { display: grid; gap: 16px } .profile label { display: grid; gap: 5px } .profile > label input { font: inherit; color: inherit; background: #0004; border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px } .profile .main { padding: 10px; font-size: 16px } .profile p { margin: 0 } .profile p:empty { display: none }
 .swatch { width: 34px; height: 34px; padding: 0; border-radius: 50%; border: 2px solid #0000 } .swatch[aria-pressed=true] { border-color: #fff !important; outline: 2px solid var(--accent) }
 .pick { display: flex; gap: 14px; align-items: center } .pick img { height: 76px; border-radius: 10px; object-fit: cover } .pick .row { margin-top: 6px; flex-wrap: wrap }
+dialog .row + div > .row:first-child { margin-top: 10px }
+#library { width: min(1500px, 97vw); height: 94vh; max-height: 94vh } #library header select { margin-left: 12px }
+.editor { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 20px; align-items: start } .editor.packing { grid-template-columns: 340px minmax(0, 1fr) }
+.filter { margin: 8px 0 !important } .filter input:not([type=checkbox]) { flex: 0 1 150px } .filter label.row { margin: 0 !important; white-space: nowrap }
+.deck { position: sticky; top: 58px; max-height: calc(94vh - 80px); display: flex; flex-direction: column; gap: 8px } .deck > input { flex: none } .deck p { margin: 0 } .deck .row.wrap button { padding: 4px 10px }
+.lines { overflow: auto; flex: 1 1 auto; min-height: 120px; padding-right: 6px } .lines .zone { width: 100%; text-align: left; font-weight: 600; margin: 8px 0 4px } .lines .note { font-size: 12px; margin: 2px 0 4px }
+.line { display: flex; align-items: center; gap: 6px; padding: 1px 0 } .line span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .line b { min-width: 1.5em; text-align: center } .line button { padding: 0 8px } .line select { width: 42px; padding: 1px 4px !important }
+.big { flex: none; align-self: center; height: 34vh; border-radius: 10px }
+.packs { display: grid; gap: 4px; max-height: calc(94vh - 150px); overflow: auto; margin-top: 10px } .packs button { text-align: left; background: #ffffff0d } .packs h3, .decks h3 { margin: 10px 0 2px; font-size: 14px; opacity: .8; text-transform: none } .decks .row button:first-child { flex: 1 }
+@media (max-width: 900px) { .editor, .editor.packing { grid-template-columns: minmax(0, 1fr) } .deck { position: static; max-height: none } .big { display: none } }

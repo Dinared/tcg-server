@@ -223,6 +223,12 @@ export class Game {
     s.stats = this.rules.stats.map(q => q.initial); s.damage = {}
     return { log: [], moved: [], shuffled: `${seat}/${this.rules.deck}` }
   }
+  /** Cards from outside the deck, such as a booster pack. They are gone when the player starts again. */
+  add(seat: number, prints: Print[], zone: string, text: string): Outcome {
+    this.seat(seat); const z = this.zone(zone), to = seatOf(zone, seat), pile = this.pile(to, zone); if (this.cards().filter(c => c.owner === seat).length + prints.length > 3000) throw new Refused('You have too many cards')
+    for (const p of prints) pile.push(this.create(seat, this.data.prints.push(p) - 1, zone, false))
+    return { log: [{ text: `${text}: ${prints.length} cards to ${z.shared ? sharedName(z) : zone === HAND ? 'their hand' : `their ${z.label}`}`, sound: 'shuffle' }], moved: [] }
+  }
   /** Puts new cards on the table, such as tokens. */
   spawn(seat: number, print: Print, at: { x: number; z: number }[]): Outcome {
     this.seat(seat); if (this.data.table.length + at.length > 1000) throw new Refused('The table is full')

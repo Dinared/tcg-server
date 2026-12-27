@@ -44,4 +44,12 @@ export interface PluginStatus {
   busy: { text: string; done: number; of: number } | null
   error: string | null
 }
+/** What the deck editor needs to know about a plugin. */
+export interface EditorInfo {
+  /** Columns of the card data; `values` when there are only a few different ones. */
+  columns: { name: string; values?: string[] }[]
+  formats: string[]; zones: string[]; packs: { title: string; kind: string; open: boolean }[]
+}
+export interface EditorCard extends FoundCard { /** Its picture as deck files name it. */ image: string }
+export interface DeckAnswer { title?: string; game?: string; zones: { name: string; cards: { n: number; card: EditorCard }[] }[]; missing: string[] }
 export interface FoundCard { id: number; set: string; front: CardFront }

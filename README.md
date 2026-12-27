@@ -1,7 +1,7 @@
 # Card table
 
 A 3D table for card games in the browser. The plan is in [PLAN.md](PLAN.md); phases 1 (look and feel), 2 (Lackey plugins, cards and pictures), 3 (multiplayer),
-4 (everything Lackey can do), 5 (our Pokémon plugin) and 6 (our Magic plugin) are built.
+4 (everything Lackey can do), 5 (our Pokémon plugin), 6 (our Magic plugin) and 7 (deck editor and booster packs) are built.
 
     npm install
     npm run dev      # then open http://127.0.0.1:3000
@@ -31,7 +31,13 @@ puts your rows in order when they get crowded. The commander lies open in the co
 your life you can count commander damage for each opponent (which also goes off your life), poison, energy and experience. When a creature
 leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plugin.json](plugins/magic/plugin.json).
 
-The first start installs the Magic and Pokémon plugins for Lackey. Press L (Library) to search cards, install other plugins by the
+Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of
+the deck, right-click to take one out. The filters write themselves into the search field, where you can also type them: `type:dragon`,
+`power>=4`, `rarity=M`, `"draw a card"`, and a minus in front to leave cards out. Lists from other programs can be pasted. Decks are kept
+in your browser, and can be downloaded as `.dek` files for Lackey. "Booster packs" opens packs into the deck, or at a table
+into your hand or any of your piles.
+
+The first start installs the Magic and Pokémon plugins for Lackey. In the same window you can also install other plugins by the
 address of their `updatelist.txt`, or look for new cards now; the server also looks once a day. Only the computer that runs the server
 can install things.
 

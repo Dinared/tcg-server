@@ -9,6 +9,7 @@ import { layOut, type Ours } from '../shared/ours.ts'
 import type { FoundCard, Gaze } from '../shared/types.ts'
 import { HAND, zonesOf } from '../shared/zones.ts'
 import { type Card, type CardDb, field } from './cardDb.ts'
+import { openable, openPack } from './editor.ts'
 import { deckFiles, readDeck, readDeckFile } from './decks.ts'
 import { type Downloads, PRIORITY } from './downloads.ts'
 import type { Fronts } from './fronts.ts'
@@ -164,6 +165,11 @@ export class Room {
         }
         case 'profile': { const p = parseProfile(m.profile); if (p) { Object.assign(this.saved.players[seat], p); this.tellPlayers(); this.changed() } return }
         case 'deck': return this.loadDeck(c, seat, m)
+        case 'pack': {
+          const zone = this.saved.rules.zones.find(z => z.key === m.to), pack = this.s.plugins.installed.get(this.saved.plugin)?.data.packs.find(k => k.title === m.title && openable(k)); if (!zone || !pack) return
+          const { cards } = openPack(this.s.db, this.saved.plugin, pack); if (!cards.length) throw new Refused('No cards were found for this pack')
+          return this.after(seat, this.game.add(seat, cards.map(q => ({ plugin: q.plugin, name: q.name, set: q.set, faces: q.faces, fields: q.fields })), zone.key, `opens a pack of ${pack.title}`))
+        }
         case 'leave': return this.stand(seat, 'leaves the table')
         case 'remove': {
           const who = m.seat as number

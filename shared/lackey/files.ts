@@ -104,7 +104,7 @@ function oldPacks(text: string): Pack[] {
 }
 
 export interface DeckCard { name: string; set?: string; image?: string; count: number }
-export interface Deck { title?: string; game?: string; zones: { name: string; cards: DeckCard[] }[] }
+export interface Deck { title?: string; game?: string; /** Read from a plain list, whose headings need not be zones. */ plain?: true; zones: { name: string; cards: DeckCard[] }[] }
 /** A .dek file, or a plain list such as `4 Lightning Bolt` with zone names ending in a colon. */
 export function parseDeck(text: string): Deck {
   const zones: Deck['zones'] = []
@@ -124,12 +124,18 @@ export function parseDeck(text: string): Deck {
   }
   let zone = 'Deck'
   for (const l of lines(text)) {
-    const row = l.trim(), m = /^(\d+)\s*x?\s+(.+)$/i.exec(row)
-    if (m) add(zone, { name: m[2], count: Math.min(999, Number(m[1])) }); else if (/^[^<>]+:$/.test(row)) zone = row.slice(0, -1)
+    const row = l.trim(), m = /^(SB:\s*)?(\d+)\s*x?\s+(.+)$/i.exec(row), head = /^([^<>:]+):\s*\d*$/.exec(row)
+    if (m) add(m[1] ? 'Sideboard' : zone, { name: m[3], count: Math.min(999, Number(m[2])) }); else if (head) zone = head[1].trim(); else if (/^(deck|main ?deck|sideboard|commander|companion)$/i.test(row)) zone = row
   }
   if (!zones.length) throw new Error('no cards found in this deck')
-  return { zones }
+  return { zones, plain: true }
 }
+const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;')
+/** A deck file the way Lackey writes it: one line for every single card. */
+export const writeDeck = (d: Deck & { game: string }): string => ['<deck version="0.8">', '\t<meta>', `\t\t<game>${escape(d.game)}</game>`, '\t</meta>',
+  ...d.zones.flatMap(z => [`\t<superzone name="${escape(z.name)}">`, ...z.cards.flatMap(c => Array.from({ length: c.count }, () => `\t\t<card><name id="${escape(c.image ?? '')}">${escape(c.name)}</name><set>${escape(c.set ?? '')}</set></card>`)), '\t</superzone>']), '</deck>', ''].join('\n')
+/** A list to paste somewhere else. */
+export const writeList = (d: Deck): string => d.zones.filter(z => z.cards.length).map((z, i) => [...(i ? [`${z.name}:`] : []), ...z.cards.map(c => `${c.count} ${c.name}`)].join('\n')).join('\n\n')
 
 export interface StartCard { id: number; owner: string; x: number; y: number }
 /** Cards that are on the table when a game begins. `id` is a place in Lackey's sorted card list. */

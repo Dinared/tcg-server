@@ -1,31 +1,17 @@
 import type { SeenCard } from '../../shared/messages.ts'
 import type { CardFront, FoundCard } from '../../shared/types.ts'
 import { HAND, sharedName, TABLE } from '../../shared/zones.ts'
+import { deckChooser } from './editor.ts'
 import type { RemoteGame } from './game.ts'
 import { cardFigure, pictureLoader } from './library.ts'
 import { options, setOption, sound } from './options.ts'
 import { fetchPicture } from './textures.ts'
 import { dialog, el } from './ui.ts'
 
-const nice = (file: string) => file.replace(/\.dek$/, '').split('/').map(p => p.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase())).join(' / ')
-
-/** Choose a deck: one that comes with the plugin, a file from this computer, or a pasted list. */
-export async function deckWindow(game: RemoteGame) {
-  const search = el('input', { type: 'search', placeholder: 'Search the decks that come with the game', ariaLabel: 'Search decks' }), list = el('div', { className: 'decks' })
-  const file = el('input', { type: 'file', accept: '.dek,.txt', hidden: true }), paste = el('textarea', { rows: 6, placeholder: '4 Lightning Bolt\n20 Mountain\nSideboard:\n2 Smash to Smithereens', ariaLabel: 'Deck list' })
-  const load = (name: string, from: { text?: string; file?: string }) => { game.send({ do: 'deck', name, ...from }); d.close() }
-  const again = game.player(game.me)?.deck
-  const d = dialog('Load a deck', el('div', { className: 'row' }, el('button', { textContent: 'Open a .dek file', onclick: () => file.click() }), ...(again ? [el('button', { textContent: `Start again with "${again}"`, onclick: () => { game.send({ do: 'restart' }); d.close() } })] : []), file),
-    search, list, el('details', {}, el('summary', { textContent: 'Paste a list' }), paste, el('button', { textContent: 'Load this list', onclick: () => { if (paste.value.trim()) load('Pasted deck', { text: paste.value }) } })),
-    el('p', { className: 'note', textContent: 'This replaces all of your cards at this table.' }))
-  file.onchange = async () => { const f = file.files?.[0]; if (f && f.size < 250_000) load(f.name.replace(/\.\w+$/, ''), { text: await f.text() }) }
-  const all = await fetch(`/api/rooms/${game.id}/decks`).then(r => r.json() as Promise<string[]>).catch(() => [])
-  const show = () => {
-    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean), hits = all.filter(f => words.every(w => nice(f).toLowerCase().includes(w)))
-    list.replaceChildren(...hits.slice(0, 200).map(f => el('button', { textContent: nice(f), onclick: () => load(nice(f).split(' / ').at(-1)!, { file: f }) })))
-    if (!hits.length) list.append(el('p', { className: 'note', textContent: all.length ? 'No deck with that name' : 'This game comes without decks' }))
-  }
-  search.oninput = show; show()
+/** Load a deck at the table, or go and build one. */
+export function deckWindow(game: RemoteGame, build: () => void) {
+  const again = game.player(game.me)?.deck, d = dialog('Load a deck', el('div', { className: 'row' }, el('button', { textContent: 'Build or change a deck', onclick: () => { d.close(); build() } }), ...(again ? [el('button', { textContent: `Start again with "${again}"`, onclick: () => { game.send({ do: 'restart' }); d.close() } })] : [])),
+    deckChooser(game.room.plugin, (name, text) => { game.send({ do: 'deck', name, text }); d.close() }), el('p', { className: 'note', textContent: 'This replaces all of your cards at this table.' }))
 }
 
 /** Look through a pile, or only its top. In your own you can pick cards and send them somewhere, in the order you click them. */

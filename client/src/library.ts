@@ -1,4 +1,5 @@
-import type { CardFront, FoundCard, PluginStatus } from '../../shared/types.ts'
+import type { CardFront, PluginStatus } from '../../shared/types.ts'
+import { makeEditor } from './editor.ts'
 import { fetchPicture } from './textures.ts'
 import { el } from './ui.ts'
 
@@ -32,36 +33,20 @@ export function pictureLoader(root: HTMLDialogElement): IntersectionObserver {
   return seen
 }
 
-/** Search all cards, and see to the plugins they come from. */
-export function openLibrary(game: string) {
+/** What the library can do for the table it was opened at. */
+export interface AtTable { play(name: string, text: string): void; zones: { key: string; label: string }[]; pack(title: string, zone: string): void }
+export type Page = 'cards' | 'packs' | 'plugins'
+
+/** Search cards, build decks, open packs, and see to the plugins they come from. */
+export function openLibrary(game: string, table: AtTable | null = null, first: Page = 'cards') {
   if (box.open) return
-  let plugin = game, status: Status = { host: false, waiting: 0, plugins: [] }, total = 0, from = 0, asked = 0
-  const pick = el('select', { ariaLabel: 'Plugin' }), search = el('input', { type: 'search', placeholder: 'Search cards, for example: charizard, or set:BS type:fire', ariaLabel: 'Search cards' })
-  const found = el('p', { className: 'note' }), grid = el('div', { className: 'grid' }), more = el('button', { textContent: 'Show more', hidden: true })
-  const list = el('div'), url = el('input', { type: 'url', placeholder: 'http://…/updatelist.txt', required: true, ariaLabel: 'Address of an update list' }), say = el('p', { className: 'note', role: 'status' })
-  const add = el('form', { className: 'row' }, url, el('button', { textContent: 'Install' }))
-  const cards = el('section', {}, el('div', { className: 'row' }, pick, search), found, grid, more), manage = el('section', { hidden: true }, list, add, say)
-  const tabs = [['Cards', cards], ['Plugins', manage]] as const
-  const buttons = tabs.map(([label, page]) => el('button', { textContent: label, onclick: () => show(page) }))
-  const show = (page: HTMLElement) => tabs.forEach(([, p], i) => { p.hidden = p !== page; buttons[i].ariaPressed = String(p === page) })
-  box.replaceChildren(el('header', { className: 'row' }, ...buttons, el('button', { textContent: 'Close', onclick: () => box.close() })), cards, manage)
-
-  const inView = pictureLoader(box)
-
-  async function find(next = false) {
-    const mine = ++asked; from = next ? from : 0
-    const r = await fetch(`/api/cards?${new URLSearchParams({ plugin, q: search.value, from: String(from) })}`).catch(() => null)
-    if (mine !== asked) return
-    if (!r?.ok) { found.textContent = 'This plugin is not ready yet'; grid.replaceChildren(); more.hidden = true; return }
-    const got = await r.json() as { total: number; cards: FoundCard[] }
-    if (mine !== asked) return
-    if (!next) { inView.disconnect(); grid.replaceChildren() }
-    total = got.total; from += got.cards.length; more.hidden = from >= total
-    found.textContent = total ? `${number(total)} ${total === 1 ? 'card' : 'cards'}` : 'No cards found. Try fewer words, or only the start of a word'
-    for (const c of got.cards) {
-      const f = cardFigure(c.front, c.set); grid.append(f); inView.observe(f)
-    }
-  }
+  let plugin = game, status: Status = { host: false, waiting: 0, plugins: [] }
+  const pick = el('select', { ariaLabel: 'Game' }), list = el('div'), url = el('input', { type: 'url', placeholder: 'http://…/updatelist.txt', required: true, ariaLabel: 'Address of an update list' }), say = el('p', { className: 'note', role: 'status' })
+  const add = el('form', { className: 'row' }, url, el('button', { textContent: 'Install' })), manage = el('section', { hidden: true }, list, add, say)
+  const editor = makeEditor(box, table, () => { box.close() }), tabs: [Page, string, HTMLElement][] = [['cards', 'Cards and decks', editor.cards], ['packs', 'Booster packs', editor.packs], ['plugins', 'Plugins', manage]]
+  const buttons = tabs.map(([key, label]) => el('button', { textContent: label, onclick: () => show(key) }))
+  const show = (page: Page) => tabs.forEach(([key, , p], i) => { p.hidden = key !== page; buttons[i].ariaPressed = String(key === page) })
+  box.replaceChildren(el('header', { className: 'row' }, ...buttons, pick, el('button', { textContent: 'Close', onclick: () => box.close() })), ...tabs.map(t => t[2]))
   const post = async (body: object) => {
     const r = await fetch('/api/plugins', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
     say.textContent = r?.ok ? '' : ((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? 'The server does not answer'
@@ -70,7 +55,7 @@ export function openLibrary(game: string) {
   const loading = new Set<string>()
   function draw() {
     const ready = status.plugins.filter(p => p.cards)
-    if (ready.map(p => p.id).join() !== [...pick.options].map(o => o.value).join()) { pick.replaceChildren(...ready.map(p => new Option(p.id, p.id, false, p.id === plugin))); if (!ready.some(p => p.id === plugin) && ready[0]) plugin = ready[0].id; void find() }
+    if (ready.map(p => p.id).join() !== [...pick.options].map(o => o.value).join()) { pick.replaceChildren(...ready.map(p => new Option(p.id, p.id, false, p.id === plugin))); if (!ready.some(p => p.id === plugin) && ready[0]) plugin = ready[0].id; if (ready.length) void editor.open(plugin) }
     const open = new Set([...list.querySelectorAll('details[open]')].map(d => (d as HTMLElement).dataset.url)), focus = (document.activeElement as HTMLElement | null)?.dataset.key
     list.replaceChildren(...status.plugins.map(p => {
       const { total, have, missing } = p.pictures, left = total - have - missing, notes = p.warnings.length
@@ -98,10 +83,7 @@ export function openLibrary(game: string) {
     const text = await r.text(); if (text === last) return
     last = text; status = JSON.parse(text) as Status; draw()
   }
-  let typing = 0
-  search.oninput = () => { clearTimeout(typing); typing = window.setTimeout(() => void find(), 180) }
-  pick.onchange = () => { plugin = pick.value; void find() }
-  more.onclick = () => void find(true)
+  pick.onchange = () => { plugin = pick.value; void editor.open(plugin) }
   add.onsubmit = e => { e.preventDefault(); void post({ update: url.value.trim() }).then(ok => { if (ok) url.value = '' }) }
-  show(cards); box.showModal(); search.focus(); void refresh(); timer = window.setInterval(refresh, 1500)
+  show(first); box.showModal(); tabs.find(t => t[0] === first)![2].querySelector('input')?.focus(); void refresh(); timer = window.setInterval(refresh, 1500)
 }

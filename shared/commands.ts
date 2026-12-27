@@ -7,7 +7,7 @@ export const COLORS = ['white', 'red', 'orange', 'yellow', 'green', 'blue', 'ind
 const SHORT: Record<string, string> = { w: 'white', r: 'red', o: 'orange', y: 'yellow', g: 'green', b: 'blue', i: 'indigo', v: 'violet', p: 'purple', k: 'black' }
 
 /** Things only this player's own window does. */
-export type Local = { local: 'clear' | 'home' | 'beep' | 'spawn' | 'fullscreen' | 'hide-log' }
+export type Local = { local: 'clear' | 'home' | 'beep' | 'spawn' | 'packs' | 'fullscreen' | 'hide-log' }
 export interface Context {
   room: Pick<RoomInfo, 'zones' | 'deck' | 'actions' | 'cardActions' | 'stats' | 'globals'>
   /** The cards a command is about: the card with the script, or the selected ones. */
@@ -22,8 +22,8 @@ const ELSEWHERE: Record<string, string> = {
   delete: 'Files cannot be deleted from here', mkdir: 'Files cannot be changed from here', download: 'Pictures are downloaded by themselves', dl: 'Pictures are downloaded by themselves', updateallimages: 'Use "Download all" in the Library',
   loadplaymat: 'Choose your playmat under "You"', loadzonemat: 'Choose your playmat under "You"', playmatsync: 'Everybody sees your playmat already', ps: 'Everybody sees your playmat already',
   save: 'The table is saved after every action', load: 'Tables are saved by themselves. Find yours on the start page', host: 'Open tables on the start page', join: 'Open the link of a table to join it',
-  exit: 'Just close the page', quit: 'Just close the page', spectate: 'Leave the table under "You", then open its link again to watch', addpack: 'Booster packs come later', ap: 'Booster packs come later',
-  copyzonetodeckeditor: 'The deck editor comes later', copyzonetocardpool: 'The deck editor comes later',
+  exit: 'Just close the page', quit: 'Just close the page', spectate: 'Leave the table under "You", then open its link again to watch',
+  copyzonetodeckeditor: 'Use the deck editor in the Library', copyzonetocardpool: 'Use the deck editor in the Library',
 }
 const count = (s: string | undefined, or = 1) => (s ? Math.max(1, Math.min(200, Number(s))) : or)
 
@@ -58,6 +58,7 @@ function one(c: string, x: Context): Step[] | string {
   if (is(/^shuffle(?: *(\d+)| +(.+))?$/i)) { const z = m![1] || m![2] ? zone(m![1] ?? m![2], 1) : x.room.deck; return z ? [{ do: 'shuffle', zone: z }] : 'There is no such zone' }
   if (is(/^shuffleseat +(\d+)(?: +(.+))?$/i)) { if (Number(m![1]) - 1 !== x.me) return 'You can only shuffle your own zones'; const z = m![2] ? zone(m![2], 1) : x.room.deck; return z ? [{ do: 'shuffle', zone: z }] : 'There is no such zone' }
   if (is(/^vp(\d+)([pa])t?(\d+)$/i)) { const z = zone(m![1], 0), n = count(m![3]); return !z ? 'There is no such zone' : m![2].toLowerCase() === 'p' ? [{ do: 'browse', zone: z, n }] : [{ do: 'show', zone: z, n, to: null }] }
+  if (/^(addpack|ap)$/i.test(c)) return [{ local: 'packs' }]
   if (/^spawn$/i.test(c)) return [{ local: 'spawn' }]
   if (is(/^spawn(?:x(\d+|x))? +(.+)$/i)) { const n = Math.min(50, count(/^\d+$/.test(m![1] ?? '') ? m![1] : undefined)); return [{ do: 'spawn', name: unescape(m![2]).trim(), at: x.spots(n) }] }
   if (is(/^c(?:ard)?f(?:unction)? *(\d+)$/i) || is(/^c *(\d+)$/i)) { const a = x.room.cardActions[Number(m![1]) - 1]; return a ? cardAction(a, x) : 'There is no such card function' }

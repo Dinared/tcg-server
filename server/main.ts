@@ -9,6 +9,7 @@ import { Downloads, PRIORITY } from './downloads.ts'
 import { Fronts } from './fronts.ts'
 import { Plugins } from './plugins.ts'
 import { Refused } from './game.ts'
+import { Editor } from './editor.ts'
 import { readOurs } from './ours.ts'
 import { Rooms } from './rooms.ts'
 import { Sounds } from './sounds.ts'
@@ -32,7 +33,7 @@ async function bytes(req: IncomingMessage, most: number): Promise<Buffer> {
   for await (const c of req) { size += c.length; if (size > most) throw new TypeError('too large'); parts.push(c) }
   return Buffer.concat(parts)
 }
-async function body(req: IncomingMessage): Promise<unknown> { const b = await bytes(req, 64_000); try { return JSON.parse(b.toString()) } catch { throw new TypeError('not JSON') } }
+async function body(req: IncomingMessage, most = 64_000): Promise<unknown> { const b = await bytes(req, most); try { return JSON.parse(b.toString()) } catch { throw new TypeError('not JSON') } }
 /** Browsers say which page a request comes from. Other sites must not play for you. */
 const sameSite = (req: IncomingMessage) => { const o = req.headers.origin; return !!o && URL.canParse(o) && new URL(o).host === req.headers.host }
 async function file(res: ServerResponse, path: string, cache: string) {
@@ -50,7 +51,7 @@ function isHost(req: IncomingMessage) {
 
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
 const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours)
-const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds, ours }), uploads = new Uploads(join(DATA, 'uploads'))
+const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds, ours }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
 
 const server = createServer(async (req, res) => {
   try {
@@ -76,8 +77,26 @@ const server = createServer(async (req, res) => {
       if (!plugins.installed.has(id)) return json(res, { error: 'That plugin is not installed' }, 404)
       // Pictures of the previous search are no longer looked at. What is still on screen asks again by itself.
       downloads.keepOnly(`view ${req.socket.remoteAddress ?? ''}`, new Set())
-      const got = db.search(id, (q.get('q') ?? '').slice(0, 200), Math.max(0, Math.floor(Number(q.get('from')) || 0)))
-      return json(res, { total: got.total, cards: got.cards.map(c => ({ id: c.id, set: c.set, front: fronts.front(c, PRIORITY.browsing) })) })
+      const format = q.get('format'), got = db.search(id, (q.get('q') ?? '').slice(0, 300), Math.max(0, Math.floor(Number(q.get('from')) || 0)), 60, { sets: format ? editor.sets(plugins.installed.get(id)!, format) : undefined, one: q.has('one') })
+      return json(res, { total: got.total, cards: got.cards.map(editor.card) })
+    }
+    if (url.pathname.startsWith('/api/editor/')) {
+      const what = url.pathname.slice(12), q = url.searchParams, p = plugins.installed.get(q.get('plugin') ?? ''); if (!p) return json(res, { error: 'That plugin is not installed' }, 404)
+      if (req.method === 'GET') {
+        if (what === 'info') return json(res, editor.info(p))
+        if (what === 'decks') return json(res, editor.list(p))
+        if (what === 'deck') {
+          const text = editor.file(p, q.get('file') ?? '')
+          return text === null ? json(res, { error: 'There is no such deck' }, 404) : json(res, { text })
+        }
+      } else if (req.method === 'POST') {
+        if (!sameSite(req)) return json(res, { error: 'Not from another page' }, 403)
+        const b = await body(req, 400_000) as Record<string, unknown> | null, text = typeof b?.text === 'string' ? b.text : ''
+        if (what === 'read') { try { return json(res, editor.read(p, text)) } catch (e) { return json(res, { error: `That deck could not be read: ${(e as Error).message}` }, 400) } }
+        if (what === 'pack') { const got = editor.pack(p, String(b?.title)); return json(res, { cards: got.cards.map(editor.card), short: got.short }) }
+        if (what === 'legal') { const sets = editor.sets(p, String(b?.format)); return json(res, { illegal: sets && Array.isArray(b?.names) ? db.illegal(p.id, b.names.slice(0, 1500).map(String), sets) : [] }) }
+      }
+      return json(res, { error: 'Not found' }, 404)
     }
     if (url.pathname === '/api/games') return json(res, plugins.status().filter(p => p.cards).map(p => ({ id: p.id, cards: p.cards })))
     if (url.pathname === '/api/rooms' && req.method === 'POST') {
