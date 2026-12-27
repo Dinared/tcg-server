@@ -19,7 +19,7 @@ computer's own network address before pressing Invite, so that the link works fo
 
 Right-click a card, a pile, a player or the table for everything you can do there; the buttons at the top come from the plugin. Drag with
 the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts. The chat field also takes Lackey's
-commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/spawn Name`, `/nt`, several
+commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/tts hello` (read aloud by everybody's browser), `/spawn Name`, `/nt`, several
 joined by `;`. Whatever changes the game for everybody, such as swapping hands or clearing the table, happens once all who are there agree.
 Sounds come from the plugin and from your installed LackeyCCG; without one there are only the plugin's.
 
@@ -33,6 +33,10 @@ Magic works the same way: the mat has rows for creatures, other permanents and l
 puts your rows in order when they get crowded. The commander lies open in the command zone; casting it from there can add to the tax. Below
 your life you can count commander damage for each opponent (which also goes off your life), poison, energy and experience. When a creature
 leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plugin.json](plugins/magic/plugin.json).
+
+Press Voice to talk. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.
+Your microphone stays open and V mutes it; with push to talk, which you choose at the top or in Options, you are heard only while you hold V. Noise is taken out of your microphone in your own browser, and the sound goes straight between the players, not through the server.
+The volume of the voices and the noise removal are in Options. Only players can talk and listen, not those who watch.
 
 Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of
 the deck, right-click to take one out. The filters write themselves into the search field, where you can also type them: `type:dragon`,
@@ -71,8 +75,15 @@ have are replaced by such scans for the cards in the decks people play with; Lac
 | `PORT`, `HOST` | Address | `3000`, `127.0.0.1` |
 | `LACKEY_DIR` | Installed LackeyCCG, for pictures and sounds; empty for none | `~/Games/LackeyCCGWin` |
 | `PUBLIC_URL` | Address friends use, for the links that Invite copies | the address you opened |
+| `PROXY` | Addresses of web servers on other computers that pass visitors on, so that each visitor counts on their own | |
+| `VOICE_SERVERS` | Help browsers connect for voice: `stun:host:port`, `turn:name:password@host:port`; empty for the home network only | Cloudflare's STUN |
+| `RECORD` | `1` writes everything that happens at every table to `records` in the data folder; players are told | |
 | `TABLE_DAYS` | Tables nobody opened for so long are deleted; 0 for never | `180` |
 | `DATA_DIR` | Plugins, pictures and card database | `data` |
 | `PLUGINS` | Update lists installed on the first start | Magic and Pokémon |
+
+With `RECORD=1`, `data/records/<table>.jsonl` gets a line for everything players send, every card and number that changes, and the whole log, with
+the time. It knows hidden cards and whispers, but no passwords and no sound. `node tools/claudio.ts watch` follows a table like any other
+viewer, so it sees no hidden cards; `next` waits for the end of a turn or for somebody to write its name, and `say` speaks at the table.
 
 `node tools/compat.ts` loads every plugin on Lackey's public list and writes [docs/compatibility.md](docs/compatibility.md).

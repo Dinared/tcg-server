@@ -51,7 +51,7 @@ export type Proposal = 'swap-clockwise' | 'swap-counterclockwise' | 'clear-table
 export type ToServer =
   | Command
   | { do: 'deck'; text?: string; file?: string; name: string }
-  | { do: 'say'; text: string }
+  | { do: 'say'; text: string; /** Everybody's browser reads it out. */ aloud?: boolean }
   | { do: 'whisper'; to: number; text: string }
   | { do: 'secret'; text: string } | { do: 'reveal' }
   | { do: 'roll'; sides: number; n: number }
@@ -63,6 +63,10 @@ export type ToServer =
   | { do: 'tokens' }
   | { do: 'propose'; what: Proposal; /** Which saved game to load. */ name?: string } | { do: 'agree'; yes: boolean }
   | { do: 'gaze'; gaze: Gaze }
+  /** Whether you talk. The sound itself never comes to the server. */
+  | { do: 'voice'; on: boolean; muted?: boolean }
+  /** Something one browser has to tell another to connect their voices. */
+  | { do: 'signal'; to: string; data: string }
   | { do: 'profile'; profile: Profile }
   /** Keeps the whole table under a name, to go back to later. The host can delete one. */
   | { do: 'save'; name: string } | { do: 'saves' } | { do: 'unsave'; name: string }
@@ -92,16 +96,21 @@ export interface StateMessage {
   moves: [from: string, to: string][]
   shuffled?: string
 }
-export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string }
+export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string; aloud?: boolean; /** The language it is read in, when that is known. */ lang?: string }
 export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null; /** Where friends can reach this server, when it knows. */ address: string | null }
 export interface Arrow { seat: number; from: Point; to: Point }
 export interface TableInfo { turn: { n: number; phase: number; seat: number | null }; globals: number[]; arrows: Arrow[]; hidden: number[] }
+/** As browsers want it for RTCPeerConnection. */
+export interface VoiceServer { urls: string; username?: string; credential?: string }
 export type ToClient =
   | { t: 'welcome'; room: RoomInfo; you: number | null; /** Proves who you are when you come back. */ key: string | null }
   | StateMessage
   | { t: 'players'; players: PlayerInfo[]; watching: number; host: number | null; /** New people need a password. */ locked: boolean }
   | { t: 'log'; lines: LogLine[]; full?: boolean }
   | { t: 'gaze'; seat: number; gaze: Gaze }
+  /** Everyone who talks. `id` is new each time somebody begins; `you` is null while you do not talk. */
+  | { t: 'voice'; voices: { id: string; seat: number; muted: boolean }[]; you: string | null; servers: VoiceServer[] }
+  | { t: 'signal'; from: string; data: string }
   | { t: 'roll'; seat: number; name: string; /** What the log says once the dice lie still. */ text: string; result: RollResult }
   | { t: 'peek'; front: CardFront }
   | { t: 'table'; info: TableInfo }

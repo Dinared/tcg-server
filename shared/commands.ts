@@ -36,6 +36,8 @@ function one(c: string, x: Context): Step[] | string {
   const zone = (s: string, from: 0 | 1) => (/^\d+$/.test(s) ? own[Number(s) - from] : own.find(z => z.label.toLowerCase() === s.toLowerCase()) ?? x.room.zones.find(z => z.label.toLowerCase() === s.toLowerCase()))?.key
 
   if (is(/^(?:say|s) +(.+)$/i)) return [{ do: 'say', text: m![1] }]
+  if (is(/^tts +(.+)$/i)) return [{ do: 'say', text: m![1], aloud: true }]
+  if (/^tts$/i.test(c)) return 'Write what to read aloud, such as /tts Hello'
   if (is(/^(?:whisper|w|tell|t) +(\d+) +(.+)$/i)) return [{ do: 'whisper', to: Number(m![1]) - 1, text: m![2] }]
   if (is(/^secret +(.+)$/i)) return [{ do: 'secret', text: m![1] }]
   if (/^reveal$/i.test(c)) return [{ do: 'reveal' }]

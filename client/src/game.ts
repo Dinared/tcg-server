@@ -10,6 +10,8 @@ export interface Events {
   players(): void
   log(lines: LogLine[], full: boolean): void
   gaze(seat: number, g: Gaze): void
+  voice(m: Extract<ToClient, { t: 'voice' }>): void
+  signal(from: string, data: string): void
   roll(seat: number, text: string, r: RollResult): void
   /** Turn, phase, shared counters or arrows changed. */
   table(): void
@@ -72,6 +74,8 @@ export class RemoteGame {
       case 'players': this.players = m.players; this.host = m.host; this.watching = m.watching; this.locked = m.locked; return this.on.players()
       case 'log': return this.on.log(m.lines, !!m.full)
       case 'gaze': return this.on.gaze(m.seat, m.gaze)
+      case 'voice': return this.on.voice(m)
+      case 'signal': return this.on.signal(m.from, m.data)
       case 'roll': return this.on.roll(m.seat, m.text, m.result)
       case 'peek': return this.on.peek(m.front)
       case 'browse': return this.on.browse(m.zone, m.cards, m.part)
@@ -89,7 +93,9 @@ export class RemoteGame {
   }
   send(m: ToServer) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); else this.on.notice('Not connected right now') }
   private do = (c: Command) => this.send(c)
-  gaze(gaze: Gaze) { if (this.me >= 0 && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ do: 'gaze', gaze })) }
+  /** For what nobody has to be told about when it does not get through. */
+  quietly(m: ToServer) { if (this.me >= 0 && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)) }
+  gaze(gaze: Gaze) { this.quietly({ do: 'gaze', gaze }) }
 
   /** Every card as the table should show it. */
   views(): CardView[] {

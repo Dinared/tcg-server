@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { parseLine } from '../shared/commands.ts'
+import type { ToClient } from '../shared/messages.ts'
+import { voiceServers } from '../server/voice.ts'
+import { setup, Viewer } from './room.ts'
+
+type Voices = Extract<ToClient, { t: 'voice' }>
+const last = (v: Viewer) => v.got.findLast((m): m is Voices => m.t === 'voice')
+const signals = (v: Viewer) => v.got.filter(m => m.t === 'signal')
+
+test('players who talk are introduced to each other, and signals reach only the one they are for', t => {
+  const room = setup(t).rooms.create('test'), [a, b, c] = ['Ann', 'Bob', 'Cid'].map(n => new Viewer(room, n)), w = new Viewer(room, null)
+  a.do({ do: 'signal', to: 'x', data: 'early' }); a.do({ do: 'voice', on: true }); b.do({ do: 'voice', on: true, muted: true })
+  const [ia, ib] = [last(a)!.you!, last(b)!.you!]; assert.ok(ia && ib && ia !== ib); assert.deepEqual(last(c)!.voices, [{ id: ia, seat: 0, muted: false }, { id: ib, seat: 1, muted: true }]); assert.equal(last(c)!.you, null)
+  a.do({ do: 'signal', to: ib, data: 'hi' }); assert.deepEqual(signals(b), [{ t: 'signal', from: ia, data: 'hi' }]); assert.equal(signals(a).length + signals(c).length + signals(w).length, 0)
+  // Those who do not talk, and those who only watch, cannot reach anybody. Neither can huge or odd messages.
+  c.do({ do: 'signal', to: ia, data: 'no' }); w.do({ do: 'voice', on: true }); w.do({ do: 'signal', to: ia, data: 'no' }); b.do({ do: 'signal', to: ia, data: 'x'.repeat(20_001) }); room.receive(b.c!, { do: 'signal', to: ia, data: { a: 1 } })
+  assert.equal(signals(a).length, 0); assert.equal(last(a)!.voices.length, 2)
+  b.do({ do: 'voice', on: true }); assert.equal(last(b)!.you, ib); assert.equal(last(a)!.voices[1].muted, false)
+  assert.equal(last(new Viewer(room, 'Dan'))!.voices.length, 2)
+})
+test('a player has one voice, and it goes with them', t => {
+  const room = setup(t).rooms.create('test'), a = new Viewer(room, 'Ann'), b = new Viewer(room, 'Bob'), again = new Viewer(room, null, a.key)
+  a.do({ do: 'voice', on: true }); b.do({ do: 'voice', on: true }); const old = last(a)!.you
+  again.do({ do: 'voice', on: true }); assert.equal(last(a)!.you, null); assert.notEqual(last(again)!.you, old); assert.equal(last(b)!.voices.length, 2)
+  room.leave(again.c!); assert.deepEqual(last(b)!.voices.map(v => v.seat), [1]); b.do({ do: 'voice', on: false }); assert.deepEqual(last(a)!.voices, [])
+})
+test('voice servers are read from the setting', () => {
+  assert.deepEqual(voiceServers(''), []); assert.deepEqual(voiceServers('stun:a.example:3478  turn:me:s3:cret@b.example:3478'), [{ urls: 'stun:a.example:3478' }, { urls: 'turn:b.example:3478', username: 'me', credential: 's3:cret' }])
+  for (const bad of ['a.example', 'turn:b.example:3478', 'https://a.example']) assert.throws(() => voiceServers(bad), /VOICE_SERVERS/)
+})
+test('/tts is read aloud once, by those who are there', t => {
+  const line = (s: string) => parseLine(s, { room: { zones: [] } as never, ids: [], me: 0, spots: () => [] })
+  assert.deepEqual(line('/tts Hello, 2 you').steps, [{ do: 'say', text: 'Hello, 2 you', aloud: true }]); assert.match(line('/tts').errors[0], /such as/)
+  const room = setup(t).rooms.create('test'), a = new Viewer(room, 'Ann'), w = new Viewer(room, null), heard = (v: Viewer) => v.got.flatMap(m => (m.t === 'log' ? m.lines : [])).filter(l => l.text === 'Hello')
+  a.do({ do: 'say', text: 'Hello', aloud: true }); for (const v of [a, w]) assert.deepEqual(heard(v), [{ seat: 0, name: 'Ann', text: 'Hello', chat: true, aloud: true }])
+  assert.deepEqual(heard(new Viewer(room, null)), [{ seat: 0, name: 'Ann', text: 'Hello', chat: true }])
+})

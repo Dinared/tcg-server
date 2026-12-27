@@ -1,0 +1,164 @@
+import { loadRnnoise, RnnoiseWorkletNode } from '@sapphi-red/web-noise-suppressor'
+import plainWasm from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url'
+import fastWasm from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url'
+import worklet from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url'
+import { type PerspectiveCamera, Vector3 } from 'three'
+import type { ToClient, ToServer, VoiceServer } from '../../shared/messages.ts'
+import { options } from './options.ts'
+
+/** Full volume up to NEAR (1 unit = 10 cm); beyond that half as loud at twice the distance. Somebody opposite is about 10 away while both sit back. */
+export const NEAR = 3
+/** Addresses are found one by one. Sent in groups, they stay below the server's limit on messages. */
+const GROUP_MS = 250
+/** Most people let go of the key a moment before their last word ends. */
+const TAIL_MS = 200
+type Voices = Extract<ToClient, { t: 'voice' }>
+interface Note { sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit[] }
+interface Mic { track: MediaStreamTrack; mute(on: boolean): void; stop(): void }
+
+/** Opens the microphone. Noise is removed here, before anything is sent; if that cannot run, the browser's own removal is used. */
+async function openMic(): Promise<Mic> {
+  const clean = options.clean, stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, autoGainControl: true, noiseSuppression: false, channelCount: 1 } }), raw = stream.getAudioTracks()[0]
+  let ctx: AudioContext | null = null, node: RnnoiseWorkletNode | null = null, track = raw
+  if (clean) try {
+    // RNNoise only knows 48 kHz.
+    ctx = new AudioContext({ sampleRate: 48_000 })
+    const [wasmBinary] = await Promise.all([loadRnnoise({ url: plainWasm, simdUrl: fastWasm }), ctx.audioWorklet.addModule(worklet)])
+    const out = ctx.createMediaStreamDestination(); out.channelCount = 1
+    node = new RnnoiseWorkletNode(ctx, { wasmBinary, maxChannels: 1 }); node.channelCount = 1; node.channelCountMode = 'explicit'
+    ctx.createMediaStreamSource(stream).connect(node).connect(out); await ctx.resume(); track = out.stream.getAudioTracks()[0]
+  } catch (e) {
+    console.warn('Noise removal cannot run here, so the browser does it', e)
+    void ctx?.close(); ctx = node = null; track = raw; await raw.applyConstraints({ echoCancellation: true, autoGainControl: true, noiseSuppression: true, channelCount: 1 }).catch(() => {})
+  }
+  return { track, mute: on => { raw.enabled = !on }, stop: () => { raw.stop(); track.stop(); node?.destroy(); void ctx?.close() } }
+}
+
+/** The direct line to one other player. */
+class Peer {
+  readonly seat: number; readonly pc: RTCPeerConnection
+  readonly place: PannerNode; level = 0
+  private meter: AnalyserNode; private wave = new Float32Array(512)
+  /** Chrome only passes on sound from others while an element plays it, too. This one is mute. */
+  private keep = new Audio()
+  private jobs: Promise<unknown> = Promise.resolve(); private ice: RTCIceCandidateInit[] = []; private timer = 0; private failed = 0; private calls: boolean
+  private send: (n: Note) => void
+
+  /** Of each two players exactly one `calls`, so they never talk at cross purposes. */
+  constructor(o: { seat: number; calls: boolean; servers: VoiceServer[]; ctx: AudioContext; out: AudioNode; track: MediaStreamTrack; send: (n: Note) => void; lost: () => void }) {
+    this.seat = o.seat; this.calls = o.calls; this.send = o.send
+    this.place = new PannerNode(o.ctx, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: NEAR, rolloffFactor: 1 }); this.meter = new AnalyserNode(o.ctx, { fftSize: 512 })
+    this.meter.connect(this.place).connect(o.out); this.keep.muted = true
+    const pc = this.pc = new RTCPeerConnection({ iceServers: o.servers })
+    pc.addTrack(o.track, new MediaStream([o.track]))
+    pc.ontrack = e => { const s = new MediaStream([e.track]); this.keep.srcObject = s; this.keep.play().catch(() => {}); o.ctx.createMediaStreamSource(s).connect(this.meter) }
+    pc.onicecandidate = e => { if (!e.candidate) return; this.ice.push(e.candidate.toJSON()); this.timer ||= window.setTimeout(() => { this.timer = 0; this.send({ ice: this.ice.splice(0) }) }, GROUP_MS) }
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') this.failed = 0
+      if (pc.connectionState === 'failed') { if (++this.failed === 1) { if (this.calls) this.call(true) } else if (this.failed === 2) o.lost() }
+    }
+    if (this.calls) this.call(false)
+  }
+  /** One thing after the other, in the order it arrived. */
+  private then(job: () => Promise<void>) { this.jobs = this.jobs.then(job).catch(e => { if (this.pc.signalingState !== 'closed') console.warn('Voice:', e) }) }
+  private async tell() { this.send({ sdp: this.pc.localDescription!.toJSON() }) }
+  private call(iceRestart: boolean) { this.then(async () => { await this.pc.setLocalDescription(await this.pc.createOffer({ iceRestart })); await this.tell() }) }
+  take(text: string) {
+    this.then(async () => {
+      const n = JSON.parse(text) as Note
+      if (n.sdp) { await this.pc.setRemoteDescription(n.sdp); if (n.sdp.type === 'offer') { await this.pc.setLocalDescription(); await this.tell() } }
+      for (const c of n.ice ?? []) await this.pc.addIceCandidate(c)
+    })
+  }
+  use(track: MediaStreamTrack) { return this.pc.getSenders()[0].replaceTrack(track) }
+  /** How loud they speak at the source, 0 to 1, falling off softly. */
+  listen() {
+    this.meter.getFloatTimeDomainData(this.wave); let sum = 0; for (const v of this.wave) sum += v * v
+    const now = Math.min(1, Math.max(0, Math.sqrt(sum / this.wave.length) - 0.01) * 7); this.level = now > this.level ? now : this.level * 0.85 < 0.02 ? 0 : this.level * 0.85
+  }
+  close() { clearTimeout(this.timer); this.pc.close(); this.keep.srcObject = null; this.meter.disconnect(); this.place.disconnect() }
+}
+
+/**
+ * Talking at the table. Everyone's voice comes from where their head is, and you hear with your own:
+ * whoever stretches their neck across the table is heard there. The sound goes straight from browser to browser.
+ */
+export class Voice {
+  on = false; muted = false
+  /** Everyone who talks, also while you do not. */
+  all: Voices['voices'] = []
+  private tail = 0; private starting = false; private waiting = false; private id: string | null = null
+  private mic: Mic | null = null; private ctx: AudioContext | null = null; private out: GainNode | null = null; private peers = new Map<string, Peer>(); private at = new Vector3()
+  private o: { send: (m: ToServer) => void; changed: () => void; notice: (text: string) => void; name: (seat: number) => string }
+  constructor(o: Voice['o']) { this.o = o }
+
+  /** Must come from a click: browsers neither play nor ask otherwise. */
+  async start() {
+    if (this.on || this.starting) return
+    if (!navigator.mediaDevices || !globalThis.RTCPeerConnection) return this.o.notice('Browsers only allow the microphone on https:// addresses, or on the computer that runs the server')
+    this.starting = true; const ctx = this.ctx = new AudioContext()
+    try { this.mic = await openMic(); await ctx.resume() } catch (e) {
+      this.mic?.stop(); this.mic = null; void ctx.close(); this.ctx = null; this.starting = false; const name = (e as Error).name
+      return this.o.notice(name === 'NotAllowedError' ? 'The browser may not use the microphone. Allow it next to the address, then try again' : name === 'NotFoundError' ? 'No microphone was found' : `The microphone could not be opened: ${(e as Error).message}`)
+    }
+    // Somebody right at your ear must not hurt.
+    this.out = new GainNode(ctx); this.out.connect(new DynamicsCompressorNode(ctx, { threshold: -8, knee: 6, ratio: 12, attack: 0.003, release: 0.2 })).connect(ctx.destination)
+    this.starting = false; this.on = true; this.muted = options.mic === 'push'; this.mic.mute(this.muted); this.volume(); this.again()
+  }
+  stop() { if (!this.on) return; this.o.send({ do: 'voice', on: false }); this.end() }
+  private end() {
+    clearTimeout(this.tail); this.on = this.waiting = false; this.hangUp(); this.id = null
+    this.mic?.stop(); this.mic = null; void this.ctx?.close(); this.ctx = this.out = null; this.o.changed()
+  }
+  private hangUp() { for (const p of this.peers.values()) p.close(); this.peers.clear() }
+  /** The table is gone, or you are. */
+  gone() { if (this.on) this.end() }
+  /** Tells the server that you talk; also after the connection to it was lost. */
+  again() { if (!this.on) return; this.waiting = true; this.tell() }
+  private tell() { this.o.send({ do: 'voice', on: true, muted: this.muted }); this.o.changed() }
+  mute(on = !this.muted) { clearTimeout(this.tail); if (!this.on || on === this.muted) return; this.muted = on; this.mic!.mute(on); this.tell() }
+  /** The key went down or up. With an open microphone each press mutes or unmutes; otherwise you are heard while it is down. */
+  key(down: boolean) {
+    if (options.mic === 'open') { if (down) this.mute() } else if (down) this.mute(false)
+    else { clearTimeout(this.tail); this.tail = window.setTimeout(() => this.mute(true), TAIL_MS) }
+  }
+  /** After changing between open microphone and push to talk. */
+  mode() { this.mute(options.mic === 'push'); this.o.changed() }
+  volume() { if (this.out) this.out.gain.value = options.voices * 3 }
+  /** Opens the microphone again, with or without noise removal. */
+  async renew() {
+    if (!this.on || this.starting) return
+    this.starting = true
+    try {
+      const old = this.mic, mic = await openMic(); if (!this.on) return mic.stop()
+      this.mic = mic; mic.mute(this.muted); await Promise.all([...this.peers.values()].map(p => p.use(mic.track))); old?.stop()
+    } catch (e) { this.o.notice(`The microphone could not be opened again: ${(e as Error).message}`) } finally { this.starting = false }
+  }
+
+  list(m: Voices) {
+    this.all = m.voices
+    if (this.on) {
+      if (m.you !== this.id) { this.hangUp(); this.id = m.you }
+      if (m.you) this.waiting = false; else if (!this.waiting) { this.o.notice('Your voice now comes from another window'); return this.end() }
+      for (const [id, p] of this.peers) if (!m.voices.some(v => v.id === id)) { p.close(); this.peers.delete(id) }
+      if (m.you) for (const v of m.voices) if (v.id !== m.you && !this.peers.has(v.id)) this.peers.set(v.id, new Peer({
+        seat: v.seat, calls: m.you > v.id, servers: m.servers, ctx: this.ctx!, out: this.out!, track: this.mic!.track, send: n => this.o.send({ do: 'signal', to: v.id, data: JSON.stringify(n) }),
+        lost: () => this.o.notice(`No voice connection with ${this.o.name(v.seat)}: one of your networks does not allow it. docs/hosting.md tells what helps`),
+      }))
+    }
+    this.o.changed()
+  }
+  signal(from: string, data: string) { this.peers.get(from)?.take(data) }
+  level(seat: number) { for (const p of this.peers.values()) if (p.seat === seat) return p.level; return 0 }
+
+  /** Puts your ears where your camera is, and each voice where that player's head is. */
+  update(cam: PerspectiveCamera, head: (seat: number, to: Vector3) => Vector3) {
+    if (!this.ctx || !this.peers.size) return
+    const l = this.ctx.listener, p = cam.position, e = cam.matrixWorld.elements
+    if (l.positionX && l.forwardX) {
+      l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z
+      l.forwardX.value = -e[8]; l.forwardY.value = -e[9]; l.forwardZ.value = -e[10]; l.upX.value = e[4]; l.upY.value = e[5]; l.upZ.value = e[6]
+    } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]) } // Older Firefox.
+    for (const q of this.peers.values()) { const h = head(q.seat, this.at); q.place.positionX.value = h.x; q.place.positionY.value = h.y; q.place.positionZ.value = h.z; q.listen() }
+  }
+}
