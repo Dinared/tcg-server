@@ -9,6 +9,12 @@ const card = (r: Row): Card => ({ id: r.id, plugin: r.plugin, name: r.name, set:
 const pause = () => new Promise(r => setImmediate(r))
 export const field = (c: Pick<CardRow, 'fields'>, name: string) => { for (const k in c.fields) if (k.toLowerCase() === name) return c.fields[k]; return '' }
 
+/** Columns about where a card may be played: only searched by name, as in `legal:modern`. */
+const NOTES = new Set(['Legal', 'Banned', 'Restricted'])
+/** Which cards a format has: all of some sets, or those that say so themselves. */
+export interface Allowed { sets?: string[]; legal?: string }
+const inFormat = (f: Allowed): { sql: string; args: SQLInputValue[] } => (f.legal ? { sql: "instr(', ' || coalesce(json_extract(c.fields, '$.Legal'), '') || ',', ?)", args: [`, ${f.legal},`] } : { sql: 'c.setname IN (SELECT value FROM json_each(?))', args: [JSON.stringify(f.sets ?? [])] })
+
 /** All cards of all plugins, with full-text search. */
 export class CardDb {
   private db: DatabaseSync
@@ -19,6 +25,7 @@ export class CardDb {
       CREATE TABLE IF NOT EXISTS edition(id INTEGER PRIMARY KEY, plugin TEXT NOT NULL, stamp TEXT NOT NULL, live INTEGER NOT NULL DEFAULT 0);
       CREATE TABLE IF NOT EXISTS card(id INTEGER PRIMARY KEY, edition INTEGER NOT NULL, name TEXT NOT NULL COLLATE NOCASE, setname TEXT NOT NULL COLLATE NOCASE, faces TEXT NOT NULL, fields TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS card_name ON card(edition, name, setname);
+      CREATE INDEX IF NOT EXISTS card_faces ON card(edition, faces);
       CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(name, setname, type, text, content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2');`)
     // Leftovers of an import that was cut short.
     for (const e of this.db.prepare('SELECT id FROM edition WHERE live=0').all()) this.drop(e.id as number)
@@ -46,7 +53,7 @@ export class CardDb {
       this.steps(() => {
         for (const c of cards.slice(i, i + 500)) {
           const id = add.run(edition, c.name, c.set, JSON.stringify(c.faces), JSON.stringify(c.fields)).lastInsertRowid, type = field(c, 'type')
-          index.run(id, c.name, c.set, type, Object.values(c.fields).join('\n'))
+          index.run(id, c.name, c.set, type, Object.entries(c.fields).filter(([k]) => !NOTES.has(k)).map(([, v]) => v).join('\n'))
         }
       })
       await pause()
@@ -127,15 +134,26 @@ export class CardDb {
     const all = rules.map(r => { const no = /^(DOESNT|DOES NOT|ISNT|IS ?NOT|NOT)/.test(r.test), q = this.condition(plugin, r.field, /CONTAIN/.test(r.test) ? ':' : '=', r.data); return q ? { sql: no ? `NOT ${q.sql}` : q.sql, args: q.args } : { sql: no ? '1' : '0', args: [] } })
     return this.db.prepare(`SELECT c.id FROM card c WHERE c.edition=?${all.map(q => ` AND ${q.sql}`).join('')}`).all(this.live(plugin)?.id ?? -1, ...all.flatMap(q => q.args)).map(r => r.id as number)
   }
-  /** Names that no set of a format has. */
-  illegal(plugin: string, names: string[], sets: string[]): string[] {
-    const q = this.db.prepare('SELECT 1 FROM card WHERE edition=? AND name=? AND setname IN (SELECT value FROM json_each(?)) LIMIT 1'), id = this.live(plugin)?.id ?? -1, list = JSON.stringify(sets)
-    return names.filter(n => !q.get(id, n, list))
+  /** The card with this picture; `116` also finds the front side `116a`. */
+  pictured(plugin: string, picture: string): Card | undefined {
+    const q = this.db.prepare('SELECT * FROM card WHERE edition=? AND faces=? ORDER BY id DESC LIMIT 1'), id = this.live(plugin)?.id ?? -1
+    // Numbers may have capital letters, which the plugin writes small.
+    for (const f of new Set([picture, `${picture}a`, picture.toLowerCase()])) { const r = q.get(id, JSON.stringify([f])); if (r) return card({ ...r, plugin } as unknown as Row) }
+  }
+  /** Names that say something about a format: `Banned`, or `Restricted` to a single copy. */
+  marked(plugin: string, names: string[], column: 'Banned' | 'Restricted', format: string): string[] {
+    const q = this.db.prepare(`SELECT 1 FROM card c WHERE c.edition=? AND c.name=? AND instr(', ' || json_extract(c.fields, '$.${column}') || ',', ?) LIMIT 1`), id = this.live(plugin)?.id ?? -1
+    return names.filter(n => q.get(id, n, `, ${format},`))
+  }
+  /** Names that a format does not have. */
+  illegal(plugin: string, names: string[], f: Allowed): string[] {
+    const only = inFormat(f), q = this.db.prepare(`SELECT 1 FROM card c WHERE c.edition=? AND c.name=? AND ${only.sql} LIMIT 1`), id = this.live(plugin)?.id ?? -1
+    return names.filter(n => !q.get(id, n, ...only.args))
   }
 
   /** Words may be cut short; `set:BS`, `type:dragon`, `name:` and `text:` look in one column.
    * Any column of the card data works, also with = < > <= >=, and a minus in front leaves cards out. `one` shows one printing of each card. */
-  search(plugin: string, query: string, offset = 0, limit = 60, o: { sets?: string[]; one?: boolean } = {}): { total: number; cards: Card[] } {
+  search(plugin: string, query: string, offset = 0, limit = 60, o: Allowed & { one?: boolean } = {}): { total: number; cards: Card[] } {
     const edition = this.live(plugin)?.id ?? -1, terms: string[] = []
     let set: string | undefined
     const more: { sql: string; args: SQLInputValue[] }[] = []
@@ -152,7 +170,7 @@ export class CardDb {
     }
     const args: SQLInputValue[] = [edition]; let where = 'c.edition=?', from = 'card c', order = 'c.name, c.id'
     if (set) { where += ' AND c.setname=?'; args.push(set) }
-    if (o.sets) { where += ' AND c.setname IN (SELECT value FROM json_each(?))'; args.push(JSON.stringify(o.sets)) }
+    if (o.sets || o.legal) more.push(inFormat(o))
     for (const q of more) { where += ` AND ${q.sql}`; args.push(...q.args) }
     if (terms.length) {
       from = 'search s JOIN card c ON c.id=s.rowid'; where += ' AND search MATCH ?'; args.push(terms.join(' AND '))

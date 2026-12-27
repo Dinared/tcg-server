@@ -288,3 +288,7 @@ cards. 7 can move earlier: until then decks come from Lackey's `.dek` files.
 | Hidden cards leak through a new feature | One filtering step that all events pass through, with tests on every message type |
 | Our plugin breaks when Lackey's changes | We refer to zones by name and show a clear warning if one disappears |
 | Copyright of card images | Keep the server private, for you and your friends |
+
+### After phase 8: always up to date
+`server/news.ts` lays newer cards, formats and boosters over a plugin without touching its files; they are kept in `news.json` beside it.
+`server/magicNews.ts` (Scryfall, MTGJSON) and `server/pokemonNews.ts` (TCGdex) are the two sources. If one fails, everything stays as it was.

@@ -6,12 +6,13 @@ import { type PluginInfo, parsePluginInfo } from '../shared/lackey/plugininfo.ts
 import { decode, yes } from '../shared/lackey/text.ts'
 import type { PluginStatus } from '../shared/types.ts'
 import type { CardDb } from './cardDb.ts'
-import type { Downloads } from './downloads.ts'
+import { type Downloads, HttpError } from './downloads.ts'
 import { checksum, looksLikeWebPage, place } from './lackeyFiles.ts'
 import { Refused } from './game.ts'
+import { type NewsSource, phase, pictureKey, readNews, withNews, writeNews } from './news.ts'
 import { type Elsewhere, Pictures } from './pictures.ts'
 
-const FILES = 'files', SAVED = 'plugin.json', DAY = 86_400_000
+const FILES = 'files', SAVED = 'plugin.json', NEWS = 'news.json', DAY = 86_400_000
 /** Card data is read again when this changes. */
 const READER = 1
 
@@ -43,12 +44,17 @@ const REMOVED = 'removed.json'
 /** One installed plugin. */
 export class Plugin {
   saved: Saved
+  /** With the newest cards laid over it. */
   data: PluginData
+  /** Only what the plugin's author made. */
+  own: PluginData
+  /** About the cards on top: how many, from where, and when somebody last looked. */
+  news: { cards: number; previews: number; from: string; checked: number; phase: string } | null = null
   readonly pictures: Pictures
-  constructor(saved: Saved, data: PluginData, pictures: Pictures) { this.saved = saved; this.data = data; this.pictures = pictures }
+  constructor(saved: Saved, data: PluginData, pictures: Pictures) { this.saved = saved; this.data = this.own = data; this.pictures = pictures }
   get id() { return this.saved.id }
 }
-export interface Settings { dir: string; downloads: Downloads; db: CardDb; /** Folder of an installed LackeyCCG. */ lackey?: string | null; /** Where else to look for pictures, by plugin. */ elsewhere?: Record<string, Elsewhere>; log?: (text: string) => void }
+export interface Settings { dir: string; downloads: Downloads; db: CardDb; /** Folder of an installed LackeyCCG. */ lackey?: string | null; /** Where else to look for pictures, by plugin. */ elsewhere?: Record<string, Elsewhere>; /** Where cards come from that a plugin does not have yet. */ news?: Record<string, NewsSource>; log?: (text: string) => void }
 
 export class Plugins {
   readonly installed = new Map<string, Plugin>()
@@ -77,15 +83,20 @@ export class Plugins {
       } catch (e) { this.failed.set(id, (e as Error).message); this.log(`${id}: could not be opened: ${(e as Error).message}`) }
     }
   }
-  private async load(saved: Saved, data = readPlugin(join(this.dir(saved.id), FILES))) {
+  private async load(saved: Saved, own = readPlugin(join(this.dir(saved.id), FILES))) {
+    const news = this.o.news?.[saved.id] ? readNews(join(this.dir(saved.id), NEWS)) : null, data = withNews(own, news), now = phase(news), stamp = now ? `${saved.stamp} ${now}` : saved.stamp
     const real = this.inLackey(saved.id)
     const pictures = this.installed.get(saved.id)?.pictures ?? new Pictures(saved.id, join(this.dir(saved.id), 'images'), this.o.downloads, real && join(real, 'sets/setimages'))
-    pictures.elsewhere = this.o.elsewhere?.[saved.id] ?? null
+    const at = news?.pictures
+    pictures.elsewhere = this.o.elsewhere?.[saved.id] ?? (at ? file => {
+      const path = at.paths[pictureKey(file.slice(file.indexOf('/') + 1))]; if (!path) throw new HttpError(404, at.base); return this.o.downloads.get(`${at.base}${path}${at.ending}`)
+    } : null)
     pictures.onError = t => this.log(`${saved.id}: no picture for ${t}`)
-    if (this.o.db.stamp(saved.id) !== saved.stamp) await this.o.db.replace(saved.id, saved.stamp, data.cards)
+    if (this.o.db.stamp(saved.id) !== stamp) await this.o.db.replace(saved.id, stamp, data.cards)
     pictures.setCards(data.cards, { general: saved.sources.general, single: new Map(saved.sources.single) }, yes(data.info.definitions.REUSECARDIMAGES))
-    const p = this.installed.get(saved.id)
-    if (p) { p.saved = saved; p.data = data } else this.installed.set(saved.id, new Plugin(saved, data, pictures))
+    let p = this.installed.get(saved.id)
+    if (p) { p.saved = saved; p.data = data } else this.installed.set(saved.id, p = new Plugin(saved, data, pictures))
+    p.own = own; p.news = news && { cards: data.cards.length - own.cards.length, previews: data.cards.filter(c => c.fields.Preview).length, from: news.from, checked: news.checked, phase: now }
     const got = await pictures.adopt()
     if (got.linked) this.log(`${saved.id}: linked ${got.linked} pictures from Lackey`)
     if (got.bad.length) this.log(`${saved.id}: ${got.bad.length} pictures in Lackey are damaged and will be downloaded instead: ${got.bad.slice(0, 5).join(', ')}`)
@@ -93,7 +104,7 @@ export class Plugins {
 
   status(): PluginStatus[] {
     const out: PluginStatus[] = [...this.installed.values()].map(p => ({
-      id: p.id, url: p.saved.url, date: p.saved.date, message: p.saved.message, checked: p.saved.checked, cards: p.data.cards.length,
+      id: p.id, url: p.saved.url, date: p.saved.date, message: p.saved.message, checked: p.saved.checked, cards: p.data.cards.length, news: p.news && { cards: p.news.cards, previews: p.news.previews, from: p.news.from, checked: p.news.checked, ...(this.newsFailed.has(p.id) ? { error: this.newsFailed.get(p.id) } : {}) },
       pictures: p.pictures.counts(), warnings: [...p.data.warnings, ...p.saved.warnings], busy: null, error: this.failed.get(p.saved.url) ?? null,
     }))
     for (const [url, b] of this.busy) {
@@ -110,9 +121,26 @@ export class Plugins {
     const step = { text: 'reading the update list', done: 0, of: 0 } as { id?: string; text: string; done: number; of: number }
     this.busy.set(url, step); this.failed.delete(url)
     if (this.removed().includes(url)) writeFileSync(join(this.o.dir, REMOVED), JSON.stringify(this.removed().filter(u => u !== url)))
-    try { return await this.run(url, step) } catch (e) {
+    try { const changed = await this.run(url, step); return await this.look(url, step) || changed } catch (e) {
       this.failed.set(url, (e as Error).message); this.log(`${url}: ${(e as Error).message}`); throw e
     } finally { this.busy.delete(url) }
+  }
+
+  private newsFailed = new Map<string, string>()
+  /** Asks for cards that the plugin does not have yet. When that fails, everything stays as it was. */
+  private async look(url: string, step: { text: string; done: number; of: number }): Promise<boolean> {
+    const p = [...this.installed.values()].find(q => q.saved.url === url), source = p && this.o.news?.[p.id]; if (!p || !source) return false
+    const path = join(this.dir(p.id), NEWS), before = readNews(path), was = p.news?.phase ?? ''
+    step.done = step.of = 0
+    try {
+      const news = await source(p.own, before, t => { step.text = t }); this.newsFailed.delete(p.id)
+      // Taken away while this was going on.
+      if (this.installed.get(p.id) !== p) return false
+      if (news) writeNews(path, news)
+      if (phase(news ?? before) === was) { if (news && p.news) p.news.checked = news.checked; return false }
+      step.text = 'adding the newest cards'; await this.load(p.saved, p.own)
+      this.log(`${p.id}: ${p.news?.cards} newer cards from ${p.news?.from}`); return true
+    } catch (e) { this.newsFailed.set(p.id, (e as Error).message); this.log(`${p.id}: the newest cards could not be read: ${(e as Error).message}`); return false }
   }
 
   private async run(url: string, step: { id?: string; text: string; done: number; of: number }): Promise<boolean> {
@@ -170,7 +198,7 @@ export class Plugins {
         if (first) readPlugin(next)
       }
       step.text = 'reading cards'
-      const data = readPlugin(next), had = known?.data.cards.length ?? 0
+      const data = readPlugin(next), had = known?.own.cards.length ?? 0
       if (doubt && data.cards.length < had * 0.8) throw new Error(`the new files have only ${data.cards.length} of ${had} cards and wrong checksums; the installed version stays`)
       const single = new Map(listed.imageUrls.map(([p, u]) => [p.toLowerCase(), u]))
       for (const name of listed.urlFiles) {
@@ -217,7 +245,7 @@ export class Plugins {
 
   /** Looks for new cards once a day. */
   async daily() {
-    for (const p of [...this.installed.values()]) if (Date.now() - p.saved.checked > DAY) await this.update(p.saved.url).catch(() => {
+    for (const p of [...this.installed.values()]) if (Date.now() - p.saved.checked > DAY || (this.o.news?.[p.id] && !p.news)) await this.update(p.saved.url).catch(() => {
       // Try again tomorrow, not every hour.
       p.saved.checked = Date.now()
     })

@@ -9,9 +9,11 @@ import { CardDb } from './cardDb.ts'
 import { Downloads, PRIORITY } from './downloads.ts'
 import { Fronts } from './fronts.ts'
 import { isHost, Limit, whoIs } from './limits.ts'
+import { magicNews } from './magicNews.ts'
 import { Plugins } from './plugins.ts'
 import { Refused } from './game.ts'
 import { Editor } from './editor.ts'
+import { pokemonNews } from './pokemonNews.ts'
 import { readOurs } from './ours.ts'
 import { Rooms } from './rooms.ts'
 import { scryfall } from './scryfall.ts'
@@ -51,7 +53,7 @@ async function file(res: ServerResponse, path: string, cache: string) {
 }
 
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
-const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: { magic: (file, card) => scryfall(downloads, file, card) }, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours)
+const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: { magic: (file, card) => scryfall(downloads, file, card) }, news: { magic: magicNews(downloads), pokemon: pokemonNews(downloads) }, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours)
 const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds, ours, address: ADDRESS }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
 const admin = new Admin({ data: DATA, plugins, rooms, uploads, days: DAYS, log })
 /** Per address: questions to the server, and pictures sent to it. */
@@ -94,7 +96,7 @@ const server = createServer(async (req, res) => {
       if (!plugins.installed.has(id)) return json(res, { error: 'That plugin is not installed' }, 404)
       // Pictures of the previous search are no longer looked at. What is still on screen asks again by itself.
       downloads.keepOnly(`view ${who}`, new Set())
-      const format = q.get('format'), got = db.search(id, (q.get('q') ?? '').slice(0, 300), Math.max(0, Math.floor(Number(q.get('from')) || 0)), 60, { sets: format ? editor.sets(plugins.installed.get(id)!, format) : undefined, one: q.has('one') })
+      const format = q.get('format'), got = db.search(id, (q.get('q') ?? '').slice(0, 300), Math.max(0, Math.floor(Number(q.get('from')) || 0)), 60, { ...(format ? editor.allowed(plugins.installed.get(id)!, format) : {}), one: q.has('one') })
       return json(res, { total: got.total, cards: got.cards.map(editor.card) })
     }
     if (url.pathname.startsWith('/api/editor/')) {
@@ -111,7 +113,7 @@ const server = createServer(async (req, res) => {
         const b = await body(req, 400_000) as Record<string, unknown> | null, text = typeof b?.text === 'string' ? b.text : ''
         if (what === 'read') { try { return json(res, editor.read(p, text)) } catch (e) { return json(res, { error: `That deck could not be read: ${(e as Error).message}` }, 400) } }
         if (what === 'pack') { const got = editor.pack(p, String(b?.title)); return json(res, { cards: got.cards.map(editor.card), short: got.short }) }
-        if (what === 'legal') { const sets = editor.sets(p, String(b?.format)); return json(res, { illegal: sets && Array.isArray(b?.names) ? db.illegal(p.id, b.names.slice(0, 1500).map(String), sets) : [] }) }
+        if (what === 'legal') return json(res, editor.legal(p, String(b?.format), Array.isArray(b?.names) ? b.names.slice(0, 1500).map(String) : []))
       }
       return json(res, { error: 'Not found' }, 404)
     }

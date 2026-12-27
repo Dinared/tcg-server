@@ -28,7 +28,7 @@ test('any column can be searched, compared and left out', async t => {
   assert.equal(names('rarity=u'), 'Air Elemental'); assert.equal(names('type:"creature - l"'), 'Tarmogoyf'); assert.equal(names('cost>=x'), names('cost>=x')); assert.equal(names('-type:creature zacian'), 'Zacian V (CEL),Zacian V (SSH)')
   assert.equal(db.search('p', 'bolt').total, 2); assert.equal(db.search('p', 'bolt', 0, 60, { one: true }).total, 1); assert.equal(db.search('p', 'name="lightning bolt"').total, 2); assert.equal(names('bolt', { sets: ['M10'] }), 'Lightning Bolt')
   for (const odd of ['"', '-', '-"', 'x:', "a:'", 'nope>=3', 'type:%', '-:', ')(', 'cost<']) db.search('p', odd, 0, 60, { one: true })
-  assert.deepEqual(db.illegal('p', ['Lightning Bolt', 'Tarmogoyf'], ['M10']), ['Tarmogoyf']); assert.deepEqual(db.columns('p').find(c => c.name === 'Rarity')?.values, ['C', 'R', 'U'])
+  assert.deepEqual(db.illegal('p', ['Lightning Bolt', 'Tarmogoyf'], { sets: ['M10'] }), ['Tarmogoyf']); assert.deepEqual(db.columns('p').find(c => c.name === 'Rarity')?.values, ['C', 'R', 'U'])
 })
 test('a deck comes back the same after writing it', async t => {
   const { editor, p } = await setup(t), deck = { game: 'p', zones: [{ name: 'Deck', cards: [{ name: "Ærathi's & <Sons>", set: 'M10', image: 'sons', count: 2 }, { name: 'Lightning Bolt', set: 'LEA', image: 'bolt1', count: 1 }] }, { name: 'Command', cards: [] }] }, text = writeDeck(deck)

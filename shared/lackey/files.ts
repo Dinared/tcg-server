@@ -52,7 +52,7 @@ export function parseCards(text: string): { columns: string[]; cards: CardRow[] 
 
 export const parseCardFileList = (text: string) => values(uncomment(text), 'filetoinclude').filter(Boolean)
 
-export interface Format { label: string; sets: string[] }
+export interface Format { label: string; sets: string[]; /** Decided card by card, in the columns `Legal` and `Banned`, and not by set. */ legal?: true }
 export const parseFormats = (text: string): Format[] => blocks(uncomment(text), 'format').map(b => ({ label: value(b.body, 'label') ?? '', sets: values(b.body, 'set').filter(Boolean) }))
 
 /** The old way to name card files and formats: a count, then that many lines. */
@@ -79,8 +79,11 @@ export function parseUninstall(text: string): { date: string; paths: string[] } 
 export interface Rule { field: string; test: string; data: string }
 export interface Pack {
   title: string; image?: string; kind?: string; format?: string; doubles: boolean; common: Rule[]
-  chances: { weight: number; parts: { count: number; rules: Rule[] }[] }[]
+  chances: { weight: number; parts: { count: number; rules: Rule[]; /** Drawn from this sheet, not by rules. */ sheet?: string }[] }[]
+  /** Real boosters: pictures of cards and how often each comes. */
+  sheets?: Record<string, Sheet>
 }
+export interface Sheet { cards: [string, number][]; /** Every colour is there at least once. */ balance?: true; /** All cards of the sheet, always together. */ fixed?: true; doubles?: true }
 const rules = (s: string, tag: string): Rule[] => blocks(s, tag).map(b => ({ field: value(b.body, 'field') ?? '', test: (value(b.body, 'eval') ?? 'IS').toUpperCase(), data: value(b.body, 'data') ?? '' }))
 export const parsePacks = (text: string): Pack[] => (/^\s*PACKNAME:/im.test(text) ? oldPacks(text) : blocks(uncomment(text), 'pack').map(({ body: b }) => ({
   title: value(b, 'packtitle') ?? '', image: value(b, 'packimage'), kind: value(b, 'packkind'), format: value(b, 'packformat'), doubles: yes(value(b, 'packdoubles')),

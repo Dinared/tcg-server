@@ -41,6 +41,8 @@ export interface PluginStatus {
   id: string; url: string; date: string; message?: string; checked: number; cards: number
   pictures: { total: number; have: number; missing: number }
   warnings: string[]
+  /** Cards that the plugin itself does not have yet. */
+  news?: { cards: number; previews: number; from: string; checked: number; error?: string } | null
   busy: { text: string; done: number; of: number } | null
   error: string | null
 }
@@ -50,7 +52,7 @@ export interface EditorInfo {
   columns: { name: string; values?: string[] }[]
   formats: string[]; zones: string[]; packs: { title: string; kind: string; open: boolean }[]
 }
-export interface EditorCard extends FoundCard { /** Its picture as deck files name it. */ image: string }
+export interface EditorCard extends FoundCard { /** Not out before this day. */ preview?: string; /** Its picture as deck files name it. */ image: string }
 export interface DeckAnswer { title?: string; game?: string; zones: { name: string; cards: { n: number; card: EditorCard }[] }[]; missing: string[] }
 export interface FoundCard { id: number; set: string; front: CardFront }
 

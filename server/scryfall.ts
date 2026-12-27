@@ -19,7 +19,9 @@ export async function scryfall(downloads: Pick<Downloads, 'get'>, file: string, 
   // The plugin writes the sides of a card as 116a and 116b. There are also cards that really have a letter.
   const side = /^(\d+)[ab]$/i.exec(m[2])?.[1]
   let card: Found
-  try { card = await ask(m[2]) } catch (e) { if (!side || !(e instanceof HttpError) || e.status !== 404) throw e; card = await ask(side); if (!card.card_faces?.some(f => f.image_uris)) throw none() }
+  // Scryfall tells `1701D` from `1701d`, the plugin writes everything small.
+  const big = m[2].toUpperCase(), other = side ?? (big !== m[2] && /^\d+[a-z]$|-/.test(m[2]) ? big : undefined)
+  try { card = await ask(m[2]) } catch (e) { if (!other || !(e instanceof HttpError) || e.status !== 404) throw e; card = await ask(other); if (side && !card.card_faces?.some(f => f.image_uris)) throw none() }
   const sides = card.card_faces ?? [], own = sides.find(f => bare(f.name) === bare(name)), url = (own?.image_uris ?? (own || bare(card.name) === bare(name) ? card.image_uris ?? sides[0]?.image_uris : undefined))?.large
   if (!url) throw none()
   return downloads.get(url)

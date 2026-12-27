@@ -64,6 +64,8 @@ export function openLibrary(game: string, table: AtTable | null = null, first: P
       if (p.error) row.append(el('p', { className: 'bad', textContent: p.error }))
       if (p.message) row.append(el('p', { textContent: p.message }))
       if (p.cards) row.append(el('p', {}, `${number(p.cards)} cards. ${number(have)} of ${number(total)} pictures are here${missing ? `, ${number(missing)} cannot be found` : ''}.`))
+      if (p.news) row.append(el('p', { textContent: `${number(p.news.cards)} of the cards are newer than the plugin or missing in it${p.news.previews ? `, ${number(p.news.previews)} of them not out yet` : ''}. They come from ${p.news.from}, checked ${new Date(p.news.checked).toLocaleString()}.` }))
+      if (p.news?.error) row.append(el('p', { className: 'bad', textContent: `The newest cards could not be checked: ${p.news.error}` }))
       if (status.host) {
         const check = el('button', { textContent: p.cards ? 'Check for new cards' : 'Try again', disabled: !!p.busy, onclick: () => void post({ update: p.url }) }); check.dataset.key = `check ${p.url}`
         row.append(el('div', { className: 'row' }, check))

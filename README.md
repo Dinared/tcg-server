@@ -48,9 +48,22 @@ A table can have a password, when you open it or later from its menu. The menu a
 if everybody agrees, be put back that way, also as a start position. Options has graphics quality and less movement. The Server page
 in the L window, only at the computer that runs the server, shows disk use, tables and backups.
 
+The newest cards do not wait for the plugins. The server also asks [Scryfall](https://scryfall.com) and
+[MTGJSON](https://mtgjson.com) (Magic) and [TCGdex](https://tcgdex.dev) (Pokémon) once a day, and lays what is missing over the plugin:
+
+- **Cards.** They have the names, set numbers and buttons the plugin would give them. Once its author adds a card, theirs is used. For Magic
+  that is everything since 2024 and older cards the plugin lacks; without promo copies, digital-only, art and playtest cards.
+  Lackey itself does not know these cards.
+- **Not out yet.** Such cards show their date and are in no format and no booster. `preview:2027` finds them.
+- **Formats.** For Magic each card says where it is legal, with bans, and the editor also knows Vintage, Commander and Pauper. `legal:modern`,
+  `banned:standard` and `restricted:vintage` work in the search. For Pokémon the plugin's lists count; new sets join those that go up to today.
+- **Boosters.** Magic boosters since 2024 hold what real ones do, with the same chances. New Pokémon sets get packs like the plugin's newest one.
+
+The big list of all Magic cards (56 MB) is only read when there is something new, or after three days for the bans.
+
 Pictures are downloaded when a card needs one, never more than two at a time. Whatever `~/Games/LackeyCCGWin` already has is
 linked instead (one file, visible in both places), and new pictures are linked back so Lackey sees them too. Magic pictures come
-as large scans from [Scryfall](https://scryfall.com), and from the plugin's own server only when Scryfall has none. Small pictures you already
+as large scans from Scryfall and Pokémon pictures from TCGdex, and from the plugin's own server only when they have none. Small pictures you already
 have are replaced by such scans for the cards in the decks people play with; Lackey keeps its small ones.
 
 | Setting | Meaning | Default |

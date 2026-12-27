@@ -64,7 +64,7 @@ export function makeEditor(box: HTMLDialogElement, table: AtTable | null, leave:
 
   const counts = (id: number) => zones.reduce((n, z) => n + z.cards.reduce((k, l) => k + (l.card.id === id ? l.n : 0), 0), 0)
   function figure(c: EditorCard): HTMLElement {
-    const f = cardFigure(c.front, c.set); f.tabIndex = 0; f.role = 'button'; f.dataset.id = String(c.id); f.dataset.n = String(counts(c.id) || '')
+    const f = cardFigure(c.front, c.preview ? `${c.set}, out ${new Date(`${c.preview}T12:00`).toLocaleDateString()}` : c.set); if (c.preview) f.classList.add('preview'); f.tabIndex = 0; f.role = 'button'; f.dataset.id = String(c.id); f.dataset.n = String(counts(c.id) || '')
     f.onclick = () => { if (swap) { const { zone, line } = swap, n = line.n; swap = null; put(zone, line.card, -n); put(zone, c, n); search.value = ''; void find() } else put(into, c, 1) }
     f.oncontextmenu = e => { e.preventDefault(); put(into, c, -1) }; f.onkeydown = e => { if (e.key === 'Enter' || e.key === '+') { e.preventDefault(); f.click() } else if (e.key === '-') put(into, c, -1) }
     f.onpointerenter = () => show(c); look.observe(f); return f
@@ -116,8 +116,10 @@ export function makeEditor(box: HTMLDialogElement, table: AtTable | null, leave:
   let checking = 0
   async function check() {
     const names = [...new Set(zones.flatMap(z => z.cards.map(l => l.card.front.name)))], f = format.value, now = plugin
-    const r = f && names.length ? await ask<{ illegal: string[] }>(api('legal', plugin), { format: f, names }) : { illegal: [] }; if (f !== format.value || now !== plugin) return
-    illegal = new Set(r.illegal ?? []); problems.textContent = illegal.size ? `${illegal.size} ${illegal.size === 1 ? 'card is' : 'cards are'} not in ${f}, shown in red` : ''; lines()
+    const r = f && names.length ? await ask<{ illegal: string[]; banned: string[]; single: string[] }>(api('legal', plugin), { format: f, names }) : { illegal: [], banned: [], single: [] }; if (f !== format.value || now !== plugin) return
+    const banned = new Set(r.banned ?? []), out = (r.illegal ?? []).filter(n => !banned.has(n)), many = (r.single ?? []).filter(n => zones.reduce((k, z) => k + z.cards.reduce((q, l) => q + (l.card.front.name === n ? l.n : 0), 0), 0) > 1), say = (n: string[], one: string, more: string) => (n.length ? [`${n.length} ${n.length === 1 ? one : more}`] : [])
+    illegal = new Set([...(r.illegal ?? []), ...many]); const all = [...say(out, `card is not in ${f}`, `cards are not in ${f}`), ...say([...banned], `is banned in ${f}`, `are banned in ${f}`), ...say(many, 'may be there only once', 'may be there only once each')]
+    problems.textContent = all.length ? `${all.join(', ')}. Shown in red` : ''; lines()
   }
   const empty = () => { zones = info.zones.map(n => ({ name: n, cards: [] })); into = 0; illegal = new Set(); saved = '' }
   async function load(title: string, text: string, was = '') {

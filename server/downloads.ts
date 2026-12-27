@@ -1,3 +1,6 @@
+import { createWriteStream } from 'node:fs'
+import { pipeline } from 'node:stream/promises'
+
 export class HttpError extends Error {
   status: number
   constructor(status: number, url: string) { super(`${status} from ${new URL(url).host}`); this.status = status }
@@ -36,11 +39,17 @@ export class Downloads {
   get running() { return this.active.size }
   has(key: string) { return this.jobs.has(key) }
 
-  /** Fetches one file for a plugin, ahead of all pictures. */
-  file(url: string, maxBytes = 60e6): Promise<Uint8Array> {
+  /** Fetches one file for a plugin, ahead of all pictures. A `question` is sent along as JSON. */
+  file(url: string, maxBytes = 60e6, question?: unknown): Promise<Uint8Array> {
     return new Promise((resolve, reject) => {
       const key = `file ${url} ${++this.turn}`
-      this.want(key, 'plugins', PRIORITY.plugin, async () => { resolve(await this.get(url, maxBytes)) }, reject)
+      this.want(key, 'plugins', PRIORITY.plugin, async () => { resolve(await this.get(url, maxBytes, question)) }, reject)
+    })
+  }
+  /** Fetches a very large file straight to disk, ahead of all pictures. */
+  save(url: string, path: string, maxBytes: number): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.want(`file ${url} ${++this.turn}`, 'plugins', PRIORITY.plugin, async () => { await pipeline(this.read(url, maxBytes, 15 * 60_000), createWriteStream(path)); resolve() }, reject)
     })
   }
   /** Queues a job once, however many want it. `failed` hears about the final failure. */
@@ -78,18 +87,18 @@ export class Downloads {
     }
   }
 
-  async get(url: string, maxBytes = 20e6): Promise<Uint8Array> {
+  async get(url: string, maxBytes = 20e6, question?: unknown): Promise<Uint8Array> { const parts: Uint8Array[] = []; for await (const c of this.read(url, maxBytes, this.timeoutMs, question)) parts.push(c); return Buffer.concat(parts) }
+  private async *read(url: string, maxBytes: number, timeout: number, question?: unknown): AsyncGenerator<Uint8Array> {
     const u = new URL(url), check = (h: string) => { if (!this.allowPrivate && PRIVATE.test(h)) throw new HttpError(403, url) }
     if (!/^https?:$/.test(u.protocol)) throw new HttpError(400, url)
     check(u.hostname)
     const pause = (this.rest.get(u.host) ?? 0) - Date.now()
     if (pause > 0) await new Promise(r => setTimeout(r, Math.min(pause, 120_000)))
-    const r = await fetch(u, { headers: { 'user-agent': 'card-table/1.0' }, signal: AbortSignal.timeout(this.timeoutMs) })
+    const r = await fetch(u, { headers: { 'user-agent': 'card-table/1.0', accept: '*/*', ...(question ? { 'content-type': 'application/json' } : {}) }, ...(question ? { method: 'POST', body: JSON.stringify(question) } : {}), signal: AbortSignal.timeout(timeout) })
     check(new URL(r.url).hostname)
     if (r.status === 429 || r.status === 503) this.rest.set(u.host, Date.now() + 1000 * Math.min(120, Number(r.headers.get('retry-after')) || 20))
     if (!r.ok) { await r.body?.cancel(); throw new HttpError(r.status, url) }
-    const parts: Uint8Array[] = []; let size = 0
-    for await (const c of r.body!) { size += c.length; if (size > maxBytes) throw new HttpError(413, url); parts.push(c) }
-    return Buffer.concat(parts)
+    let size = 0
+    for await (const c of r.body!) { size += c.length; if (size > maxBytes) throw new HttpError(413, url); yield c }
   }
 }
