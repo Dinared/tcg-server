@@ -17,6 +17,8 @@ test('only the computer itself is the host, and tunnels cannot pretend', () => {
   assert.ok(isHost(req('127.0.0.1', { host: 'localhost:3000' }))); assert.ok(isHost(req('::1', { host: '[::1]:3000' })))
   for (const r of [req('192.168.1.5', { host: 'localhost' }), req('127.0.0.1', { host: 'x.ts.net' }), req('127.0.0.1', { host: 'localhost', 'x-forwarded-for': '1.2.3.4' }), req('127.0.0.1', { host: 'localhost', 'cf-connecting-ip': '1.2.3.4' })]) assert.ok(!isHost(r))
   assert.equal(whoIs(req('127.0.0.1', { 'x-forwarded-for': '9.9.9.9, 1.2.3.4' })), '1.2.3.4'); assert.equal(whoIs(req('5.5.5.5', { 'x-forwarded-for': '1.2.3.4' })), '5.5.5.5'); assert.equal(whoIs(req('127.0.0.1', { 'x-forwarded-for': '<x>' })), '127.0.0.1')
+  const nas = new Set(['192.168.0.9']); assert.equal(whoIs(req('::ffff:192.168.0.9', { 'x-forwarded-for': '1.2.3.4' }), nas), '1.2.3.4'); assert.equal(whoIs(req('192.168.0.8', { 'x-forwarded-for': '1.2.3.4' }), nas), '192.168.0.8')
+  assert.ok(!isHost(req('192.168.0.9', { host: 'localhost' })), 'a proxy is never the host')
 })
 test('a limit allows a burst and then a steady pace, for each address apart', () => {
   const l = new Limit(3, 1), t = 1e6; assert.deepEqual([0, 0, 0, 0].map(() => l.ok('a', t)), [true, true, true, false]); assert.ok(l.ok('b', t)); assert.ok(l.ok('a', t + 1100)); assert.ok(!l.ok('a', t + 1200))

@@ -75,6 +75,7 @@ have are replaced by such scans for the cards in the decks people play with; Lac
 | `PORT`, `HOST` | Address | `3000`, `127.0.0.1` |
 | `LACKEY_DIR` | Installed LackeyCCG, for pictures and sounds; empty for none | `~/Games/LackeyCCGWin` |
 | `PUBLIC_URL` | Address friends use, for the links that Invite copies | the address you opened |
+| `PROXY` | Addresses of web servers on other computers that pass visitors on, so that each visitor counts on their own | |
 | `VOICE_SERVERS` | Help browsers connect for voice: `stun:host:port`, `turn:name:password@host:port`; empty for the home network only | Cloudflare's STUN |
 | `TABLE_DAYS` | Tables nobody opened for so long are deleted; 0 for never | `180` |
 | `DATA_DIR` | Plugins, pictures and card database | `data` |

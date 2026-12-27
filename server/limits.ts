@@ -1,10 +1,13 @@
 import type { IncomingMessage } from 'node:http'
 
 const local = (a: string) => /^(::1|(::ffff:)?127\.)/.test(a)
-/** The address a request comes from. A tunnel on this computer passes on whom it speaks for, in the last entry; anyone could have written the others. */
-export function whoIs(req: Pick<IncomingMessage, 'headers' | 'socket'>): string {
+const plain = (a: string) => a.replace(/^::ffff:/, '')
+/** Other computers that pass visitors on, such as a web server in the same network. */
+const PROXIES = new Set((process.env.PROXY ?? '').split(/[\s,]+/).filter(Boolean))
+/** The address a request comes from. A tunnel on this computer or a known proxy passes on whom it speaks for, in the last entry; anyone could have written the others. */
+export function whoIs(req: Pick<IncomingMessage, 'headers' | 'socket'>, proxies: Set<string> = PROXIES): string {
   const from = req.socket.remoteAddress ?? '', passed = String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim()
-  return local(from) && /^[\da-f.:]{3,45}$/i.test(passed) ? passed : from
+  return (local(from) || proxies.has(plain(from))) && /^[\da-f.:]{3,45}$/i.test(passed) ? passed : from
 }
 /** Administration is for whoever sits at the server, not for guests, tunnels or other web pages. */
 export function isHost(req: Pick<IncomingMessage, 'headers' | 'socket'>): boolean {
