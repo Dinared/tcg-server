@@ -1,10 +1,9 @@
-export type ZoneName = 'deck' | 'hand' | 'discard' | 'table'
-
 /** What one player is told about a card. `front` is null whenever that player may not see it. */
 export interface CardView {
   id: string
   owner: number
-  zone: ZoneName
+  /** 'table', 'hand' or the name of a pile. */
+  zone: string
   /** Place in the zone: 0 is the bottom. */
   index: number
   faceUp: boolean
@@ -29,7 +28,6 @@ export interface RollResult {
   /** One entry per frame; 7 numbers (position, rotation) per die. */
   frames: number[][]
 }
-export interface DemoData { back: string; decks: CardFront[][]; portraits: string[] }
 
 export interface PluginStatus {
   id: string; url: string; date: string; message?: string; checked: number; cards: number

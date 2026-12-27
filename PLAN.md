@@ -82,7 +82,8 @@ visible in both places (a hard link). It takes no extra space, and deleting eith
 ### Hidden information
 
 - A client only learns what a card is when that player may see it. For everything else it gets an id and a card back.
-- A card gets a **new id when it enters a hidden zone or the zone is shuffled**, so nobody can follow it through a shuffle.
+- A zone you may not look into is sent to you only as a number of cards. A card gets a **new id when it enters a hidden zone or the zone
+  is shuffled**, so nobody can follow it through a shuffle, or tell which card of a hand was played.
 - **The front of a face-down card is plain black**, for every player including its owner, and the client is not told which image
   belongs there. The front texture is requested only when the card is revealed to that player.
 - Owners may look at their own face-down cards when the plugin allows it. That opens a separate preview; the card on the table stays black.
@@ -212,7 +213,7 @@ The riskiest part is whether the table feels good, so it comes first, with a fak
 
 **Done when** all 48 lists load without a parser error, and adding a changed test list makes its new cards appear without a restart.
 
-### Phase 3: Multiplayer
+### Phase 3: Multiplayer (done)
 - Create a room, join by link, choose name, portrait, colour and mat; 2 to 10 seats and spectators
 - Send each player's camera to the others, a few times per second, so the figures move
 - Server-owned state with per-player filtering, reconnecting, and a saved game after every action
@@ -227,7 +228,7 @@ restart, and the hidden-card tests pass.
 - All dice sizes and throws of several dice or coins at once
 - Counters in all colours, notes, hover, clone, spawn and token list, take control, attached cards
 - Player stats and shared stats, phases and turns, random player
-- Zones: visibility per player, reveal, search, look at top N and put them back on top or bottom in order, random discard
+- Zones: shared zones (one for the whole table, such as Magic's "Shared"), the other side of double-faced cards, visibility per player, reveal, search, look at top N and put them back on top or bottom in order, random discard
 - Arrows and marks on the table, grid with snapping, whispers, secret message, hidden mode, swap hands
 - Typed commands with their short forms, several joined by `;`, saved chat buttons, and the card scripts
 - Sounds: your Lackey sounds plus the plugin's own
@@ -258,7 +259,7 @@ restart, and the hidden-card tests pass.
 **Done when** you can build a deck from nothing, and Lackey opens it.
 
 ### Phase 8: Hosting and finishing
-- Room passwords, upload limits, admin page for plugins and disk use, backups
+- Room passwords, upload limits, admin page for plugins and disk use, backups, clearing out old tables
 - One-command start and a guide for playing over the internet
 - Named saves, start positions, settings for graphics quality and reduced motion
 - Second run of the compatibility report, playing the oddest plugins by hand

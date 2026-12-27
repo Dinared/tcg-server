@@ -1,14 +1,32 @@
 import type { CardFront } from '../../shared/types.ts'
 import { fetchPicture } from './textures.ts'
 
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e
+}
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 export type MenuItem = [label: string, run: () => void, key?: string]
 
-export function log(text: string) {
-  const li = document.createElement('li'); li.textContent = text
+/** Old lines fade away and come back while the chat field is in use. */
+export function log(text: string, who?: { name: string; color?: string }, chat = false) {
+  const li = el('li', { className: chat ? 'said' : '' })
+  if (who?.name) { const b = el('b', { textContent: who.name }); if (who.color) b.style.setProperty('--who', who.color); li.append(b, chat ? ': ' : text.startsWith(':') ? '' : ' ') }
+  li.append(text)
   const list = $('log'); list.append(li)
-  while (list.children.length > 8) list.firstChild!.remove()
-  setTimeout(() => li.classList.add('old'), 9000); setTimeout(() => li.remove(), 9700)
+  while (list.children.length > 80) list.firstChild!.remove()
+  list.scrollTop = list.scrollHeight
+  setTimeout(() => li.classList.add('old'), chat ? 20_000 : 10_000)
+}
+export const clearLog = () => $('log').replaceChildren()
+export function banner(text: string | null) { const b = $('banner'); b.hidden = !text; b.textContent = text ?? '' }
+export const picturesLeft = (n: number) => { $('left').textContent = n ? `${n} ${n === 1 ? 'picture' : 'pictures'} of your cards still to come` : '' }
+
+/** A window over the table. Keys typed in it do not reach the table. */
+export function dialog(title: string, ...content: (Node | string)[]): HTMLDialogElement {
+  const d = el('dialog', { ariaLabel: title }, el('header', { className: 'row' }, el('h2', { textContent: title }), el('button', { type: 'button', textContent: 'Close', onclick: () => d.close() })), ...content)
+  d.addEventListener('keydown', e => e.stopPropagation()); d.addEventListener('close', () => d.remove())
+  d.addEventListener('pointerdown', e => { if (e.target === d) d.close() })
+  document.body.append(d); d.showModal(); return d
 }
 
 const menu = $('menu')
@@ -45,15 +63,8 @@ export function selectionBox(x0: number, y0: number, x1: number, y1: number) {
 }
 export const hideBox = () => { $('box').hidden = true }
 
-export function toolbar(items: MenuItem[], scenes: [string, string][], current: string, pick: (s: string) => void) {
-  const sel = document.createElement('select'); sel.ariaLabel = 'Scene'
-  for (const [v, l] of scenes) sel.add(new Option(l, v, false, v === current))
-  sel.onchange = () => pick(sel.value)
-  $('bar').replaceChildren(sel, ...items.map(([label, run, key]) => {
-    const b = document.createElement('button'); b.textContent = label; if (key) b.title = `Key: ${key}`
-    b.onclick = () => { run(); b.blur() }
-    return b
-  }))
+export function toolbar(items: MenuItem[]) {
+  $('bar').replaceChildren(...items.map(([label, run, key]) => el('button', { textContent: label, title: key ? `Key: ${key}` : '', onclick: (e: Event) => { run(); (e.currentTarget as HTMLElement).blur() } })))
 }
 export function toggleHelp(rows: [string, string][]) {
   const h = $('help'); h.hidden = !h.hidden

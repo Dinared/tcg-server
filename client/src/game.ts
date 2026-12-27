@@ -1,125 +1,104 @@
-import { MAT_D, MAT_W, type Seat, toTable } from '../../shared/layout.ts'
-import type { CardFront, CardView, ZoneName } from '../../shared/types.ts'
+import type { Command, LogLine, PlayerInfo, RoomInfo, SeenCard, TableView, ToClient, ToServer } from '../../shared/messages.ts'
+import { applyState } from '../../shared/messages.ts'
+import type { CardFront, CardView, DieKind, Gaze, RollResult } from '../../shared/types.ts'
+import { HAND, placeId, TABLE } from '../../shared/zones.ts'
 
-interface Card { id: string; owner: number; front: CardFront; faceUp: boolean; x: number; z: number; turn: number; damage: number }
-type Pile = Exclude<ZoneName, 'table'>
-export interface Change { shuffled?: number }
+export interface Change { shuffled?: string; moves?: [string, string][]; instant?: boolean }
+export interface Events {
+  welcome(room: RoomInfo, you: number | null): void
+  change(c: Change): void
+  players(): void
+  log(lines: LogLine[], full: boolean): void
+  gaze(seat: number, g: Gaze): void
+  roll(seat: number, name: string, r: RollResult): void
+  peek(f: CardFront): void
+  browse(zone: string, cards: SeenCard[]): void
+  left(n: number): void
+  notice(text: string): void
+  /** The connection was lost (`trying`) or ended for good. */
+  offline(text: string, trying: boolean): void
+  online(): void
+}
+const seatKey = (room: string) => `seat ${room}`
+export const savedKey = (room: string) => localStorage.getItem(seatKey(room))
+export const forget = (room: string) => localStorage.removeItem(seatKey(room))
 
-/**
- * Phase 1 stand-in for the server. It knows every card, but the table only ever receives `views()`,
- * which leaves out what this player may not see. Phase 3 moves this to the server.
- */
-export class LocalGame {
-  readonly seats: Seat[]
-  readonly me = 0
-  private piles: Record<Pile, Card[]>[]
-  private table: Card[] = []
-  onChange: (c: Change) => void = () => {}
-  onLog: (text: string) => void = () => {}
+/** This player's end of the game. It knows only what the server told it, and asks the server for everything. */
+export class RemoteGame {
+  readonly id: string
+  me = -1; host: number | null = null; room!: RoomInfo; players: PlayerInfo[] = []; watching = 0
+  private view: TableView = { zones: {}, table: [] }
+  private ws: WebSocket | null = null; private ended = false; private tries = 0; private fresh = true
+  private on: Events; private profile: { name: string; color: string } | null
 
-  constructor(seats: Seat[], decks: CardFront[][]) {
-    this.seats = seats
-    this.piles = decks.map((deck, owner) => ({
-      hand: [], discard: [],
-      deck: deck.map(front => ({ id: crypto.randomUUID(), owner, front, faceUp: false, x: 0, z: 0, turn: 0, damage: 0 })),
-    }))
+  /** Without a profile and without an earlier seat you only watch. */
+  constructor(id: string, profile: { name: string; color: string } | null, on: Events) { this.id = id; this.profile = profile; this.on = on; this.connect() }
+
+  private connect() {
+    const ws = this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${this.id}`)
+    ws.onopen = () => ws.send(JSON.stringify({ do: 'hello', key: savedKey(this.id), profile: this.profile }))
+    ws.onmessage = e => this.receive(JSON.parse(String(e.data)) as ToClient)
+    ws.onclose = () => {
+      if (this.ended) return
+      this.on.offline('Connection lost. Trying again…', true)
+      setTimeout(() => this.connect(), Math.min(8000, 400 * 2 ** this.tries++) * (0.8 + Math.random() * 0.4))
+    }
   }
+  private receive(m: ToClient) {
+    switch (m.t) {
+      case 'welcome':
+        this.tries = 0; this.room = m.room; this.fresh = true
+        if (m.key) localStorage.setItem(seatKey(this.id), m.key)
+        // A seat we lost while away: start over instead of showing someone else's table.
+        if (this.me >= 0 && m.you !== this.me) return location.reload()
+        this.me = m.you ?? -1; this.on.online(); return this.on.welcome(m.room, m.you)
+      case 'state': this.view = applyState(this.view, m); this.on.change({ shuffled: m.shuffled, moves: m.moves, instant: this.fresh }); this.fresh = false; return
+      case 'players': this.players = m.players; this.host = m.host; this.watching = m.watching; return this.on.players()
+      case 'log': return this.on.log(m.lines, !!m.full)
+      case 'gaze': return this.on.gaze(m.seat, m.gaze)
+      case 'roll': return this.on.roll(m.seat, m.name, m.result)
+      case 'peek': return this.on.peek(m.front)
+      case 'browse': return this.on.browse(m.zone, m.cards)
+      case 'left': return this.on.left(m.n)
+      case 'notice': return this.on.notice(m.text)
+      case 'gone': this.ended = true; forget(this.id); return this.on.offline(m.text, false)
+    }
+  }
+  send(m: ToServer) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); else this.on.notice('Not connected right now') }
+  private do = (c: Command) => this.send(c)
+  gaze(gaze: Gaze) { if (this.me >= 0 && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ do: 'gaze', gaze })) }
 
+  /** Every card as the table should show it. */
   views(): CardView[] {
-    const out: CardView[] = []
-    const add = (c: Card, zone: ZoneName, index: number) => {
-      const faceUp = zone === 'discard' || (zone === 'table' && c.faceUp) || (zone === 'hand' && c.owner === this.me)
-      out.push({ id: c.id, owner: c.owner, zone, index, faceUp, x: c.x, z: c.z, turn: c.turn, damage: c.damage, front: faceUp ? c.front : null })
+    const out: CardView[] = [], still = { x: 0, z: 0, turn: 0, damage: 0 }
+    for (const [key, cards] of Object.entries(this.view.zones)) {
+      const cut = key.indexOf('/'), owner = Number(key.slice(0, cut)), zone = key.slice(cut + 1)
+      if (typeof cards === 'number') { for (let i = 0; i < cards; i++) out.push({ id: placeId(owner, zone, i), owner, zone, index: i, faceUp: false, front: null, ...still }) } else {
+        // Only the top of a pile can be seen, so only those need a picture.
+        cards.forEach((c, i) => out.push({ id: c.id, owner, zone, index: i, faceUp: true, front: zone === HAND || i >= cards.length - 3 ? c.front : null, ...still }))
+      }
     }
-    this.piles.forEach(p => { for (const z of ['deck', 'hand', 'discard'] as const) p[z].forEach((c, i) => add(c, z, i)) })
-    this.table.forEach((c, i) => add(c, 'table', i))
+    this.view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, damage: c.damage, front: c.front }))
     return out
   }
+  player(seat: number) { return this.players.find(p => p.seat === seat) }
+  zone(key: string) { return this.room.zones.find(z => z.key === key) }
+  /** The cards of a pile this player may see, or null. */
+  open(seat: number, zone: string): SeenCard[] | null { const z = this.view.zones[`${seat}/${zone}`]; return Array.isArray(z) ? z : null }
+  count(seat: number, zone: string): number { const z = this.view.zones[`${seat}/${zone}`]; return typeof z === 'number' ? z : z?.length ?? 0 }
+  top(zone: string): string | undefined { const z = this.view.zones[`${this.me}/${zone}`]; return typeof z === 'number' ? (z ? placeId(this.me, zone, z - 1) : undefined) : z?.at(-1)?.id }
 
-  private who = (seat: number) => (seat === this.me ? 'You' : `Player ${seat + 1}`)
-  private say(seat: number, you: string, they: string) { this.onLog(`${this.who(seat)} ${seat === this.me ? you : they}`) }
-  private lists() { return [this.table, ...this.piles.flatMap(p => [p.deck, p.hand, p.discard])] }
-  private find(id: string) { for (const l of this.lists()) { const c = l.find(q => q.id === id); if (c) return c } }
-  private take(ids: string[]): Card[] {
-    const out: Card[] = []
-    for (const id of ids) for (const l of this.lists()) { const i = l.findIndex(c => c.id === id); if (i >= 0) { out.push(...l.splice(i, 1)); break } }
-    return out
-  }
-  private each(ids: string[], f: (c: Card) => void) { ids.map(i => this.find(i)).forEach(c => c && f(c)); this.onChange({}) }
-
-  count(seat: number, zone: Pile) { return this.piles[seat][zone].length }
-  top(seat: number, zone: Pile) { return this.piles[seat][zone].at(-1)?.id }
-
-  draw(seat: number, n = 1) {
-    const p = this.piles[seat], got = p.deck.splice(Math.max(0, p.deck.length - n)).reverse()
-    if (!got.length) return this.onLog('That deck is empty')
-    p.hand.push(...got)
-    this.say(seat, `draw ${got.length === 1 ? 'a card' : `${got.length} cards`}`, `draws ${got.length === 1 ? 'a card' : `${got.length} cards`}`)
-    this.onChange({})
-  }
-  shuffle(seat: number) {
-    const d = this.piles[seat].deck
-    for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [d[i], d[j]] = [d[j], d[i]] }
-    // New ids, so nobody can follow a card through the shuffle.
-    for (const c of d) c.id = crypto.randomUUID()
-    this.say(seat, 'shuffle your deck', 'shuffles their deck'); this.onChange({ shuffled: seat })
-  }
-  toPile(ids: string[], zone: Pile, at: 'top' | 'bottom' | number = 'top') {
-    const cards = this.take(ids)
-    for (const c of cards) { c.turn = 0; c.damage = 0; c.faceUp = zone === 'discard' }
-    for (const owner of new Set(cards.map(c => c.owner))) {
-      const list = this.piles[owner][zone], mine = cards.filter(c => c.owner === owner)
-      list.splice(at === 'top' ? list.length : at === 'bottom' ? 0 : Math.min(at, list.length), 0, ...mine)
-    }
-    this.onChange({})
-  }
+  draw(n = 1) { this.do({ do: 'draw', n }) }
+  shuffle(zone = this.room.deck) { this.do({ do: 'shuffle', zone }) }
+  toPile(ids: string[], zone: string, at: 'top' | 'bottom' | number = 'top') { this.do({ do: 'pile', ids, zone, at }) }
   /** Puts cards on the table. `up` leaves the side as it is when omitted. */
-  place(moves: { id: string; x: number; z: number }[], up?: boolean) {
-    const known = new Map(moves.map(m => [m.id, m]))
-    for (const c of this.take(moves.map(m => m.id))) {
-      const m = known.get(c.id)!
-      c.x = m.x; c.z = m.z; c.faceUp = up ?? c.faceUp
-      this.table.push(c)
-    }
-    this.onChange({})
-  }
-  flip(ids: string[]) { this.each(ids, c => { c.faceUp = !c.faceUp }) }
-  turn(ids: string[], turn: number | 'next') { this.each(ids, c => { c.turn = turn === 'next' ? (c.turn ? 0 : 1) : turn }) }
-  damage(ids: string[], by: number) { this.each(ids, c => { c.damage = Math.max(0, c.damage + by) }) }
-  untapAll(seat: number) { this.each(this.table.filter(c => c.owner === seat).map(c => c.id), c => { c.turn = 0 }); this.say(seat, 'untap everything', 'untaps everything') }
-  /** Lets the owner look at a face-down card without turning it over for anyone. */
-  peek(id: string): CardFront | null { const c = this.find(id); return c?.owner === this.me && this.table.includes(c) ? c.front : null }
-
-  playFor(seat: number, up: boolean) {
-    const c = this.piles[seat].hand.at(-1); if (!c) return this.onLog(`${this.who(seat)} has no cards in hand`)
-    const n = this.table.filter(q => q.owner === seat).length
-    this.place([{ id: c.id, ...toTable(this.seats[seat], -1 + (n % 4) * 0.8, n < 4 ? -0.8 : 0.5) }], up)
-    this.say(seat, 'play a card', up ? 'plays a card' : 'plays a card face down')
-  }
-  flipFor(seat: number) { this.flip(this.table.filter(c => c.owner === seat && !c.faceUp).map(c => c.id)) }
-
-  /** An opening position, so there is something to look at. */
-  setup(kind: 'pokemon' | 'magic', each: number) {
-    const all = this.onChange, log = this.onLog; this.onChange = this.onLog = () => {}
-    for (const s of this.seats) {
-      const p = this.piles[s.index]
-      const put = (n: number, up: boolean, at: (i: number) => [number, number, number?]) => {
-        const got = p.deck.splice(-n)
-        got.forEach((c, i) => { const [x, z, turn] = at(i); Object.assign(c, toTable(s, x, z), { faceUp: up, turn: turn ?? 0 }); this.table.push(c) })
-        return got
-      }
-      if (each > 20) {
-        put(each, true, i => [-MAT_W / 2 + 0.45 + (i % 10) * 0.5, -MAT_D / 2 + 0.6 + Math.floor(i / 10) * 0.55, i % 7 ? 0 : 1])
-      } else if (kind === 'pokemon') {
-        put(6, false, i => [-2.6 + (i % 2) * 0.69, -0.95 + (i >> 1) * 0.93])
-        const [active] = put(1, s.index !== 1, () => [0.2, -0.95]); if (s.index !== 1) active.damage = 2
-        put(3, true, i => [-0.65 + i * 0.85, 0.6])
-      } else {
-        put(4, true, i => [-2.1 + i * 0.95, -0.95, i === 1 ? 1 : 0])
-        put(5, true, i => [-2.3 + i * 0.75, 0.75, i < 2 ? 1 : 0])
-      }
-      p.discard.push(...p.deck.splice(-4)); p.hand.push(...p.deck.splice(-(each > 20 ? 7 : 5 + (s.index % 3))))
-    }
-    this.onChange = all; this.onLog = log; this.onChange({})
-  }
+  place(moves: { id: string; x: number; z: number }[], up?: boolean) { this.do({ do: 'place', moves, ...(up === undefined ? {} : { up }) }) }
+  flip(ids: string[]) { this.do({ do: 'flip', ids }) }
+  turn(ids: string[], turn: number | 'next') { this.do({ do: 'turn', ids, turn }) }
+  damage(ids: string[], by: number) { this.do({ do: 'damage', ids, by }) }
+  untapAll() { this.do({ do: 'untap' }) }
+  stat(index: number, by: number) { this.do({ do: 'stat', index, by }) }
+  peek(id: string) { this.do({ do: 'peek', id }) }
+  browse(zone: string) { this.do({ do: 'browse', zone }) }
+  roll(dice: DieKind[]) { this.send({ do: 'roll', dice }) }
 }

@@ -72,11 +72,6 @@ export function roll(req: RollRequest): RollResult {
   throw new Error('no clean throw in 60 tries')
 }
 
-export function parseRoll(body: unknown): RollRequest {
-  const b = body as RollRequest, num = (n: unknown) => typeof n === 'number' && Math.abs(n) < 100
-  const ok = b && Array.isArray(b.dice) && b.dice.length > 0 && b.dice.length <= 10 && b.dice.every(d => Object.hasOwn(FACES, d))
-    && Number.isInteger(b.seats) && b.seats >= 2 && b.seats <= 10 && Number.isInteger(b.seat) && b.seat >= 0 && b.seat < b.seats
-    && Array.isArray(b.piles) && b.piles.length <= 40 && b.piles.every(p => p && num(p.x) && num(p.z) && num(p.h))
-  if (!ok) throw new TypeError('bad roll request')
-  return b
+export function parseDice(v: unknown): DieKind[] | null {
+  return Array.isArray(v) && v.length > 0 && v.length <= 10 && v.every(d => typeof d === 'string' && Object.hasOwn(FACES, d)) ? v as DieKind[] : null
 }

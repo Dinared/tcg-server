@@ -30,4 +30,3 @@ export function toSeat(s: Seat, x: number, z: number): { x: number; z: number } 
 /** Where a seated player's eyes start: height, distance behind the middle of their mat, and angle. */
 export const HOME = { y: 2, back: 3.33, pitch: -0.443 }
 
-export const PILES = { deck: { x: 2.5, z: -0.35 }, discard: { x: 2.5, z: 0.75 } }

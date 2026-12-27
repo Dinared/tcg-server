@@ -5,11 +5,13 @@ import { extname, join, normalize } from 'node:path'
 import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
 import { CardDb } from './cardDb.ts'
-import { demo } from './demo.ts'
 import { Downloads, PRIORITY } from './downloads.ts'
 import { Fronts } from './fronts.ts'
 import { Plugins } from './plugins.ts'
-import { parseRoll, roll } from './roll.ts'
+import { Refused } from './game.ts'
+import { Rooms } from './rooms.ts'
+import { connectSockets } from './sockets.ts'
+import { LARGEST, Uploads } from './uploads.ts'
 
 const PORT = Number(process.env.PORT ?? 3000), HOST = process.env.HOST ?? '127.0.0.1'
 const production = process.env.NODE_ENV === 'production'
@@ -23,11 +25,14 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.j
 const json = (res: ServerResponse, value: unknown, status = 200) => {
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
 }
-async function body(req: IncomingMessage): Promise<unknown> {
+async function bytes(req: IncomingMessage, most: number): Promise<Buffer> {
   const parts: Buffer[] = []; let size = 0
-  for await (const c of req) { size += c.length; if (size > 64_000) throw new TypeError('too large'); parts.push(c) }
-  try { return JSON.parse(Buffer.concat(parts).toString()) } catch { throw new TypeError('not JSON') }
+  for await (const c of req) { size += c.length; if (size > most) throw new TypeError('too large'); parts.push(c) }
+  return Buffer.concat(parts)
 }
+async function body(req: IncomingMessage): Promise<unknown> { const b = await bytes(req, 64_000); try { return JSON.parse(b.toString()) } catch { throw new TypeError('not JSON') } }
+/** Browsers say which page a request comes from. Other sites must not play for you. */
+const sameSite = (req: IncomingMessage) => { const o = req.headers.origin; return !!o && URL.canParse(o) && new URL(o).host === req.headers.host }
 async function file(res: ServerResponse, path: string, cache: string) {
   const s = await stat(path).catch(() => null)
   if (!s?.isFile()) { res.writeHead(404).end(); return }
@@ -43,6 +48,7 @@ function isHost(req: IncomingMessage) {
 
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
 const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, log }), fronts = new Fronts(plugins)
+const rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads }), uploads = new Uploads(join(DATA, 'uploads'))
 
 const server = createServer(async (req, res) => {
   try {
@@ -69,17 +75,33 @@ const server = createServer(async (req, res) => {
       const got = db.search(id, (q.get('q') ?? '').slice(0, 200), Math.max(0, Math.floor(Number(q.get('from')) || 0)))
       return json(res, { total: got.total, cards: got.cards.map(c => ({ id: c.id, set: c.set, front: fronts.front(c, PRIORITY.browsing) })) })
     }
-    if (url.pathname === '/api/demo') {
-      const n = (k: string, d: number, max: number) => Math.min(max, Math.max(1, Number(url.searchParams.get(k)) || d))
-      const game = url.searchParams.get('game') === 'magic' ? 'magic' : 'pokemon', p = plugins.installed.get(game)
-      if (!p) return json(res, { error: `The ${game} plugin is still being installed` }, 503)
-      return json(res, demo(p, db, fronts, join(plugins.folder(p.id, 'files'), 'decks'), LACKEY, n('players', 2, 10), n('size', 60, 200)))
+    if (url.pathname === '/api/games') return json(res, plugins.status().filter(p => p.cards).map(p => ({ id: p.id, cards: p.cards })))
+    if (url.pathname === '/api/rooms' && req.method === 'POST') {
+      if (!sameSite(req)) return json(res, { error: 'Not from another page' }, 403)
+      const b = await body(req) as { plugin?: unknown } | null
+      return json(res, { id: rooms.create(String(b?.plugin)).id }, 201)
     }
-    if (url.pathname === '/api/roll' && req.method === 'POST') return json(res, roll(parseRoll(await body(req))))
+    const inRoom = /^\/api\/rooms\/([\w-]+)(?:\/(decks|portrait|mat))?$/.exec(url.pathname)
+    if (inRoom) {
+      const room = rooms.get(inRoom[1]), what = inRoom[2] as 'decks' | 'portrait' | 'mat' | undefined
+      if (!room) return json(res, { error: 'This table does not exist' }, 404)
+      if (!what) return json(res, { plugin: room.saved.plugin, players: Object.values(room.saved.players).map(p => ({ name: p.name, color: p.color })) })
+      if (what === 'decks') return json(res, room.deckNames())
+      const key = String(req.headers['x-key'] ?? '')
+      if (!sameSite(req) || !(req.method === 'PUT' || req.method === 'DELETE')) return json(res, { error: 'Not allowed' }, 403)
+      const name = req.method === 'DELETE' ? null : room.has(key) ? uploads.add(await bytes(req, LARGEST)) : null
+      if (req.method === 'PUT' && !name) return json(res, { error: 'That picture cannot be used' }, 400)
+      return room.setPicture(key, what, name) ? json(res, {}) : json(res, { error: 'You are not at this table' }, 403)
+    }
+    if (url.pathname.startsWith('/up/')) {
+      const p = uploads.path(url.pathname.slice(4))
+      return p ? await file(res, p, 'private, max-age=31536000, immutable') : void res.writeHead(404).end()
+    }
     if (vite) return vite.middlewares(req, res)
     const rel = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, '')
-    await file(res, join(ROOT, 'dist', rel === '/' ? 'index.html' : rel), rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache')
+    await file(res, join(ROOT, 'dist', rel === '/' || rel.startsWith('/t/') ? 'index.html' : rel), rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache')
   } catch (e) {
+    if (e instanceof Refused) return json(res, { error: e.message }, 400)
     if (e instanceof TypeError || e instanceof URIError) return json(res, { error: e.message }, 400)
     console.error(e)
     if (!res.headersSent) json(res, { error: 'server error' }, 500)
@@ -87,6 +109,9 @@ const server = createServer(async (req, res) => {
 })
 const vite = production ? null : await (await import('vite')).createServer({ configFile: join(ROOT, 'vite.config.ts'), server: { middlewareMode: { server }, hmr: { server } }, appType: 'spa' })
 await plugins.open()
+connectSockets(server, rooms, sameSite)
+setInterval(() => rooms.tick(), 1000).unref()
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => { rooms.close(); process.exit(0) })
 server.listen(PORT, HOST, () => console.log(`Table ready: http://${HOST}:${PORT}`))
 for (const u of FIRST) if (![...plugins.installed.values()].some(p => p.saved.url === u)) plugins.update(u).catch(() => {})
 plugins.daily(); setInterval(() => plugins.daily(), 3_600_000).unref()

@@ -10,22 +10,24 @@ const LOWEST = 0.7, HIGHEST = 7, FARTHEST = 14, STEP = 0.004
  */
 export class SeatCamera {
   readonly cam = new PerspectiveCamera(56, 1, 0.3, 90)
-  yaw: number; pitch = HOME.pitch
+  yaw: number; pitch: number
   private readonly home: Seat
+  /** Spectators stand behind the players and look over their heads. */
+  private readonly above: number; private readonly rest: number
   private readonly seat: Vector3
   /** How far the eyes are from the seat, and where they are going. */
   private lean = new Vector3(); private leanTo = new Vector3()
   private turnTo: { yaw: number; pitch: number } | null = null
 
-  constructor(home: Seat) {
-    this.home = home; this.yaw = home.yaw
+  constructor(home: Seat, above = 0) {
+    this.home = home; this.above = above; this.rest = this.pitch = HOME.pitch - above * 0.09; this.yaw = home.yaw
     this.seat = this.spot(home); this.apply()
   }
   /** The same view of a mat as you have of your own, always from your side of the table so left stays left. */
-  private spot(s: Seat) { return new Vector3(s.x, HOME.y, s.z + (this.home.yaw === 0 ? 1 : -1) * HOME.back) }
+  private spot(s: Seat) { return new Vector3(s.x, HOME.y + this.above, s.z + (this.home.yaw === 0 ? 1 : -1) * HOME.back) }
 
   /** Leans over to someone's mat; `reset` or rolling back returns to your seat. */
-  visit(s: Seat) { this.leanTo.copy(this.spot(s)).sub(this.seat); this.turnTo = { yaw: this.home.yaw, pitch: HOME.pitch } }
+  visit(s: Seat) { this.leanTo.copy(this.spot(s)).sub(this.seat); this.turnTo = { yaw: this.home.yaw, pitch: this.rest } }
   reset() { this.visit(this.home) }
 
   look(dx: number, dy: number) {

@@ -2,7 +2,8 @@ import {
   BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, MeshLambertMaterial, Quaternion, Vector3, type Material, type PerspectiveCamera, type Ray, type Scene, type Texture,
 } from 'three'
-import { CARD_H, CARD_T, CARD_W, PILES, type Seat, toTable } from '../../shared/layout.ts'
+import { CARD_H, CARD_T, CARD_W, type Seat, toTable } from '../../shared/layout.ts'
+import { HAND, TABLE, type Zone } from '../../shared/zones.ts'
 import type { CardView } from '../../shared/types.ts'
 import { fan, tilt } from './figures.ts'
 import { FrontCache, paint, sharp, type Front } from './textures.ts'
@@ -64,11 +65,11 @@ export class Card {
 const discGeometry = new CylinderGeometry(0.105, 0.105, 0.035, 36)
 const discSide = new MeshLambertMaterial({ color: '#c9291d' })
 const discs = new Map<number, Material[]>()
-function disc(n: number): Material[] {
+function disc(n: number, step: number): Material[] {
   let m = discs.get(n)
   if (!m) discs.set(n, m = [discSide, new MeshLambertMaterial({ map: paint(128, 128, g => {
     g.fillStyle = '#e4402f'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#fff'; g.lineWidth = 6; g.beginPath(); g.arc(64, 64, 54, 0, 7); g.stroke()
-    g.fillStyle = '#fff'; g.font = `bold ${n > 9 ? 44 : 56}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n * 10), 64, 68)
+    g.fillStyle = '#fff'; g.font = `bold ${String(n * step).length > 2 ? 44 : 56}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n * step), 64, 68)
   }) }), discSide])
   return m
 }
@@ -80,12 +81,15 @@ export class CardTable {
   hovered: string | null = null
   /** Cards under the mouse while dragging: where each one should float. */
   dragged = new Map<string, Vector3>()
+  /** True while the mouse holds the dragged cards. */
+  holding = false
   dirty = true
   /** 1 when your hand is fully raised, 0 when it is tucked away. */
   raise = 0.5
   private scene: Scene
   private seats: Seat[]
   private me: number
+  private zones: Map<string, Zone>; private step: number
   private cam: PerspectiveCamera
   private hold: (seat: number) => Pick<Pose, 'p' | 'q'>
   private cache = new FrontCache(() => { this.dirty = true })
@@ -94,8 +98,8 @@ export class CardTable {
   private table: InstancedMesh[]; private held: InstancedMesh[]; private glow: InstancedMesh
   private counts = new Map<string, number>()
 
-  constructor(scene: Scene, seats: Seat[], me: number, cam: PerspectiveCamera, back: Texture, capacity: number, hold: (seat: number) => Pick<Pose, 'p' | 'q'>) {
-    this.hold = hold
+  constructor(scene: Scene, seats: Seat[], me: number, cam: PerspectiveCamera, back: Texture, capacity: number, zones: Zone[], step: number, hold: (seat: number) => Pick<Pose, 'p' | 'q'>) {
+    this.hold = hold; this.zones = new Map(zones.map(z => [z.key, z])); this.step = step
     this.scene = scene; this.seats = seats; this.me = me; this.cam = cam
     const bodies = [cardGeometry('body'), cardGeometry('open')], edge = new Color('#d9d5cb')
     const make = (lit: boolean, n: number) => bodies.map(body => {
@@ -114,28 +118,32 @@ export class CardTable {
   }
 
   /** Takes a new set of views and starts the animations that lead to it. */
-  sync(views: CardView[], opt: { shuffled?: number; instant?: boolean } = {}) {
-    const ids = new Set(views.map(v => v.id))
-    const lost = new Map<string, Card[]>(), key = (v: CardView) => `${v.owner}/${v.zone}`
-    for (const [id, c] of this.cards) if (!ids.has(id)) { this.cards.delete(id); this.selected.delete(id); const k = key(c.view); lost.set(k, [...lost.get(k) ?? [], c]) }
+  sync(views: CardView[], opt: { shuffled?: string; instant?: boolean; moves?: [string, string][] } = {}) {
+    const lost = new Map<string, Card[]>(), key = (v: CardView) => `${v.owner}/${v.zone}`, ids = new Set(views.map(v => v.id)), next = new Map<string, Card>(), used = new Set<Card>()
+    const keep = (id: string, c: Card | undefined) => { if (c && ids.has(id) && !used.has(c) && !next.has(id)) { next.set(id, c); used.add(c) } }
+    // Cards the server says have moved keep their body, even where their name changed. The rest is found by name.
+    for (const [from, to] of opt.moves ?? []) keep(to, this.cards.get(from))
+    for (const v of views) keep(v.id, this.cards.get(v.id))
+    for (const [id, c] of this.cards) if (!used.has(c)) { const k = key(c.view); lost.set(k, [...lost.get(k) ?? [], c]); void id }
+    this.cards.clear(); for (const id of [...this.selected]) if (!ids.has(id)) this.selected.delete(id)
     this.counts.clear()
     for (const v of views) this.counts.set(key(v), (this.counts.get(key(v)) ?? 0) + 1)
     this.stackTable(views)
     let order = 0
     for (const v of views) {
-      let c = this.cards.get(v.id)
+      let c = next.get(v.id)
       const fresh = !c
       // A card with a new id takes over any card that vanished from the same zone: after a shuffle nobody knows which was which.
       c ??= lost.get(key(v))?.shift() ?? new Card(v)
       this.cards.set(v.id, c)
       const old = c.view, y = this.heights.get(v.id) ?? 0
       const changed = old.zone !== v.zone || old.faceUp !== v.faceUp || old.x !== v.x || old.z !== v.z || old.turn !== v.turn || Math.abs(c.y - y) > 1e-4
-        || (v.zone !== 'table' && (old.index !== v.index)) || this.dragged.has(v.id)
+        || (v.zone !== TABLE && (old.index !== v.index)) || (!this.holding && this.dragged.has(v.id))
       c.view = v; c.y = y
       this.setFront(c)
       if (v.damage !== c.shownDamage) this.setDamage(c)
       if (opt.instant || (fresh && old === v)) { c.t = 1; continue }
-      const mixing = opt.shuffled === v.owner && v.zone === 'deck'
+      const mixing = opt.shuffled === key(v) && v.zone !== HAND
       if (!changed && !mixing) continue
       const moved = old.zone !== v.zone
       this.start(c, {
@@ -146,12 +154,13 @@ export class CardTable {
       })
     }
     for (const list of lost.values()) for (const c of list) this.drop(c)
-    this.dragged.clear(); this.dirty = true
+    if (!this.holding) this.dragged.clear(); else for (const id of [...this.dragged.keys()]) if (!ids.has(id)) this.dragged.delete(id)
+    this.dirty = true
   }
 
   private start(c: Card, o: { dur: number; delay: number; lift: number; side: number }) {
     this.dirty = true
-    const space: Space = c.view.zone === 'hand' && c.view.owner === this.me ? 'view' : 'world'
+    const space: Space = c.view.zone === HAND && c.view.owner === this.me ? 'view' : 'world'
     c.from.p.copy(c.now.p); c.from.q.copy(c.now.q); c.from.s = c.now.s
     if (space === 'view') this.toView(c.from)
     Object.assign(c, o, { space, t: 0 })
@@ -177,8 +186,8 @@ export class CardTable {
   private setDamage(c: Card) {
     const n = c.view.damage
     if (!n) { c.damage?.removeFromParent(); c.damage = null } else {
-      if (!c.damage) { c.damage = new Group(); const m = new Mesh(discGeometry, disc(n)); m.castShadow = m.receiveShadow = true; c.damage.add(m); this.scene.add(c.damage) }
-      (c.damage.children[0] as Mesh).material = disc(n)
+      if (!c.damage) { c.damage = new Group(); const m = new Mesh(discGeometry, disc(n, this.step)); m.castShadow = m.receiveShadow = true; c.damage.add(m); this.scene.add(c.damage) }
+      (c.damage.children[0] as Mesh).material = disc(n, this.step)
       if (n > c.shownDamage) c.drop = 0
     }
     c.shownDamage = n
@@ -189,7 +198,7 @@ export class CardTable {
   private stackTable(views: CardView[]) {
     this.heights.clear()
     const below: { x: number; z: number; w: number; h: number; y: number }[] = []
-    for (const v of views) if (v.zone === 'table') {
+    for (const v of views) if (v.zone === TABLE) {
       const w = v.turn % 2 ? CARD_H : CARD_W, h = v.turn % 2 ? CARD_W : CARD_H
       let y = 0.004 + CARD_T / 2
       for (const b of below) if (Math.abs(b.x - v.x) < (b.w + w) / 2 && Math.abs(b.z - v.z) < (b.h + h) / 2) y = Math.max(y, b.y + CARD_T + 0.0006)
@@ -203,15 +212,15 @@ export class CardTable {
     const v = c.view, seat = this.seats[v.owner], float = this.dragged.get(v.id)
     out.s = 1
     if (float) {
-      out.p.copy(float); out.q.copy(yawQ(seat.yaw - v.turn * Math.PI / 2)); if (v.zone === 'deck' || (!v.faceUp && v.zone === 'table')) out.q.multiply(FACE_DOWN)
+      out.p.copy(float); out.q.copy(yawQ(seat.yaw - v.turn * Math.PI / 2)); if (!v.faceUp) out.q.multiply(FACE_DOWN)
       return 'world'
     }
-    if (v.zone === 'table') {
+    if (v.zone === TABLE) {
       out.p.set(v.x, c.y, v.z); out.q.copy(yawQ(seat.yaw - v.turn * Math.PI / 2)); if (!v.faceUp) out.q.multiply(FACE_DOWN)
       return 'world'
     }
-    if (v.zone !== 'hand') {
-      const at = toTable(seat, PILES[v.zone].x, PILES[v.zone].z), k = v.index + (v.zone === 'deck' ? 0 : 500)
+    if (v.zone !== HAND) {
+      const z = this.zones.get(v.zone)!, at = toTable(seat, z.x, z.z), k = v.index + z.x * 700 + z.z * 100
       out.p.set(at.x + wobble(k) * 0.008, 0.004 + (v.index + 0.5) * (CARD_T + 0.0004), at.z + wobble(k + 0.5) * 0.008)
       out.q.copy(yawQ(seat.yaw + wobble(k + 0.25) * 0.02)); if (!v.faceUp) out.q.multiply(FACE_DOWN)
       return 'world'
@@ -268,7 +277,7 @@ export class CardTable {
         if (c.front && !c.view.front) this.dropFront(c)
       }
       m.compose(c.now.p, c.now.q, scale.setScalar(c.now.s))
-      const inHand = c.view.owner === this.me && c.view.zone === 'hand' && !float
+      const inHand = c.view.owner === this.me && c.view.zone === HAND && !float
       const k = c.mesh ? 1 : 0
       if (inHand) this.held[k].setMatrixAt(nh[k]++, m); else this.table[k].setMatrixAt(nt[k]++, m)
       if (c.mesh) { c.mesh.matrix.copy(m); c.mesh.material = inHand ? c.front!.unlit : c.front!.lit }
@@ -277,7 +286,7 @@ export class CardTable {
         if (c.drop < 1) { c.drop = Math.min(1, c.drop + dt / 0.55); moving = true }
         const t = c.drop, bounce = t < 0.5 ? 1 - (t / 0.5) ** 2 : 0.18 * Math.sin((t - 0.5) / 0.5 * Math.PI)
         c.damage.position.copy(c.now.p).add(new Vector3(0, CARD_T / 2 + 0.0175 + bounce * 0.9, 0.2).applyQuaternion(yawQ(this.seats[c.view.owner].yaw)))
-        c.damage.quaternion.copy(yawQ(this.seats[this.me].yaw + Math.PI / 2))
+        c.damage.quaternion.copy(yawQ((this.seats[this.me]?.yaw ?? 0) + Math.PI / 2))
       }
     }
     for (const [mesh, n] of [[this.table[0], nt[0]], [this.table[1], nt[1]], [this.held[0], nh[0]], [this.held[1], nh[1]], [this.glow, ng]] as const) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true }

@@ -1,7 +1,7 @@
 import { BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Quaternion, type Scene } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { COIN_HALF, COIN_R, D6_HALF, FACES } from '../../shared/dice.ts'
-import type { DieKind, RollRequest, RollResult } from '../../shared/types.ts'
+import type { DieKind, RollResult } from '../../shared/types.ts'
 import { paint } from './textures.ts'
 
 const plastic = (o: object) => new MeshStandardMaterial({ roughness: 0.32, ...o })
@@ -43,28 +43,25 @@ function coin(): Mesh {
 const make: Record<DieKind, () => Mesh> = { d6, d20, coin }
 const models = new Map<DieKind, Mesh>()
 
-interface Throw { r: RollResult; t: number; group: Group; told: boolean }
+interface Throw { r: RollResult; t: number; group: Group; told: boolean; seat: number; name: string }
 const HOLD = 5, FADE = 0.7
 
 /** Plays back the throws the server simulated. */
 export class Dice {
   private active: Throw[] = []
   private scene: Scene
-  private done: (r: RollResult, seat: number) => void
-  private seatOf = new WeakMap<Throw, number>()
-  constructor(scene: Scene, done: (r: RollResult, seat: number) => void) { this.scene = scene; this.done = done }
+  private done: (r: RollResult, seat: number, name: string) => void
+  constructor(scene: Scene, done: (r: RollResult, seat: number, name: string) => void) { this.scene = scene; this.done = done }
 
-  async roll(req: RollRequest) {
-    const res = await fetch('/api/roll', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(req) })
-    if (!res.ok) throw new Error('The server could not roll')
-    const r = await res.json() as RollResult, group = new Group()
+  play(r: RollResult, seat: number, name: string) {
+    const group = new Group()
     for (const d of r.dice) {
       let model = models.get(d.kind); if (!model) models.set(d.kind, model = make[d.kind]())
       const holder = new Group(), mesh = model.clone()
       mesh.quaternion.fromArray(d.turn); mesh.castShadow = mesh.receiveShadow = true; holder.add(mesh); group.add(holder)
     }
-    const t: Throw = { r, t: 0, group, told: false }
-    this.seatOf.set(t, req.seat); this.place(t); this.scene.add(group); this.active.push(t)
+    const t: Throw = { r, t: 0, group, told: false, seat, name }
+    this.place(t); this.scene.add(group); this.active.push(t)
   }
   private place(t: Throw) {
     const at = Math.min(t.t * t.r.fps, t.r.frames.length - 1), i = Math.floor(at), k = at - i, a = t.r.frames[i], b = t.r.frames[Math.min(i + 1, t.r.frames.length - 1)]
@@ -78,7 +75,7 @@ export class Dice {
     for (const t of this.active) {
       t.t += dt; this.place(t)
       const end = t.r.frames.length / t.r.fps
-      if (!t.told && t.t >= end) { t.told = true; this.done(t.r, this.seatOf.get(t)!) }
+      if (!t.told && t.t >= end) { t.told = true; this.done(t.r, t.seat, t.name) }
       const gone = (t.t - end - HOLD) / FADE
       if (gone > 0) t.group.children.forEach(h => h.scale.setScalar(Math.max(0.001, 1 - gone)))
       if (gone >= 1) t.group.removeFromParent()

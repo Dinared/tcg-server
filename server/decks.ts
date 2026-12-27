@@ -1,0 +1,31 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { parseDeck } from '../shared/lackey/files.ts'
+import { decode } from '../shared/lackey/text.ts'
+import type { ZoneSet } from '../shared/zones.ts'
+import type { CardDb } from './cardDb.ts'
+import type { Print } from './game.ts'
+
+const LARGEST = 1500
+/** Decks that come with a plugin. */
+export function deckFiles(folder: string): string[] {
+  return existsSync(folder) ? readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.dek')).map(f => f.replaceAll('\\', '/')).sort() : []
+}
+/** Only names from the list can be read, whatever a browser asks for. */
+export function readDeckFile(folder: string, name: string): string | null { return deckFiles(folder).includes(name) ? decode(readFileSync(join(folder, name))) : null }
+
+/** Finds the cards of a deck list and the zones they start in. */
+export function readDeck(text: string, plugin: string, db: Pick<CardDb, 'find'>, zones: ZoneSet): { cards: { print: Print; zone: string }[]; missing: string[]; game?: string } {
+  const deck = parseDeck(text), cards: { print: Print; zone: string }[] = [], missing: string[] = []
+  for (const z of deck.zones) {
+    const to = zones.loads[z.name.toLowerCase()]?.to ?? zones.zones.find(q => q.label.toLowerCase() === z.name.toLowerCase())?.key
+    if (!to) { missing.push(`everything in "${z.name}"`); continue }
+    for (const c of z.cards) {
+      const got = db.find(plugin, c); if (!got) { missing.push(c.name); continue }
+      if (cards.length + c.count > LARGEST) throw new Error(`a deck can have at most ${LARGEST} cards`)
+      const print: Print = { plugin, name: got.name, set: got.set, faces: got.faces, fields: got.fields }
+      for (let i = 0; i < c.count; i++) cards.push({ print, zone: to })
+    }
+  }
+  return { cards, missing, game: deck.game }
+}

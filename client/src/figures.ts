@@ -65,7 +65,7 @@ class Figure {
   private hands: Mesh[]; private elbows: Mesh[]; private arms: Limb[]; private shoulders: Limb
   private settled = false
 
-  constructor(seat: Seat, label: string, pic: ImageBitmap | null) {
+  constructor(seat: Seat, label: string, color: string, pic: ImageBitmap | null) {
     const r = this.root
     r.position.set(seat.x, 0, seat.z); r.rotation.y = seat.yaw; r.updateMatrixWorld()
     sphere(0.33, this.head)
@@ -87,11 +87,24 @@ class Figure {
     }
     const stool = new Mesh(new CylinderGeometry(0.42, 0.42, 0.08, 28), wood); stool.position.set(0, -1.04, 3.3); r.add(stool)
     new Limb(r, wood).between(v(0, -1.05, 3.3), v(0, -2.35, 3.3))
-    this.name = new Sprite(new SpriteMaterial({ map: paint(512, 98, g => {
-      g.fillStyle = '#12151edd'; g.beginPath(); g.roundRect(60, 6, 392, 86, 34); g.fill()
-      g.fillStyle = '#fff'; g.font = 'bold 44px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 256, 51)
-    }) })); this.name.scale.set(1.05, 0.2, 1); r.add(this.name)
+    this.name = new Sprite(new SpriteMaterial()); r.add(this.name); this.label(label, color)
     r.traverse(o => { o.userData.seat = seat.index })
+  }
+
+  label(text: string, color: string) {
+    const m = this.name.material; m.map?.dispose()
+    let wide = 0
+    m.map = paint(768, 98, g => {
+      g.font = 'bold 44px system-ui'; wide = Math.min(740, g.measureText(text).width + 70)
+      g.fillStyle = '#12151edd'; g.strokeStyle = color; g.lineWidth = 6; g.beginPath(); g.roundRect(384 - wide / 2, 6, wide, 86, 34); g.fill(); g.stroke()
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 384, 51, 700)
+    })
+    m.needsUpdate = true; this.name.scale.set(1.575, 0.2, 1)
+  }
+  dispose() {
+    this.root.removeFromParent()
+    this.root.traverse(o => { if ((o instanceof Mesh || o instanceof Sprite) && o.material !== skin && o.material !== paper && o.material !== wood && o.material !== cord) for (const m of [o.material].flat()) { m.map?.dispose(); m.dispose() } })
+    this.neck.geometry.dispose()
   }
 
   /** Returns true while moving. */
@@ -151,17 +164,30 @@ class Figure {
   }
 }
 
+interface Pose { p: Vector3; q: Quaternion }
 /** How a figure spreads its cards. */
 export function fan(n: number) { return { step: Math.min(0.46, 2.4 / n), bend: Math.min(0.075, 0.55 / n) } }
 export const tilt = (a: number) => about(Z, a)
 
 export class Figures {
   readonly all = new Map<number, Figure>()
-  constructor(scene: Scene, seats: Seat[], me: number, pics: (ImageBitmap | null)[]) {
-    for (const s of seats) if (s.index !== me) { const f = new Figure(s, `Player ${s.index + 1}`, pics[s.index]); this.all.set(s.index, f); scene.add(f.root) }
+  private made = new Map<number, string>(); private labels = new Map<number, string>()
+  private scene: Scene; private seats: Seat[]; private rest: Pick<Pose, 'p' | 'q'>[]
+  constructor(scene: Scene, seats: Seat[]) {
+    this.scene = scene; this.seats = seats
+    this.rest = seats.map(s => ({ p: v(0, 0.66, 2.45).applyAxisAngle(UP, s.yaw).add(v(s.x, 0, s.z)), q: about(UP, s.yaw) }))
+  }
+  /** Seats exactly these players. `look` changes when the portrait does; a new label alone keeps the figure. */
+  seat(players: { seat: number; label: string; color: string; look: string; pic: ImageBitmap | null }[]) {
+    for (const [n, f] of this.all) if (!players.some(p => p.seat === n && this.made.get(n) === p.look)) { f.dispose(); this.all.delete(n) }
+    for (const p of players) {
+      const f = this.all.get(p.seat), label = `${p.label}\n${p.color}`
+      if (!f) { const g = new Figure(this.seats[p.seat], p.label, p.color, p.pic); this.all.set(p.seat, g); this.scene.add(g.root) } else if (this.labels.get(p.seat) !== label) f.label(p.label, p.color)
+      this.made.set(p.seat, p.look); this.labels.set(p.seat, label)
+    }
   }
   look(seat: number, g: Gaze | null) { const f = this.all.get(seat); if (f) f.goal = g ?? { eye: HOME_EYE.toArray(), yaw: 0, pitch: HOME.pitch } }
-  hold(seat: number) { return this.all.get(seat)!.hold }
+  hold(seat: number): Pick<Pose, 'p' | 'q'> { return this.all.get(seat)?.hold ?? this.rest[seat] }
   get roots(): Object3D[] { return [...this.all.values()].map(f => f.root) }
   update(dt: number, cards: (seat: number) => number): boolean {
     let moving = false

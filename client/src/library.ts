@@ -1,10 +1,8 @@
-import type { FoundCard, PluginStatus } from '../../shared/types.ts'
+import type { CardFront, FoundCard, PluginStatus } from '../../shared/types.ts'
 import { fetchPicture } from './textures.ts'
+import { el } from './ui.ts'
 
 const box = document.getElementById('library') as HTMLDialogElement
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e
-}
 interface Status { host: boolean; waiting: number; plugins: PluginStatus[] }
 const number = (n: number) => n.toLocaleString('en')
 
@@ -13,6 +11,26 @@ box.addEventListener('close', () => clearInterval(timer))
 box.addEventListener('click', e => { if (e.target === box) box.close() })
 // The table has its own keys, which must not react to what is typed here.
 box.addEventListener('keydown', e => e.stopPropagation())
+
+export function cardFigure(front: CardFront, note = ''): HTMLElement {
+  const f = el('figure', { title: front.text }, el('div', { className: 'face' }, el('span', { textContent: front.name })), el('figcaption', {}, front.name, el('small', { textContent: note })))
+  f.dataset.url = front.url; return f
+}
+/** Pictures are only asked for once their place in the list is in view. */
+export function pictureLoader(root: HTMLDialogElement): IntersectionObserver {
+  const seen = new IntersectionObserver(all => {
+    for (const { target, isIntersecting } of all) {
+      const card = target as HTMLElement; card.dataset.seen = isIntersecting ? 'yes' : ''
+      if (!isIntersecting || card.dataset.busy) continue
+      card.dataset.busy = 'yes'
+      fetchPicture(card.dataset.url!, () => root.open && card.isConnected && !!card.dataset.seen).then(r => {
+        if (r.ok) card.querySelector('.face')!.replaceChildren(el('img', { src: card.dataset.url!, alt: '', draggable: false })); else card.querySelector('.face')!.classList.add('missing')
+        seen.unobserve(card)
+      }, () => { delete card.dataset.busy })
+    }
+  }, { root, rootMargin: '100px' })
+  return seen
+}
 
 /** Search all cards, and see to the plugins they come from. */
 export function openLibrary(game: string) {
@@ -28,18 +46,7 @@ export function openLibrary(game: string) {
   const show = (page: HTMLElement) => tabs.forEach(([, p], i) => { p.hidden = p !== page; buttons[i].ariaPressed = String(p === page) })
   box.replaceChildren(el('header', { className: 'row' }, ...buttons, el('button', { textContent: 'Close', onclick: () => box.close() })), cards, manage)
 
-  // Pictures are only asked for once their place in the list is in view.
-  const inView = new IntersectionObserver(all => {
-    for (const { target, isIntersecting } of all) {
-      const card = target as HTMLElement; card.dataset.seen = isIntersecting ? 'yes' : ''
-      if (!isIntersecting || card.dataset.busy) continue
-      card.dataset.busy = 'yes'
-      fetchPicture(card.dataset.url!, () => box.open && card.isConnected && !!card.dataset.seen).then(r => {
-        if (r.ok) card.querySelector('.face')!.replaceChildren(el('img', { src: card.dataset.url!, alt: '' })); else card.querySelector('.face')!.classList.add('missing')
-        inView.unobserve(card)
-      }, () => { delete card.dataset.busy })
-    }
-  }, { root: box, rootMargin: '100px' })
+  const inView = pictureLoader(box)
 
   async function find(next = false) {
     const mine = ++asked; from = next ? from : 0
@@ -52,8 +59,7 @@ export function openLibrary(game: string) {
     total = got.total; from += got.cards.length; more.hidden = from >= total
     found.textContent = total ? `${number(total)} ${total === 1 ? 'card' : 'cards'}` : 'No cards found. Try fewer words, or only the start of a word'
     for (const c of got.cards) {
-      const f = el('figure', { title: c.front.text }, el('div', { className: 'face' }, el('span', { textContent: c.front.name })), el('figcaption', {}, c.front.name, el('small', { textContent: c.set })))
-      f.dataset.url = c.front.url; grid.append(f); inView.observe(f)
+      const f = cardFigure(c.front, c.set); grid.append(f); inView.observe(f)
     }
   }
   const post = async (body: object) => {

@@ -1,11 +1,17 @@
 # Card table
 
-A 3D table for card games in the browser. The plan is in [PLAN.md](PLAN.md); phases 1 (look and feel, with a pretend game) and 2 (Lackey plugins, cards and pictures) are built.
+A 3D table for card games in the browser. The plan is in [PLAN.md](PLAN.md); phases 1 (look and feel), 2 (Lackey plugins, cards and pictures) and 3 (multiplayer) are built.
 
     npm install
     npm run dev      # then open http://127.0.0.1:3000
     npm test
     npm run check    # types
+
+Open a table on the start page, then press Invite and send the link. Up to 10 people can sit down; anyone else can watch. Your seat
+belongs to your browser, so closing or reloading the page is fine, and tables survive a restart of the server.
+
+Others on your home network can only reach the server when it listens to them: `HOST=0.0.0.0 npm run dev`. Then open it by your
+computer's own network address before pressing Invite, so that the link works for them too.
 
 The first start installs the Magic and Pokémon plugins for Lackey. Press L (Library) to search cards, install other plugins by the
 address of their `updatelist.txt`, or look for new cards now; the server also looks once a day. Only the computer that runs the server
