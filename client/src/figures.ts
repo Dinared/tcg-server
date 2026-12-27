@@ -4,6 +4,7 @@ import {
 } from 'three'
 import { HOME, type Seat } from '../../shared/layout.ts'
 import type { Gaze } from '../../shared/types.ts'
+import { options } from './options.ts'
 import { paint } from './textures.ts'
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z)
@@ -112,7 +113,7 @@ class Figure {
     const g = this.goal, goal = new Vector3().fromArray(g.eye), k = 1 - Math.exp(-dt * 7)
     const off = this.eye.distanceTo(goal) + this.speed.length() * 0.1 + Math.abs(g.yaw - this.yaw) + Math.abs(g.pitch - this.pitch)
     if (this.settled && off < 1e-6 && cards === this.cards) return false
-    if (off < 0.003) { this.eye.copy(goal); this.speed.set(0, 0, 0); this.yaw = g.yaw; this.pitch = g.pitch } else {
+    if (off < 0.003 || options.calm) { this.eye.copy(goal); this.speed.set(0, 0, 0); this.yaw = g.yaw; this.pitch = g.pitch } else {
       // The neck is a loose spring: it overshoots a little and wobbles to a stop.
       for (let left = dt; left > 0; left -= 1 / 240) {
         const h = Math.min(left, 1 / 240)

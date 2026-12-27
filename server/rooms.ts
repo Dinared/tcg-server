@@ -1,12 +1,12 @@
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseScripts } from '../shared/commands.ts'
 import { decode, yes } from '../shared/lackey/text.ts'
 import type { LogLine, PlayerInfo, Profile, Proposal, RoomInfo, TableView, ToClient } from '../shared/messages.ts'
 import { CARD_T, seats, toTable } from '../shared/layout.ts'
 import { layOut, type Ours } from '../shared/ours.ts'
-import type { FoundCard, Gaze } from '../shared/types.ts'
+import type { FoundCard, Gaze, TableInfoLine } from '../shared/types.ts'
 import { HAND, zonesOf } from '../shared/zones.ts'
 import { type Card, type CardDb, field } from './cardDb.ts'
 import { openable, openPack } from './editor.ts'
@@ -14,22 +14,26 @@ import { deckFiles, readDeck, readDeckFile } from './decks.ts'
 import { type Downloads, PRIORITY } from './downloads.ts'
 import type { Fronts } from './fronts.ts'
 import { clean, diff, emptyGame, Game, type GameData, type Outcome, parseCommand, parseSpots, type Print, Refused, type Rules, upgrade, withNames } from './game.ts'
+import { Limit } from './limits.ts'
 import type { Plugins } from './plugins.ts'
 import { draw, MOST_DICE, roll } from './roll.ts'
 import type { Sounds } from './sounds.ts'
 
 export const MOST_SEATS = 10
-const SEATS = seats(MOST_SEATS), LOG = 300, IDLE = 10 * 60_000
+const SEATS = seats(MOST_SEATS), LOG = 300, IDLE = 10 * 60_000, MOST_HERE = 40, MOST_SAVES = 20
 interface Player extends Profile { key: string; portrait: string | null; mat: string | null; deck: string | null; /** Written down, not shown to anyone yet. */ secret?: string }
-interface Saved { id: string; plugin: string; rules: Rules; players: Record<number, Player>; host: number | null; game: GameData; log: LogLine[] }
+interface Saved { id: string; plugin: string; rules: Rules; players: Record<number, Player>; host: number | null; game: GameData; log: LogLine[]; /** Never the password itself. */ password?: { salt: string; hash: string } | null }
+/** A game put aside under a name. Kept in a file of its own, as it can be large and rarely changes. */
+interface Aside { name: string; at: number; by: string; players: Record<number, { name: string; deck: string | null }>; game: GameData }
 /** One open browser window. The room does not care how messages travel. */
 export interface Link { send(m: ToClient): void; close(): void }
 interface Client { link: Link; seat: number | null; seen: TableView | null }
-export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; downloads: Downloads; sounds: Pick<Sounds, 'said'>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours> }
+export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; downloads: Downloads; sounds: Pick<Sounds, 'said'>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours>; /** Where friends reach this server, if that was set. */ address?: string | null }
 
-const PROPOSALS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'clear the whole table', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game' }
+const PROPOSALS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'clear the whole table', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game', load: 'go back to a saved game' }
 const random = (bytes: number) => randomBytes(bytes).toString('base64url')
 const sameKey = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y) }
+const hashed = (password: string, salt: string) => scryptSync(password.normalize(), salt, 32).toString('base64url')
 export function parseProfile(v: unknown): Profile | null {
   const p = v as Profile | null
   if (!p || typeof p.name !== 'string' || typeof p.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.color)) return null
@@ -49,18 +53,34 @@ export class Room {
   private clients = new Set<Client>()
   private gazes = new Map<number, Gaze>()
   private left = new Map<number, number>()
-  private vote: { what: Proposal; by: number; yes: Set<number> } | null = null
+  private vote: { what: Proposal; by: number; yes: Set<number>; name?: string } | null = null
   private told = ''
   private saving: NodeJS.Timeout | undefined; private sorting: NodeJS.Timeout | undefined
+  /** Wrong passwords: a few in a row, then one every ten seconds, for all who try together. */
+  private wrong = new Limit(8, 0.1)
+  private gone = false
   idleSince = Date.now()
 
   constructor(saved: Saved, s: Services) { this.saved = saved; this.s = s; this.game = new Game(saved.rules, saved.game) }
   get id() { return this.saved.id }
+  get here() { return this.clients.size }
   get empty() { return !this.clients.size }
   private decks() { return join(this.s.plugins.folder(this.saved.plugin, 'files'), 'decks') }
   deckNames() { return deckFiles(this.decks()) }
 
   // ---- Who is here.
+  /** Whether someone may come in. Those who sit here already need no password. */
+  admits(key: string | null, password: unknown): 'yes' | 'full' | string {
+    const p = this.saved.password
+    if (key && this.has(key)) return 'yes'
+    if (this.clients.size >= MOST_HERE) return 'full'
+    if (!p) return 'yes'
+    if (typeof password !== 'string' || !password) return 'This table has a password'
+    if (!this.wrong.ok('')) return 'Too many tries. Wait a moment'
+    if (password.length > 200 || !sameKey(hashed(password, p.salt), p.hash)) return 'That is not the password'
+    this.wrong = new Limit(8, 0.1); return 'yes'
+  }
+  setPassword(password: string) { const salt = random(12); this.saved.password = password ? { salt, hash: hashed(password.slice(0, 200), salt) } : null }
   /** Opens a connection. A right key gives the seat back; otherwise a profile takes a new seat, and nothing at all means watching. */
   join(link: Link, key: string | null, profile: Profile | null): Client | null {
     const known = key ? Object.entries(this.saved.players).find(([, p]) => sameKey(p.key, key)) : undefined
@@ -73,7 +93,7 @@ export class Room {
     }
     const c: Client = { link, seat, seen: null }; this.clients.add(c)
     const { zones, deck, discard, loads, stats, globals, phases, actions, cardActions, chat, worth, peek, ours } = this.saved.rules, p = this.s.plugins.installed.get(this.saved.plugin)
-    const room: RoomInfo = { id: this.id, plugin: this.saved.plugin, zones, deck, discard, loads, stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours, back: p ? this.s.fronts.back(p) : '/img/none' }
+    const room: RoomInfo = { id: this.id, plugin: this.saved.plugin, zones, deck, discard, loads, stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours, back: p ? this.s.fronts.back(p) : '/img/none', address: this.s.address ?? null }
     link.send({ t: 'welcome', room, you: seat, key: seat === null ? null : this.saved.players[seat].key })
     link.send({ t: 'log', full: true, lines: this.saved.log.slice(-60) })
     this.tellPlayers(); this.tellState(null); link.send({ t: 'table', info: this.game.info() }); this.tellVote(c)
@@ -93,7 +113,7 @@ export class Room {
     const players = Object.entries(this.saved.players).map(([s, p]): PlayerInfo => ({
       seat: Number(s), name: p.name, color: p.color, portrait: p.portrait && `/up/${p.portrait}`, mat: p.mat && `/up/${p.mat}`, online: this.online(Number(s)), stats: this.game.data.seats[Number(s)].stats, damage: this.game.data.seats[Number(s)].damage ?? {}, deck: p.deck,
     }))
-    this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, host: this.saved.host })
+    this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, host: this.saved.host, locked: !!this.saved.password })
   }
   private name = (seat: number) => this.saved.players[seat]?.name ?? 'someone'
   private keep(seat: number | null, text: string, more: { chat?: boolean; sound?: string } = {}): LogLine {
@@ -155,7 +175,8 @@ export class Room {
         case 'propose': {
           const what = m.what as Proposal; if (typeof what !== 'string' || !Object.hasOwn(PROPOSALS, what)) return
           if (this.vote) throw new Refused('Another question is still open')
-          this.vote = { what, by: seat, yes: new Set([seat]) }; this.count(); if (this.vote) this.log(seat, `asks everybody to ${PROPOSALS[what]}`, { sound: 'alert' })
+          const name = what === 'load' ? this.asides().find(a => a.name === m.name)?.name : undefined; if (what === 'load' && !name) throw new Refused('There is no such saved game')
+          this.vote = { what, by: seat, yes: new Set([seat]), name }; this.count(); if (this.vote) this.log(seat, `asks everybody to ${PROPOSALS[what]}${name ? ` "${name}"` : ''}`, { sound: 'alert' })
           return
         }
         case 'agree': {
@@ -169,6 +190,21 @@ export class Room {
           const zone = this.saved.rules.zones.find(z => z.key === m.to), pack = this.s.plugins.installed.get(this.saved.plugin)?.data.packs.find(k => k.title === m.title && openable(k)); if (!zone || !pack) return
           const { cards } = openPack(this.s.db, this.saved.plugin, pack); if (!cards.length) throw new Refused('No cards were found for this pack')
           return this.after(seat, this.game.add(seat, cards.map(q => ({ plugin: q.plugin, name: q.name, set: q.set, faces: q.faces, fields: q.fields })), zone.key, `opens a pack of ${pack.title}`))
+        }
+        case 'saves': return this.tellSaves(c)
+        case 'save': {
+          const name = typeof m.name === 'string' ? clean(m.name, 60).trim() : ''; if (!name) throw new Refused('Give the saved game a name')
+          const all = this.asides().filter(a => a.name !== name); if (all.length >= MOST_SAVES) throw new Refused(`A table can have ${MOST_SAVES} saved games. The host can delete one`)
+          this.keepAsides([{ name, at: Date.now(), by: this.name(seat), players: Object.fromEntries(Object.entries(this.saved.players).map(([s, p]) => [s, { name: p.name, deck: p.deck }])), game: this.game.data }, ...all])
+          this.log(seat, `saves the game as "${name}"`); this.changed(); return this.tellSaves(c)
+        }
+        case 'unsave': {
+          if (seat !== this.saved.host) throw new Refused('Only the host of the table can delete saved games')
+          this.keepAsides(this.asides().filter(a => a.name !== m.name)); return this.tellSaves(c)
+        }
+        case 'password': {
+          if (seat !== this.saved.host) throw new Refused('Only the host of the table can change the password')
+          this.setPassword(typeof m.password === 'string' ? m.password : ''); this.log(seat, this.saved.password ? 'sets a password for new people' : 'takes the password away'); this.tellPlayers(); this.changed(); return
         }
         case 'leave': return this.stand(seat, 'leaves the table')
         case 'remove': {
@@ -203,13 +239,23 @@ export class Room {
   /** A vote is over once everybody who is here agrees. */
   private count() {
     const v = this.vote; if (v && this.game.seats.every(s => v.yes.has(s) || !this.online(s))) {
-      this.vote = null; const o = this.game.carryOut(v.what); this.tellState(o); for (const l of o.log) this.log(null, l.text, l.sound ? { sound: l.sound } : {}); this.tellPlayers(); this.changed()
+      this.vote = null; const o = v.what === 'load' ? this.load(v.name!) : this.game.carryOut(v.what); this.tellState(o); for (const l of o.log) this.log(null, l.text, l.sound ? { sound: l.sound } : {}); this.tellPlayers(); this.changed()
     }
     for (const c of this.clients) this.tellVote(c)
   }
+  private load(name: string): Outcome {
+    const a = this.asides().find(q => q.name === name); if (!a) return { log: [{ text: 'The saved game is gone' }], moved: [] }
+    this.game.replace(a.game, Object.keys(this.saved.players).map(Number))
+    for (const [s, p] of Object.entries(this.saved.players)) p.deck = a.players[Number(s)]?.deck ?? null
+    return { log: [{ text: `The game goes on from "${name}"`, sound: 'shuffle' }], moved: [] }
+  }
+  private get aside() { return join(this.s.dir, `${this.id}.saves.json`) }
+  private asides(): Aside[] { try { return existsSync(this.aside) ? JSON.parse(readFileSync(this.aside, 'utf8')) as Aside[] : [] } catch { throw new Refused('The saved games of this table cannot be read') } }
+  private keepAsides(all: Aside[]) { try { writeFileSync(`${this.aside}.part`, JSON.stringify(all), { mode: 0o600 }); renameSync(`${this.aside}.part`, this.aside) } catch (e) { console.error(e); throw new Refused('The game could not be saved') } }
+  private tellSaves(c: Client) { c.link.send({ t: 'saves', saves: this.asides().map(a => ({ name: a.name, at: a.at, by: a.by, players: Object.values(a.players).map(p => p.name) })) }) }
   private tellVote(c: Client) {
     const v = this.vote; if (!v) return c.link.send({ t: 'vote', what: null, by: '', waiting: [], ask: false })
-    c.link.send({ t: 'vote', what: v.what, by: this.name(v.by), waiting: this.game.seats.filter(s => this.online(s) && !v.yes.has(s)).map(this.name), ask: c.seat !== null && !v.yes.has(c.seat) })
+    c.link.send({ t: 'vote', what: v.what, ...(v.name ? { name: v.name } : {}), by: this.name(v.by), waiting: this.game.seats.filter(s => this.online(s) && !v.yes.has(s)).map(this.name), ask: c.seat !== null && !v.yes.has(c.seat) })
   }
   /** The card a script means: "[set] Name" is the whole name in some plugins, a set and a name in others. */
   private named(name: string): Card | undefined {
@@ -271,12 +317,14 @@ export class Room {
     this.sorting ??= setTimeout(() => { this.sorting = undefined; this.sortPictures() }, 120)
   }
   save() {
-    clearTimeout(this.saving); this.saving = undefined
+    clearTimeout(this.saving); this.saving = undefined; if (this.gone) return
     this.saved.game = this.game.data
     const to = join(this.s.dir, `${this.id}.json`)
     // A full disk must not end the game; the next action tries again.
     try { writeFileSync(`${to}.part`, JSON.stringify(this.saved), { mode: 0o600 }); renameSync(`${to}.part`, to) } catch (e) { console.error(`Table ${this.id} could not be saved: ${(e as Error).message}`) }
   }
+  /** The table is deleted: everybody is sent away and nothing is written any more. */
+  end() { for (const c of [...this.clients]) { c.link.send({ t: 'gone', text: 'This table was deleted' }); c.link.close(); this.leave(c) } this.gone = true; this.close() }
   close() { this.save(); clearTimeout(this.sorting); this.sorting = undefined; for (const s of this.game.seats) this.s.downloads.keepOnly(this.wanter(s), new Set()) }
 }
 
@@ -287,12 +335,13 @@ export class Rooms {
   private made: number[] = []
   constructor(s: Services) { this.s = s; mkdirSync(s.dir, { recursive: true }) }
 
-  create(plugin: string): Room {
+  create(plugin: string, password = ''): Room {
     const p = this.s.plugins.installed.get(plugin); if (!p) throw new Refused('That game is not installed')
     this.made = this.made.filter(t => t > Date.now() - 3_600_000)
     if (this.made.length >= 60) throw new Refused('Too many new tables. Try again later')
     this.made.push(Date.now())
     const room = new Room({ id: random(9), plugin, rules: this.rules(plugin), players: {}, host: null, game: emptyGame(), log: [] }, this.s)
+    if (password) room.setPassword(password)
     this.open.set(room.id, room); room.save(); return room
   }
   private rules(plugin: string): Rules {
@@ -325,6 +374,25 @@ export class Rooms {
     const file = join(this.s.dir, `${id}.json`); if (!existsSync(file)) return null
     try { const r = new Room(this.read(file), this.s); this.open.set(id, r); return r } catch (e) { console.error(`Table ${id} could not be opened: ${(e as Error).message}`); return null }
   }
+  private seen = new Map<string, { at: number; line: Pick<TableInfoLine, 'plugin' | 'players' | 'locked'>; pictures: string[] }>()
+  /** Every table there is, whoever is there. */
+  list(): (TableInfoLine & { pictures: string[] })[] {
+    return readdirSync(this.s.dir).flatMap(f => {
+      const id = /^([\w-]{12})\.json$/.exec(f)?.[1]; if (!id) return []
+      const s = statSync(join(this.s.dir, f)), room = this.open.get(id), saves = join(this.s.dir, `${id}.saves.json`); let k = this.seen.get(id)
+      if (room || k?.at !== s.mtimeMs) try {
+        const d = room?.saved ?? JSON.parse(readFileSync(join(this.s.dir, f), 'utf8')) as Saved, all = Object.values(d.players)
+        this.seen.set(id, k = { at: s.mtimeMs, line: { plugin: d.plugin, players: all.map(p => p.name), locked: !!d.password }, pictures: all.flatMap(p => [p.portrait, p.mat].filter(q => q !== null)) })
+      } catch { k = { at: 0, line: { plugin: '?', players: ['(cannot be read)'], locked: false }, pictures: [] } }
+      const extra = statSync(saves, { throwIfNoEntry: false })?.size ?? 0
+      return [{ id, ...k!.line, pictures: k!.pictures, used: room && !room.empty ? Date.now() : Math.max(s.mtimeMs, room?.idleSince ?? 0), open: !!room && !room.empty, here: room?.here ?? 0, size: s.size + extra }]
+    }).sort((a, b) => b.used - a.used)
+  }
+  /** Shared pictures that some table uses. */
+  pictures() { return new Set(this.list().flatMap(t => t.pictures)) }
+  remove(id: string) { if (!/^[\w-]{12}$/.test(id)) return; this.open.get(id)?.end(); this.open.delete(id); this.seen.delete(id); for (const f of [`${id}.json`, `${id}.saves.json`]) rmSync(join(this.s.dir, f), { force: true }) }
+  touch(id: string) { const now = new Date(); utimesSync(join(this.s.dir, `${id}.json`), now, now) }
+  saveAll() { for (const r of this.open.values()) r.save() }
   tick() {
     for (const r of this.open.values()) {
       r.countPictures()

@@ -70,6 +70,12 @@ export class Game {
   private zone(key: string): Zone { const z = this.rules.zones.find(q => q.key === key); if (!z) throw new Refused('There is no such zone'); return z }
   private seat(n: number): SeatState { const s = this.data.seats[n]; if (!s) throw new Refused('You are not at the table'); return s }
   get seats() { return Object.keys(this.data.seats).map(Number) }
+  /** Goes back to a saved game. Players who have come since start empty, and the cards of those who left are taken away. */
+  replace(data: GameData, seats: number[]) {
+    this.data = new Game(this.rules, data).data
+    for (const s of this.seats) if (!seats.includes(s)) this.leave(s)
+    for (const s of seats) if (!this.data.seats[s]) this.sit(s)
+  }
   sit(seat: number) {
     this.data.seats[seat] = { piles: Object.fromEntries(this.rules.zones.filter(z => !z.shared).map(z => [z.key, []])), stats: this.rules.stats.map(s => s.initial), list: [], hidden: false, damage: {} }
   }
@@ -238,7 +244,7 @@ export class Game {
     return { log: [{ text: `makes ${cards.length > 1 ? `${cards.length} × ` : ''}${print.name}`, sound: 'spawncard' }], moved: [] }
   }
   /** Something for everybody, once all have agreed. */
-  carryOut(what: Proposal): Outcome {
+  carryOut(what: Exclude<Proposal, 'load'>): Outcome {
     const o: Outcome = { log: [], moved: [] }, say = (text: string, sound?: string) => { o.log.push({ text, sound }) }
     if (what === 'swap-clockwise' || what === 'swap-counterclockwise') {
       const ring = clockwise(this.seats); if (what === 'swap-counterclockwise') ring.reverse()

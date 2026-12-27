@@ -2,6 +2,7 @@ import { BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, Mesh, 
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { upright, COIN_HALF, COIN_R, D4_SIDES, D6_HALF, FACES, isBox, type Face } from '../../shared/dice.ts'
 import type { DieKind, RollResult } from '../../shared/types.ts'
+import { options } from './options.ts'
 import { paint } from './textures.ts'
 
 const plastic = (o: object) => new MeshStandardMaterial({ roughness: 0.32, ...o })
@@ -81,7 +82,7 @@ export class Dice {
       const holder = new Group(), mesh = model.clone()
       mesh.quaternion.fromArray(d.turn); mesh.castShadow = mesh.receiveShadow = true; if (d.kind === 'coin') mesh.scale.setScalar(r.coin ?? 1); holder.add(mesh); group.add(holder)
     }
-    const t: Throw = { r, t: 0, group, told: false, seat, text }
+    const t: Throw = { r, t: options.calm ? r.frames.length / r.fps : 0, group, told: false, seat, text }
     this.place(t); this.scene.add(group); this.active.push(t)
   }
   private place(t: Throw) {

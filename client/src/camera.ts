@@ -1,4 +1,5 @@
 import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three'
+import { options } from './options.ts'
 import { HOME, toSeat, type Seat } from '../../shared/layout.ts'
 import type { Gaze } from '../../shared/types.ts'
 
@@ -61,7 +62,7 @@ export class SeatCamera {
   update(dt: number): boolean {
     const t = this.turnTo, off = this.lean.distanceTo(this.leanTo), turn = t ? Math.abs(t.yaw - this.yaw) + Math.abs(t.pitch - this.pitch) : 0
     if (!off && !t) return false
-    const k = 1 - Math.exp(-dt * 10)
+    const k = options.calm ? 1 : 1 - Math.exp(-dt * 10)
     if (off < 0.002) this.lean.copy(this.leanTo); else this.lean.lerp(this.leanTo, k)
     if (t) {
       if (turn < 0.001) { this.yaw = t.yaw; this.pitch = t.pitch; this.turnTo = null } else { this.yaw += (t.yaw - this.yaw) * k; this.pitch += (t.pitch - this.pitch) * k }

@@ -35,6 +35,8 @@ export class CardDb {
     this.run('DELETE FROM edition WHERE id=?', edition)
   }
 
+  remove(plugin: string) { this.steps(() => { for (const e of this.db.prepare('SELECT id FROM edition WHERE plugin=?').all(plugin)) this.drop(e.id as number) }) }
+
   /** Writes a new edition beside the old one in small steps, so games keep running, then switches over at once. */
   async replace(plugin: string, stamp: string, cards: CardRow[]) {
     const edition = this.run('INSERT INTO edition(plugin, stamp) VALUES(?,?)', plugin, stamp)

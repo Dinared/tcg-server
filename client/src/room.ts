@@ -51,6 +51,7 @@ export class Room {
     s.add(new HemisphereLight('#ffffff', '#b9b4c8', 2.0), this.sun, this.sun.target, this.top)
     this.sun.castShadow = true
   }
+  set shadows(on: boolean) { this.sun.castShadow = on }
   /** Lays the table for the players who are here now. */
   lay(seats: Seat[], mats: (MatInfo | null)[]) {
     for (const o of this.top.children as Mesh[]) { o.geometry.dispose(); for (const m of [o.material].flat() as MeshLambertMaterial[]) { m.map?.dispose(); m.dispose() } }

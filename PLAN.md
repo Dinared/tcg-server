@@ -258,11 +258,11 @@ restart, and the hidden-card tests pass.
 
 **Done when** you can build a deck from nothing, and Lackey opens it.
 
-### Phase 8: Hosting and finishing
+### Phase 8: Hosting and finishing (done)
 - Room passwords, upload limits, admin page for plugins and disk use, backups, clearing out old tables
-- One-command start and a guide for playing over the internet
+- One-command start and a guide for playing over the internet: [docs/hosting.md](docs/hosting.md)
 - Named saves, start positions, settings for graphics quality and reduced motion
-- Second run of the compatibility report, playing the oddest plugins by hand
+- Second run of the compatibility report, playing the oddest plugins by hand: Middle-earth, both Star Trek games, Rage and Redemption
 
 **Done when** a friend can join from their own home with only a link.
 

@@ -46,6 +46,8 @@ function target(label: string, wanted: string | undefined, zones: GameZone[], wa
 export function parsePluginInfo(text: string): PluginInfo {
   const s = uncomment(text)
   const info = /<(gamezone|deckzone|plugin)\b/i.test(s) ? xml(s) : legacy(s)
+  // A part of the deck without a place in the game, such as "Starting Company", gets a pile that only its owner sees. Otherwise its cards would be lost.
+  for (const d of info.deckZones) if (!d.loadsTo) { if (!info.zones.some(z => z.label === d.label)) info.zones.push({ label: d.label, owner: true, others: false, shared: false }); d.loadsTo = d.label }
   if (!info.zones.length) throw new Error('plugininfo.txt defines no game zones')
   return info
 }

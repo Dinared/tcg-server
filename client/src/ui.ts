@@ -68,9 +68,9 @@ export function selectionBox(x0: number, y0: number, x1: number, y1: number) {
 export const hideBox = () => { $('box').hidden = true }
 
 /** Asks for a text or number. Nothing happens when the window is closed. */
-export function ask(title: string, value: string, done: (text: string) => void, more: Record<string, unknown> = {}) {
+export function ask(title: string, value: string, done: (text: string) => void, more: Record<string, unknown> = {}): HTMLDialogElement {
   const input = el('input', { value, ariaLabel: title, ...more }), form = el('form', { className: 'row' }, input, el('button', { className: 'main', textContent: 'OK' })), d = dialog(title, form)
-  form.onsubmit = e => { e.preventDefault(); d.close(); done(input.value) }; input.select()
+  form.onsubmit = e => { e.preventDefault(); done(input.value); d.close() }; input.select(); return d
 }
 /** Buttons at the top. A button with a list opens it below itself. */
 export function toolbar(items: MenuItem[]) {

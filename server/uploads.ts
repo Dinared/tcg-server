@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { Refused } from './game.ts'
 
 export const LARGEST = 1_500_000
+/** All shared pictures together. */
+const MOST = 500e6
 /** Width and height of a JPEG, PNG or WebP, or null for anything else. */
 export function pictureSize(b: Uint8Array): { type: 'jpg' | 'png' | 'webp'; w: number; h: number } | null {
   const v = new DataView(b.buffer, b.byteOffset, b.byteLength), text = (at: number, n: number) => String.fromCharCode(...b.subarray(at, at + n))
@@ -26,13 +29,20 @@ export function pictureSize(b: Uint8Array): { type: 'jpg' | 'png' | 'webp'; w: n
 
 /** Portraits and playmats: the only files players can share. Named after their content, so the same picture is kept once. */
 export class Uploads {
-  private dir: string
-  constructor(dir: string) { this.dir = dir; mkdirSync(dir, { recursive: true }) }
+  private dir: string; private size: number; private most: number
+  constructor(dir: string, most = MOST) { this.dir = dir; this.most = most; mkdirSync(dir, { recursive: true }); this.size = readdirSync(dir).reduce((n, f) => n + statSync(join(dir, f)).size, 0) }
   add(bytes: Uint8Array): string | null {
     const p = pictureSize(bytes); if (!p || !p.w || !p.h || p.w > 2048 || p.h > 2048 || bytes.length > LARGEST) return null
     const name = `${createHash('sha256').update(bytes).digest('hex').slice(0, 32)}.${p.type}`, to = join(this.dir, name)
-    if (!existsSync(to)) { writeFileSync(`${to}.part`, bytes); renameSync(`${to}.part`, to) }
+    if (existsSync(to)) { const now = new Date(); utimesSync(to, now, now); return name }
+    if (this.size + bytes.length > this.most) throw new Refused('The server has no room for more pictures')
+    writeFileSync(`${to}.part`, bytes); renameSync(`${to}.part`, to); this.size += bytes.length
     return name
+  }
+  /** Deletes pictures no table uses, if they are older than this. */
+  tidy(used: Set<string>, before: number) {
+    this.size = 0
+    for (const f of readdirSync(this.dir)) { const s = statSync(join(this.dir, f)); if (!used.has(f) && s.mtimeMs < before) unlinkSync(join(this.dir, f)); else this.size += s.size }
   }
   path(name: string) { return /^[0-9a-f]{32}\.(jpg|png|webp)$/.test(name) ? join(this.dir, name) : null }
 }

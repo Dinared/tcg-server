@@ -1,17 +1,20 @@
 # Card table
 
 A 3D table for card games in the browser. The plan is in [PLAN.md](PLAN.md); phases 1 (look and feel), 2 (Lackey plugins, cards and pictures), 3 (multiplayer),
-4 (everything Lackey can do), 5 (our Pokémon plugin), 6 (our Magic plugin) and 7 (deck editor and booster packs) are built.
+4 (everything Lackey can do), 5 (our Pokémon plugin), 6 (our Magic plugin), 7 (deck editor and booster packs) and
+8 (hosting) are built.
 
-    npm install
-    npm run dev      # then open http://127.0.0.1:3000
-    npm test
-    npm run check    # types
+    npm install      # only the first time
+    npm start        # then open http://127.0.0.1:3000
+
+**Playing with friends over the internet: [docs/hosting.md](docs/hosting.md).**
+
+For working on the code: `npm run dev` shows changes at once, `npm test` runs the tests, `npm run check` checks the types.
 
 Open a table on the start page, then press Invite and send the link. Up to 10 people can sit down; anyone else can watch. Your seat
 belongs to your browser, so closing or reloading the page is fine, and tables survive a restart of the server.
 
-Others on your home network can only reach the server when it listens to them: `HOST=0.0.0.0 npm run dev`. Then open it by your
+Others on your home network can only reach the server when it listens to them: `HOST=0.0.0.0 npm start`. Then open it by your
 computer's own network address before pressing Invite, so that the link works for them too.
 
 Right-click a card, a pile, a player or the table for everything you can do there; the buttons at the top come from the plugin. Drag with
@@ -41,13 +44,20 @@ The first start installs the Magic and Pokémon plugins for Lackey. In the same 
 address of their `updatelist.txt`, or look for new cards now; the server also looks once a day. Only the computer that runs the server
 can install things.
 
+A table can have a password, when you open it or later from its menu. The menu also has saved games: a table can be kept under a name and,
+if everybody agrees, be put back that way, also as a start position. Options has graphics quality and less movement. The Server page
+in the L window, only at the computer that runs the server, shows disk use, tables and backups.
+
 Pictures are downloaded when a card needs one, never more than two at a time. Whatever `~/Games/LackeyCCGWin` already has is
-linked instead (one file, visible in both places), and new pictures are linked back so Lackey sees them too.
+linked instead (one file, visible in both places), and new pictures are linked back so Lackey sees them too. Magic pictures that the
+plugin's own server does not have come from [Scryfall](https://scryfall.com), as large scans.
 
 | Setting | Meaning | Default |
 |---|---|---|
 | `PORT`, `HOST` | Address | `3000`, `127.0.0.1` |
 | `LACKEY_DIR` | Installed LackeyCCG, for pictures and sounds; empty for none | `~/Games/LackeyCCGWin` |
+| `PUBLIC_URL` | Address friends use, for the links that Invite copies | the address you opened |
+| `TABLE_DAYS` | Tables nobody opened for so long are deleted; 0 for never | `180` |
 | `DATA_DIR` | Plugins, pictures and card database | `data` |
 | `PLUGINS` | Update lists installed on the first start | Magic and Pokémon |
 

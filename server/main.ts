@@ -4,14 +4,17 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { extname, join, normalize } from 'node:path'
 import { homedir } from 'node:os'
 import { existsSync } from 'node:fs'
+import { Admin } from './admin.ts'
 import { CardDb } from './cardDb.ts'
 import { Downloads, PRIORITY } from './downloads.ts'
 import { Fronts } from './fronts.ts'
+import { isHost, Limit, whoIs } from './limits.ts'
 import { Plugins } from './plugins.ts'
 import { Refused } from './game.ts'
 import { Editor } from './editor.ts'
 import { readOurs } from './ours.ts'
 import { Rooms } from './rooms.ts'
+import { scryfall } from './scryfall.ts'
 import { Sounds } from './sounds.ts'
 import { connectSockets } from './sockets.ts'
 import { LARGEST, Uploads } from './uploads.ts'
@@ -23,6 +26,10 @@ const DATA = process.env.DATA_DIR ?? join(ROOT, 'data')
 /** Pictures and files that an installed LackeyCCG already has are linked instead of downloaded. LACKEY_DIR= (empty) turns that off. */
 const wanted = process.env.LACKEY_DIR ?? join(homedir(), 'Games/LackeyCCGWin'), LACKEY = wanted && existsSync(join(wanted, 'plugins')) ? wanted : null
 const FIRST = (process.env.PLUGINS ?? 'http://magicplugin.normalitycomics.com/update/updatelist.txt https://pkmncards.com/lackey/updatelist.txt').split(/\s+/).filter(Boolean)
+/** Where friends reach this server, such as https://my-table.example.net. Invitations then use it. */
+const ADDRESS = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).origin : null
+/** Tables nobody opened for so many days are deleted; 0 keeps them all. */
+const DAYS = Number(process.env.TABLE_DAYS ?? 180); if (!(DAYS >= 0)) throw new Error('TABLE_DAYS must be a number of days')
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' }
 
 const json = (res: ServerResponse, value: unknown, status = 200) => {
@@ -43,21 +50,21 @@ async function file(res: ServerResponse, path: string, cache: string) {
   createReadStream(path).on('error', () => res.destroy()).pipe(res)
 }
 
-/** Installing and downloading is for whoever sits at the server, not for guests, tunnels or other web pages. */
-function isHost(req: IncomingMessage) {
-  const from = req.socket.remoteAddress ?? '', host = (req.headers.host ?? '').replace(/:\d+$/, '')
-  return /^(::1|(::ffff:)?127\.)/.test(from) && ['localhost', '127.0.0.1', '[::1]'].includes(host) && !req.headers['x-forwarded-for'] && !req.headers.forwarded
-}
-
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
-const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours)
-const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds, ours }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
+const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: { magic: (file, card) => scryfall(downloads, file, card) }, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours)
+const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds, ours, address: ADDRESS }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
+const admin = new Admin({ data: DATA, plugins, rooms, uploads, days: DAYS, log })
+/** Per address: questions to the server, and pictures sent to it. */
+const asking = new Limit(120, 20), sending = new Limit(20, 0.02)
+const POLICY = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 const server = createServer(async (req, res) => {
   try {
-    const url = new URL(req.url ?? '/', 'http://x')
+    const url = new URL(req.url ?? '/', 'http://x'), who = whoIs(req)
+    res.setHeader('x-content-type-options', 'nosniff'); res.setHeader('referrer-policy', 'same-origin'); if (production) res.setHeader('content-security-policy', POLICY)
+    if (url.pathname.startsWith('/api/') && !isHost(req) && !asking.ok(who)) return json(res, { error: 'Too fast. Wait a moment' }, 429)
     if (url.pathname.startsWith('/img/')) {
-      const p = fronts.open(url.pathname.slice(5), req.socket.remoteAddress ?? '')
+      const p = fronts.open(url.pathname.slice(5), who)
       if (p === 'waiting') return void res.writeHead(202, { 'cache-control': 'no-store', 'retry-after': '1' }).end()
       return p ? await file(res, p, 'private, max-age=86400, immutable') : void res.writeHead(404, { 'cache-control': 'no-store' }).end()
     }
@@ -72,11 +79,21 @@ const server = createServer(async (req, res) => {
       if (p) { p.pictures.wantAll(b!.on === true); return json(res, {}) }
       return json(res, { error: 'Give the web address of an updatelist.txt' }, 400)
     }
+    if (url.pathname === '/api/admin') {
+      if (!isHost(req) || (req.method !== 'GET' && !sameSite(req))) return json(res, { error: 'Only the host can do this, at the computer that runs the server' }, 403)
+      if (req.method === 'POST') {
+        const b = await body(req) as Record<string, unknown> | null
+        if (b?.backup === true) admin.backup(); else if (typeof b?.putBack === 'string') return json(res, { tables: admin.putBack(b.putBack) })
+        else if (typeof b?.table === 'string') { rooms.remove(b.table); admin.forget() } else if (typeof b?.plugin === 'string') admin.removePlugin(b.plugin); else return json(res, { error: 'Not known' }, 400)
+        return json(res, {})
+      }
+      return json(res, await admin.status())
+    }
     if (url.pathname === '/api/cards') {
       const q = url.searchParams, id = q.get('plugin') ?? ''
       if (!plugins.installed.has(id)) return json(res, { error: 'That plugin is not installed' }, 404)
       // Pictures of the previous search are no longer looked at. What is still on screen asks again by itself.
-      downloads.keepOnly(`view ${req.socket.remoteAddress ?? ''}`, new Set())
+      downloads.keepOnly(`view ${who}`, new Set())
       const format = q.get('format'), got = db.search(id, (q.get('q') ?? '').slice(0, 300), Math.max(0, Math.floor(Number(q.get('from')) || 0)), 60, { sets: format ? editor.sets(plugins.installed.get(id)!, format) : undefined, one: q.has('one') })
       return json(res, { total: got.total, cards: got.cards.map(editor.card) })
     }
@@ -101,17 +118,18 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/games') return json(res, plugins.status().filter(p => p.cards).map(p => ({ id: p.id, cards: p.cards })))
     if (url.pathname === '/api/rooms' && req.method === 'POST') {
       if (!sameSite(req)) return json(res, { error: 'Not from another page' }, 403)
-      const b = await body(req) as { plugin?: unknown } | null
-      return json(res, { id: rooms.create(String(b?.plugin)).id }, 201)
+      const b = await body(req) as { plugin?: unknown; password?: unknown } | null
+      return json(res, { id: rooms.create(String(b?.plugin), typeof b?.password === 'string' ? b.password : '').id }, 201)
     }
     const inRoom = /^\/api\/rooms\/([\w-]+)(?:\/(decks|portrait|mat))?$/.exec(url.pathname)
     if (inRoom) {
       const room = rooms.get(inRoom[1]), what = inRoom[2] as 'decks' | 'portrait' | 'mat' | undefined
       if (!room) return json(res, { error: 'This table does not exist' }, 404)
-      if (!what) return json(res, { plugin: room.saved.plugin, players: Object.values(room.saved.players).map(p => ({ name: p.name, color: p.color })) })
+      if (!what) return json(res, { plugin: room.saved.plugin, locked: !!room.saved.password, players: Object.values(room.saved.players).map(p => ({ name: room.saved.password ? '' : p.name, color: p.color })) })
       if (what === 'decks') return json(res, room.deckNames())
       const key = String(req.headers['x-key'] ?? '')
       if (!sameSite(req) || !(req.method === 'PUT' || req.method === 'DELETE')) return json(res, { error: 'Not allowed' }, 403)
+      if (req.method === 'PUT' && !sending.ok(who)) return json(res, { error: 'Too many pictures. Wait a while' }, 429)
       const name = req.method === 'DELETE' ? null : room.has(key) ? uploads.add(await bytes(req, LARGEST)) : null
       if (req.method === 'PUT' && !name) return json(res, { error: 'That picture cannot be used' }, 400)
       return room.setPicture(key, what, name) ? json(res, {}) : json(res, { error: 'You are not at this table' }, 403)
@@ -135,6 +153,8 @@ await plugins.open()
 connectSockets(server, rooms, sameSite)
 setInterval(() => rooms.tick(), 1000).unref()
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => { rooms.close(); process.exit(0) })
-server.listen(PORT, HOST, () => console.log(`Table ready: http://${HOST}:${PORT}`))
-for (const u of FIRST) if (![...plugins.installed.values()].some(p => p.saved.url === u)) plugins.update(u).catch(() => {})
-plugins.daily(); setInterval(() => { plugins.daily(); sounds.forget() }, 3_600_000).unref()
+server.on('error', (e: NodeJS.ErrnoException) => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is in use already. Is the server running? Otherwise start it with PORT=3001` : e); process.exit(1) })
+server.listen(PORT, HOST, () => console.log(`Table ready: http://${HOST}:${PORT}${ADDRESS ? `\nFor friends: ${ADDRESS}` : ''}`))
+const gone = plugins.removed()
+for (const u of FIRST) if (!gone.includes(u) && ![...plugins.installed.values()].some(p => p.saved.url === u)) plugins.update(u).catch(() => {})
+plugins.daily(); admin.daily(); setInterval(() => { plugins.daily(); admin.daily(); sounds.forget() }, 3_600_000).unref()

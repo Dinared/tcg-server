@@ -8,7 +8,8 @@ import type { PluginStatus } from '../shared/types.ts'
 import type { CardDb } from './cardDb.ts'
 import type { Downloads } from './downloads.ts'
 import { checksum, looksLikeWebPage, place } from './lackeyFiles.ts'
-import { Pictures } from './pictures.ts'
+import { Refused } from './game.ts'
+import { type Elsewhere, Pictures } from './pictures.ts'
 
 const FILES = 'files', SAVED = 'plugin.json', DAY = 86_400_000
 /** Card data is read again when this changes. */
@@ -38,6 +39,7 @@ export function readPlugin(dir: string): PluginData {
   return { info, cards, formats: formats.length ? formats : old.formats, packs, warnings: [...info.warnings, ...warnings] }
 }
 
+const REMOVED = 'removed.json'
 /** One installed plugin. */
 export class Plugin {
   saved: Saved
@@ -46,7 +48,7 @@ export class Plugin {
   constructor(saved: Saved, data: PluginData, pictures: Pictures) { this.saved = saved; this.data = data; this.pictures = pictures }
   get id() { return this.saved.id }
 }
-export interface Settings { dir: string; downloads: Downloads; db: CardDb; /** Folder of an installed LackeyCCG. */ lackey?: string | null; log?: (text: string) => void }
+export interface Settings { dir: string; downloads: Downloads; db: CardDb; /** Folder of an installed LackeyCCG. */ lackey?: string | null; /** Where else to look for pictures, by plugin. */ elsewhere?: Record<string, Elsewhere>; log?: (text: string) => void }
 
 export class Plugins {
   readonly installed = new Map<string, Plugin>()
@@ -78,6 +80,7 @@ export class Plugins {
   private async load(saved: Saved, data = readPlugin(join(this.dir(saved.id), FILES))) {
     const real = this.inLackey(saved.id)
     const pictures = this.installed.get(saved.id)?.pictures ?? new Pictures(saved.id, join(this.dir(saved.id), 'images'), this.o.downloads, real && join(real, 'sets/setimages'))
+    pictures.elsewhere = this.o.elsewhere?.[saved.id] ?? null
     pictures.onError = t => this.log(`${saved.id}: no picture for ${t}`)
     if (this.o.db.stamp(saved.id) !== saved.stamp) await this.o.db.replace(saved.id, saved.stamp, data.cards)
     pictures.setCards(data.cards, { general: saved.sources.general, single: new Map(saved.sources.single) }, yes(data.info.definitions.REUSECARDIMAGES))
@@ -106,6 +109,7 @@ export class Plugins {
     if (this.busy.has(url)) return false
     const step = { text: 'reading the update list', done: 0, of: 0 } as { id?: string; text: string; done: number; of: number }
     this.busy.set(url, step); this.failed.delete(url)
+    if (this.removed().includes(url)) writeFileSync(join(this.o.dir, REMOVED), JSON.stringify(this.removed().filter(u => u !== url)))
     try { return await this.run(url, step) } catch (e) {
       this.failed.set(url, (e as Error).message); this.log(`${url}: ${(e as Error).message}`); throw e
     } finally { this.busy.delete(url) }
@@ -200,6 +204,16 @@ export class Plugins {
     rmSync(old, { recursive: true, force: true })
   }
   private save(s: Saved) { const to = join(this.dir(s.id), SAVED); writeFileSync(`${to}.part`, JSON.stringify(s)); renameSync(`${to}.part`, to) }
+
+  /** Deletes a plugin with its pictures. Pictures that Lackey has as well stay there. */
+  remove(id: string) {
+    const p = this.installed.get(id); if (!p) throw new Refused('That plugin is not installed')
+    if (this.busy.has(p.saved.url)) throw new Refused('This plugin is being updated right now')
+    p.pictures.wantAll(false); this.installed.delete(id); this.o.db.remove(id); rmSync(this.dir(id), { recursive: true, force: true })
+    writeFileSync(join(this.o.dir, REMOVED), JSON.stringify([...this.removed(), p.saved.url]))
+  }
+  /** Plugins that were taken away on purpose do not come back with the next start. */
+  removed(): string[] { try { return JSON.parse(readFileSync(join(this.o.dir, REMOVED), 'utf8')) as string[] } catch { return [] } }
 
   /** Looks for new cards once a day. */
   async daily() {

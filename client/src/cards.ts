@@ -9,6 +9,7 @@ import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
 import type { CardView } from '../../shared/types.ts'
 import { counterDie } from './dice.ts'
 import { fan, tilt } from './figures.ts'
+import { options } from './options.ts'
 import { FrontCache, paint, sharp, type Front } from './textures.ts'
 
 const Y = new Vector3(0, 1, 0), TUMBLE = new Vector3(1, 0.3, 0.6).normalize()
@@ -176,6 +177,7 @@ export class CardTable {
 
   /** Takes a new set of views and starts the animations that lead to it. */
   sync(views: CardView[], opt: { shuffled?: string; instant?: boolean; moves?: [string, string][] } = {}) {
+    if (options.calm) opt = { ...opt, instant: true }
     const lost = new Map<string, Card[]>(), key = (v: CardView) => `${v.holder}/${v.zone}`, ids = new Set(views.map(v => v.id)), next = new Map<string, Card>(), used = new Set<Card>()
     const keep = (id: string, c: Card | undefined) => { if (c && ids.has(id) && !used.has(c) && !next.has(id)) { next.set(id, c); used.add(c) } }
     // Cards the server says have moved keep their body, even where their name changed. The rest is found by name.

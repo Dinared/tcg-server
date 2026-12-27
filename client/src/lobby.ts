@@ -1,4 +1,5 @@
 import type { Profile } from '../../shared/messages.ts'
+import { setPassword } from './game.ts'
 import { openLibrary } from './library.ts'
 import { profileForm } from './profile.ts'
 import { el } from './ui.ts'
@@ -13,9 +14,11 @@ const title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 export async function lobby() {
   page.hidden = false
   const game = el('select', { ariaLabel: 'Game' }), note = el('p', { className: 'note', role: 'status' })
-  const form = profileForm(() => void create(), 'Open a new table', [el('label', {}, 'Game', game)])
+  const password = el('input', { type: 'password', maxLength: 100, autocomplete: 'off', placeholder: 'none', title: 'New people at your table then have to know it' })
+  const form = profileForm(() => void create(), 'Open a new table', [el('label', {}, 'Game', game), el('label', {}, 'Password', password)])
   const create = async () => {
-    const r = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plugin: game.value }) }).catch(() => null), b = await r?.json().catch(() => null) as { id?: string; error?: string } | null
+    const r = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ plugin: game.value, password: password.value }) }).catch(() => null), b = await r?.json().catch(() => null) as { id?: string; error?: string } | null
+    if (b?.id) setPassword(b.id, password.value)
     if (b?.id) location.href = `/t/${b.id}?sit`; else note.textContent = b?.error ?? 'The server does not answer'
   }
   const old = recent()
@@ -36,10 +39,11 @@ export async function askToJoin(id: string): Promise<Profile | null | 'none'> {
   const r = await fetch(`/api/rooms/${id}`).catch(() => null)
   page.hidden = false
   if (!r?.ok) { page.replaceChildren(el('main', {}, el('h1', { textContent: r ? 'This table does not exist' : 'The server does not answer' }), el('p', {}, el('a', { href: '/' }, 'To the start page')))); return 'none' }
-  const room = await r.json() as { plugin: string; players: Profile[] }
+  const room = await r.json() as { plugin: string; locked: boolean; players: Profile[] }
   return new Promise(ok => {
-    const finish = (p: Profile | null) => { page.hidden = true; page.replaceChildren(); ok(p) }
-    page.replaceChildren(el('main', {}, el('h1', { textContent: `${title(room.plugin)} table` }), el('p', { textContent: room.players.length ? `At the table: ${room.players.map(p => p.name).join(', ')}` : 'Nobody sits here yet' }),
-      profileForm(p => finish(p), 'Sit down', [], room.players.map(p => p.color)), el('p', {}, el('button', { textContent: 'Only watch', onclick: () => finish(null) }))))
+    const password = el('input', { type: 'password', maxLength: 100, autocomplete: 'off', required: true, ariaLabel: 'Password of the table' })
+    const finish = (p: Profile | null) => { if (room.locked && password.value) setPassword(id, password.value); page.hidden = true; page.replaceChildren(); ok(p) }
+    page.replaceChildren(el('main', {}, el('h1', { textContent: `${title(room.plugin)} table` }), el('p', { textContent: room.locked ? 'This table has a password. Ask whoever sent you the link' : room.players.length ? `At the table: ${room.players.map(p => p.name).join(', ')}` : 'Nobody sits here yet' }),
+      profileForm(p => finish(p), 'Sit down', room.locked ? [el('label', {}, 'Password', password)] : [], room.players.map(p => p.color)), el('p', {}, el('button', { textContent: 'Only watch', onclick: () => finish(null) }))))
   })
 }

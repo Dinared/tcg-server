@@ -1,4 +1,5 @@
 import type { CardFront, PluginStatus } from '../../shared/types.ts'
+import { makeServer } from './server.ts'
 import { makeEditor } from './editor.ts'
 import { fetchPicture } from './textures.ts'
 import { el } from './ui.ts'
@@ -35,7 +36,7 @@ export function pictureLoader(root: HTMLDialogElement): IntersectionObserver {
 
 /** What the library can do for the table it was opened at. */
 export interface AtTable { play(name: string, text: string): void; zones: { key: string; label: string }[]; pack(title: string, zone: string): void }
-export type Page = 'cards' | 'packs' | 'plugins'
+export type Page = 'cards' | 'packs' | 'plugins' | 'server'
 
 /** Search cards, build decks, open packs, and see to the plugins they come from. */
 export function openLibrary(game: string, table: AtTable | null = null, first: Page = 'cards') {
@@ -43,9 +44,9 @@ export function openLibrary(game: string, table: AtTable | null = null, first: P
   let plugin = game, status: Status = { host: false, waiting: 0, plugins: [] }
   const pick = el('select', { ariaLabel: 'Game' }), list = el('div'), url = el('input', { type: 'url', placeholder: 'http://…/updatelist.txt', required: true, ariaLabel: 'Address of an update list' }), say = el('p', { className: 'note', role: 'status' })
   const add = el('form', { className: 'row' }, url, el('button', { textContent: 'Install' })), manage = el('section', { hidden: true }, list, add, say)
-  const editor = makeEditor(box, table, () => { box.close() }), tabs: [Page, string, HTMLElement][] = [['cards', 'Cards and decks', editor.cards], ['packs', 'Booster packs', editor.packs], ['plugins', 'Plugins', manage]]
+  const editor = makeEditor(box, table, () => { box.close() }), server = makeServer(), tabs: [Page, string, HTMLElement][] = [['cards', 'Cards and decks', editor.cards], ['packs', 'Booster packs', editor.packs], ['plugins', 'Plugins', manage], ['server', 'Server', server.page]]
   const buttons = tabs.map(([key, label]) => el('button', { textContent: label, onclick: () => show(key) }))
-  const show = (page: Page) => tabs.forEach(([key, , p], i) => { p.hidden = key !== page; buttons[i].ariaPressed = String(key === page) })
+  const show = (page: Page) => { tabs.forEach(([key, , p], i) => { p.hidden = key !== page; buttons[i].ariaPressed = String(key === page) }); if (page === 'server') void server.show() }
   box.replaceChildren(el('header', { className: 'row' }, ...buttons, pick, el('button', { textContent: 'Close', onclick: () => box.close() })), ...tabs.map(t => t[2]))
   const post = async (body: object) => {
     const r = await fetch('/api/plugins', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null)
@@ -75,7 +76,7 @@ export function openLibrary(game: string, table: AtTable | null = null, first: P
       return row
     }), el('p', { className: 'note', textContent: status.waiting ? `${number(status.waiting)} downloads left, two at a time` : 'Nothing is being downloaded' }))
     if (focus) [...list.querySelectorAll('button')].find(b => b.dataset.key === focus)?.focus()
-    add.hidden = !status.host
+    add.hidden = buttons[3].hidden = !status.host
   }
   let last = ''
   async function refresh() {

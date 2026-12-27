@@ -75,3 +75,5 @@ dialog .row + div > .row:first-child { margin-top: 10px }
 .big { flex: none; align-self: center; height: 34vh; border-radius: 10px }
 .packs { display: grid; gap: 4px; max-height: calc(94vh - 150px); overflow: auto; margin-top: 10px } .packs button { text-align: left; background: #ffffff0d } .packs h3, .decks h3 { margin: 10px 0 2px; font-size: 14px; opacity: .8; text-transform: none } .decks .row button:first-child { flex: 1 }
 @media (max-width: 900px) { .editor, .editor.packing { grid-template-columns: minmax(0, 1fr) } .deck { position: static; max-height: none } .big { display: none } }
+.server table { border-spacing: 0 4px; margin-bottom: 18px } .server td { padding: 2px 18px 2px 0 } .server h3 { margin: 16px 0 4px } .server a { color: inherit }
+.decks .row span { flex: 1 } .calm, .calm * { transition: none !important; animation: none !important }

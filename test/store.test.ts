@@ -6,9 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
 import { CardDb } from '../server/cardDb.ts'
-import { Downloads, PRIORITY } from '../server/downloads.ts'
+import { Downloads, HttpError, PRIORITY } from '../server/downloads.ts'
 import { checksum } from '../server/lackeyFiles.ts'
 import { Plugins } from '../server/plugins.ts'
+import { scryfall } from '../server/scryfall.ts'
 
 const picture = (tag: string) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(tag.padEnd(80, '.'))])
 /** A pretend plugin site that writes down what is asked for. */
@@ -127,4 +128,16 @@ test('search finds parts of words, columns, accents and odd input', async t => {
   assert.deepEqual(names('mew'), ['Mew', 'Mewtwo', 'Flabébé']); assert.deepEqual(names('flabebe'), ['Flabébé']); assert.deepEqual(names('set:bs mew'), ['Mewtwo']); assert.deepEqual(names('type:psy').sort(), ['Mew', 'Mewtwo']); assert.deepEqual(names('"devolution beam"'), ['Mew'])
   for (const q of ['"', '* OR (', "'; DROP TABLE card; --", 'NEAR(', 'set:', ':', '-']) assert.doesNotThrow(() => names(q), q)
   assert.equal(db.find('p', { name: 'mew', set: 'nope' })?.set, 'PR')
+})
+test('pictures the plugin does not have come from elsewhere, and only of the right card', async () => {
+  const pic = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(80)]), asked: string[] = [], json = (o: object) => Buffer.from(JSON.stringify(o)), large = (u: string) => ({ image_uris: { large: u } })
+  const cards: Record<string, object> = { '/cards/tle/245': { name: 'Zhao, the Seething Flame', ...large('zhao') }, '/cards/sld/762': { name: 'Elvish Vanguard', ...large('elf') }, '/cards/isd/51': { name: 'Delver of Secrets // Insectile Aberration', card_faces: [{ name: 'Delver of Secrets', ...large('delver') }, { name: 'Insectile Aberration', ...large('insect') }] } }
+  const d = { get: async (u: string) => { asked.push(u); const c = cards[u.slice(8)]; if (u.startsWith('http://x/') && !c) throw new HttpError(404, 'http://x'); return c ? json(c) : pic } }, get = (f: string, n: string) => scryfall(d, f, n, 'http://x').then(() => asked.at(-1))
+  assert.equal(await get('tle/tle/245', 'Zhao, the Seething Flame'), 'zhao'); assert.equal(await get('1sld/sld/temp_762.jpg', 'Elvish Vanguard'), 'elf'); assert.equal(await get('isd/isd/51', 'Insectile Aberration'), 'insect')
+  await assert.rejects(get('tle/tle/245', 'Another card'), /404/); await assert.rejects(get('tle/tle/999', 'Zhao'), /404/)
+})
+test('elsewhere is only asked when the plugin has no picture', async t => {
+  const { plugins, url, idle, dir, downloads, db } = setup(t); publish({ 'plugininfo.txt': INFO, 'sets/a.txt': cards('Ant', 'Bee', 'Cat') }); const pic = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(80)]); site.files.set('/img/Ant.jpg', pic)
+  await plugins.update(url); const asked: string[] = [], again = new Plugins({ dir: join(dir, 'plugins'), downloads, db, elsewhere: { test: async (f, card) => { asked.push(`${f} ${card}`); if (card === 'Cat') throw new HttpError(404, 'http://x'); return pic } } }); await again.open()
+  const p = again.installed.get('test')!.pictures; p.wantAll(true); await idle(); assert.deepEqual(asked.sort(), ['S1/Bee.jpg Bee', 'S1/Cat.jpg Cat']); assert.deepEqual(p.counts(), { total: 3, have: 2, missing: 1 })
 })

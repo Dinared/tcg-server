@@ -1,4 +1,4 @@
-import type { SeenCard } from '../../shared/messages.ts'
+import type { SavedGame, SeenCard } from '../../shared/messages.ts'
 import type { CardFront, FoundCard } from '../../shared/types.ts'
 import { HAND, sharedName, TABLE } from '../../shared/zones.ts'
 import { deckChooser } from './editor.ts'
@@ -99,11 +99,29 @@ export function canned(game: RemoteGame): string[] {
   const own = localStorage.getItem(saidKey(game.room.plugin)), known = own === null ? game.room.chat : own.split('\n')
   return known.map(l => l.trim()).filter(Boolean)
 }
-export function optionsWindow(game: RemoteGame, changed: () => void) {
+export function optionsWindow(game: RemoteGame, changed: () => void, look: () => void) {
   const check = (label: string, k: 'snap' | 'auto' | 'drop') => { const i = el('input', { type: 'checkbox', checked: options[k], onchange: () => setOption(k, i.checked) }); return el('label', { className: 'row' }, i, label) }
   const volume = el('input', { type: 'range', min: '0', max: '100', value: String(options.volume * 100), onchange: () => { setOption('volume', Number(volume.value) / 100); sound('pop') } })
   const lines = el('textarea', { rows: 10, value: canned(game).join('\n'), ariaLabel: 'Chat buttons, one per line' })
-  const d = dialog('Options', el('label', { className: 'row' }, 'Sounds', volume), check('Cards snap to a grid when you put them down', 'snap'), check('Run the scripts of a card by themselves when you play it, where the card asks for that', 'auto'), ...(game.room.ours ? [check('Dropping a card onto another one attaches or evolves it, when it is that kind of card', 'drop')] : []),
+  const quality = el('select', { onchange: () => { setOption('quality', quality.value as typeof options.quality); look() } }, new Option('High', 'high'), new Option('Medium: less sharp, for slower computers', 'medium'), new Option('Low: no shadows either', 'low')); quality.value = options.quality
+  const calm = el('input', { type: 'checkbox', checked: options.calm, onchange: () => { setOption('calm', calm.checked); look() } })
+  const d = dialog('Options', el('label', { className: 'row' }, 'Graphics', quality), el('label', { className: 'row' }, calm, 'Less movement: cards, dice and people go straight to where they end up'), el('label', { className: 'row' }, 'Sounds', volume), check('Cards snap to a grid when you put them down', 'snap'), check('Run the scripts of a card by themselves when you play it, where the card asks for that', 'auto'), ...(game.room.ours ? [check('Dropping a card onto another one attaches or evolves it, when it is that kind of card', 'drop')] : []),
     el('h3', { textContent: 'Chat buttons' }), el('p', { className: 'note', textContent: 'One per line. A line may also be a command such as /draw 7, or several like /roll d20; /say Good luck' }), lines,
     el('div', { className: 'row' }, el('button', { textContent: 'Save the buttons', onclick: () => { localStorage.setItem(saidKey(game.room.plugin), lines.value); changed(); d.close() } }), el('button', { textContent: 'Use those of the plugin', onclick: () => { localStorage.removeItem(saidKey(game.room.plugin)); changed(); d.close() } })))
+}
+
+let savesOpen: HTMLDialogElement | null = null
+/** Games put aside under a name. Also useful as a start position to go back to. */
+export function savesWindow(game: RemoteGame, saves: SavedGame[]) {
+  savesOpen?.close()
+  const name = el('input', { placeholder: 'Name', required: true, maxLength: 60, ariaLabel: 'Name of the saved game' }), form = el('form', { className: 'row' }, name, el('button', { className: 'main', textContent: 'Save the game as it is now' }))
+  form.onsubmit = e => { e.preventDefault(); const n = name.value.trim(); if (n && (!saves.some(s => s.name === n) || confirm(`Replace "${n}"?`))) game.send({ do: 'save', name: n }) }
+  const d = savesOpen = dialog('Saved games', form, el('p', { className: 'note', textContent: 'Going back needs everybody to agree. Each player gets the cards of their seat again.' }), el('div', { className: 'decks' }, ...saves.map(s => el('div', { className: 'row' },
+    el('span', {}, el('b', { textContent: s.name }), el('br'), el('small', { textContent: `${new Date(s.at).toLocaleString()} · ${s.players.join(', ')}` })), el('button', { textContent: 'Go back to it', onclick: () => { d.close(); game.send({ do: 'propose', what: 'load', name: s.name }) } }),
+    ...(game.host === game.me ? [el('button', { textContent: 'Delete', ariaLabel: `Delete ${s.name}`, onclick: () => { if (confirm(`Delete "${s.name}"?`)) game.send({ do: 'unsave', name: s.name }) } })] : [])))))
+}
+export function passwordWindow(game: RemoteGame) {
+  const p = el('input', { type: 'password', maxLength: 100, autocomplete: 'off', required: true, ariaLabel: 'New password' }), form = el('form', { className: 'row' }, p, el('button', { className: 'main', textContent: 'Set it' }))
+  const d = dialog('Password of this table', el('p', { className: 'note', textContent: 'Only people who are new here have to know it, also to watch. Everyone who sits here already can always come back.' }), form, ...(game.locked ? [el('button', { textContent: 'Take the password away', onclick: () => { game.send({ do: 'password', password: '' }); d.close() } })] : []))
+  form.onsubmit = e => { e.preventDefault(); game.send({ do: 'password', password: p.value }); d.close() }
 }

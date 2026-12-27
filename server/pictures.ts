@@ -6,7 +6,9 @@ import { isPicture, safePath, withEnding } from './lackeyFiles.ts'
 
 export interface Sources { general: string[]; /** Lower-case path → address. */ single: Map<string, string> }
 /** One side of a card: where its picture lives in Lackey and where it can be fetched. */
-export interface Face { path: string; name: string }
+export interface Face { path: string; name: string; card: string }
+/** Another place for pictures that the plugin's own server does not have. */
+export type Elsewhere = (file: string, card: string) => Promise<Uint8Array>
 export type State = 'here' | 'waiting' | 'missing'
 
 const list = (dir: string) => { try { return readdirSync(dir, { withFileTypes: true }) } catch { return [] } }
@@ -31,6 +33,7 @@ export class Pictures {
   private sources: Sources = { general: [], single: new Map() }
   private reuse = false
   private readonly plugin: string; private readonly dir: string; private readonly downloads: Downloads; private readonly lackey: string | null
+  elsewhere: Elsewhere | null = null
   onError: (text: string) => void = () => {}
 
   /** `lackey` is the `setimages` folder of this plugin in an installed Lackey, if there is one. */
@@ -40,15 +43,15 @@ export class Pictures {
     scan('')
   }
 
-  face(set: string, file: string): Face | null {
+  face(set: string, file: string, card = ''): Face | null {
     // One card data file has a picture name with a folder in it, so the parts are checked together.
     const p = safePath(`${this.reuse ? 'general' : set}/${withEnding(file)}`)
-    return p ? { path: p.toLowerCase(), name: p } : null
+    return p ? { path: p.toLowerCase(), name: p, card } : null
   }
   /** Called after every install or update, with every card there is. */
-  setCards(cards: { set: string; faces: string[] }[], sources: Sources, reuse: boolean) {
+  setCards(cards: { name: string; set: string; faces: string[] }[], sources: Sources, reuse: boolean) {
     this.sources = sources; this.reuse = reuse; this.faces.clear(); this.gone.clear()
-    for (const c of cards) for (const f of c.faces) { const q = this.face(c.set, f); if (q) this.faces.set(q.path, q) }
+    for (const c of cards) for (const f of c.faces) { const q = this.face(c.set, f, c.name); if (q) this.faces.set(q.path, q) }
   }
   added(path: string) { this.here.add(path) }
 
@@ -77,7 +80,7 @@ export class Pictures {
     return out
   }
 
-  state(path: string): State { return this.here.has(path) ? 'here' : this.gone.has(path) || !this.urls(path).length ? 'missing' : 'waiting' }
+  state(path: string): State { return this.here.has(path) ? 'here' : this.gone.has(path) || (!this.elsewhere && !this.urls(path).length) ? 'missing' : 'waiting' }
   file(path: string) { return join(this.dir, path) }
   counts() {
     let have = 0, missing = 0
@@ -110,14 +113,17 @@ export class Pictures {
   private key = (path: string) => `picture ${this.plugin} ${path}`
 
   private async fetch(path: string) {
-    const urls = this.urls(path)
+    const urls = this.urls(path), face = this.faces.get(path), other = this.elsewhere && face ? this.elsewhere : null
     for (const [i, url] of urls.entries()) {
       try {
         const bytes = await this.downloads.get(url)
         if (!isPicture(bytes)) throw new HttpError(415, url)
         this.save(path, bytes); return
-      } catch (e) { if (!(e instanceof HttpError) || e.status >= 500 || e.status === 429 || i === urls.length - 1) throw e }
+      } catch (e) { if (!(e instanceof HttpError) || e.status >= 500 || e.status === 429 || (i === urls.length - 1 && !other)) throw e }
     }
+    if (!other) return
+    const bytes = await other(face!.name, face!.card); if (!isPicture(bytes)) throw new HttpError(415, 'http://elsewhere/')
+    this.save(path, bytes)
   }
   /** Written beside and then renamed: nobody sees half a picture, and a file linked from Lackey is never written into. */
   save(path: string, bytes: Uint8Array) {

@@ -73,3 +73,7 @@ test('old encodings and picture content', () => {
   assert.equal(decode(Buffer.from([0xef, 0xbb, 0xbf, 0x50, 0x6f, 0x6b, 0xc3, 0xa9])), 'Poké'); assert.equal(decode(Buffer.from([0x50, 0x6f, 0x6b, 0xe9])), 'Poké')
   assert.ok(!isPicture(Buffer.from('1.2.3.4 whatever, repeated to be long enough to be taken for something real'))); assert.ok(isPicture(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(99)])))
 })
+test('parts of a deck without a zone in the game get a pile of their own', () => {
+  const i = parsePluginInfo('SUPERZONE0:"Deck"\t0\t0\nSUPERZONE1:"Starting Company"\t1\t0\nZONE0:"Hand"\t1\t0\nZONE1:"Deck"\t0\t0\n')
+  assert.deepEqual(i.deckZones.map(d => d.loadsTo), ['Deck', 'Starting Company']); assert.deepEqual(i.zones.at(-1), { label: 'Starting Company', owner: true, others: false, shared: false }); assert.equal(i.zones.length, 3)
+})

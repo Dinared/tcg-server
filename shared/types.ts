@@ -53,3 +53,8 @@ export interface EditorInfo {
 export interface EditorCard extends FoundCard { /** Its picture as deck files name it. */ image: string }
 export interface DeckAnswer { title?: string; game?: string; zones: { name: string; cards: { n: number; card: EditorCard }[] }[]; missing: string[] }
 export interface FoundCard { id: number; set: string; front: CardFront }
+
+/** What the person who runs the server sees. */
+export interface DiskUse { label: string; size: number; /** The part that is the same file as in another folder, such as Lackey's. */ shared: number }
+export interface TableInfoLine { id: string; plugin: string; players: string[]; used: number; open: boolean; here: number; locked: boolean; size: number }
+export interface AdminStatus { use: DiskUse[]; free: number; tables: TableInfoLine[]; backups: string[]; /** Unused tables are deleted after so many days; 0 is never. */ days: number }

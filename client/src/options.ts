@@ -1,5 +1,5 @@
-export interface Options { /** 0 to 1. */ volume: number; /** Cards snap to a grid when they are put down. */ snap: boolean; /** Card scripts meant for it run when a card is played. */ auto: boolean; /** Dropping energy, tools or evolutions onto a card attaches them, in games we have a plugin for. */ drop: boolean }
-export const options: Options = { volume: 0.5, snap: false, auto: true, drop: true, ...read() }
+export interface Options { /** 0 to 1. */ volume: number; /** Cards snap to a grid when they are put down. */ snap: boolean; /** Card scripts meant for it run when a card is played. */ auto: boolean; /** Dropping energy, tools or evolutions onto a card attaches them, in games we have a plugin for. */ drop: boolean; /** How finely the table is drawn. */ quality: 'high' | 'medium' | 'low'; /** Cards, dice and people go straight to where they end up. */ calm: boolean }
+export const options: Options = { volume: 0.5, snap: false, auto: true, drop: true, quality: 'high', calm: globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false, ...read() }
 function read(): Partial<Options> { try { return JSON.parse(localStorage.getItem('options') ?? '{}') as Partial<Options> } catch { return {} } }
 export function setOption<K extends keyof Options>(k: K, v: Options[K]) { options[k] = v; localStorage.setItem('options', JSON.stringify(options)) }
 

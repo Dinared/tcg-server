@@ -47,7 +47,7 @@ export type Command =
   | { do: 'hide' }
   | { do: 'restart' }
 /** Things that change the game for everybody, and so need everybody's agreement. */
-export type Proposal = 'swap-clockwise' | 'swap-counterclockwise' | 'clear-table' | 'shuffle-all' | 'new-game'
+export type Proposal = 'swap-clockwise' | 'swap-counterclockwise' | 'clear-table' | 'shuffle-all' | 'new-game' | 'load'
 export type ToServer =
   | Command
   | { do: 'deck'; text?: string; file?: string; name: string }
@@ -61,14 +61,19 @@ export type ToServer =
   | { do: 'pack'; title: string; to: string }
   | { do: 'spawn'; name?: string; card?: number; at: Spot[] }
   | { do: 'tokens' }
-  | { do: 'propose'; what: Proposal } | { do: 'agree'; yes: boolean }
+  | { do: 'propose'; what: Proposal; /** Which saved game to load. */ name?: string } | { do: 'agree'; yes: boolean }
   | { do: 'gaze'; gaze: Gaze }
   | { do: 'profile'; profile: Profile }
+  /** Keeps the whole table under a name, to go back to later. The host can delete one. */
+  | { do: 'save'; name: string } | { do: 'saves' } | { do: 'unsave'; name: string }
+  /** For the host: a password for everyone who does not sit here yet, or none. */
+  | { do: 'password'; password: string }
   | { do: 'leave' }
   | { do: 'remove'; seat: number }
 
 export interface Profile { name: string; color: string }
 export interface PlayerInfo extends Profile { seat: number; portrait: string | null; mat: string | null; online: boolean; stats: number[]; /** Such as commander damage, by the seat it came from. */ damage: Record<number, number>; deck: string | null }
+export interface SavedGame { name: string; at: number; by: string; players: string[] }
 export interface SeenCard { id: string; front: CardFront }
 export interface TableCard {
   id: string; owner: number; holder: number; up: boolean; x: number; z: number; turn: number; front: CardFront | null
@@ -88,13 +93,13 @@ export interface StateMessage {
   shuffled?: string
 }
 export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string }
-export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null }
+export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null; /** Where friends can reach this server, when it knows. */ address: string | null }
 export interface Arrow { seat: number; from: Point; to: Point }
 export interface TableInfo { turn: { n: number; phase: number; seat: number | null }; globals: number[]; arrows: Arrow[]; hidden: number[] }
 export type ToClient =
   | { t: 'welcome'; room: RoomInfo; you: number | null; /** Proves who you are when you come back. */ key: string | null }
   | StateMessage
-  | { t: 'players'; players: PlayerInfo[]; watching: number; host: number | null }
+  | { t: 'players'; players: PlayerInfo[]; watching: number; host: number | null; /** New people need a password. */ locked: boolean }
   | { t: 'log'; lines: LogLine[]; full?: boolean }
   | { t: 'gaze'; seat: number; gaze: Gaze }
   | { t: 'roll'; seat: number; name: string; /** What the log says once the dice lie still. */ text: string; result: RollResult }
@@ -105,9 +110,12 @@ export type ToClient =
   | { t: 'shown'; by: string; from: string; cards: CardFront[]; /** Seen in passing, while the cards move. */ brief?: true }
   | { t: 'tokens'; cards: FoundCard[] }
   | { t: 'whisper'; from: string; to: string; text: string }
-  | { t: 'vote'; what: Proposal | null; by: string; waiting: string[]; /** Whether you still have to answer. */ ask: boolean }
+  | { t: 'vote'; what: Proposal | null; by: string; waiting: string[]; /** The saved game to load. */ name?: string; /** Whether you still have to answer. */ ask: boolean }
   | { t: 'left'; n: number }
   | { t: 'notice'; text: string }
+  | { t: 'saves'; saves: SavedGame[] }
+  /** This table has a password. Say hello again with the right one. */
+  | { t: 'password'; text: string }
   | { t: 'gone'; text: string }
 
 /** Joins the changes in a message to what was known before. */
