@@ -34,6 +34,10 @@ puts your rows in order when they get crowded. The commander lies open in the co
 your life you can count commander damage for each opponent (which also goes off your life), poison, energy and experience. When a creature
 leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plugin.json](plugins/magic/plugin.json).
 
+Press Voice to talk. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.
+V mutes. Noise is taken out of your microphone in your own browser, and the sound goes straight between the players, not through the server.
+The volume of the voices and the noise removal are in Options. Only players can talk and listen, not those who watch.
+
 Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of
 the deck, right-click to take one out. The filters write themselves into the search field, where you can also type them: `type:dragon`,
 `power>=4`, `rarity=M`, `"draw a card"`, and a minus in front to leave cards out. Lists from other programs can be pasted. Decks are kept
@@ -71,6 +75,7 @@ have are replaced by such scans for the cards in the decks people play with; Lac
 | `PORT`, `HOST` | Address | `3000`, `127.0.0.1` |
 | `LACKEY_DIR` | Installed LackeyCCG, for pictures and sounds; empty for none | `~/Games/LackeyCCGWin` |
 | `PUBLIC_URL` | Address friends use, for the links that Invite copies | the address you opened |
+| `VOICE_SERVERS` | Help browsers connect for voice: `stun:host:port`, `turn:name:password@host:port`; empty for the home network only | Cloudflare's STUN |
 | `TABLE_DAYS` | Tables nobody opened for so long are deleted; 0 for never | `180` |
 | `DATA_DIR` | Plugins, pictures and card database | `data` |
 | `PLUGINS` | Update lists installed on the first start | Magic and Pokémon |

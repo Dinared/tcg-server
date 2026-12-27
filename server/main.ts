@@ -20,6 +20,7 @@ import { scryfall } from './scryfall.ts'
 import { Sounds } from './sounds.ts'
 import { connectSockets } from './sockets.ts'
 import { LARGEST, Uploads } from './uploads.ts'
+import { voiceServers } from './voice.ts'
 
 const PORT = Number(process.env.PORT ?? 3000), HOST = process.env.HOST ?? '127.0.0.1'
 const production = process.env.NODE_ENV === 'production'
@@ -30,9 +31,11 @@ const wanted = process.env.LACKEY_DIR ?? join(homedir(), 'Games/LackeyCCGWin'), 
 const FIRST = (process.env.PLUGINS ?? 'http://magicplugin.normalitycomics.com/update/updatelist.txt https://pkmncards.com/lackey/updatelist.txt').split(/\s+/).filter(Boolean)
 /** Where friends reach this server, such as https://my-table.example.net. Invitations then use it. */
 const ADDRESS = process.env.PUBLIC_URL ? new URL(process.env.PUBLIC_URL).origin : null
+/** Tells browsers how to reach each other for voice; empty for the home network only. */
+const VOICE = voiceServers(process.env.VOICE_SERVERS ?? 'stun:stun.cloudflare.com:3478')
 /** Tables nobody opened for so many days are deleted; 0 keeps them all. */
 const DAYS = Number(process.env.TABLE_DAYS ?? 180); if (!(DAYS >= 0)) throw new Error('TABLE_DAYS must be a number of days')
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' }
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' }
 
 const json = (res: ServerResponse, value: unknown, status = 200) => {
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
@@ -54,11 +57,11 @@ async function file(res: ServerResponse, path: string, cache: string) {
 
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
 const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: { magic: (file, card) => scryfall(downloads, file, card) }, news: { magic: magicNews(downloads), pokemon: pokemonNews(downloads) }, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours)
-const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds, ours, address: ADDRESS }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
+const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds, ours, address: ADDRESS, voice: VOICE }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
 const admin = new Admin({ data: DATA, plugins, rooms, uploads, days: DAYS, log })
 /** Per address: questions to the server, and pictures sent to it. */
 const asking = new Limit(120, 20), sending = new Limit(20, 0.02)
-const POLICY = "default-src 'self'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+const POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 const server = createServer(async (req, res) => {
   try {

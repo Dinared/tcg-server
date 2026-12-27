@@ -20,6 +20,7 @@ import { Room } from './room.ts'
 import { loadPicture, loadTexture, paint } from './textures.ts'
 import { ask, banner, clearLog, dialog, el, log, type MenuItem, picturesLeft, showPreview, toggleHelp, toolbar } from './ui.ts'
 import { canned, deckWindow, optionsWindow, passing, passwordWindow, pileWindow, savesWindow, shownWindow, spawnWindow } from './windows.ts'
+import { Voice } from './voice.ts'
 
 const $ = (id: string) => document.getElementById(id)!
 const GAZE_MS = 100
@@ -32,7 +33,7 @@ export function openTable(id: string, profile: Profile | null) {
   const game: RemoteGame = new RemoteGame(id, profile, {
     async welcome(room, you) {
       if (!seated && you !== null) { seated = true; for (const k of ['portrait', 'mat'] as const) if (readPicture(k)) void sharePicture(id, savedKey(id)!, k) }
-      if (begun) return
+      if (begun) return later(() => started!.again())
       begun = true; soundsOf(room.plugin); remember(id, room.plugin); if (location.search.includes('sit')) history.replaceState(null, '', `/t/${id}`)
       const back = await loadTexture(room.back).catch(() => paint(315, 440, g => { g.fillStyle = '#5b2333'; g.fillRect(0, 0, 315, 440) }))
       started = start(game, room, back); for (const f of waiting.splice(0)) f()
@@ -41,6 +42,8 @@ export function openTable(id: string, profile: Profile | null) {
     players: () => later(() => started!.players()),
     log: (lines, full) => { if (full) clearLog(); for (const l of lines) { log(l.text, { name: l.name, color: game.player(l.seat ?? -1)?.color }, l.chat); if (!full) sound(l.sound) } },
     gaze: (seat, g) => later(() => started!.gaze(seat, g)),
+    voice: m => later(() => started!.voice(m)),
+    signal: (from, data) => later(() => started!.signal(from, data)),
     roll: (seat, text, r) => later(() => started!.roll(seat, text, r)),
     table: () => later(() => started!.table()),
     shown: m => { sound('revealingzone'); if (m.brief) passing(m.by, m.from, m.cards); else shownWindow(m.by, m.from, m.cards) },
@@ -52,7 +55,7 @@ export function openTable(id: string, profile: Profile | null) {
     browse: (zone, cards, part) => later(() => started!.browse(zone, cards, part)),
     left: picturesLeft,
     notice: text => { log(text); sound('error') },
-    offline: (text, trying) => { banner(text); if (!trying) { $('banner').append(' ', el('a', { href: '/' }, 'To the start page')) } },
+    offline: (text, trying) => { banner(text); if (!trying) { started?.gone(); $('banner').append(' ', el('a', { href: '/' }, 'To the start page')) } },
     online: () => banner(null),
   })
 }
@@ -78,6 +81,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     const at = new Map(game.views().filter(c => c.zone === TABLE).map(c => [c.id, c])); marks.set(game.info.arrows, s => game.player(s)?.color ?? '#ffd36b', id => at.get(id) ?? null)
   }
 
+  // Sound comes from the heads, so it follows their necks and yours.
+  const voice = new Voice({ send: m => game.quietly(m), notice: text => log(text), name: s => game.player(s)?.name ?? 'someone', changed: () => { if (laid) void players() } })
+
   // ---- Players: figures, mats and counters follow the list the server sends.
   const pictures = new Map<string, Promise<ImageBitmap | null>>(), picture = (url: string) => { let p = pictures.get(url); if (!p) pictures.set(url, p = loadPicture(url).catch(() => null)); return p }
   let laid = '', round = 0
@@ -98,7 +104,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   /** Counters our plugin adds show up once they are used. */
   const extra = new Set(info.ours?.stats?.map(s => s.label)), versus = info.ours?.versus
   let allStats = false
-  const label = (p: PlayerInfo) => [p.name, ...p.stats.flatMap((n, i) => (n || !extra.has(info.stats[i]) ? [`${info.stats[i]} ${n}`] : [])), ...(versus ? Object.entries(p.damage).map(([s, n]) => `${n} from ${game.player(Number(s))?.name ?? '?'}`) : []), ...(game.info.hidden.includes(p.seat) ? ['cards hidden'] : []), ...(p.online ? [] : ['away'])].join(' · ')
+  const label = (p: PlayerInfo) => [p.name, ...p.stats.flatMap((n, i) => (n || !extra.has(info.stats[i]) ? [`${info.stats[i]} ${n}`] : [])), ...(versus ? Object.entries(p.damage).map(([s, n]) => `${n} from ${game.player(Number(s))?.name ?? '?'}`) : []), ...(game.info.hidden.includes(p.seat) ? ['cards hidden'] : []), ...voice.all.filter(v => v.seat === p.seat).map(v => (v.muted ? '🔇' : '🎤')), ...(p.online ? [] : ['away'])].join(' · ')
   function drawStats() {
     const p = game.player(me), box = $('stats'); box.hidden = !(p && info.stats.length) && !info.globals.length
     const line = (label: string, n: number, change: (by: number) => void, set: (to: number) => void) => el('div', { className: 'row' }, el('span', { textContent: label }), ...(watching ? [el('b', { textContent: String(n) })] : [
@@ -211,7 +217,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const help: [string, string][] = [
     ['Hold right button', 'Look around'], ['Right click', 'Menu for a card, pile, player or the table'], ['Wheel', 'Lean straight ahead; rolling back returns to your seat'], ['Click a player', 'Look at that mat (Home goes back)'],
     ['Drag', 'Move cards; on empty table, select several'], ['Double click', 'Tap a card, draw from the deck, look through another pile'], ['Point at a card', `Read it. F turns it over, T taps, X discards, H takes it to your hand, N writes a note, A attaches it, + and - change counters`], ['Middle button, or Shift and drag', 'Draw an arrow; a click with the middle button draws a ring'], ['Click your card', info.ours ? 'Shows what you can do with it, on the table, in your hand or among your prizes. A double click in your hand does the first of these' : 'Shows buttons for its scripts'],
-    ['D, S, U', 'Draw, shuffle, untap all'], ['6, 2, C', 'Roll a D6, roll a D20, flip a coin'], ['Enter', 'Chat, or commands such as /draw 7, /roll d20 3, /p=20, /w 2 hello (whisper to player 2), /secret text, several joined by ;'],
+    ['D, S, U', 'Draw, shuffle, untap all'], ['V', 'Mute or unmute your microphone, after pressing Voice. You hear the others from where their heads are, so lean over to talk to somebody'], ['6, 2, C', 'Roll a D6, roll a D20, flip a coin'], ['Enter', 'Chat, or commands such as /draw 7, /roll d20 3, /p=20, /w 2 hello (whisper to player 2), /secret text, several joined by ;'],
   ]
   const invite = async () => { const only = !info.address && /^(localhost|127\.|\[::1)/.test(location.hostname), url = `${info.address ?? location.origin}/t/${game.id}`; if (only) log('This link only works on this computer. README.md and docs/hosting.md tell how friends can reach you'); try { await navigator.clipboard.writeText(url); log(`Link copied. Send it to the people you want to play with${game.locked ? ', and tell them the password' : ''}`) } catch { dialog('Invite', el('p', { textContent: 'Send this link to the people you want to play with:' }), el('input', { value: url, readOnly: true })) } }
   const you = () => { const d = dialog('You', profileForm((p, changed) => { game.send({ do: 'profile', profile: p }); for (const k of changed) void sharePicture(game.id, savedKey(game.id)!, k); d.close() }, 'Save'), el('p', {}, el('button', { textContent: 'Leave the table', onclick: () => leave() }))) }
@@ -221,7 +227,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }, page)
   let tools = ''
   function drawTools() {
-    const deck = !!game.player(me)?.deck, now = `${watching} ${deck} ${game.players.length < 2} ${game.host === me} ${game.locked}`; if (now === tools) return
+    const deck = !!game.player(me)?.deck, now = `${watching} ${deck} ${game.players.length < 2} ${game.host === me} ${game.locked} ${voice.on} ${voice.muted} ${voice.all.length}`; if (now === tools) return
     tools = now
     const extra = plain.filter(a => a.button && a.kind !== 'SPAWNCARD' && !/^(ROLLD|FLIPCOIN)/.test(a.kind)).map(act)
     toolbar([
@@ -229,10 +235,11 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
         ...(deck && info.ours ? [...info.ours.bar.map(barItem), ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : deck ? [...(plain.some(a => a.button && a.kind === 'DRAWCARD') ? [] : [['Draw', () => game.draw(), 'D'] as MenuItem]), ...extra, ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : []),
         ['Dice', dieMenu()], [deck ? 'Decks' : 'Load a deck', () => void deckWindow(game, () => library())], ...(info.ours && !info.ours.tokens ? [] : [[info.ours ? 'Make a token' : 'Make a card', local.spawn] as MenuItem]),
       ] as MenuItem[]),
+      ...(watching ? [] : voice.on ? [[voice.muted ? 'Unmute' : 'Mute', () => voice.mute(), 'V'], ['Leave voice', () => voice.stop()]] : [[voice.all.length ? `Voice (${voice.all.length} talking)` : 'Voice', () => void voice.start()]]) as MenuItem[],
       ...(game.players.length < 2 ? [['Invite', () => void invite()] as MenuItem] : []),
-      ['Menu', [['Cards and deck editor', () => library(), 'L'], ['Booster packs', () => library('packs')], ['Invite others', () => void invite()], ...(watching ? [] : [['Saved games', () => game.send({ do: 'saves' })]] as MenuItem[]), ...(game.host === me && !watching ? [[game.locked ? 'Change the password' : 'Set a password', () => passwordWindow(game)]] as MenuItem[] : []), ...(watching ? [] : [['You: name, portrait, playmat', you], ['Options and chat buttons', () => optionsWindow(game, drawCanned, look)]] as MenuItem[]), ['Help', () => toggleHelp(help)]]],
+      ['Menu', [['Cards and deck editor', () => library(), 'L'], ['Booster packs', () => library('packs')], ['Invite others', () => void invite()], ...(watching ? [] : [['Saved games', () => game.send({ do: 'saves' })]] as MenuItem[]), ...(game.host === me && !watching ? [[game.locked ? 'Change the password' : 'Set a password', () => passwordWindow(game)]] as MenuItem[] : []), ...(watching ? [] : [['You: name, portrait, playmat', you], ['Options and chat buttons', () => optionsWindow(game, drawCanned, look, voice)]] as MenuItem[]), ['Help', () => toggleHelp(help)]]],
     ])
-    $('bar').querySelectorAll('button').forEach(b => { if (b.textContent === 'Load a deck') b.classList.add('main') })
+    $('bar').querySelectorAll('button').forEach(b => { if (b.textContent === 'Load a deck' || b.textContent === 'Unmute') b.classList.add('main') })
   }
   say.hidden = watching
   const enter = (line: string) => run(line, [...cards.selected])
@@ -242,7 +249,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   say.onfocus = () => { $('log').scrollTop = $('log').scrollHeight }
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || (e.target as HTMLElement).matches('select, input, textarea')) return
-    if (e.key.toLowerCase() === 'l') { e.preventDefault(); library() } else if (e.key === 'Enter' && !(e.target as HTMLElement).matches('button') && !watching) { e.preventDefault(); say.focus() }
+    if (e.key.toLowerCase() === 'l') { e.preventDefault(); library() } else if (e.key.toLowerCase() === 'v' && !e.repeat) voice.mute(); else if (e.key === 'Enter' && !(e.target as HTMLElement).matches('button') && !watching) { e.preventDefault(); say.focus() }
   })
 
   const QUESTIONS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'remove every card from the table for good', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game with the same decks', load: 'go back to the saved game' }
@@ -261,6 +268,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const speed = new URLSearchParams(location.search).has('fps') ? { frames: 0, work: 0, since: last } : null
   function frame(t: number) {
     const dt = Math.min(0.05, (t - last) / 1000); last = t
+    if (figures.talk(s => voice.level(s))) awake = true
     const goal = input.raiseGoal(), lifting = Math.abs(goal - cards.raise) > 0.002
     if (awake || cards.dirty || lifting || speed) {
       const before = performance.now()
@@ -271,12 +279,13 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       awake = flying || posing || moving || rolling || lifting
       if (speed) { speed.frames++; speed.work += performance.now() - before }
     }
+    voice.update(camera.cam, (s, to) => figures.mouth(s, to))
     if (t - toldAt > GAZE_MS && !watching) { const g = camera.gaze(), round3 = (n: number) => Math.round(n * 1000) / 1000, now = { eye: g.eye.map(round3), yaw: round3(g.yaw), pitch: round3(g.pitch) }, text = JSON.stringify(now); if (text !== told) { told = text; toldAt = t; game.gaze(now) } }
     if (speed && t - speed.since > 1000) { $('fps').textContent = `${Math.round(speed.frames * 1000 / (t - speed.since))} fps · ${(speed.work / speed.frames).toFixed(1)} ms per frame · ${gl.info.render.calls} draws · ${cards.cards.size} cards`; Object.assign(speed, { frames: 0, work: 0, since: t }) }
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
-  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, room, dice, redraw, put, free, run, input, marks, info } })
+  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, room, dice, voice, redraw, put, free, run, input, marks, info } })
 
   return {
     players: () => void players(),
@@ -285,6 +294,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     vote,
     saves(l: SavedGame[]) { savesWindow(game, l) },
     gaze(seat: number, g: Gaze) { figures.look(seat, g); redraw() },
+    voice(m: Parameters<Voice['list']>[0]) { voice.list(m) },
+    signal(from: string, data: string) { voice.signal(from, data) },
+    again() { voice.again() }, gone() { voice.gone() },
     roll(seat: number, text: string, r: Parameters<Dice['play']>[0]) { dice.play(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie'); redraw() },
     browse(zone: string, list: Parameters<typeof pileWindow>[2], part: boolean) { const z = game.zone(zone)!, name = zone === HAND ? 'your hand' : z.shared ? `the ${sharedName(z)}` : `your ${z.label}`; pileWindow(game, part ? `The top of ${name}` : name.replace(/^./, c => c.toUpperCase()), list, zone, put, part) },
   }

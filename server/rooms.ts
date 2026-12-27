@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { join } from 'node:path'
 import { parseScripts } from '../shared/commands.ts'
 import { decode, yes } from '../shared/lackey/text.ts'
-import type { LogLine, PlayerInfo, Profile, Proposal, RoomInfo, TableView, ToClient } from '../shared/messages.ts'
+import type { LogLine, PlayerInfo, Profile, Proposal, RoomInfo, TableView, ToClient, VoiceServer } from '../shared/messages.ts'
 import { CARD_T, seats, toTable } from '../shared/layout.ts'
 import { layOut, type Ours } from '../shared/ours.ts'
 import type { FoundCard, Gaze, TableInfoLine } from '../shared/types.ts'
@@ -20,7 +20,7 @@ import { draw, MOST_DICE, roll } from './roll.ts'
 import type { Sounds } from './sounds.ts'
 
 export const MOST_SEATS = 10
-const SEATS = seats(MOST_SEATS), LOG = 300, IDLE = 10 * 60_000, MOST_HERE = 40, MOST_SAVES = 20
+const SEATS = seats(MOST_SEATS), LOG = 300, IDLE = 10 * 60_000, MOST_HERE = 40, MOST_SAVES = 20, LONGEST_SIGNAL = 20_000
 interface Player extends Profile { key: string; portrait: string | null; mat: string | null; deck: string | null; /** Written down, not shown to anyone yet. */ secret?: string }
 interface Saved { id: string; plugin: string; rules: Rules; players: Record<number, Player>; host: number | null; game: GameData; log: LogLine[]; /** Never the password itself. */ password?: { salt: string; hash: string } | null }
 /** A game put aside under a name. Kept in a file of its own, as it can be large and rarely changes. */
@@ -28,7 +28,7 @@ interface Aside { name: string; at: number; by: string; players: Record<number, 
 /** One open browser window. The room does not care how messages travel. */
 export interface Link { send(m: ToClient): void; close(): void }
 interface Client { link: Link; seat: number | null; seen: TableView | null }
-export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; downloads: Downloads; sounds: Pick<Sounds, 'said'>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours>; /** Where friends reach this server, if that was set. */ address?: string | null }
+export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; downloads: Downloads; sounds: Pick<Sounds, 'said'>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours>; /** Where friends reach this server, if that was set. */ address?: string | null; /** Help browsers connect their voices. */ voice?: VoiceServer[] }
 
 const PROPOSALS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'clear the whole table', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game', load: 'go back to a saved game' }
 const random = (bytes: number) => randomBytes(bytes).toString('base64url')
@@ -52,6 +52,7 @@ export class Room {
   private s: Services
   private clients = new Set<Client>()
   private gazes = new Map<number, Gaze>()
+  private voices = new Map<Client, { id: string; muted: boolean }>()
   private left = new Map<number, number>()
   private vote: { what: Proposal; by: number; yes: Set<number>; name?: string } | null = null
   private told = ''
@@ -98,6 +99,7 @@ export class Room {
     link.send({ t: 'log', full: true, lines: this.saved.log.slice(-60) })
     this.tellPlayers(); this.tellState(null); link.send({ t: 'table', info: this.game.info() }); this.tellVote(c)
     for (const [s, gaze] of this.gazes) if (s !== seat) link.send({ t: 'gaze', seat: s, gaze })
+    if (this.voices.size) this.tellVoices(c)
     if (seat !== null && !known) this.log(seat, 'sits down')
     this.changed(); return c
   }
@@ -105,10 +107,15 @@ export class Room {
     if (!this.clients.delete(c)) return
     this.idleSince = Date.now()
     if (c.seat !== null && !this.online(c.seat)) this.gazes.delete(c.seat)
+    if (this.voices.delete(c)) this.tellVoices()
     this.tellPlayers(); this.count()
   }
   private online(seat: number) { return [...this.clients].some(c => c.seat === seat) }
   private all(m: ToClient, but?: Client) { for (const c of this.clients) if (c !== but) c.link.send(m) }
+  private tellVoices(only?: Client) {
+    const voices = [...this.voices].map(([c, v]) => ({ id: v.id, seat: c.seat!, muted: v.muted }))
+    for (const c of only ? [only] : this.clients) { const you = this.voices.get(c)?.id ?? null; c.link.send({ t: 'voice', voices, you, servers: you ? this.s.voice ?? [] : [] }) }
+  }
   private tellPlayers() {
     const players = Object.entries(this.saved.players).map(([s, p]): PlayerInfo => ({
       seat: Number(s), name: p.name, color: p.color, portrait: p.portrait && `/up/${p.portrait}`, mat: p.mat && `/up/${p.mat}`, online: this.online(Number(s)), stats: this.game.data.seats[Number(s)].stats, damage: this.game.data.seats[Number(s)].damage ?? {}, deck: p.deck,
@@ -154,6 +161,19 @@ export class Room {
     try {
       switch (m.do) {
         case 'gaze': { const gaze = parseGaze(m.gaze); if (gaze) { this.gazes.set(seat, gaze); this.all({ t: 'gaze', seat, gaze }, c) } return }
+        case 'voice': {
+          if (m.on === true) {
+            // One voice for each player, from the window where they began last.
+            for (const q of this.voices.keys()) if (q !== c && q.seat === seat) this.voices.delete(q)
+            this.voices.set(c, { id: this.voices.get(c)?.id ?? random(9), muted: m.muted === true })
+          } else if (!this.voices.delete(c)) return
+          return this.tellVoices()
+        }
+        case 'signal': {
+          const from = this.voices.get(c)?.id; if (!from || typeof m.data !== 'string' || m.data.length > LONGEST_SIGNAL) return
+          for (const [q, v] of this.voices) if (v.id === m.to && q !== c) q.link.send({ t: 'signal', from, data: m.data })
+          return
+        }
         case 'say': { const text = said(m.text); if (text) { this.log(seat, text, { chat: true, sound: this.s.sounds.said(text) }); this.changed() } return }
         case 'whisper': {
           const text = said(m.text), to = m.to as number; if (!text) return

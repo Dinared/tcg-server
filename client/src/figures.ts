@@ -108,6 +108,13 @@ class Figure {
     this.neck.geometry.dispose()
   }
 
+  mouth(to: Vector3) { return this.head.getWorldPosition(to) }
+  /** The mask stretches while they speak. Returns whether that changed. */
+  talk(loud: number): boolean {
+    const s = 1 + (options.calm ? 0 : 0.25 * loud); if (this.head.scale.y === s) return false
+    this.head.scale.y = s; return true
+  }
+
   /** Returns true while moving. */
   update(dt: number, cards: number): boolean {
     const g = this.goal, goal = new Vector3().fromArray(g.eye), k = 1 - Math.exp(-dt * 7)
@@ -189,6 +196,9 @@ export class Figures {
   }
   look(seat: number, g: Gaze | null) { const f = this.all.get(seat); if (f) f.goal = g ?? { eye: HOME_EYE.toArray(), yaw: 0, pitch: HOME.pitch } }
   hold(seat: number): Pick<Pose, 'p' | 'q'> { return this.all.get(seat)?.hold ?? this.rest[seat] }
+  mouth(seat: number, to: Vector3): Vector3 { const f = this.all.get(seat), s = this.seats[seat]; return f ? f.mouth(to) : to.copy(HEAD).applyAxisAngle(UP, s.yaw).add(v(s.x, 0, s.z)) }
+  /** Shows who speaks, and how loud. */
+  talk(level: (seat: number) => number): boolean { let changed = false; for (const [seat, f] of this.all) changed = f.talk(level(seat)) || changed; return changed }
   get roots(): Object3D[] { return [...this.all.values()].map(f => f.root) }
   update(dt: number, cards: (seat: number) => number): boolean {
     let moving = false
