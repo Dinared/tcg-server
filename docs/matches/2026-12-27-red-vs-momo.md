@@ -60,12 +60,15 @@ Attacks are not in the log by name; they follow from the damage, the coins and t
 
 ## Problems and wishes from the match
 
-- Red: move several hand cards at once, discard the hand, or send it to the deck.
-- Red: buttons for frequent actions when left-clicking decks and other fields, for fewer right clicks.
-- Red: the microphone stopped during turn 7. Cause unknown.
-- Red did not hear Claudio in Firefox on Linux, because `speech-dispatcher` was not installed. Momo heard him in Chrome.
-- Momo: in Chrome each right click opened Chrome's menu, too. Fixed in `a302d8f`; not yet tried in Momo's Chrome.
-- Seen while watching: hands discarded card by card, cards dropped in the wrong place, Poison and Burn counted by hand.
+These are now issues on GitHub:
+
+- [#2](https://github.com/Dinared/tcg-server/issues/2) Move several hand cards at once, discard the hand, or send it to the deck
+- [#3](https://github.com/Dinared/tcg-server/issues/3) Buttons for frequent actions when left-clicking decks and other fields
+- [#4](https://github.com/Dinared/tcg-server/issues/4) Microphone stopped during a match
+- [#5](https://github.com/Dinared/tcg-server/issues/5) Claudio cannot be heard in Firefox on Linux without speech-dispatcher
+- [#6](https://github.com/Dinared/tcg-server/issues/6) Check that Chrome's own menu no longer opens on right click
+- [#7](https://github.com/Dinared/tcg-server/issues/7) Cards get dropped in the wrong place
+- [#8](https://github.com/Dinared/tcg-server/issues/8) Poison and Burn are counted by hand between turns
 
 ## Decks and what was left
 
