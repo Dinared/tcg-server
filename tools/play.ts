@@ -3,9 +3,10 @@ import { basename, dirname, resolve } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import type { LogLine, Profile, ToServer } from '../shared/messages.ts'
 import { HeadlessClient, HeadlessError, createRoom, serverDecks } from './headless.ts'
+import { MagicPlayer, type MagicBoard, type MagicCardSummary } from './magic.ts'
 import { PokemonPlayer, type Board, type CardSummary } from './pokemon.ts'
 
-interface Session { url: string; room: string; key: string | null; profile: Profile; password?: string }
+interface Session { url: string; room: string; key: string | null; profile: Profile; password?: string; interrupt?: boolean }
 
 interface Options {
   url: string
@@ -47,7 +48,7 @@ Options:
 
 Commands:
   state | board                 Show the whole table
-  hand | table                  Show your hand or your Pokémon in play
+  hand | table                  Show your hand or your cards in play
   log [n]                       Show the last n log lines (default 20)
   whoami                        Show your seat and the table
   load <file|-> [name]          Load a deck list into your seat
@@ -59,11 +60,18 @@ Commands:
   press <card> <button> [target] Press a plugin button on a card
   bar <button>                  Press a button in the plugin's bar (nested labels work)
   script <card> [label]         Run a card's Lackey script
+  play <card> [mode]            Smart play from hand (or active/bench/play/discard/cast)
+  attach <card> [target]        Attach energy/tool (Pokémon) or aura/equipment (Magic)
+  discard <card>                Discard one of your cards
+  draw [n] | shuffle [zone] | flip
+  nextturn | nextphase
+  leave                         Permanently leave your seat
+  interrupt [on|off]            Show or set the Magic watcher's Interrupt Available flag
+
+Pokémon:
   setup                         Draw 7, mulligan, lay prizes, play Basics, turn face up
-  play <card> [mode]            Smart play from hand (or active/bench/play/discard)
   active <card> [down]          Put a card from hand as Active
   bench <card> [down]           Put a card from hand on the Bench
-  attach <card> [target]        Attach energy/tool from hand to a Pokémon
   evolve <card> [target]        Evolve a Pokémon with a card from hand
   devolve <card>                Take the top evolution off
   damage <card> <n>             Add n damage (multiple of 10) to your Pokémon
@@ -72,11 +80,21 @@ Commands:
   ko <card>                     Knock out your Pokémon (it and attachments go to Discard)
   switch <card>                 Make one of your Benched Pokémon Active
   prize [card]                  Take a prize (top of Prizes, or a named/id prize)
-  discard <card>                Discard one of your cards
   turnup                        Turn your face-down Active and Bench face up
-  draw [n] | shuffle [zone] | flip
-  nextturn | nextphase
-  leave                         Permanently leave your seat
+
+Magic:
+  land <card> [tapped]          Play a land from hand
+  cast <card> [target] [down]   Cast a spell (or play a card) from hand / command zone
+  commander <card> [tax]        Cast your commander from the command zone
+  tap <card> | untap <card> | untapall
+  counter <card> [color] [n]    Add counters (default green +1/+1, 1)
+  life <n> | life +<n> | life -<n>
+  stat <label|index> <op> <n>   Change a player counter (Life, Poison, Energy, ...)
+  cmddamage <from-seat> <n>     Add commander damage from a seat
+  mulligan | tidy | look [n]    Mulligan, tidy rows, look at top n library cards
+  graveyard <card> | exile <card> | tohand <card> | commandzone <card>
+  resolve <card>                Resolve a spell on the table
+  setphase <n> | setturn <n>
 
 Cards can be given by id or by (part of) their name. Quote names and button labels
 that contain spaces.`
@@ -187,27 +205,104 @@ function formatHand(cards: CardSummary[]): string {
   return cards.length ? cards.map(cardBlock).join('\n') : '  (empty)'
 }
 
+function magicCardLine(c: MagicCardSummary): string {
+  const bits = [c.name ?? '(face down)']
+  if (c.kind) bits.push(`[${c.kind}]`)
+  if (c.tapped) bits.push('tapped')
+  const cs = Object.entries(c.counters)
+  if (cs.length) bits.push(cs.map(([k, v]) => `${k}:${v}`).join(','))
+  if (!c.faceUp) bits.push('face down')
+  if (c.attached?.length) bits.push(`+ ${c.attached.map(a => `${a.name ?? '?'}${a.tapped ? ' (tapped)' : ''}`).join(', ')}`)
+  bits.push(`[${c.id}]`)
+  return bits.join(' ')
+}
+
+function magicCardBlock(c: MagicCardSummary): string {
+  const head = `  - ${magicCardLine(c)}`
+  return c.text ? `${head}\n      ${c.text.replace(/\n/g, '\n      ')}` : head
+}
+
+function formatMagicBoard(b: MagicBoard): string {
+  const out: string[] = []
+  out.push(`Room ${b.room} · seat ${b.me} ${b.name} · turn ${b.turn.n}${b.turn.seat !== null ? ` (seat ${b.turn.seat})` : ''}${b.phaseName ? ` · ${b.phaseName}` : ''}`)
+  if (b.stack.length) out.push(`Stack: ${b.stack.map(c => `${c.name ?? '?'} (seat ${c.holder})${c.tapped ? ' tapped' : ''}`).join('; ')}`)
+  for (const p of b.players) {
+    const stats = p.stats.map(s => `${s.label} ${s.value}`).join(' · ')
+    out.push(`Seat ${p.seat} ${p.name}${p.online ? '' : ' (away)'} · ${stats} · hand ${p.handCount} · library ${p.library.count}`)
+    for (const [label, list] of [['Creatures', p.creatures], ['Other permanents', p.others], ['Lands', p.lands], ['Spell', p.spell], ['Other', p.other]] as const) {
+      if (list.length) out.push(`  ${label}: ${list.map(magicCardLine).join('; ')}`)
+    }
+    if (p.command.cards.length) out.push(`  Command: ${p.command.cards.map(magicCardLine).join('; ')}`)
+    if (p.graveyard.cards.length) out.push(`  Graveyard: ${p.graveyard.cards.map(c => c.name ?? '?').join(', ')}`)
+    if (p.exile.cards.length) out.push(`  Exile: ${p.exile.cards.map(c => c.name ?? '?').join(', ')}`)
+    const damage = Object.entries(p.damage).map(([s, n]) => `${n} from seat ${s}`)
+    if (damage.length) out.push(`  Damage: ${damage.join(', ')}`)
+  }
+  out.push(`Your hand (${b.hand.length}):`)
+  out.push(...(b.hand.length ? b.hand.map(magicCardBlock) : ['  (empty)']))
+  return out.join('\n')
+}
+
 function formatLog(lines: LogLine[]): string {
   return lines.map(l => `${l.name ? `${l.name} ` : ''}${l.text}`).join('\n') || '(no log lines)'
 }
 
 function help() { console.log(USAGE) }
 
-interface CommandResult { value?: unknown; text?: string }
-type Runner = (cmd: string, rest: string[], client: HeadlessClient, pokemon: PokemonPlayer, sp: string | null) => Promise<CommandResult>
+function changeInterrupt(sp: string | null, value?: string): boolean {
+  if (!sp) throw new HeadlessError('Need a session file (not --session none) to store the interrupt flag')
+  const s = readSession(sp)
+  if (!s) throw new HeadlessError('No session file yet; join a table first')
+  if (value === 'on' || value === 'off') {
+    const on = value === 'on'
+    writeSession(sp, { ...s, interrupt: on })
+    return on
+  }
+  if (value === undefined || value === 'status') return s.interrupt === true
+  throw new HeadlessError('Usage: interrupt [on|off]')
+}
 
-const run: Runner = async (cmd, rest, client, pokemon, sp) => {
+interface CommandResult { value?: unknown; text?: string }
+type Game = PokemonPlayer | MagicPlayer
+type Runner = (cmd: string, rest: string[], client: HeadlessClient, game: Game, sp: string | null) => Promise<CommandResult>
+
+const run: Runner = async (cmd, rest, client, game, sp) => {
+  const pokemon = game instanceof PokemonPlayer ? game : null
+  const magic = game instanceof MagicPlayer ? game : null
+  const poke = (): PokemonPlayer => {
+    if (!pokemon) throw new HeadlessError('That command is for Pokémon tables')
+    return pokemon
+  }
+  const mag = (): MagicPlayer => {
+    if (!magic) throw new HeadlessError('That command is for Magic tables')
+    return magic
+  }
   switch (cmd) {
     case 'state': case 'board': {
-      const board = pokemon.board()
+      if (game instanceof MagicPlayer) {
+        const board = game.board()
+        return { value: board, text: formatMagicBoard(board) }
+      }
+      const board = game.board()
       return { value: board, text: formatBoard(board) }
     }
     case 'hand': {
-      const board = pokemon.board()
+      if (game instanceof MagicPlayer) {
+        const hand = game.board().hand
+        return { value: hand, text: hand.length ? hand.map(magicCardBlock).join('\n') : '  (empty)' }
+      }
+      const board = game.board()
       return { value: board.hand, text: formatHand(board.hand) }
     }
     case 'table': {
-      const board = pokemon.board(), me = board.players.find(p => p.seat === board.me)
+      if (game instanceof MagicPlayer) {
+        const board = game.board(), me = board.players.find(p => p.seat === board.me)
+        const value = me ? { creatures: me.creatures, others: me.others, lands: me.lands, spell: me.spell, other: me.other } : null
+        const rows: [string, MagicCardSummary[]][] = me ? [['Creatures', me.creatures], ['Other permanents', me.others], ['Lands', me.lands], ['Spell', me.spell], ['Other', me.other]] : []
+        const text = me ? rows.filter(([, l]) => l.length).map(([label, l]) => `${label}: ${l.map(magicCardLine).join('; ')}`).join('\n') || 'Nothing of yours is on the table' : 'You are not seated'
+        return { value, text }
+      }
+      const board = poke().board(), me = board.players.find(p => p.seat === board.me)
       const value = me ? { active: me.active, bench: me.bench, play: me.play, other: me.other } : null
       const rows: [string, CardSummary[]][] = me ? [['Active', me.active], ['Bench', me.bench], ['Trainer', me.play], ['Other', me.other]] : []
       const text = me ? rows.filter(([, l]) => l.length).map(([label, l]) => `${label}: ${l.map(cardLine).join('; ')}`).join('\n') || 'Nothing of yours is on the table' : 'You are not seated'
@@ -259,7 +354,7 @@ const run: Runner = async (cmd, rest, client, pokemon, sp) => {
       return { value: { steps: r.steps.length }, text: 'Done' }
     }
     case 'say': {
-      await pokemon.say(rest.join(' '))
+      await game.say(rest.join(' '))
       return { text: 'Said' }
     }
     case 'press': {
@@ -283,96 +378,219 @@ const run: Runner = async (cmd, rest, client, pokemon, sp) => {
       return { value: { steps: r.steps.length }, text: 'Ran script' }
     }
     case 'setup': {
-      const actions = await pokemon.setup()
+      const actions = await poke().setup()
       return { value: { actions }, text: actions.length ? actions.join('\n') : 'Nothing to set up' }
     }
     case 'play': {
       if (!rest[0]) throw new HeadlessError('Usage: play <card> [mode]')
-      const notes = await pokemon.play(rest[0], rest[1])
+      const notes = await game.play(rest[0], rest[1])
       return { value: { notes }, text: notes.join('\n') || 'Played' }
     }
     case 'active': {
       if (!rest[0]) throw new HeadlessError('Usage: active <card> [down]')
-      const notes = await pokemon.playActive(rest[0], rest[1] === 'down')
+      const notes = await poke().playActive(rest[0], rest[1] === 'down')
       return { value: { notes }, text: notes.join('\n') || 'Played as Active' }
     }
     case 'bench': {
       if (!rest[0]) throw new HeadlessError('Usage: bench <card> [down]')
-      const notes = await pokemon.playBench(rest[0], rest[1] === 'down')
+      const notes = await poke().playBench(rest[0], rest[1] === 'down')
       return { value: { notes }, text: notes.join('\n') || 'Played to Bench' }
     }
     case 'attach': {
       if (!rest[0]) throw new HeadlessError('Usage: attach <card> [target]')
-      const notes = await pokemon.attach(rest[0], rest[1])
+      if (game instanceof MagicPlayer) {
+        if (!rest[1]) throw new HeadlessError('Usage: attach <card> <target>')
+        const notes = await game.attach(rest[0], rest[1])
+        return { value: { notes }, text: notes.join('\n') || 'Attached' }
+      }
+      if (!rest[1]) throw new HeadlessError('Usage: attach <card> [target]')
+      const notes = await poke().attach(rest[0], rest[1])
       return { value: { notes }, text: notes.join('\n') || 'Attached' }
     }
     case 'evolve': {
       if (!rest[0]) throw new HeadlessError('Usage: evolve <card> [target]')
-      const notes = await pokemon.evolve(rest[0], rest[1])
+      const notes = await poke().evolve(rest[0], rest[1])
       return { value: { notes }, text: notes.join('\n') || 'Evolved' }
     }
     case 'devolve': {
       if (!rest[0]) throw new HeadlessError('Usage: devolve <card>')
-      const notes = await pokemon.devolve(rest[0])
+      const notes = await poke().devolve(rest[0])
       return { value: { notes }, text: notes.join('\n') || 'Devolved' }
     }
     case 'damage': {
       if (!rest[0] || rest[1] === undefined) throw new HeadlessError('Usage: damage <card> <n>')
-      await pokemon.damage(rest[0], Number(rest[1]))
+      await poke().damage(rest[0], Number(rest[1]))
       return { text: 'Damage added' }
     }
     case 'heal': {
       if (!rest[0] || rest[1] === undefined) throw new HeadlessError('Usage: heal <card> <n>')
-      await pokemon.heal(rest[0], Number(rest[1]))
+      await poke().heal(rest[0], Number(rest[1]))
       return { text: 'Damage removed' }
     }
     case 'condition': {
       if (!rest[0] || !rest[1]) throw new HeadlessError('Usage: condition <card> <name> [off]')
-      const notes = await pokemon.condition(rest[0], rest[1], rest[2] !== 'off')
+      const notes = await poke().condition(rest[0], rest[1], rest[2] !== 'off')
       return { value: { notes }, text: notes.join('\n') || 'Condition updated' }
     }
     case 'ko': case 'knockout': {
       if (!rest[0]) throw new HeadlessError('Usage: ko <card>')
-      const notes = await pokemon.knockout(rest[0])
+      const notes = await poke().knockout(rest[0])
       return { value: { notes }, text: notes.join('\n') || 'Knocked out' }
     }
     case 'switch': {
       if (!rest[0]) throw new HeadlessError('Usage: switch <card>')
-      const notes = await pokemon.switchActive(rest[0])
+      const notes = await poke().switchActive(rest[0])
       return { value: { notes }, text: notes.join('\n') || 'Switched' }
     }
     case 'prize': {
-      const notes = await pokemon.takePrize(rest[0])
+      const notes = await poke().takePrize(rest[0])
       return { value: { notes }, text: notes.join('\n') || 'Took prize' }
     }
     case 'discard': {
       if (!rest[0]) throw new HeadlessError('Usage: discard <card>')
-      const notes = await pokemon.discard(rest[0])
+      const notes = await game.discard(rest[0])
       return { value: { notes }, text: notes.join('\n') || 'Discarded' }
     }
     case 'turnup': {
-      const notes = await pokemon.turnUp()
+      const notes = await poke().turnUp()
       return { value: { notes }, text: notes.join('\n') || 'Turned face up' }
     }
+    case 'land': {
+      if (!rest[0]) throw new HeadlessError('Usage: land <card> [tapped]')
+      const notes = await mag().playLand(rest[0], rest.slice(1).some(x => x.toLowerCase() === 'tapped'))
+      return { value: { notes }, text: notes.join('\n') || 'Played land' }
+    }
+    case 'cast': {
+      if (!rest[0]) throw new HeadlessError('Usage: cast <card> [target] [down]')
+      const isDown = (s: string | undefined) => !!s && ['down', 'face-down', 'facedown', 'face_down'].includes(s.toLowerCase())
+      const faceDown = rest.slice(1).some(isDown)
+      const target = rest[1] && !isDown(rest[1]) ? rest[1] : undefined
+      const notes = await mag().cast(rest[0], target, faceDown)
+      return { value: { notes }, text: notes.join('\n') || 'Cast' }
+    }
+    case 'commander': {
+      if (!rest[0]) throw new HeadlessError('Usage: commander <card> [tax]')
+      const notes = await mag().castCommander(rest[0], rest.slice(1).some(x => x.toLowerCase() === 'tax'))
+      return { value: { notes }, text: notes.join('\n') || 'Cast commander' }
+    }
+    case 'tap': {
+      if (!rest[0]) throw new HeadlessError('Usage: tap <card>')
+      await mag().tap(rest[0], true)
+      return { text: 'Tapped' }
+    }
+    case 'untap': {
+      if (!rest[0]) throw new HeadlessError('Usage: untap <card>')
+      await mag().tap(rest[0], false)
+      return { text: 'Untapped' }
+    }
+    case 'untapall': {
+      const notes = await mag().untapAll()
+      return { value: { notes }, text: notes.join('\n') || 'Untapped all' }
+    }
+    case 'counter': {
+      if (!rest[0]) throw new HeadlessError('Usage: counter <card> [color] [n]')
+      const second = rest[1]
+      let color = 'green', by = 1
+      if (second !== undefined && Number.isFinite(Number(second))) by = Number(second)
+      else { if (second) color = second; if (rest[2] !== undefined) by = Number(rest[2]) }
+      if (!Number.isFinite(by)) throw new HeadlessError('Counter amount must be a number')
+      await mag().addCounter(rest[0], color, by)
+      return { text: 'Counter added' }
+    }
+    case 'life': {
+      if (!rest[0]) throw new HeadlessError('Usage: life <n> | life +<n> | life -<n>')
+      const raw = rest[0], n = Number(raw)
+      if (!Number.isFinite(n)) throw new HeadlessError('Life must be a number')
+      if (raw.startsWith('+') || raw.startsWith('-')) await mag().addLife(n)
+      else await mag().setLife(n)
+      return { text: 'Life updated' }
+    }
+    case 'stat': {
+      if (!rest[0] || !rest[1] || rest[2] === undefined) throw new HeadlessError('Usage: stat <label|index> <op> <n>')
+      const op = rest[1]
+      if (!['=', '+', '-', '*'].includes(op)) throw new HeadlessError('Operator must be one of = + - *')
+      const n = Number(rest[2])
+      if (!Number.isFinite(n)) throw new HeadlessError('Value must be a number')
+      const index = /^\d+$/.test(rest[0]) ? Number(rest[0]) : rest[0]
+      await mag().setStat(index, op as '=' | '+' | '-' | '*', n)
+      return { text: 'Stat updated' }
+    }
+    case 'cmddamage': {
+      if (!rest[0] || rest[1] === undefined) throw new HeadlessError('Usage: cmddamage <from-seat> <n>')
+      await mag().addCommanderDamage(Number(rest[0]), Number(rest[1]))
+      return { text: 'Commander damage updated' }
+    }
+    case 'mulligan': {
+      const notes = await mag().mulligan()
+      return { value: { notes }, text: notes.join('\n') || 'Mulliganed' }
+    }
+    case 'tidy': {
+      const notes = await mag().tidy()
+      return { value: { notes }, text: notes.join('\n') || 'Tidied' }
+    }
+    case 'look': {
+      const n = rest[0] ? Number(rest[0]) : 1
+      const got = await mag().lookTop(n)
+      return { value: got, text: got?.cards.map((c: { name: string }) => c.name).join('\n') || 'Looked' }
+    }
+    case 'graveyard': {
+      if (!rest[0]) throw new HeadlessError('Usage: graveyard <card>')
+      const notes = await mag().toGraveyard(rest[0])
+      return { value: { notes }, text: notes.join('\n') || 'Moved to graveyard' }
+    }
+    case 'exile': {
+      if (!rest[0]) throw new HeadlessError('Usage: exile <card>')
+      const notes = await mag().exile(rest[0])
+      return { value: { notes }, text: notes.join('\n') || 'Exiled' }
+    }
+    case 'tohand': {
+      if (!rest[0]) throw new HeadlessError('Usage: tohand <card>')
+      const notes = await mag().toHand(rest[0])
+      return { value: { notes }, text: notes.join('\n') || 'Moved to hand' }
+    }
+    case 'commandzone': {
+      if (!rest[0]) throw new HeadlessError('Usage: commandzone <card>')
+      const notes = await mag().commandZone(rest[0])
+      return { value: { notes }, text: notes.join('\n') || 'Moved to command zone' }
+    }
+    case 'resolve': {
+      if (!rest[0]) throw new HeadlessError('Usage: resolve <card>')
+      const notes = await mag().resolveSpell(rest[0])
+      return { value: { notes }, text: notes.join('\n') || 'Resolved' }
+    }
+    case 'setphase': {
+      if (rest[0] === undefined) throw new HeadlessError('Usage: setphase <n>')
+      await mag().setPhase(Number(rest[0]))
+      return { text: 'Phase set' }
+    }
+    case 'setturn': {
+      if (rest[0] === undefined) throw new HeadlessError('Usage: setturn <n>')
+      await mag().setTurn(Number(rest[0]))
+      return { text: 'Turn set' }
+    }
+    case 'interrupt': {
+      const on = changeInterrupt(sp, rest[0])
+      return { value: { interrupt: on }, text: `Interrupt available: ${on ? 'on' : 'off'}` }
+    }
     case 'draw': {
-      await pokemon.draw(rest[0] ? Number(rest[0]) : 1)
+      await game.draw(rest[0] ? Number(rest[0]) : 1)
       return { text: 'Drew' }
     }
     case 'shuffle': {
-      await pokemon.shuffle(rest[0])
+      await game.shuffle(rest[0])
       return { text: 'Shuffled' }
     }
     case 'flip': {
-      await pokemon.flipCoin()
+      await game.flipCoin()
       const roll = client.rolls.at(-1)
       return { value: { roll: roll?.text }, text: roll?.text ?? 'Flipped' }
     }
     case 'nextturn': {
-      await pokemon.nextTurn()
+      await game.nextTurn()
       return { text: 'Next turn' }
     }
     case 'nextphase': {
-      await pokemon.nextPhase()
+      await game.nextPhase()
       return { text: 'Next phase' }
     }
     case 'leave': {
@@ -385,9 +603,9 @@ const run: Runner = async (cmd, rest, client, pokemon, sp) => {
   }
 }
 
-async function execute(cmd: string, rest: string[], opts: Options, client: HeadlessClient, pokemon: PokemonPlayer, sp: string | null) {
+async function execute(cmd: string, rest: string[], opts: Options, client: HeadlessClient, game: Game, sp: string | null) {
   const before = client.notices.length
-  const result = await run(cmd, rest, client, pokemon, sp)
+  const result = await run(cmd, rest, client, game, sp)
   const notices = client.notices.slice(before)
   if (opts.json) {
     const payload: Record<string, unknown> = { ok: notices.length === 0 }
@@ -401,7 +619,7 @@ async function execute(cmd: string, rest: string[], opts: Options, client: Headl
   if (notices.length) process.exitCode = 1
 }
 
-async function repl(opts: Options, client: HeadlessClient, pokemon: PokemonPlayer, sp: string | null) {
+async function repl(opts: Options, client: HeadlessClient, game: Game, sp: string | null) {
   const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: 'tcg> ' })
   console.log(`Connected to ${client.room.id} as seat ${client.me}. Type help for commands.`)
   rl.prompt()
@@ -411,7 +629,7 @@ async function repl(opts: Options, client: HeadlessClient, pokemon: PokemonPlaye
     if (trimmed === 'quit' || trimmed === 'exit') break
     const parts = splitLine(trimmed)
     if (parts.length) {
-      try { await execute(parts[0], parts.slice(1), opts, client, pokemon, sp) }
+      try { await execute(parts[0], parts.slice(1), opts, client, game, sp) }
       catch (e) { console.error(`error: ${(e as Error).message}`) }
     }
     rl.prompt()
@@ -430,6 +648,12 @@ async function main() {
   const sp = opts.session
   const saved = readSession(sp)
   const savedHere = saved && saved.url === opts.url && (!opts.room || saved.room === opts.room) ? saved : null
+  if (rest[0] === 'interrupt' && !opts.create) {
+    const on = changeInterrupt(sp, rest[1])
+    if (opts.json) console.log(JSON.stringify({ ok: true, result: { interrupt: on } }))
+    else console.log(`Interrupt available: ${on ? 'on' : 'off'}`)
+    return
+  }
   let room = opts.room ?? (saved && saved.url === opts.url ? saved.room : undefined)
   if (opts.create) {
     room = await createRoom(opts.url, opts.plugin, opts.password ?? '')
@@ -450,14 +674,15 @@ async function main() {
     ...(opts.fallback !== undefined ? { fallbackMs: opts.fallback } : {}),
   })
   await client.connect()
-  writeSession(sp, { url: opts.url, room, key: client.key, profile: key && saved ? saved.profile : profile, ...(password ? { password } : {}) })
+  const keepInterrupt = !opts.create && !opts.noKey && savedHere?.interrupt === true
+  writeSession(sp, { url: opts.url, room, key: client.key, profile: key && saved ? saved.profile : profile, ...(password ? { password } : {}), ...(keepInterrupt ? { interrupt: true } : {}) })
   if (client.me < 0) console.error('Joined as a spectator: all seats are taken or the profile was refused')
-  const pokemon = new PokemonPlayer(client)
+  const game: Game = client.room.plugin === 'magic' ? new MagicPlayer(client) : new PokemonPlayer(client)
   try {
-    if (!rest.length && process.stdin.isTTY) await repl(opts, client, pokemon, sp)
+    if (!rest.length && process.stdin.isTTY) await repl(opts, client, game, sp)
     else {
       const cmd = rest[0] ?? 'state'
-      await execute(cmd, rest.slice(1), opts, client, pokemon, sp)
+      await execute(cmd, rest.slice(1), opts, client, game, sp)
     }
   } finally {
     client.close()
