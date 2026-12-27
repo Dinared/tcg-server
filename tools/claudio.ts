@@ -21,7 +21,7 @@ const SEATS = seats(10); mkdirSync(DIR, { recursive: true, mode: 0o700 })
 class Watch {
   readonly id: string; ended = false; players: PlayerInfo[] = []
   private ws: WebSocket; private room: RoomInfo | null = null; private view: TableView = { zones: {}, table: [] }; private info: TableInfo | null = null
-  private lines: string[] = []; private before: string[] = []; private o: { event: (t: string) => void }
+  private recorded = false; private lines: string[] = []; private before: string[] = []; private o: { event: (t: string) => void }
   constructor(id: string, o: Watch['o']) {
     this.id = id; this.o = o; this.ws = new WebSocket(`${SERVER.replace(/^http/, 'ws')}/ws/${id}`, { origin: SERVER })
     this.ws.on('open', () => this.ws.send(JSON.stringify({ do: 'hello', password: process.env.PASSWORD })))
@@ -41,6 +41,7 @@ class Watch {
       if (was && !this.online) this.wake('EMPTY: all players are gone or disconnected')
     } else if (m.t === 'log') {
       for (const l of m.lines) {
+        if (l.seat === null && l.text.startsWith('This table is recorded')) this.recorded = true
         this.line(`${l.name}${l.chat ? ' says: ' : ' '}${l.text}`)
         if (!m.full && l.chat && !(l.seat === null && l.name === NAME) && /cl[aá]udio/i.test(l.text)) this.wake(`CALLED by ${l.name}: ${l.text}`)
       }
@@ -48,6 +49,8 @@ class Watch {
     else if (m.t === 'shown') this.line(`${m.by} shows from ${m.from}: ${m.cards.map(c => c.name).join(', ')}`)
     else if (m.t === 'table') {
       const old = this.info?.turn, now = m.info.turn; this.info = m.info
+      // The server says so to everybody who comes, before this message.
+      if (!old && !this.recorded) this.o.event('NOT RECORDED: the server runs without RECORD=1')
       if (old && (old.n !== now.n || old.seat !== now.seat)) {
         this.before = this.lines; this.lines = []
         this.wake(old.seat === null ? `BEGIN: ${this.name(now.seat)} begins` : `TURN ${old.n} of ${this.name(old.seat)} ended; now turn ${now.n} of ${this.name(now.seat)}`)
