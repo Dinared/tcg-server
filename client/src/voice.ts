@@ -7,9 +7,11 @@ import type { ToClient, ToServer, VoiceServer } from '../../shared/messages.ts'
 import { options } from './options.ts'
 
 /** Full volume up to NEAR (1 unit = 10 cm); beyond that half as loud at twice the distance. Somebody opposite is about 10 away while both sit back. */
-const NEAR = 3
+export const NEAR = 3
 /** Addresses are found one by one. Sent in groups, they stay below the server's limit on messages. */
 const GROUP_MS = 250
+/** Most people let go of the key a moment before their last word ends. */
+const TAIL_MS = 200
 type Voices = Extract<ToClient, { t: 'voice' }>
 interface Note { sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit[] }
 interface Mic { track: MediaStreamTrack; mute(on: boolean): void; stop(): void }
@@ -85,7 +87,7 @@ export class Voice {
   on = false; muted = false
   /** Everyone who talks, also while you do not. */
   all: Voices['voices'] = []
-  private starting = false; private waiting = false; private id: string | null = null
+  private tail = 0; private starting = false; private waiting = false; private id: string | null = null
   private mic: Mic | null = null; private ctx: AudioContext | null = null; private out: GainNode | null = null; private peers = new Map<string, Peer>(); private at = new Vector3()
   private o: { send: (m: ToServer) => void; changed: () => void; notice: (text: string) => void; name: (seat: number) => string }
   constructor(o: Voice['o']) { this.o = o }
@@ -101,11 +103,11 @@ export class Voice {
     }
     // Somebody right at your ear must not hurt.
     this.out = new GainNode(ctx); this.out.connect(new DynamicsCompressorNode(ctx, { threshold: -8, knee: 6, ratio: 12, attack: 0.003, release: 0.2 })).connect(ctx.destination)
-    this.starting = false; this.on = true; this.muted = false; this.volume(); this.again()
+    this.starting = false; this.on = true; this.muted = options.mic === 'push'; this.mic.mute(this.muted); this.volume(); this.again()
   }
   stop() { if (!this.on) return; this.o.send({ do: 'voice', on: false }); this.end() }
   private end() {
-    this.on = this.waiting = false; this.hangUp(); this.id = null
+    clearTimeout(this.tail); this.on = this.waiting = false; this.hangUp(); this.id = null
     this.mic?.stop(); this.mic = null; void this.ctx?.close(); this.ctx = this.out = null; this.o.changed()
   }
   private hangUp() { for (const p of this.peers.values()) p.close(); this.peers.clear() }
@@ -114,7 +116,14 @@ export class Voice {
   /** Tells the server that you talk; also after the connection to it was lost. */
   again() { if (!this.on) return; this.waiting = true; this.tell() }
   private tell() { this.o.send({ do: 'voice', on: true, muted: this.muted }); this.o.changed() }
-  mute() { if (!this.on) return; this.muted = !this.muted; this.mic!.mute(this.muted); this.tell() }
+  mute(on = !this.muted) { clearTimeout(this.tail); if (!this.on || on === this.muted) return; this.muted = on; this.mic!.mute(on); this.tell() }
+  /** The key went down or up. With an open microphone each press mutes or unmutes; otherwise you are heard while it is down. */
+  key(down: boolean) {
+    if (options.mic === 'open') { if (down) this.mute() } else if (down) this.mute(false)
+    else { clearTimeout(this.tail); this.tail = window.setTimeout(() => this.mute(true), TAIL_MS) }
+  }
+  /** After changing between open microphone and push to talk. */
+  mode() { this.mute(options.mic === 'push'); this.o.changed() }
   volume() { if (this.out) this.out.gain.value = options.voices * 3 }
   /** Opens the microphone again, with or without noise removal. */
   async renew() {

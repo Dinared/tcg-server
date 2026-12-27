@@ -123,13 +123,13 @@ export class Room {
     this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, host: this.saved.host, locked: !!this.saved.password })
   }
   private name = (seat: number) => this.saved.players[seat]?.name ?? 'someone'
-  private keep(seat: number | null, text: string, more: { chat?: boolean; sound?: string } = {}): LogLine {
+  private keep(seat: number | null, text: string, more: { chat?: boolean; sound?: string; aloud?: boolean } = {}): LogLine {
     const line: LogLine = { seat, name: seat === null ? '' : this.name(seat), text: withNames(text, this.name), ...more }
-    // Old sounds must not play again for somebody who joins later.
-    this.saved.log.push({ ...line, sound: undefined }); if (this.saved.log.length > LOG) this.saved.log.splice(0, this.saved.log.length - LOG)
+    // Old sounds and spoken messages must not play again for somebody who joins later.
+    this.saved.log.push({ ...line, sound: undefined, aloud: undefined }); if (this.saved.log.length > LOG) this.saved.log.splice(0, this.saved.log.length - LOG)
     return line
   }
-  private log(seat: number | null, text: string, more: { chat?: boolean; sound?: string } = {}) { this.all({ t: 'log', lines: [this.keep(seat, text, more)] }) }
+  private log(seat: number | null, text: string, more: { chat?: boolean; sound?: string; aloud?: boolean } = {}) { this.all({ t: 'log', lines: [this.keep(seat, text, more)] }) }
   /** The only place where the state of the game leaves the server. Each viewer gets their own version. */
   private tellState(o: Outcome | null) {
     const front = (p: Print) => this.s.fronts.front(p, PRIORITY.table), back = (p: Print) => this.s.fronts.other(p, PRIORITY.table), views = new Map<number | null, TableView>()
@@ -174,7 +174,7 @@ export class Room {
           for (const [q, v] of this.voices) if (v.id === m.to && q !== c) q.link.send({ t: 'signal', from, data: m.data })
           return
         }
-        case 'say': { const text = said(m.text); if (text) { this.log(seat, text, { chat: true, sound: this.s.sounds.said(text) }); this.changed() } return }
+        case 'say': { const text = said(m.text); if (text) { this.log(seat, text, m.aloud === true ? { chat: true, aloud: true } : { chat: true, sound: this.s.sounds.said(text) }); this.changed() } return }
         case 'whisper': {
           const text = said(m.text), to = m.to as number; if (!text) return
           if (!Object.hasOwn(this.saved.players, to)) throw new Refused('There is no such player')

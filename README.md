@@ -19,7 +19,7 @@ computer's own network address before pressing Invite, so that the link works fo
 
 Right-click a card, a pile, a player or the table for everything you can do there; the buttons at the top come from the plugin. Drag with
 the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts. The chat field also takes Lackey's
-commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/spawn Name`, `/nt`, several
+commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/tts hello` (read aloud by everybody's browser), `/spawn Name`, `/nt`, several
 joined by `;`. Whatever changes the game for everybody, such as swapping hands or clearing the table, happens once all who are there agree.
 Sounds come from the plugin and from your installed LackeyCCG; without one there are only the plugin's.
 
@@ -35,7 +35,7 @@ your life you can count commander damage for each opponent (which also goes off 
 leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plugin.json](plugins/magic/plugin.json).
 
 Press Voice to talk. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.
-V mutes. Noise is taken out of your microphone in your own browser, and the sound goes straight between the players, not through the server.
+Your microphone stays open and V mutes it; with push to talk, which you choose at the top or in Options, you are heard only while you hold V. Noise is taken out of your microphone in your own browser, and the sound goes straight between the players, not through the server.
 The volume of the voices and the noise removal are in Options. Only players can talk and listen, not those who watch.
 
 Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of

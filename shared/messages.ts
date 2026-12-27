@@ -51,7 +51,7 @@ export type Proposal = 'swap-clockwise' | 'swap-counterclockwise' | 'clear-table
 export type ToServer =
   | Command
   | { do: 'deck'; text?: string; file?: string; name: string }
-  | { do: 'say'; text: string }
+  | { do: 'say'; text: string; /** Everybody's browser reads it out. */ aloud?: boolean }
   | { do: 'whisper'; to: number; text: string }
   | { do: 'secret'; text: string } | { do: 'reveal' }
   | { do: 'roll'; sides: number; n: number }
@@ -96,7 +96,7 @@ export interface StateMessage {
   moves: [from: string, to: string][]
   shuffled?: string
 }
-export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string }
+export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string; aloud?: boolean }
 export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null; /** Where friends can reach this server, when it knows. */ address: string | null }
 export interface Arrow { seat: number; from: Point; to: Point }
 export interface TableInfo { turn: { n: number; phase: number; seat: number | null }; globals: number[]; arrows: Arrow[]; hidden: number[] }

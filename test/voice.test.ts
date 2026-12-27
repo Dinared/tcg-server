@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { parseLine } from '../shared/commands.ts'
 import type { ToClient } from '../shared/messages.ts'
 import { voiceServers } from '../server/voice.ts'
 import { setup, Viewer } from './room.ts'
@@ -28,4 +29,11 @@ test('a player has one voice, and it goes with them', t => {
 test('voice servers are read from the setting', () => {
   assert.deepEqual(voiceServers(''), []); assert.deepEqual(voiceServers('stun:a.example:3478  turn:me:s3:cret@b.example:3478'), [{ urls: 'stun:a.example:3478' }, { urls: 'turn:b.example:3478', username: 'me', credential: 's3:cret' }])
   for (const bad of ['a.example', 'turn:b.example:3478', 'https://a.example']) assert.throws(() => voiceServers(bad), /VOICE_SERVERS/)
+})
+test('/tts is read aloud once, by those who are there', t => {
+  const line = (s: string) => parseLine(s, { room: { zones: [] } as never, ids: [], me: 0, spots: () => [] })
+  assert.deepEqual(line('/tts Hello, 2 you').steps, [{ do: 'say', text: 'Hello, 2 you', aloud: true }]); assert.match(line('/tts').errors[0], /such as/)
+  const room = setup(t).rooms.create('test'), a = new Viewer(room, 'Ann'), w = new Viewer(room, null), heard = (v: Viewer) => v.got.flatMap(m => (m.t === 'log' ? m.lines : [])).filter(l => l.text === 'Hello')
+  a.do({ do: 'say', text: 'Hello', aloud: true }); for (const v of [a, w]) assert.deepEqual(heard(v), [{ seat: 0, name: 'Ann', text: 'Hello', chat: true, aloud: true }])
+  assert.deepEqual(heard(new Viewer(room, null)), [{ seat: 0, name: 'Ann', text: 'Hello', chat: true }])
 })
