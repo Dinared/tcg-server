@@ -62,7 +62,7 @@ function xml(s: string): PluginInfo {
   const actions = (tag: string, list: 'actions' | 'cardActions') => all(tag).filter(b => value(b, 'kind') || label(b)).map(b => {
     const options: Record<string, string> = {}
     for (const t of ['sourceowner', 'sourcegamezone', 'sourceposition', 'destinationowner', 'destinationgamezone', 'destinationposition', 'handsize', 'cantfillmsg', 'textoverimagecolor']) {
-      const v = value(b, t); if (v !== undefined) options[t] = v
+      const v = value(b, t); if (v !== undefined) options[t] = v.split('<')[0].trim() // Some close it with the wrong tag.
     }
     // A misnamed tag that Magic itself uses.
     options.sourcegamezone ??= value(b, 'sourcezone')!

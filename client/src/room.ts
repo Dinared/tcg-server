@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, Color, DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshLambertMaterial, Scene,
+  BoxGeometry, Color, DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshLambertMaterial, PlaneGeometry, Scene,
 } from 'three'
 import { CARD_H, CARD_W, GAP, MAT_D, MAT_W, type Seat } from '../../shared/layout.ts'
 import { HAND, type Zone } from '../../shared/zones.ts'
@@ -31,9 +31,11 @@ export class Room {
   readonly scene = new Scene()
   private sun = new DirectionalLight('#fff4e2', 1.35)
   private top = new Group()
-  private zones: Zone[]
+  private zones: Zone[]; private shared: Zone[]
+  /** The right edge of the mats; shared zones lie beyond it. */
+  edge = 0
   constructor(zones: Zone[]) {
-    this.zones = zones
+    this.zones = zones.filter(z => !z.shared); this.shared = zones.filter(z => z.shared)
     const s = this.scene, sky = new Color('#2b3140')
     s.background = sky; s.fog = new Fog(sky, 18, 45)
     s.add(new HemisphereLight('#ffffff', '#b9b4c8', 2.0), this.sun, this.sun.target, this.top)
@@ -43,7 +45,7 @@ export class Room {
   lay(seats: Seat[], mats: (MatInfo | null)[]) {
     for (const o of this.top.children as Mesh[]) { o.geometry.dispose(); for (const m of [o.material].flat() as MeshLambertMaterial[]) { m.map?.dispose(); m.dispose() } }
     this.top.clear(); const s = this.top
-    const xs = seats.map(q => q.x), left = Math.min(...xs) - MAT_W / 2 - 0.55, right = Math.max(...xs) + MAT_W / 2 + 0.55, mid = (left + right) / 2, depth = 2 * MAT_D + GAP + 0.9
+    const xs = seats.map(q => q.x), left = Math.min(...xs) - MAT_W / 2 - 0.55, edge = this.edge = Math.max(...xs) + MAT_W / 2, right = edge + Math.max(0.55, ...this.shared.map(z => z.x + 0.7)), mid = (left + right) / 2, depth = 2 * MAT_D + GAP + 0.9
     const sun = this.sun
     sun.position.set(mid - 3.5, 13, 3.5); sun.target.position.set(mid, 0, 0)
     sun.shadow.mapSize.set(right - left > 9 ? 4096 : 2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.012; sun.shadow.radius = 2.5
@@ -55,6 +57,13 @@ export class Room {
     })
     const table = new Mesh(new BoxGeometry(right - left, 0.35, depth), new MeshLambertMaterial({ map: wood }))
     table.position.set(mid, -0.205, 0); table.receiveShadow = true; s.add(table)
+    for (const z of this.shared) {
+      const m = new Mesh(new PlaneGeometry(CARD_W + 0.06, CARD_H + 0.06), new MeshLambertMaterial({ transparent: true, map: paint(138, 188, g => {
+        g.beginPath(); g.roundRect(2, 2, 134, 184, 10); g.fillStyle = '#00000059'; g.fill(); g.strokeStyle = '#ffffff90'; g.lineWidth = 3; g.stroke()
+        g.fillStyle = '#ffffffd8'; g.font = '600 21px system-ui'; g.textAlign = 'center'; g.fillText(z.label, 69, 90, 124); g.font = '14px system-ui'; g.fillText('for everybody', 69, 114, 124)
+      }) }))
+      m.position.set(edge + z.x, -0.028, z.z); m.rotation.x = -Math.PI / 2; m.receiveShadow = true; s.add(m)
+    }
     for (const q of seats) {
       const edge = new MeshLambertMaterial({ color: '#23252e' })
       const mat = new Mesh(new BoxGeometry(MAT_W, 0.03, MAT_D), [edge, edge, new MeshLambertMaterial({ map: drawMat(q.index, mats[q.index], this.zones) }), edge, edge, edge])

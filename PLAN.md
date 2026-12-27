@@ -223,7 +223,7 @@ The riskiest part is whether the table feels good, so it comes first, with a fak
 **Done when** you can play a full game of Pokemon or Magic by hand in two browsers, survive a page reload and a server
 restart, and the hidden-card tests pass.
 
-### Phase 4: Everything Lackey can do
+### Phase 4: Everything Lackey can do (done)
 - All general and card functions from section 1, as buttons and right-click menus built from the plugin
 - All dice sizes and throws of several dice or coins at once
 - Counters in all colours, notes, hover, clone, spawn and token list, take control, attached cards

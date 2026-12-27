@@ -10,6 +10,7 @@ import { Fronts } from './fronts.ts'
 import { Plugins } from './plugins.ts'
 import { Refused } from './game.ts'
 import { Rooms } from './rooms.ts'
+import { Sounds } from './sounds.ts'
 import { connectSockets } from './sockets.ts'
 import { LARGEST, Uploads } from './uploads.ts'
 
@@ -20,7 +21,7 @@ const DATA = process.env.DATA_DIR ?? join(ROOT, 'data')
 /** Pictures and files that an installed LackeyCCG already has are linked instead of downloaded. LACKEY_DIR= (empty) turns that off. */
 const wanted = process.env.LACKEY_DIR ?? join(homedir(), 'Games/LackeyCCGWin'), LACKEY = wanted && existsSync(join(wanted, 'plugins')) ? wanted : null
 const FIRST = (process.env.PLUGINS ?? 'http://magicplugin.normalitycomics.com/update/updatelist.txt https://pkmncards.com/lackey/updatelist.txt').split(/\s+/).filter(Boolean)
-const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp' }
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp', '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg' }
 
 const json = (res: ServerResponse, value: unknown, status = 200) => {
   res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
@@ -36,7 +37,7 @@ const sameSite = (req: IncomingMessage) => { const o = req.headers.origin; retur
 async function file(res: ServerResponse, path: string, cache: string) {
   const s = await stat(path).catch(() => null)
   if (!s?.isFile()) { res.writeHead(404).end(); return }
-  res.writeHead(200, { 'content-type': TYPES[extname(path)] ?? 'application/octet-stream', 'content-length': s.size, 'cache-control': cache, 'x-content-type-options': 'nosniff' })
+  res.writeHead(200, { 'content-type': TYPES[extname(path).toLowerCase()] ?? 'application/octet-stream', 'content-length': s.size, 'cache-control': cache, 'x-content-type-options': 'nosniff' })
   createReadStream(path).on('error', () => res.destroy()).pipe(res)
 }
 
@@ -48,7 +49,7 @@ function isHost(req: IncomingMessage) {
 
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
 const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, log }), fronts = new Fronts(plugins)
-const rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads }), uploads = new Uploads(join(DATA, 'uploads'))
+const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds }), uploads = new Uploads(join(DATA, 'uploads'))
 
 const server = createServer(async (req, res) => {
   try {
@@ -58,6 +59,8 @@ const server = createServer(async (req, res) => {
       if (p === 'waiting') return void res.writeHead(202, { 'cache-control': 'no-store', 'retry-after': '1' }).end()
       return p ? await file(res, p, 'private, max-age=86400, immutable') : void res.writeHead(404, { 'cache-control': 'no-store' }).end()
     }
+    const heard = /^\/sound\/([\w-]+)\/([\w.-]+)$/.exec(url.pathname)
+    if (heard) { const p = sounds.path(heard[1], heard[2]); return p ? await file(res, p, 'private, max-age=86400') : void res.writeHead(404, { 'cache-control': 'private, max-age=600' }).end() }
     if (url.pathname === '/api/plugins' && req.method === 'GET') return json(res, { host: isHost(req), waiting: downloads.waiting + downloads.running, plugins: plugins.status() })
     if (url.pathname === '/api/plugins' && req.method === 'POST') {
       if (!isHost(req) || !req.headers['content-type']?.startsWith('application/json')) return json(res, { error: 'Only the host can do this, at the computer that runs the server' }, 403)
@@ -114,4 +117,4 @@ setInterval(() => rooms.tick(), 1000).unref()
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => { rooms.close(); process.exit(0) })
 server.listen(PORT, HOST, () => console.log(`Table ready: http://${HOST}:${PORT}`))
 for (const u of FIRST) if (![...plugins.installed.values()].some(p => p.saved.url === u)) plugins.update(u).catch(() => {})
-plugins.daily(); setInterval(() => plugins.daily(), 3_600_000).unref()
+plugins.daily(); setInterval(() => { plugins.daily(); sounds.forget() }, 3_600_000).unref()

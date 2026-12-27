@@ -1,6 +1,6 @@
-import { BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Quaternion, type Scene } from 'three'
+import { BufferGeometry, CylinderGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Quaternion, type Scene, type Vector3 } from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { COIN_HALF, COIN_R, D6_HALF, FACES } from '../../shared/dice.ts'
+import { COIN_HALF, COIN_R, D4_SIDES, D6_HALF, FACES, isBox, type Face } from '../../shared/dice.ts'
 import type { DieKind, RollResult } from '../../shared/types.ts'
 import { paint } from './textures.ts'
 
@@ -13,24 +13,38 @@ function d6(): Mesh {
   }) }))
   return new Mesh(new RoundedBoxGeometry(D6_HALF * 2, D6_HALF * 2, D6_HALF * 2, 4, 0.024), mats)
 }
-function d20(): Mesh {
-  const pos: number[] = [], uv: number[] = []
-  const size = 160, map = paint(size * 5, size * 4, g => {
-    FACES.d20.forEach((f, i) => {
-      const cx = (i % 5 + 0.5) * size, cy = (Math.floor(i / 5) + 0.5) * size
-      g.fillStyle = '#5a2fb0'; g.fillRect(cx - size / 2, cy - size / 2, size, size)
-      g.fillStyle = '#ffe9a8'; g.font = 'bold 50px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(f.value), cx, cy + 4)
-      if (f.value === 6 || f.value === 9) g.fillRect(cx - 15, cy + 27, 30, 5)
-      const mid = f.corners[0].clone().add(f.corners[1]).add(f.corners[2]).divideScalar(3), right = f.up.clone().cross(f.normal), r = mid.distanceTo(f.corners[0])
-      for (const c of f.corners) {
-        const d = c.clone().sub(mid).divideScalar(r).multiplyScalar(0.47)
-        pos.push(c.x, c.y, c.z); uv.push((cx / size + d.dot(right)) / 5, 1 - (cy / size - d.dot(f.up)) / 4)
+const LOOKS: Partial<Record<DieKind, [ground: string, ink: string, size: number]>> = {
+  d4: ['#1f7a5c', '#fff3c9', 34], d8: ['#24539e', '#ffffff', 52], d10: ['#9c2f3f', '#ffffff', 46], tens: ['#3d3f4a', '#ffd36b', 38], d12: ['#a8641c', '#fff6dd', 54], d20: ['#5a2fb0', '#ffe9a8', 50],
+}
+/** A solid with numbers printed on its sides. */
+function solid(kind: DieKind): Mesh {
+  const [ground, ink, font] = LOOKS[kind]!, pos: number[] = [], uv: number[] = [], size = 160
+  const faces: (Omit<Face, 'value'> & { value?: number; numbers?: number[] })[] = kind === 'd4' ? D4_SIDES : FACES[kind], rows = Math.ceil(faces.length / 5)
+  const map = paint(size * 5, size * rows, g => {
+    g.fillStyle = ground; g.fillRect(0, 0, size * 5, size * rows); g.fillStyle = ink; g.font = `bold ${font}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'
+    faces.forEach((f, i) => {
+      const cx = (i % 5 + 0.5) * size, cy = (Math.floor(i / 5) + 0.5) * size, n = f.corners.length
+      const mid = f.corners[0].clone().multiplyScalar(0); for (const c of f.corners) mid.addScaledVector(c, 1 / n)
+      const right = f.up.clone().cross(f.normal), r = Math.max(...f.corners.map(c => mid.distanceTo(c)))
+      const flat = (c: Vector3) => { const d = c.clone().sub(mid).divideScalar(r).multiplyScalar(0.47); return [d.dot(right), -d.dot(f.up)] }
+      if (f.numbers) f.numbers.forEach((v, k) => {
+        // Each corner of a D4 has its number, which stands upright when that corner is on top.
+        const [x, y] = flat(f.corners[k]); g.save(); g.translate(cx + x * size * 0.55, cy + y * size * 0.55); g.rotate(Math.atan2(x, -y)); g.fillText(String(v), 0, 0); g.restore()
+      }); else {
+        const v = f.value!; g.fillText(kind === 'tens' ? String(v).padStart(2, '0') : String(v), cx, cy + 4)
+        if (v === 6 || v === 9) g.fillRect(cx - font * 0.3, cy + font * 0.54, font * 0.6, 5)
       }
+      for (let k = 1; k < n - 1; k++) for (const c of [f.corners[0], f.corners[k], f.corners[k + 1]]) { const [x, y] = flat(c); pos.push(c.x, c.y, c.z); uv.push((cx / size + x) / 5, 1 - (cy / size + y) / rows) }
     })
   })
   const geo = new BufferGeometry()
   geo.setAttribute('position', new Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new Float32BufferAttribute(uv, 2)); geo.computeVertexNormals()
   return new Mesh(geo, plastic({ map }))
+}
+/** A cube with words on its sides: a D3, or a die with an unusual number of sides, which shows its result all round. */
+function cube(words: string[], ground: string): Mesh {
+  const side = (w: string) => plastic({ map: paint(128, 128, g => { g.fillStyle = ground; g.fillRect(0, 0, 128, 128); g.fillStyle = '#fff'; g.font = `bold ${w.length < 3 ? 66 : 180 / w.length}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(w, 64, 69) }) })
+  return new Mesh(new RoundedBoxGeometry(D6_HALF * 2, D6_HALF * 2, D6_HALF * 2, 4, 0.024), words.length === 1 ? side(words[0]) : words.map(side))
 }
 function coin(): Mesh {
   const gold = { metalness: 0.35, roughness: 0.35 }
@@ -40,27 +54,27 @@ function coin(): Mesh {
   }) })
   return new Mesh(new CylinderGeometry(COIN_R, COIN_R, COIN_HALF * 2, 56), [plastic({ ...gold, color: '#cfa445' }), side(true), side(false)])
 }
-const make: Record<DieKind, () => Mesh> = { d6, d20, coin }
-const models = new Map<DieKind, Mesh>()
+const make = (kind: DieKind, label: string) => (kind === 'd6' ? d6() : kind === 'coin' ? coin() : kind === 'd3' ? cube(FACES.d3.map(f => String(f.value)), '#b0458b') : isBox(kind) ? cube([label], '#4a5a70') : solid(kind))
+const models = new Map<string, Mesh>()
 
-interface Throw { r: RollResult; t: number; group: Group; told: boolean; seat: number; name: string }
+interface Throw { r: RollResult; t: number; group: Group; told: boolean; seat: number; text: string }
 const HOLD = 5, FADE = 0.7
 
 /** Plays back the throws the server simulated. */
 export class Dice {
   private active: Throw[] = []
   private scene: Scene
-  private done: (r: RollResult, seat: number, name: string) => void
-  constructor(scene: Scene, done: (r: RollResult, seat: number, name: string) => void) { this.scene = scene; this.done = done }
+  private done: (r: RollResult, seat: number, text: string) => void
+  constructor(scene: Scene, done: (r: RollResult, seat: number, text: string) => void) { this.scene = scene; this.done = done }
 
-  play(r: RollResult, seat: number, name: string) {
+  play(r: RollResult, seat: number, text: string) {
     const group = new Group()
     for (const d of r.dice) {
-      let model = models.get(d.kind); if (!model) models.set(d.kind, model = make[d.kind]())
+      const name = d.kind === 'any' ? `any ${d.label}` : d.kind; let model = models.get(name); if (!model) models.set(name, model = make(d.kind, d.label))
       const holder = new Group(), mesh = model.clone()
       mesh.quaternion.fromArray(d.turn); mesh.castShadow = mesh.receiveShadow = true; holder.add(mesh); group.add(holder)
     }
-    const t: Throw = { r, t: 0, group, told: false, seat, name }
+    const t: Throw = { r, t: 0, group, told: false, seat, text }
     this.place(t); this.scene.add(group); this.active.push(t)
   }
   private place(t: Throw) {
@@ -75,7 +89,7 @@ export class Dice {
     for (const t of this.active) {
       t.t += dt; this.place(t)
       const end = t.r.frames.length / t.r.fps
-      if (!t.told && t.t >= end) { t.told = true; this.done(t.r, t.seat, t.name) }
+      if (!t.told && t.t >= end) { t.told = true; this.done(t.r, t.seat, t.text) }
       const gone = (t.t - end - HOLD) / FADE
       if (gone > 0) t.group.children.forEach(h => h.scale.setScalar(Math.max(0.001, 1 - gone)))
       if (gone >= 1) t.group.removeFromParent()

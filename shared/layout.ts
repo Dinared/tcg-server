@@ -30,3 +30,9 @@ export function toSeat(s: Seat, x: number, z: number): { x: number; z: number } 
 /** Where a seated player's eyes start: height, distance behind the middle of their mat, and angle. */
 export const HOME = { y: 2, back: 3.33, pitch: -0.443 }
 
+
+/** The seats in the order a turn goes round the table. */
+export function clockwise(taken: number[]): number[] {
+  const all = seats(Math.max(0, ...taken) + 1).filter(s => taken.includes(s.index)), side = (near: boolean) => all.filter(s => !s.yaw === near).sort((a, b) => (near ? b.x - a.x : a.x - b.x))
+  return [...side(true), ...side(false)].map(s => s.index)
+}

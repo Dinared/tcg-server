@@ -2,7 +2,7 @@ import RAPIER from '@dimforge/rapier3d-compat'
 import { randomInt } from 'node:crypto'
 import { Quaternion } from 'three'
 import { CARD_H, CARD_W, MAT_D, MAT_W, seats } from '../shared/layout.ts'
-import { COIN_HALF, COIN_R, D6_HALF, FACES, relabel, topFace, type Face } from '../shared/dice.ts'
+import { COIN_HALF, COIN_R, corners, D6_HALF, FACES, isBox, relabel, topFace, type Face } from '../shared/dice.ts'
 import type { DieKind, RollRequest, RollResult } from '../shared/types.ts'
 
 await RAPIER.init()
@@ -10,9 +10,9 @@ const STEP = 1 / 240, FPS = 60, MAX_SECONDS = 4
 const rnd = (a: number, b: number) => a + (b - a) * randomInt(1e9) / 1e9
 
 function shape(kind: DieKind) {
-  if (kind === 'd6') return RAPIER.ColliderDesc.roundCuboid(D6_HALF - 0.02, D6_HALF - 0.02, D6_HALF - 0.02, 0.02)
+  if (isBox(kind)) return RAPIER.ColliderDesc.roundCuboid(D6_HALF - 0.02, D6_HALF - 0.02, D6_HALF - 0.02, 0.02)
   if (kind === 'coin') return RAPIER.ColliderDesc.cylinder(COIN_HALF, COIN_R)
-  return RAPIER.ColliderDesc.convexHull(new Float32Array(FACES.d20.flatMap(f => f.corners.flatMap(c => [c.x, c.y, c.z]))))!
+  return RAPIER.ColliderDesc.convexHull(new Float32Array(corners(kind).flatMap(c => [c.x, c.y, c.z])))!
 }
 
 /** Throws the dice once. Null when one of them leans, stands on its edge or does not stop in time. */
@@ -62,16 +62,26 @@ function simulate(req: RollRequest): { landed: Face[]; frames: number[][] } | nu
   } finally { world.free() }
 }
 
-/** The result is drawn first; the simulated throw is then relabelled to show it. */
-export function roll(req: RollRequest): RollResult {
-  const values = req.dice.map(k => { const f = FACES[k]; return f[randomInt(f.length)].value })
-  for (let tries = 0; tries < 60; tries++) {
-    const r = simulate(req)
-    if (r) return { fps: FPS, frames: r.frames, dice: req.dice.map((kind, i) => ({ kind, value: values[i], turn: relabel(kind, r.landed[i], values[i]).toArray() })) }
-  }
-  throw new Error('no clean throw in 60 tries')
+export interface Drawn { kind: DieKind; value: number; label: string }
+export const MOST_DICE = 10
+/** Picks fair numbers for `n` dice with this many sides (2 is a coin) and the dice that show them. */
+export function draw(sides: number, n: number): { values: number[]; dice: Drawn[] } {
+  const values = Array.from({ length: n }, () => (sides === 2 ? randomInt(2) : 1 + randomInt(sides)))
+  const dice = values.flatMap((x): Drawn[] => {
+    if (sides === 2) return [{ kind: 'coin', value: x, label: x ? 'heads' : 'tails' }]
+    if (sides === 10) return [{ kind: 'd10', value: x % 10, label: String(x) }]
+    if (sides === 100) return [{ kind: 'tens', value: Math.floor(x % 100 / 10) * 10, label: String(x) }, { kind: 'd10', value: x % 10, label: '' }]
+    const kind = `d${sides}` as DieKind
+    return [{ kind: Object.hasOwn(FACES, kind) ? kind : 'any', value: x, label: String(x) }]
+  })
+  return { values, dice }
 }
-
-export function parseDice(v: unknown): DieKind[] | null {
-  return Array.isArray(v) && v.length > 0 && v.length <= 10 && v.every(d => typeof d === 'string' && Object.hasOwn(FACES, d)) ? v as DieKind[] : null
+/** The results are drawn first; the simulated throw is then relabelled to show them. */
+export function roll(req: Omit<RollRequest, 'dice'> & { dice: Drawn[] }): RollResult {
+  const kinds = { ...req, dice: req.dice.map(d => d.kind) }
+  for (let tries = 0; tries < 80; tries++) {
+    const r = simulate(kinds)
+    if (r) return { fps: FPS, frames: r.frames, dice: req.dice.map((d, i) => ({ ...d, turn: relabel(d.kind, r.landed[i], d.value).toArray() })) }
+  }
+  throw new Error('no clean throw in 80 tries')
 }

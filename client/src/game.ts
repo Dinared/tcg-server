@@ -1,7 +1,7 @@
-import type { Command, LogLine, PlayerInfo, RoomInfo, SeenCard, TableView, ToClient, ToServer } from '../../shared/messages.ts'
+import type { Command, LogLine, PlayerInfo, RoomInfo, SeenCard, TableInfo, TableView, ToClient, ToServer } from '../../shared/messages.ts'
 import { applyState } from '../../shared/messages.ts'
-import type { CardFront, CardView, DieKind, Gaze, RollResult } from '../../shared/types.ts'
-import { HAND, placeId, TABLE } from '../../shared/zones.ts'
+import type { CardFront, FoundCard, CardView, Gaze, RollResult } from '../../shared/types.ts'
+import { HAND, placeId, SHARED, seatOf, TABLE } from '../../shared/zones.ts'
 
 export interface Change { shuffled?: string; moves?: [string, string][]; instant?: boolean }
 export interface Events {
@@ -10,9 +10,14 @@ export interface Events {
   players(): void
   log(lines: LogLine[], full: boolean): void
   gaze(seat: number, g: Gaze): void
-  roll(seat: number, name: string, r: RollResult): void
+  roll(seat: number, text: string, r: RollResult): void
+  /** Turn, phase, shared counters or arrows changed. */
+  table(): void
+  shown(m: Extract<ToClient, { t: 'shown' }>): void
+  whisper(m: Extract<ToClient, { t: 'whisper' }>): void
+  vote(m: Extract<ToClient, { t: 'vote' }>): void
   peek(f: CardFront): void
-  browse(zone: string, cards: SeenCard[]): void
+  browse(zone: string, cards: SeenCard[], part: boolean): void
   left(n: number): void
   notice(text: string): void
   /** The connection was lost (`trying`) or ended for good. */
@@ -27,6 +32,9 @@ export const forget = (room: string) => localStorage.removeItem(seatKey(room))
 export class RemoteGame {
   readonly id: string
   me = -1; host: number | null = null; room!: RoomInfo; players: PlayerInfo[] = []; watching = 0
+  info: TableInfo = { turn: { n: 1, phase: 0, seat: null }, globals: [], arrows: [], hidden: [] }
+  /** Waits for the list of tokens asked for. */
+  private tokensFor: ((l: FoundCard[]) => void)[] = []
   private view: TableView = { zones: {}, table: [] }
   private ws: WebSocket | null = null; private ended = false; private tries = 0; private fresh = true
   private on: Events; private profile: { name: string; color: string } | null
@@ -56,9 +64,14 @@ export class RemoteGame {
       case 'players': this.players = m.players; this.host = m.host; this.watching = m.watching; return this.on.players()
       case 'log': return this.on.log(m.lines, !!m.full)
       case 'gaze': return this.on.gaze(m.seat, m.gaze)
-      case 'roll': return this.on.roll(m.seat, m.name, m.result)
+      case 'roll': return this.on.roll(m.seat, m.text, m.result)
       case 'peek': return this.on.peek(m.front)
-      case 'browse': return this.on.browse(m.zone, m.cards)
+      case 'browse': return this.on.browse(m.zone, m.cards, m.part)
+      case 'table': this.info = m.info; return this.on.table()
+      case 'shown': return this.on.shown(m)
+      case 'whisper': return this.on.whisper(m)
+      case 'vote': return this.on.vote(m)
+      case 'tokens': return void this.tokensFor.splice(0).forEach(f => f(m.cards))
       case 'left': return this.on.left(m.n)
       case 'notice': return this.on.notice(m.text)
       case 'gone': this.ended = true; forget(this.id); return this.on.offline(m.text, false)
@@ -70,15 +83,15 @@ export class RemoteGame {
 
   /** Every card as the table should show it. */
   views(): CardView[] {
-    const out: CardView[] = [], still = { x: 0, z: 0, turn: 0, damage: 0 }
+    const out: CardView[] = [], still = { x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, back: null }
     for (const [key, cards] of Object.entries(this.view.zones)) {
       const cut = key.indexOf('/'), owner = Number(key.slice(0, cut)), zone = key.slice(cut + 1)
-      if (typeof cards === 'number') { for (let i = 0; i < cards; i++) out.push({ id: placeId(owner, zone, i), owner, zone, index: i, faceUp: false, front: null, ...still }) } else {
+      if (typeof cards === 'number') { for (let i = 0; i < cards; i++) out.push({ id: placeId(owner, zone, i), owner, holder: owner, zone, index: i, faceUp: false, front: null, ...still }) } else {
         // Only the top of a pile can be seen, so only those need a picture.
-        cards.forEach((c, i) => out.push({ id: c.id, owner, zone, index: i, faceUp: true, front: zone === HAND || i >= cards.length - 3 ? c.front : null, ...still }))
+        cards.forEach((c, i) => out.push({ id: c.id, owner, holder: owner, zone, index: i, faceUp: true, front: zone === HAND || i >= cards.length - 3 ? c.front : null, ...still }))
       }
     }
-    this.view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, damage: c.damage, front: c.front }))
+    this.view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, holder: c.holder, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, counters: c.counters ?? {}, note: c.note ?? '', hover: !!c.hover, still: !!c.still, on: c.on ?? null, front: c.front, back: c.back ?? null }))
     return out
   }
   player(seat: number) { return this.players.find(p => p.seat === seat) }
@@ -86,19 +99,22 @@ export class RemoteGame {
   /** The cards of a pile this player may see, or null. */
   open(seat: number, zone: string): SeenCard[] | null { const z = this.view.zones[`${seat}/${zone}`]; return Array.isArray(z) ? z : null }
   count(seat: number, zone: string): number { const z = this.view.zones[`${seat}/${zone}`]; return typeof z === 'number' ? z : z?.length ?? 0 }
-  top(zone: string): string | undefined { const z = this.view.zones[`${this.me}/${zone}`]; return typeof z === 'number' ? (z ? placeId(this.me, zone, z - 1) : undefined) : z?.at(-1)?.id }
+  top(zone: string): string | undefined { const seat = seatOf(zone, this.me), z = this.view.zones[`${seat}/${zone}`]; return typeof z === 'number' ? (z ? placeId(seat, zone, z - 1) : undefined) : z?.at(-1)?.id }
 
   draw(n = 1) { this.do({ do: 'draw', n }) }
+  /** May this player move the card? */
+  mine(c: Pick<CardView, 'holder'>) { return this.me >= 0 && (c.holder === this.me || c.holder === SHARED) }
+  tokens() { return new Promise<FoundCard[]>(ok => { this.tokensFor.push(ok); this.send({ do: 'tokens' }) }) }
   shuffle(zone = this.room.deck) { this.do({ do: 'shuffle', zone }) }
-  toPile(ids: string[], zone: string, at: 'top' | 'bottom' | number = 'top') { this.do({ do: 'pile', ids, zone, at }) }
+  toPile(ids: string[], zone: string, at: 'top' | 'bottom' | number = 'top', reveal = false) { this.do({ do: 'pile', ids, zone, at, all: true, reveal }) }
   /** Puts cards on the table. `up` leaves the side as it is when omitted. */
-  place(moves: { id: string; x: number; z: number }[], up?: boolean) { this.do({ do: 'place', moves, ...(up === undefined ? {} : { up }) }) }
+  place(moves: { id: string; x: number; z: number }[], up?: boolean, reveal = false) { this.do({ do: 'place', moves, reveal, ...(up === undefined ? {} : { up }) }) }
   flip(ids: string[]) { this.do({ do: 'flip', ids }) }
   turn(ids: string[], turn: number | 'next') { this.do({ do: 'turn', ids, turn }) }
-  damage(ids: string[], by: number) { this.do({ do: 'damage', ids, by }) }
-  untapAll() { this.do({ do: 'untap' }) }
-  stat(index: number, by: number) { this.do({ do: 'stat', index, by }) }
+  counter(ids: string[], color: string, by: number) { this.do({ do: 'counter', ids, color, by }) }
+  untapAll() { this.do({ do: 'all', turn: 0 }) }
+  stat(index: number, by: number, seat = this.me) { this.do({ do: 'stat', index, op: '+', n: by, seat }) }
   peek(id: string) { this.do({ do: 'peek', id }) }
-  browse(zone: string) { this.do({ do: 'browse', zone }) }
-  roll(dice: DieKind[]) { this.send({ do: 'roll', dice }) }
+  browse(zone: string, n?: number) { this.do({ do: 'browse', zone, ...(n ? { n } : {}) }) }
+  roll(sides: number, n = 1) { this.send({ do: 'roll', sides, n }) }
 }

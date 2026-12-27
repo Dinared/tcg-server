@@ -1,7 +1,10 @@
 import type { SeenCard } from '../../shared/messages.ts'
-import { HAND } from '../../shared/zones.ts'
+import type { CardFront, FoundCard } from '../../shared/types.ts'
+import { HAND, sharedName, TABLE } from '../../shared/zones.ts'
 import type { RemoteGame } from './game.ts'
 import { cardFigure, pictureLoader } from './library.ts'
+import { options, setOption, sound } from './options.ts'
+import { fetchPicture } from './textures.ts'
 import { dialog, el } from './ui.ts'
 
 const nice = (file: string) => file.replace(/\.dek$/, '').split('/').map(p => p.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase())).join(' / ')
@@ -25,20 +28,96 @@ export async function deckWindow(game: RemoteGame) {
   search.oninput = show; show()
 }
 
-/** Look through a pile. In your own you can pick cards and send them somewhere. */
-export function pileWindow(game: RemoteGame, title: string, cards: SeenCard[], own: string | null, toTable: (ids: string[], up: boolean) => void) {
-  const chosen = new Set<string>(), grid = el('div', { className: 'grid' }), bar = el('div', { className: 'row wrap' }), note = el('p', { className: 'note' })
-  const d = dialog(title, ...(own ? [bar] : []), note, grid), look = pictureLoader(d), figures = new Map<string, HTMLElement>()
-  const count = () => { note.textContent = `${figures.size} ${figures.size === 1 ? 'card' : 'cards'}, the top one first${own ? `. ${chosen.size ? `${chosen.size} chosen` : 'Click cards to choose them'}` : ''}`; for (const b of bar.querySelectorAll('button')) b.disabled = !chosen.size && !b.dataset.always }
-  const act = (f: (ids: string[]) => void) => () => { const ids = [...chosen]; if (!ids.length) return; f(ids); for (const id of ids) { figures.get(id)?.remove(); figures.delete(id) } chosen.clear(); count() }
+/** Look through a pile, or only its top. In your own you can pick cards and send them somewhere, in the order you click them. */
+export function pileWindow(game: RemoteGame, title: string, cards: SeenCard[], own: string | null, toTable: (ids: string[], up: boolean, reveal: boolean) => void, part = false) {
+  const chosen: string[] = [], grid = el('div', { className: 'grid' }), bar = el('div', { className: 'row wrap' }), note = el('p', { className: 'note' }), show = el('input', { type: 'checkbox' }), revealing = el('label', { className: 'row' }, show, 'Reveal moving cards: everybody briefly sees what you move somewhere else, also in the chat')
+  const d = dialog(title, ...(own ? [bar, revealing] : []), note, grid), look = pictureLoader(d), figures = new Map<string, HTMLElement>()
+  const count = () => {
+    note.textContent = `${figures.size} ${figures.size === 1 ? 'card' : 'cards'}, the top one first${own ? `. ${chosen.length ? `${chosen.length} chosen; number 1 will lie on top` : 'Click cards in the order you want them'}` : ''}`
+    for (const b of bar.querySelectorAll('button')) b.disabled = !chosen.length && !b.dataset.always
+    for (const [id, f] of figures) { const n = chosen.indexOf(id) + 1; f.ariaPressed = String(n > 0); f.dataset.n = n ? String(n) : '' }
+  }
+  const act = (f: (ids: string[]) => void) => () => { const ids = chosen.splice(0); if (!ids.length) return; f(ids); for (const id of ids) { figures.get(id)?.remove(); figures.delete(id) } count(); if (!figures.size) d.close() }
   for (const c of [...cards].reverse()) {
     const f = cardFigure(c.front); figures.set(c.id, f); grid.append(f); look.observe(f)
-    if (own) { f.tabIndex = 0; f.role = 'button'; f.onclick = () => { if (!chosen.delete(c.id)) chosen.add(c.id); f.ariaPressed = String(chosen.has(c.id)); count() }; f.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f.click() } } }
+    if (own) { f.tabIndex = 0; f.role = 'button'; f.onclick = () => { const at = chosen.indexOf(c.id); if (at < 0) chosen.push(c.id); else chosen.splice(at, 1); count() }; f.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); f.click() } } }
   }
   if (own) {
-    const to = (label: string, f: (ids: string[]) => void) => el('button', { textContent: label, onclick: act(f) })
-    bar.append(to('To the table', i => toTable(i, true)), to('Face down', i => toTable(i, false)), ...game.room.zones.filter(z => z.key !== own).map(z => to(z.key === HAND ? 'To hand' : `To ${z.label}`, i => game.toPile(i, z.key))), to('To the top', i => game.toPile(i, own)), to('To the bottom', i => game.toPile(i, own, 'bottom')))
+    const to = (label: string, f: (ids: string[]) => void) => el('button', { textContent: label, onclick: act(f) }), pile = (i: string[], zone: string, at: 'top' | 'bottom' = 'top') => game.toPile([...i].reverse(), zone, at, show.checked)
+    bar.append(to('To the table', i => toTable(i, true, show.checked)), to('Face down', i => toTable(i, false, show.checked)), ...game.room.zones.filter(z => z.key !== own).map(z => to(z.key === HAND ? 'To hand' : `To ${z.label}`, i => pile(i, z.key))), to(part ? 'Back on top' : 'To the top', i => pile(i, own)), to(part ? 'Back to the bottom' : 'To the bottom', i => pile(i, own, 'bottom')))
     const mix = el('button', { textContent: 'Shuffle and close', onclick: () => { game.shuffle(own); d.close() } }); mix.dataset.always = 'yes'; bar.append(mix)
   }
   count()
+}
+
+/** Moves a number of cards from one end of a pile, without looking at them. */
+export function moveWindow(game: RemoteGame, zone: string, title: string, most: number, free: (n: number) => { x: number; z: number }[]) {
+  const { deck, zones } = game.room, name = (z: (typeof zones)[number]) => (z.key === HAND ? 'your hand' : z.shared ? `the ${sharedName(z)}` : z.label)
+  const goals = [...zones].sort((a, b) => Number(a.key === zone) - Number(b.key === zone)).flatMap((z): [typeof z, 'top' | 'bottom' | ''][] => (z.key === deck || z.key === zone ? [[z, 'top'], [z, 'bottom']] : [[z, '']]))
+  const n = el('input', { type: 'number', min: '1', max: String(most), value: String(Math.min(most, 3)), required: true, className: 'small', ariaLabel: 'How many cards' })
+  const pick = el('select', { ariaLabel: 'From where' }, new Option('top', 'top'), new Option('bottom', 'bottom'), new Option('random', 'random'))
+  const to = el('select', { ariaLabel: 'Where to' }, new Option('the table, face up', 'up'), new Option('the table, face down', 'down'), ...goals.map(([z, at], i) => new Option(`${at ? `the ${at} of ` : ''}${name(z)}`, String(i))))
+  const show = el('input', { type: 'checkbox' }), form = el('form', {}, el('div', { className: 'row wrap' }, 'Move', n, pick, 'cards to', to), el('label', { className: 'row' }, show, 'Reveal moving cards: everybody briefly sees them, also in the chat'), el('button', { className: 'main', textContent: 'Move' }))
+  // Where nearly all of them go.
+  const usual = goals.findIndex(([z]) => z.key === game.room.discard); if (usual >= 0) to.value = String(usual)
+  const d = dialog(`Move cards from ${title}`, form); n.select()
+  form.onsubmit = e => {
+    e.preventDefault(); const k = Math.max(1, Math.min(most, Math.round(Number(n.value)) || 1)), goal = goals[Number(to.value)], base = { do: 'transfer' as const, from: zone, pick: pick.value as 'top' | 'bottom' | 'random', n: k, reveal: show.checked }
+    game.send(goal ? { ...base, to: goal[0].key, at: goal[1] || 'top', up: true } : { ...base, to: TABLE, at: 'top', up: to.value === 'up', spots: free(k) }); d.close()
+  }
+}
+
+/** Cards that are revealed while they move: they appear for a few seconds and go by themselves. */
+export function passing(by: string, from: string, cards: CardFront[]) {
+  const MOST = 10, box = el('aside', { className: 'passing', popover: 'manual', role: 'status' }, el('p', { textContent: `${by} reveals ${cards.length === 1 ? 'a card' : `${cards.length} cards`} from ${from}${cards.length > MOST ? `, the first ${MOST} are shown` : ''}` }))
+  box.append(el('div', {}, ...cards.slice(0, MOST).map(c => {
+    const f = cardFigure(c)
+    fetchPicture(c.url, () => box.isConnected).then(r => { if (r.ok) f.querySelector('.face')!.replaceChildren(el('img', { src: c.url, alt: '' })) }, () => {}); return f
+  })))
+  // Above open windows too, below earlier ones that are still there.
+  document.body.append(box); const others = [...document.querySelectorAll('.passing')].slice(0, -1); box.style.top = `${others.length ? others.at(-1)!.getBoundingClientRect().bottom + 8 : 96}px`; box.showPopover()
+  const gone = () => { box.classList.add('old'); setTimeout(() => box.remove(), 500) }
+  box.onclick = gone; setTimeout(gone, 3000 + 500 * Math.min(MOST, cards.length))
+}
+
+/** Cards somebody shows. */
+export function shownWindow(by: string, from: string, cards: CardFront[]) {
+  const grid = el('div', { className: 'grid' }), d = dialog(`${by} shows ${from || (cards.length === 1 ? 'a card' : `${cards.length} cards`)}`, grid), look = pictureLoader(d)
+  for (const c of [...cards].reverse()) { const f = cardFigure(c); grid.append(f); look.observe(f) }
+}
+
+/** Make a card out of nothing: a token your deck needs, or any other card of the game. */
+export function spawnWindow(game: RemoteGame, free: (n: number) => { x: number; z: number }[]) {
+  const search = el('input', { type: 'search', placeholder: 'Search all cards, for example: type:token soldier', ariaLabel: 'Search cards' }), n = el('input', { type: 'number', min: '1', max: '50', value: '1', ariaLabel: 'How many', className: 'small' })
+  const grid = el('div', { className: 'grid' }), note = el('p', { className: 'note' }), blank = el('button', { textContent: 'Blank card with this name', onclick: () => { if (search.value.trim()) make({ name: search.value.trim() }) } })
+  const d = dialog('Make a card or token', el('div', { className: 'row' }, search, el('label', { className: 'row' }, 'How many', n), blank), note, grid), look = pictureLoader(d)
+  const make = (what: { card?: number; name?: string }) => { game.send({ do: 'spawn', ...what, at: free(Math.max(1, Math.min(50, Math.round(Number(n.value)) || 1))) }); d.close() }
+  const show = (cards: FoundCard[], text: string) => {
+    note.textContent = text; look.disconnect()
+    grid.replaceChildren(...cards.map(c => { const f = cardFigure(c.front, c.set); f.tabIndex = 0; f.role = 'button'; f.onclick = () => make({ card: c.id }); f.onkeydown = e => { if (e.key === 'Enter') f.click() }; look.observe(f); return f }))
+  }
+  let own: FoundCard[] = [], asked = 0
+  const mine = () => show(own, own.length ? 'What the cards in your deck can make. Click one to put it on the table, or search for something else.' : 'Search for a card and click it to put it on the table.')
+  const find = async () => {
+    const q = search.value.trim(), turn = ++asked; blank.hidden = !q; if (!q) return mine()
+    const r = await fetch(`/api/cards?plugin=${encodeURIComponent(game.room.plugin)}&q=${encodeURIComponent(q)}`).then(x => x.json() as Promise<{ total: number; cards: FoundCard[] }>).catch(() => null)
+    if (turn === asked && r) show(r.cards, `${r.total} ${r.total === 1 ? 'card' : 'cards'}${r.total > r.cards.length ? `, the first ${r.cards.length} are shown` : ''}`)
+  }
+  let timer = 0; search.oninput = () => { clearTimeout(timer); timer = window.setTimeout(() => void find(), 200) }
+  blank.hidden = true; mine(); void game.tokens().then(l => { own = l; if (!search.value) mine() })
+}
+
+const saidKey = (plugin: string) => `chat ${plugin}`
+/** The buttons below the chat field: your own, or those of the plugin. */
+export function canned(game: RemoteGame): string[] {
+  const own = localStorage.getItem(saidKey(game.room.plugin)), known = own === null ? game.room.chat : own.split('\n')
+  return known.map(l => l.trim()).filter(Boolean)
+}
+export function optionsWindow(game: RemoteGame, changed: () => void) {
+  const check = (label: string, k: 'snap' | 'auto') => { const i = el('input', { type: 'checkbox', checked: options[k], onchange: () => setOption(k, i.checked) }); return el('label', { className: 'row' }, i, label) }
+  const volume = el('input', { type: 'range', min: '0', max: '100', value: String(options.volume * 100), onchange: () => { setOption('volume', Number(volume.value) / 100); sound('pop') } })
+  const lines = el('textarea', { rows: 10, value: canned(game).join('\n'), ariaLabel: 'Chat buttons, one per line' })
+  const d = dialog('Options', el('label', { className: 'row' }, 'Sounds', volume), check('Cards snap to a grid when you put them down', 'snap'), check('Run the scripts of a card by themselves when you play it, where the card asks for that', 'auto'),
+    el('h3', { textContent: 'Chat buttons' }), el('p', { className: 'note', textContent: 'One per line. A line may also be a command such as /draw 7, or several like /roll d20; /say Good luck' }), lines,
+    el('div', { className: 'row' }, el('button', { textContent: 'Save the buttons', onclick: () => { localStorage.setItem(saidKey(game.room.plugin), lines.value); changed(); d.close() } }), el('button', { textContent: 'Use those of the plugin', onclick: () => { localStorage.removeItem(saidKey(game.room.plugin)); changed(); d.close() } })))
 }

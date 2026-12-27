@@ -5,11 +5,13 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<
   const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e
 }
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-export type MenuItem = [label: string, run: () => void, key?: string]
+export type MenuItem = [label: string, run: (() => void) | MenuItem[], key?: string] | Row
+/** A line with minus and plus, which stays open so it can be pressed several times. */
+export interface Row { label: string; minus: () => void; plus: () => void }
 
 /** Old lines fade away and come back while the chat field is in use. */
-export function log(text: string, who?: { name: string; color?: string }, chat = false) {
-  const li = el('li', { className: chat ? 'said' : '' })
+export function log(text: string, who?: { name: string; color?: string }, chat = false, kind = '') {
+  const li = el('li', { className: `${chat ? 'said' : ''} ${kind}` })
   if (who?.name) { const b = el('b', { textContent: who.name }); if (who.color) b.style.setProperty('--who', who.color); li.append(b, chat ? ': ' : text.startsWith(':') ? '' : ' ') }
   li.append(text)
   const list = $('log'); list.append(li)
@@ -18,6 +20,7 @@ export function log(text: string, who?: { name: string; color?: string }, chat =
   setTimeout(() => li.classList.add('old'), chat ? 20_000 : 10_000)
 }
 export const clearLog = () => $('log').replaceChildren()
+export function hint(text: string | null) { const b = $('hint'); b.hidden = !text; b.textContent = text ?? '' }
 export function banner(text: string | null) { const b = $('banner'); b.hidden = !text; b.textContent = text ?? '' }
 export const picturesLeft = (n: number) => { $('left').textContent = n ? `${n} ${n === 1 ? 'picture' : 'pictures'} of your cards still to come` : '' }
 
@@ -33,13 +36,14 @@ const menu = $('menu')
 export const closeMenu = () => { menu.hidden = true }
 export function openMenu(x: number, y: number, title: string, items: MenuItem[]) {
   const h = document.createElement('h2'); h.textContent = title
-  menu.replaceChildren(h, ...items.map(([label, run, key]) => {
-    const b = document.createElement('button'); b.role = 'menuitem'; b.textContent = label
-    if (key) { const k = document.createElement('kbd'); k.textContent = key; b.append(k) }
-    b.onclick = () => { closeMenu(); run() }
+  menu.replaceChildren(h, ...items.map(item => {
+    if (!Array.isArray(item)) return el('div', { className: 'row' }, el('span', { textContent: item.label }), el('button', { textContent: '−', ariaLabel: `${item.label} minus 1`, onclick: item.minus }), el('button', { textContent: '+', ariaLabel: `${item.label} plus 1`, onclick: item.plus }))
+    const [label, run, key] = item, b = document.createElement('button'); b.role = 'menuitem'; b.textContent = label
+    const more = Array.isArray(run) ? '›' : key; if (more) { const k = document.createElement('kbd'); k.textContent = more; b.append(k) }
+    b.onclick = () => { if (Array.isArray(run)) openMenu(x, y, label.replace('…', ''), [['‹ Back', () => openMenu(x, y, title, items)], ...run]); else { closeMenu(); run() } }
     return b
   }))
-  menu.hidden = false
+  menu.hidden = false; menu.scrollTop = 0
   const r = menu.getBoundingClientRect()
   menu.style.left = `${Math.min(x, innerWidth - r.width - 8)}px`; menu.style.top = `${Math.max(8, Math.min(y, innerHeight - r.height - 8))}px`
 }
@@ -47,14 +51,14 @@ addEventListener('pointerdown', e => { if (!menu.contains(e.target as Node)) clo
 
 const preview = $('preview')
 let shown: CardFront | null = null
-export function showPreview(f: CardFront | null, mouseX = 0) {
+export function showPreview(f: CardFront | null, mouseX = 0, note = '') {
   if (f === shown) return
   shown = f; preview.hidden = !f
   if (!f) return
   preview.className = mouseX > innerWidth / 2 ? 'left' : 'right'
   const img = preview.querySelector('img')!; img.hidden = true
   fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false } }, () => {})
-  preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.textContent = f.text
+  preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.textContent = note ? `Note: ${note}\n${f.text}` : f.text
 }
 
 export function selectionBox(x0: number, y0: number, x1: number, y1: number) {
@@ -63,8 +67,18 @@ export function selectionBox(x0: number, y0: number, x1: number, y1: number) {
 }
 export const hideBox = () => { $('box').hidden = true }
 
+/** Asks for a text or number. Nothing happens when the window is closed. */
+export function ask(title: string, value: string, done: (text: string) => void, more: Record<string, unknown> = {}) {
+  const input = el('input', { value, ariaLabel: title, ...more }), form = el('form', { className: 'row' }, input, el('button', { className: 'main', textContent: 'OK' })), d = dialog(title, form)
+  form.onsubmit = e => { e.preventDefault(); d.close(); done(input.value) }; input.select()
+}
+/** Buttons at the top. A button with a list opens it below itself. */
 export function toolbar(items: MenuItem[]) {
-  $('bar').replaceChildren(...items.map(([label, run, key]) => el('button', { textContent: label, title: key ? `Key: ${key}` : '', onclick: (e: Event) => { run(); (e.currentTarget as HTMLElement).blur() } })))
+  $('bar').replaceChildren(...items.flatMap(item => {
+    if (!Array.isArray(item)) return []
+    const [label, run, key] = item
+    return [el('button', { textContent: Array.isArray(run) ? `${label} ▾` : label, title: key ? `Key: ${key}` : '', onclick: (e: Event) => { const b = e.currentTarget as HTMLElement, r = b.getBoundingClientRect(); if (Array.isArray(run)) openMenu(r.left, r.bottom + 6, label, run); else run(); b.blur() } })]
+  }))
 }
 export function toggleHelp(rows: [string, string][]) {
   const h = $('help'); h.hidden = !h.hidden

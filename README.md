@@ -1,6 +1,7 @@
 # Card table
 
-A 3D table for card games in the browser. The plan is in [PLAN.md](PLAN.md); phases 1 (look and feel), 2 (Lackey plugins, cards and pictures) and 3 (multiplayer) are built.
+A 3D table for card games in the browser. The plan is in [PLAN.md](PLAN.md); phases 1 (look and feel), 2 (Lackey plugins, cards and pictures), 3 (multiplayer) and
+4 (everything Lackey can do) are built.
 
     npm install
     npm run dev      # then open http://127.0.0.1:3000
@@ -13,6 +14,12 @@ belongs to your browser, so closing or reloading the page is fine, and tables su
 Others on your home network can only reach the server when it listens to them: `HOST=0.0.0.0 npm run dev`. Then open it by your
 computer's own network address before pressing Invite, so that the link works for them too.
 
+Right-click a card, a pile, a player or the table for everything you can do there; the buttons at the top come from the plugin. Drag with
+the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts. The chat field also takes Lackey's
+commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/spawn Name`, `/nt`, several
+joined by `;`. Whatever changes the game for everybody, such as swapping hands or clearing the table, happens once all who are there agree.
+Sounds come from the plugin and from your installed LackeyCCG; without one there are only the plugin's.
+
 The first start installs the Magic and Pokémon plugins for Lackey. Press L (Library) to search cards, install other plugins by the
 address of their `updatelist.txt`, or look for new cards now; the server also looks once a day. Only the computer that runs the server
 can install things.
@@ -23,7 +30,7 @@ linked instead (one file, visible in both places), and new pictures are linked b
 | Setting | Meaning | Default |
 |---|---|---|
 | `PORT`, `HOST` | Address | `3000`, `127.0.0.1` |
-| `LACKEY_DIR` | Installed LackeyCCG; empty for none | `~/Games/LackeyCCGWin` |
+| `LACKEY_DIR` | Installed LackeyCCG, for pictures and sounds; empty for none | `~/Games/LackeyCCGWin` |
 | `DATA_DIR` | Plugins, pictures and card database | `data` |
 | `PLUGINS` | Update lists installed on the first start | Magic and Pokémon |
 

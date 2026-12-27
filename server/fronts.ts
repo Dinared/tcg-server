@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CardFront } from '../shared/types.ts'
+import { field } from './cardDb.ts'
 import type { Print } from './game.ts'
 import type { Plugin, Plugins } from './plugins.ts'
 
@@ -22,10 +23,12 @@ export class Fronts {
   }
   /** `priority` is how urgent the picture is when somebody asks for it and it still has to be downloaded. */
   front(c: Print, priority: number): CardFront {
-    const type = Object.entries(c.fields).find(([k]) => k.toLowerCase() === 'type')?.[1], text = Object.entries(c.fields).find(([k]) => k.toLowerCase() === 'text')?.[1] ?? ''
+    const script = field(c, 'script'), sound = field(c, 'sound')
     const face = this.face(c), url = face ? this.token(`${c.plugin} ${face}`, { path: face, plugin: c.plugin, priority }) : '/img/none'
-    return { url, name: c.name, text: [type, text.replaceAll(' | ', '\n')].filter(Boolean).join('\n') }
+    return { url, name: c.name, text: [field(c, 'type'), field(c, 'text').replaceAll(' | ', '\n')].filter(Boolean).join('\n'), ...(script ? { script } : {}), ...(sound ? { sound } : {}) }
   }
+  /** The other side of a double-faced card. */
+  other(c: Print, priority: number): string | null { const face = this.face(c, 1); return face && this.token(`${c.plugin} ${face}`, { path: face, plugin: c.plugin, priority }) }
   face(c: Print, side = 0): string | null { return (c.faces[side] && this.plugins.installed.get(c.plugin)?.pictures.face(c.set, c.faces[side])?.path) || null }
   file(path: string) { return this.token(`file ${path}`, { file: path }) }
   back(p: Plugin): string {

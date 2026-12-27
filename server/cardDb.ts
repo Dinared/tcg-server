@@ -7,7 +7,7 @@ export interface Card extends CardRow { id: number; plugin: string }
 type Row = { id: number; plugin: string; name: string; setname: string; faces: string; fields: string }
 const card = (r: Row): Card => ({ id: r.id, plugin: r.plugin, name: r.name, set: r.setname, faces: JSON.parse(r.faces), fields: JSON.parse(r.fields) })
 const pause = () => new Promise(r => setImmediate(r))
-const field = (c: CardRow, name: string) => { for (const k in c.fields) if (k.toLowerCase() === name) return c.fields[k]; return '' }
+export const field = (c: Pick<CardRow, 'fields'>, name: string) => { for (const k in c.fields) if (k.toLowerCase() === name) return c.fields[k]; return '' }
 
 /** All cards of all plugins, with full-text search. */
 export class CardDb {

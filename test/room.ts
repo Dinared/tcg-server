@@ -1,0 +1,43 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { TestContext } from 'node:test'
+import type { Print } from '../server/game.ts'
+import { type Room, Rooms, type Services } from '../server/rooms.ts'
+import { parsePluginInfo } from '../shared/lackey/plugininfo.ts'
+import { applyState, type StateMessage, type TableView, type ToClient, type ToServer } from '../shared/messages.ts'
+import { HAND } from '../shared/zones.ts'
+
+const zone = (l: string, owner: string, others: string, shared = 'no') => `<gamezone><label>${l}</label><isshared>${shared}</isshared><visibletoowner>${owner}</visibletoowner><visibletoothers>${others}</visibletoothers></gamezone>`
+const INFO = parsePluginInfo(`<plugin>${zone('Hand', 'yes', 'no')}${zone('Deck', 'no', 'no')}${zone('Discard', 'yes', 'yes')}${zone('Prizes', 'no', 'no')}${zone('Side', 'yes', 'no')}${zone('Stack', 'yes', 'yes', 'yes')}${zone('Pool', 'no', 'no', 'yes')}${zone('Known', 'yes', 'no', 'yes')}
+  <deckzone><label>Main</label><shuffle>yes</shuffle><gamezonetoloadto>Deck</gamezonetoloadto></deckzone><deckzone><label>Side</label><gamezonetoloadto>Side</gamezonetoloadto></deckzone>
+  <playerstat><label>Life</label><initialvalue>20</initialvalue></playerstat><playerstat><label>Poison</label></playerstat><globalstat><label>Storm</label><initialvalue>1</initialvalue></globalstat><phase><label>Untap</label></phase><phase><label>Main</label></phase><definition><kind>ISYOURFACEDOWNVISIBLE</kind></definition><definition><kind>ISALLOWINGMULTIPLECARDBACKS</kind></definition></plugin>`)
+
+const SCRIPTS: Record<string, string> = { Maker: '<s><l>Make it</l><f>/spawnx2 [x] Tok; /spawn Nowhere</f></s>' }
+export function setup(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'rooms-'))
+  const pictures = { state: () => 'here', wantOnly: () => {} }
+  const s = {
+    dir, plugins: { installed: new Map([['test', { data: { info: INFO }, pictures }]]), folder: () => dir }, downloads: { keepOnly: () => {} },
+    db: { find: (plugin: string, c: { name: string }): Print | undefined => (c.name.startsWith('No') ? undefined : { plugin, name: c.name, set: 'S', faces: /0end/.test(c.name) ? [c.name, 'other'] : [c.name], fields: { Text: `text ${c.name}`, Type: c.name.startsWith('Tok') ? 'Token' : '', Script: SCRIPTS[c.name] ?? '' } }), get: () => undefined },
+    sounds: { said: () => 'gamechat' },
+    fronts: { front: (p: Print) => ({ url: `/img/${p.name}`, name: p.name, text: p.fields.Text }), back: () => '/img/back', other: () => '/img/other', face: () => null },
+  } as unknown as Services
+  const open = () => { const r = new Rooms(s); t.after(() => r.close()); return r }
+  const rooms = open(); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return { rooms, again: open, dir }
+}
+export class Viewer {
+  got: ToClient[] = []; view: TableView = { zones: {}, table: [] }; key: string | null = null; seat: number | null = null; closed = false
+  c: ReturnType<Room['join']>; room: Room
+  constructor(room: Room, name: string | null, key: string | null = null) {
+    this.room = room
+    this.c = room.join({ send: sent => { const m = JSON.parse(JSON.stringify(sent)) as ToClient; this.got.push(m); if (m.t === 'state') this.view = applyState(this.view, m); if (m.t === 'welcome') { this.key = m.key; this.seat = m.you } }, close: () => { this.closed = true } }, key, name ? { name, color: '#112233' } : null)
+  }
+  do(m: ToServer) { this.room.receive(this.c!, m as unknown as Record<string, unknown>) }
+  take() { const g = this.got; this.got = []; return g }
+  pile(zone: string, seat = this.seat) { return this.view.zones[`${seat}/${zone}`] }
+  hand() { return this.pile(HAND) as { id: string; front: { name: string } }[] }
+  states() { return this.got.filter((m): m is StateMessage => m.t === 'state') }
+}
+export const deck = (who: string, n = 30) => [...Array.from({ length: n }, (_, i) => `1 ${who}card${i}end`), 'Side:', `1 ${who}side0end`, `1 ${who}side1end`].join('\n')
