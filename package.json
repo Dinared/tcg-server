@@ -1,0 +1,22 @@
+{
+  "name": "tcg-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server/main.ts",
+    "build": "vite build",
+    "start": "NODE_ENV=production node server/main.ts",
+    "check": "tsc --noEmit",
+    "test": "node --test 'test/*.test.ts'"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,88 @@
+import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, MeshLambertMaterial, SRGBColorSpace, Texture, type Material } from 'three'
+import type { CardFront } from '../../shared/types.ts'
+
+/** Sharp bilinear when a picture is enlarged, normal mipmapped filtering when it is small. */
+export function sharp<M extends Material>(mat: M): M {
+  mat.onBeforeCompile = s => {
+    s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', /* glsl */`
+      #ifdef USE_MAP
+      {
+        vec2 size = vec2(textureSize(map, 0));
+        vec2 px = vMapUv * size;
+        vec2 seam = floor(px + 0.5);
+        vec2 w = clamp(fwidth(px), vec2(1e-5), vec2(1.0));
+        px = seam + clamp((px - seam) / w, -0.5, 0.5);
+        diffuseColor *= textureGrad(map, px / size, dFdx(vMapUv), dFdy(vMapUv));
+      }
+      #endif`)
+  }
+  mat.customProgramCacheKey = () => 'sharp'
+  return mat
+}
+
+export function setup(t: Texture): Texture {
+  t.colorSpace = SRGBColorSpace; t.anisotropy = 16
+  t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true
+  t.needsUpdate = true
+  return t
+}
+
+export async function loadPicture(url: string, options?: ImageBitmapOptions): Promise<ImageBitmap> {
+  const r = await fetch(url)
+  if (!r.ok) throw new Error(`${r.status} for a picture`)
+  return createImageBitmap(await r.blob(), options)
+}
+export async function loadTexture(url: string): Promise<Texture> {
+  const t = new Texture(await loadPicture(url, { imageOrientation: 'flipY' }))
+  t.flipY = false
+  return setup(t)
+}
+
+export function paint(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): CanvasTexture {
+  const c = document.createElement('canvas'); c.width = w; c.height = h
+  draw(c.getContext('2d')!)
+  return setup(new CanvasTexture(c)) as CanvasTexture
+}
+
+/** Shown while a revealed card's picture has not arrived yet. */
+function plainFront(f: CardFront): Texture {
+  return paint(315, 440, g => {
+    g.fillStyle = '#ece7da'; g.fillRect(0, 0, 315, 440)
+    g.fillStyle = '#23262e'; g.font = 'bold 24px system-ui'; g.fillText(f.name, 18, 42, 280)
+    g.font = '16px system-ui'
+    let line = '', y = 80
+    for (const word of f.text.replaceAll('\n', ' \n ').split(' ')) {
+      if (word === '\n' || g.measureText(`${line} ${word}`).width > 280) { g.fillText(line, 18, y); y += 21; line = word === '\n' ? '' : word } else line = line ? `${line} ${word}` : word
+      if (y > 425) return
+    }
+    g.fillText(line, 18, y)
+  })
+}
+
+export class Front {
+  readonly lit = sharp(new MeshLambertMaterial())
+  /** For cards in your hand, which should not darken with the room. */
+  readonly unlit = sharp(new MeshBasicMaterial())
+  readonly ready: Promise<void>
+  users = 0
+  constructor(f: CardFront, changed: () => void) {
+    this.show(plainFront(f))
+    this.ready = loadTexture(f.url).then(t => { this.show(t); changed() }, e => console.warn(f.name, e))
+  }
+  private show(t: Texture) { this.lit.map?.dispose(); this.lit.map = this.unlit.map = t; this.lit.needsUpdate = this.unlit.needsUpdate = true }
+  dispose() { this.lit.map?.dispose(); this.lit.dispose(); this.unlit.dispose() }
+}
+
+/** Keeps the pictures in use plus recent ones; drops the least recently used. */
+export class FrontCache {
+  private all = new Map<string, Front>()
+  private changed: () => void
+  constructor(changed: () => void) { this.changed = changed }
+  take(f: CardFront): Front {
+    const t = this.all.get(f.url) ?? new Front(f, this.changed)
+    this.all.delete(f.url); this.all.set(f.url, t); t.users++
+    for (const [k, v] of this.all) { if (this.all.size <= 400) break; if (!v.users) { this.all.delete(k); v.ready.then(() => v.dispose()) } }
+    return t
+  }
+  get size() { return this.all.size }
+}

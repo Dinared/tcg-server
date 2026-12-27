@@ -1,0 +1,288 @@
+# TCG table: implementation plan
+
+A browser-based 3D card table for 2 to 10 players, hosted by one Node server. It installs any LackeyCCG plugin
+from its `updatelist.txt`. Our own plugins sit on top of Lackey's and add placement buttons, playmat layouts and
+game-specific animations. It is a table, not a rules engine: players do everything, and the app only helps with placement.
+
+Magic and Pokemon are the two supported games. Other Lackey plugins should load and be playable as a plain table.
+
+## 1. What I checked
+
+- **Your Lackey install.** Magic: 70,765 cards and 70,526 images (3.5 GB), only 64 images missing.
+  Pokemon: 21,666 cards but only 80 images, so 21,588 still have to come from pkmncards.com (about 3.4 GB if you ever fetch all).
+- **All 52 update lists on lackeyccg.com.** 48 work and 4 are dead. I read the `plugininfo.txt` of all 48.
+- **Lackey's own docs and program text**, for the command list and the features no plugin mentions.
+- **claude-lackey.** Its zone, counter and stacking knowledge is reused in the Pokemon plugin (phase 5).
+
+### What the 48 plugins need from us
+
+| Area | What is out there |
+|---|---|
+| `plugininfo.txt` | 45 use the XML-like format, 3 use the old `PLUGINVERSION:"1.0"` format (Middle-earth, Babylon 5 twice) |
+| Image sources | `CardGeneralURLs` (most), `CardURLFiles` (helper lists), `CardImageURLs` (one line per card, 11,000+ in Star Wars). One plugin may use several |
+| General functions | draw, draw to table, fill hand, move card between zones, next/previous phase and turn, dice, coin, spawn, turn all cards |
+| Card functions | turn 0/90/180/270, turn over, counters in 9 colours, note, clear, take control, hover, clone, ignore "turn all" |
+| Other files | formats, booster packs, start positions, default chat buttons, sounds, phase images, card backs, clean-up lists |
+| Card scripts | about 17,600 Magic script entries put buttons on a card: spawn its token, scry, look at the top N, set counters, roll |
+
+### Traps found, which the parser must survive
+
+- The files are not valid XML. Magic has a stray `</gamezone>` and a misspelled `PEREVIOUSTURN`; Pokemon has `//` comments.
+  We need a tolerant tag reader, not an XML library.
+- Line endings can be LF, CRLF or bare CR. Column headers vary (`Imagefile`, `Expansion`, `Set/Number`), so the first
+  three columns are read by position: name, set, image.
+- **Checksum:** add all bytes as signed values, skip CR and LF, subtract 1, keep the remainder after 100,000,000.
+  This matches all 880 files listed for Magic and Pokemon. One local deck file differs, because Lackey saved 14 bytes of junk in its
+  place; the copy on the site is fine.
+- **Lackey's own folder contains bad files.** The same junk sits under two image names (one Pokemon, one Magic). The import
+  therefore checks that every image really is one, and downloads the bad ones again.
+- A failed download can look like a success (error page saved as a file). Never replace a good file with one that fails its
+  checksum; keep the old one, report it, and do not retry forever.
+- Update lists name their own destination paths, and one writes into Lackey's `secure/` folder. We only accept known
+  folders and file types, and never `..`.
+- Zone numbers differ by command: `/vp1` counts from 0, `/shuffle 2` counts from 1.
+- `start.txt` refers to cards by their position in Lackey's sorted list. `claude-lackey/game.py` already has the sort rule.
+
+## 2. Main decisions
+
+| Topic | Choice | Why |
+|---|---|---|
+| Language | TypeScript everywhere | Client, server and plugins share the same types |
+| Server | Node 26, `node:http` + `ws`, built-in SQLite | Few dependencies. SQLite's text search handles 92,000 cards |
+| Client | Vite + Three.js, with Preact for menus and panels | 3D for the table, normal HTML for text-heavy screens |
+| Truth | The server owns the game; clients send requests and receive events | Lackey sends hidden cards to everybody. We will not |
+| Randomness | Server only | Shuffles, coins and dice cannot be faked. The roll lands on the server's result |
+| Physics | Rapier, run on the server | Dice and coins really roll, and everybody sees the same roll |
+| Images | They live in our server, linked from Lackey; missing ones download through one queue | No extra disk space, and Lackey keeps working |
+
+**Images belong to our server, Lackey links to them.** Both folders are on the same disk, so each image becomes one file
+visible in both places (a hard link). It takes no extra space, and deleting either folder does not harm the other.
+
+### Image downloads
+
+- **At most 2 connections in total**, for the whole server, however many players or games there are. They are kept open and
+  reused. Plugin updates and "download all" share the same 2.
+- **Loading a deck queues all its missing images at once.** Each image is queued only once, even if several decks need it.
+- The queue is re-sorted whenever cards move:
+
+| Priority | Images |
+|---|---|
+| 1 | Cards on the table, face up or face down |
+| 2 | Cards in a hand, and cards being shown to someone |
+| 3 | Top cards of each deck and of every other zone (the next 10) |
+| 4 | Cards someone is looking at in the deck editor |
+| 5 | The rest of the loaded decks |
+| 6 | "Download all", if an admin starts it |
+
+- Within a priority, players take turns, so one large deck does not hold up the others.
+- On errors we wait longer between tries. An image that does not exist (404) is marked missing and retried after the next plugin update.
+- A card revealed before its image arrives shows its name and text on a plain front, then changes to the picture.
+- Players see only "12 images left" for their own deck, never names or order: the order would give away the top of the deck.
+
+### Hidden information
+
+- A client only learns what a card is when that player may see it. For everything else it gets an id and a card back.
+- A card gets a **new id when it enters a hidden zone or the zone is shuffled**, so nobody can follow it through a shuffle.
+- **The front of a face-down card is plain black**, for every player including its owner, and the client is not told which image
+  belongs there. The front texture is requested only when the card is revealed to that player.
+- Owners may look at their own face-down cards when the plugin allows it. That opens a separate preview; the card on the table stays black.
+- During a game, image addresses are random and issued per revealed card, so they say nothing about the card and cannot be guessed.
+- Every event is filtered per viewer before sending. Automated tests check that no hidden name reaches the wrong player.
+- Looking at hidden cards (peek, search deck, look at top N) is always announced in the log, as in Lackey.
+
+### Folders
+
+```
+server/     rooms, game state, permissions, updater, image cache, uploads
+client/     3D table, animations, menus, deck editor
+shared/     types, messages, Lackey parsers, command parser
+plugins/    OUR plugins: pokemon/, magic/
+data/       installed Lackey plugins, images, decks, uploads, database (not in git)
+```
+
+## 3. The table
+
+- **Seats:** two rows facing each other, as in your drawing. 2 players sit opposite; more players fill in to the sides (up to 5 per side).
+  Everyone's camera starts behind their own mat.
+- **Your hand** is fixed to the bottom of the view, so it stays reachable wherever you look.
+- **Players are 3D stick figures** with balls for hands, sitting behind their mats. Each wears its player's portrait as a paper mask and
+  holds that player's cards, the correct number, in the direction the player is looking. The fronts of those cards are black.
+- **The head follows the player's camera.** The mask looks at what the player looks at. When someone zooms into another mat, the neck stretches
+  like a giraffe's until the head is where their camera is. From phase 3 on, each player's camera position is sent to the others.
+- **Start view:** low behind your own mat, height and angle taken from a screenshot you liked.
+- **Shared files:** the only files players can share are their own playmat and their own portrait. Everyone sees them. A default
+  playmat and portrait are provided. Images are resized before upload and checked by the server; anything else is refused.
+
+
+| Input | Action |
+|---|---|
+| Hold right button and drag | Look around |
+| Right click without dragging | Menu for the card, zone or table |
+| Wheel | Lean in straight ahead, whatever the mouse points at; rolling back always returns to your seat, which never moves |
+| Click a player / press Home | Look at that player's mat / return to yours |
+| Left drag | Move cards; drag on empty table selects several |
+| Hover, or hold a key | Large readable card with its text |
+
+Your request uses right-hold for the camera and Lackey uses right-click for card menus. Telling them apart by movement keeps both.
+
+**Card sharpness.** Sharp bilinear only matters when a card is drawn larger than its image (312x445 for Magic, 350x480 for
+Pokemon). When it is smaller, which is normal on the table, mipmaps and anisotropic filtering are needed or the text shimmers.
+One shader does both:
+
+```glsl
+vec2 px   = uv * texSize;
+vec2 seam = floor(px + 0.5);
+vec2 w    = clamp(fwidth(px), 1e-5, 1.0);            // 1.0 = plain filtering when the card is small
+px = seam + clamp((px - seam) / w, -0.5, 0.5);
+color = textureGrad(map, px / texSize, dFdx(uv), dFdy(uv));
+```
+
+**Decks are real stacks.** Every card in a deck is a thin 3D card lying on the one below, slightly uneven like a real pile. The
+stack gets lower as you draw, the top card lifts off it, and a shuffle visibly mixes it. Discard piles work the same way, face up.
+All face-down cards look alike, so the graphics card draws them together in one go and this stays fast. In a face-up pile, only cards you can see
+get a front texture.
+
+**Dice and coins really roll.** They are thrown across the mat of the player who rolls, tumble, bounce off its edges and off the decks, and
+come to rest on it. They never push cards around.
+- The server picks the result first, then simulates the throw. The die's starting position is turned so the chosen
+  number ends on top. Physics stays real and the result stays fair.
+- The server sends the recorded path to all players, so everybody sees the same roll.
+- A throw that ends leaning or on its edge is thrown out and simulated again before anyone sees it.
+- D4, D6, D8, D10, D12 and D20 have their real shapes. D100 is two D10. D3 is a D6 with each number twice. Other sizes use
+  a blank die that shows the number.
+- They fade out after a few seconds; the result is also in the log.
+
+**Memory.** Textures use about 0.8 MB each, so we keep roughly 400 recent ones and drop the rest.
+
+**Animations** are driven by game events, so all players see the same thing. Each can be skipped or shortened, and never blocks
+input. On reconnect the table appears in its final state with no replay.
+
+## 4. How our plugins extend Lackey's
+
+Our plugin is a small folder that names a Lackey plugin and adds to it. Cards, zones, buttons and images still come from Lackey
+and still update by themselves. Without one of ours, a Lackey plugin just gets a generic mat and Lackey's own buttons.
+
+```jsonc
+// plugins/pokemon/plugin.json (sketch)
+{
+  "extends": "lackey:pokemon",
+  "updateList": "https://pkmncards.com/lackey/updatelist.txt",
+  "slots": {
+    "active":  { "at": [0, 0.15], "max": 1 },
+    "bench":   { "at": [0, 0.55], "max": 5, "arrange": "row" },
+    "prizes":  { "zone": "Prizes", "at": [-0.8, 0.3], "arrange": "grid 2x3" },
+    "discard": { "zone": "Discard", "at": [0.8, 0.6] }
+  },
+  "actions": [
+    { "label": "Active, face down", "from": "Hand", "to": "active", "face": "down" },
+    { "label": "Bench",             "from": "Hand", "to": "bench",  "face": "up" },
+    { "label": "Attach to...",      "pick": "ownCard", "attach": "under" }
+  ],
+  "counters": { "white": { "model": "damage", "step": 10 }, "blue": { "model": "poison" } }
+}
+```
+
+- Actions are **always started by the player**. The slot limit is a warning, not a lock, because some cards change it.
+- The layout only decides where a button puts a card. You can still drag anything anywhere.
+- **Attached cards** are a core feature: energy, tools, auras and equipment follow the card they are on.
+- Plain settings cover nearly everything. A plugin may add a small TypeScript file for special 3D effects.
+
+## 5. Phases
+
+Each phase ends with something you can open and try.
+
+### Phase 1: How it looks and feels (done)
+The riskiest part is whether the table feels good, so it comes first, with a fake game and some local images.
+- Project setup, table, two mats, portraits, opponent's hand, your hand
+- Right-hold camera, card menu, dragging, multi-select, hover preview
+- Sharp bilinear shader; black fronts on face-down cards; draw, place, flip, turn and shuffle animations
+- Decks as real stacks of cards; a D6, a D20 and a coin rolling over the mat with physics
+- A stress scene with 6 players and 300 visible cards
+
+**Done when** you like the feel, and the stress scene runs smoothly on your PC.
+
+### Phase 2: Lackey plugins and images
+- Tolerant parsers for all the file types above, both `plugininfo` formats and all three image sources
+- Install and update from an `updatelist.txt` URL: download only files whose checksum changed, apply them together, keep the old version if it fails
+- Automatic daily check through `version.txt`, plus a "check now" button. Running games keep the version they started with
+- Bring the images over from your Lackey folder as links; the download queue with its 2 connections
+- Searchable card database
+- Compatibility report that loads every plugin on Lackey's list
+
+**Done when** all 48 lists load without a parser error, and adding a changed test list makes its new cards appear without a restart.
+
+### Phase 3: Multiplayer
+- Create a room, join by link, choose name, portrait, colour and mat; 2 to 10 seats and spectators
+- Send each player's camera to the others, a few times per second, so the figures move
+- Server-owned state with per-player filtering, reconnecting, and a saved game after every action
+- Load an existing `.dek` file, which queues its missing images; re-sort the queue as cards move
+- Shuffle, draw, drag between zones and table, turn, flip, chat, action log
+
+**Done when** you can play a full game of Pokemon or Magic by hand in two browsers, survive a page reload and a server
+restart, and the hidden-card tests pass.
+
+### Phase 4: Everything Lackey can do
+- All general and card functions from section 1, as buttons and right-click menus built from the plugin
+- All dice sizes and throws of several dice or coins at once
+- Counters in all colours, notes, hover, clone, spawn and token list, take control, attached cards
+- Player stats and shared stats, phases and turns, random player
+- Zones: visibility per player, reveal, search, look at top N and put them back on top or bottom in order, random discard
+- Arrows and marks on the table, grid with snapping, whispers, secret message, hidden mode, swap hands
+- Typed commands with their short forms, several joined by `;`, saved chat buttons, and the card scripts
+- Sounds: your Lackey sounds plus the plugin's own
+
+**Done when** each supported Lackey command has a test, and the script buttons on Magic cards work.
+
+### Phase 5: Our Pokemon plugin
+- Mat: active, bench, prizes, deck, discard, lost zone, shared stadium
+- Buttons: active or bench (face down or up), turn over at start, set prizes, take prize, evolve (keeps damage and energy), attach, switch active, knock out (moves everything attached)
+- Damage as physical 10/50/100 counters that drop on the card and are exchanged; poison and burn markers; asleep, paralysed and confused as turned cards
+- Large coin flip
+
+**Done when** a full game can be played using only buttons, with cards landing in the right place.
+
+### Phase 6: Our Magic plugin
+- Mat: lands, creatures, other permanents, library, graveyard, exile, command zone
+- Buttons: play to the right row, tap and untap, untap all, attach, stack identical lands and tokens, mulligan, commander to and from its zone
+- 20 or 40 life, commander damage per opponent, other player counters such as poison
+- +1/+1 and loyalty counters as dice that roll to the new value; tokens fade in; tap turns with weight
+
+**Done when** a 4-player Commander game is comfortable.
+
+### Phase 7: Deck editor
+- Search by any column, format filter, image grid, zones such as sideboard and commander
+- Read and write `.dek`, so decks move both ways with Lackey; paste and copy plain text lists; import your current decks
+- Open booster packs from the plugin's pack files, into a deck or straight into a game zone
+
+**Done when** you can build a deck from nothing, and Lackey opens it.
+
+### Phase 8: Hosting and finishing
+- Room passwords, upload limits, admin page for plugins and disk use, backups
+- One-command start and a guide for playing over the internet
+- Named saves, start positions, settings for graphics quality and reduced motion
+- Second run of the compatibility report, playing the oddest plugins by hand
+
+**Done when** a friend can join from their own home with only a link.
+
+**Order.** 1 and 2 are independent; 3 needs both. 4 comes before 5 and 6 because our plugins reuse its counters and attached
+cards. 7 can move earlier: until then decks come from Lackey's `.dek` files.
+
+## 6. Left out on purpose
+
+- **Lackey's file commands** (`/get`, `/send`, `/delete`, `/download`, `/getscreen`): they let players reach into each other's
+  computers. The only shared files are a player's own playmat and portrait.
+- **Joining real Lackey games**, Lackey's lobby server, skins, and bots.
+- **Rules**: no legality checks, no automatic damage, no turn enforcement.
+- **Sound Share**, unless you want it later.
+- Touch screens and phones: not designed for, though nothing blocks adding them.
+
+## 7. Risks
+
+| Risk | What we do |
+|---|---|
+| Images are slow to arrive with only 2 connections | Priorities put visible cards first; the plain front with name and text keeps the game playable |
+| Card text hard to read in 3D | Hover preview from phase 1; tune the camera angle before building on it |
+| A card site goes offline or blocks us | Everything is cached locally; slow, limited downloads; Lackey folder as fallback |
+| Hidden cards leak through a new feature | One filtering step that all events pass through, with tests on every message type |
+| Our plugin breaks when Lackey's changes | We refer to zones by name and show a clear warning if one disappears |
+| Copyright of card images | Keep the server private, for you and your friends |

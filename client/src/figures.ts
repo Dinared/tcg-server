@@ -1,0 +1,171 @@
+import {
+  BackSide, CubicBezierCurve3, CylinderGeometry, Group, MathUtils, Mesh, MeshLambertMaterial, PlaneGeometry, Quaternion, RepeatWrapping,
+  SphereGeometry, Sprite, SpriteMaterial, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Object3D, type Scene, type Texture,
+} from 'three'
+import { HOME, type Seat } from '../../shared/layout.ts'
+import type { Gaze } from '../../shared/types.ts'
+import { paint } from './textures.ts'
+
+const v = (x: number, y: number, z: number) => new Vector3(x, y, z)
+const UP = v(0, 1, 0), X = v(1, 0, 0), Z = v(0, 0, 1), about = (axis: Vector3, a: number) => new Quaternion().setFromAxisAngle(axis, a)
+// All in seat coordinates: the player sits at +z and looks towards -z.
+const HOME_EYE = v(0, HOME.y, HOME.back), HEAD = v(0, 1.62, 3), CHEST = v(0, 0.98, 3.25), HIPS = v(0, -0.95, 3.3), REACH = 0.8
+const SPRING = 75, DAMPING = 8
+const LIMB = 0.045, SKIN = '#f3ead6'
+
+const skin = new MeshLambertMaterial({ color: SKIN }), paper = new MeshLambertMaterial({ color: '#d9d2c0', side: BackSide })
+const wood = new MeshLambertMaterial({ color: '#6d4d38' }), cord = new MeshLambertMaterial({ color: '#b5463c' })
+const stick = new CylinderGeometry(LIMB, LIMB, 1, 10), ball = new SphereGeometry(1, 24, 16)
+const maskShape = new PlaneGeometry(1, 1, 14, 1)
+{ // A sheet of paper bent around the face.
+  const p = maskShape.attributes.position
+  for (let i = 0; i < p.count; i++) p.setZ(i, -0.42 * p.getX(i) ** 2)
+  maskShape.computeVertexNormals()
+}
+const patches = paint(256, 128, g => {
+  g.clearRect(0, 0, 256, 128); g.fillStyle = '#9a5a23'
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) for (const wrap of [-128, 0, 128]) {
+    const x = 32 + i * 64 + (j % 2 ? 26 : 0), y = 22 + j * 43 + (i % 2) * 10 + wrap
+    for (const off of [-256, 0]) { g.beginPath(); for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283 + i + j, r = 20 + 6 * Math.sin(k * 2.3 + i * 3 + j); g.lineTo(x + off + Math.cos(a) * r * 1.15, y + Math.sin(a) * r * 0.78) } g.fill() }
+  }
+})
+
+function maskPicture(pic: ImageBitmap | null, seat: number): Texture {
+  return paint(512, 512, g => {
+    g.beginPath(); g.roundRect(4, 4, 504, 504, 70); g.clip()
+    g.fillStyle = '#fbf8f0'; g.fillRect(0, 0, 512, 512)
+    if (!pic) { g.fillStyle = '#46506b'; g.font = 'bold 260px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(seat + 1), 256, 270); return }
+    g.save(); g.beginPath(); g.roundRect(26, 26, 460, 460, 50); g.clip()
+    const k = Math.max(460 / pic.width, 460 / pic.height), w = pic.width * k, h = pic.height * k
+    g.drawImage(pic, 256 - w / 2, 256 - h / 2, w, h); g.restore()
+  })
+}
+
+class Limb {
+  readonly mesh = new Mesh<BufferGeometry, MeshLambertMaterial>(stick, skin)
+  constructor(parent: Object3D, mat = skin) { this.mesh.material = mat; this.mesh.castShadow = true; parent.add(this.mesh) }
+  between(a: Vector3, b: Vector3) {
+    const d = b.clone().sub(a), l = d.length() || 1e-4
+    this.mesh.position.copy(a).addScaledVector(d, 0.5); this.mesh.quaternion.setFromUnitVectors(UP, d.divideScalar(l)); this.mesh.scale.set(1, l, 1)
+  }
+}
+const sphere = (r: number, parent: Object3D) => { const m = new Mesh(ball, skin); m.scale.setScalar(r); m.castShadow = true; parent.add(m); return m }
+
+/** A stick figure that wears its player's portrait, holds their cards and looks where they look. */
+class Figure {
+  readonly root = new Group()
+  /** Where the cards are held, in table coordinates. */
+  readonly hold = { p: new Vector3(), q: new Quaternion() }
+  goal: Gaze = { eye: HOME_EYE.toArray(), yaw: 0, pitch: HOME.pitch }
+  cards = -1
+  private eye = HOME_EYE.clone(); private speed = new Vector3(); private yaw = 0; private pitch = HOME.pitch
+  private head = new Group()
+  private name: Sprite
+  private neck: Mesh; private spots: Mesh<BufferGeometry, MeshLambertMaterial>
+  private hands: Mesh[]; private elbows: Mesh[]; private arms: Limb[]; private shoulders: Limb
+  private settled = false
+
+  constructor(seat: Seat, label: string, pic: ImageBitmap | null) {
+    const r = this.root
+    r.position.set(seat.x, 0, seat.z); r.rotation.y = seat.yaw; r.updateMatrixWorld()
+    sphere(0.33, this.head)
+    const map = maskPicture(pic, seat.index)
+    // Partly glowing, so the portrait keeps its colours when it faces away from the light.
+    const front = new Mesh(maskShape, new MeshLambertMaterial({ map, color: '#777', emissive: '#fff', emissiveMap: map, emissiveIntensity: 0.7, alphaTest: 0.5 })), back = new Mesh(maskShape, paper)
+    front.position.z = back.position.z = 0.37; front.castShadow = true
+    const string = new Mesh(new TorusGeometry(0.335, 0.012, 8, 40), cord); string.rotation.x = Math.PI / 2
+    this.head.add(front, back, string); r.add(this.head)
+    this.neck = new Mesh(undefined, skin); this.neck.castShadow = true
+    const tex = patches.clone(); tex.wrapS = tex.wrapT = RepeatWrapping
+    this.spots = new Mesh(undefined, new MeshLambertMaterial({ map: tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }))
+    this.neck.frustumCulled = this.spots.frustumCulled = false; r.add(this.neck, this.spots)
+    new Limb(r).between(HIPS, CHEST); this.shoulders = new Limb(r)
+    this.arms = [0, 1, 2, 3].map(() => new Limb(r)); this.elbows = [0, 1].map(() => sphere(LIMB, r)); this.hands = [0, 1].map(() => sphere(0.115, r))
+    for (const s of [-1, 1]) {
+      const knee = v(s * 0.3, -0.95, 2.55), foot = v(s * 0.3, -2.3, 2.6)
+      new Limb(r).between(HIPS, knee); new Limb(r).between(knee, foot); sphere(LIMB, r).position.copy(knee); sphere(0.1, r).position.copy(foot)
+    }
+    const stool = new Mesh(new CylinderGeometry(0.42, 0.42, 0.08, 28), wood); stool.position.set(0, -1.04, 3.3); r.add(stool)
+    new Limb(r, wood).between(v(0, -1.05, 3.3), v(0, -2.35, 3.3))
+    this.name = new Sprite(new SpriteMaterial({ map: paint(512, 98, g => {
+      g.fillStyle = '#12151edd'; g.beginPath(); g.roundRect(60, 6, 392, 86, 34); g.fill()
+      g.fillStyle = '#fff'; g.font = 'bold 44px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 256, 51)
+    }) })); this.name.scale.set(1.05, 0.2, 1); r.add(this.name)
+    r.traverse(o => { o.userData.seat = seat.index })
+  }
+
+  /** Returns true while moving. */
+  update(dt: number, cards: number): boolean {
+    const g = this.goal, goal = new Vector3().fromArray(g.eye), k = 1 - Math.exp(-dt * 7)
+    const off = this.eye.distanceTo(goal) + this.speed.length() * 0.1 + Math.abs(g.yaw - this.yaw) + Math.abs(g.pitch - this.pitch)
+    if (this.settled && off < 1e-6 && cards === this.cards) return false
+    if (off < 0.003) { this.eye.copy(goal); this.speed.set(0, 0, 0); this.yaw = g.yaw; this.pitch = g.pitch } else {
+      // The neck is a loose spring: it overshoots a little and wobbles to a stop.
+      for (let left = dt; left > 0; left -= 1 / 240) {
+        const h = Math.min(left, 1 / 240)
+        this.speed.addScaledVector(goal.clone().sub(this.eye), SPRING * h).multiplyScalar(Math.exp(-DAMPING * h)); this.eye.addScaledVector(this.speed, h)
+      }
+      this.yaw += (g.yaw - this.yaw) * k; this.pitch += (g.pitch - this.pitch) * k
+    }
+    this.settled = true; this.cards = cards
+
+    // Sitting still, the head is on the shoulders. The further they lean in, the closer it gets to exactly where their camera is.
+    const lean = this.eye.clone().sub(HOME_EYE), near = MathUtils.smoothstep(lean.length(), 0, 4)
+    const head = HEAD.clone().add(lean).addScaledVector(HOME_EYE.clone().sub(HEAD), near); head.y = Math.max(head.y, 0.55)
+    // Snapping back to their seat: the head may rock behind the shoulders a little, but always stays on top of the neck.
+    if (goal.distanceTo(HOME_EYE) < 0.5) {
+      const back = head.z - HEAD.z
+      if (back > 0) head.z = HEAD.z + 0.32 * Math.tanh(back / 0.6)
+      if (back > -0.8) head.y = MathUtils.clamp(head.y, HEAD.y - 0.08, HEAD.y + 0.25)
+    }
+    const dir = v(0, 0, -1).applyQuaternion(about(UP, this.yaw).multiply(about(X, this.pitch)))
+    // Look at the same spot on the table as the player does.
+    const far = dir.y < -0.05 ? Math.min(9, this.eye.y / -dir.y) : 9
+    const look = this.eye.clone().addScaledVector(dir, far).sub(head).normalize()
+    const yaw = Math.atan2(-look.x, -look.z), pitch = Math.asin(look.y)
+    this.head.position.copy(head); this.head.quaternion.copy(about(UP, yaw + Math.PI)).multiply(about(X, -pitch))
+    this.name.position.copy(head).add(v(0, 0.66, 0))
+
+    const reach = head.distanceTo(CHEST), lift = Math.min(1.5, reach * 0.36)
+    const curve = new CubicBezierCurve3(CHEST, CHEST.clone().add(v(0, lift, 0)), head.clone().addScaledVector(look, -0.35 * Math.min(reach, 4)).add(v(0, lift * 0.35, 0)), head)
+    this.neck.geometry.dispose()
+    this.neck.geometry = this.spots.geometry = new TubeGeometry(curve, 48, 0.062, 10)
+    const m = this.spots.material; m.opacity = MathUtils.smoothstep(reach, 1.1, 2.2); this.spots.visible = m.opacity > 0; m.map!.repeat.set(Math.max(1, Math.round(reach / 0.8)), 1)
+
+    // Cards are held out in the direction they look; the body turns along.
+    const turn = about(UP, MathUtils.clamp(this.yaw, -1.4, 1.4))
+    const p = v(0, 0.66, CHEST.z).add(v(0, 0, -REACH).applyQuaternion(turn)), q = turn.clone().multiply(about(X, -0.22))
+    const half = cards ? Math.max(0.16, fan(cards).step * (cards - 1) / 2 * 0.9) : 0
+    const side = [-1, 1].map(s => v(s * 0.27, 0, 0).applyQuaternion(turn).add(CHEST))
+    this.shoulders.between(side[0], side[1])
+    side.forEach((from, i) => {
+      const s = i ? 1 : -1
+      const hand = cards ? v(s * half, -0.4 - half * 0.08, i ? 0.05 : -0.05).applyQuaternion(q).add(p) : v(s * 0.42, 0.115, 2.25)
+      const d = hand.clone().sub(from), slack = Math.sqrt(Math.max(0.01, 0.72 ** 2 - (d.length() / 2) ** 2))
+      const elbow = from.clone().addScaledVector(d, 0.5).add(v(s * 0.75, -0.65, 0.2).applyQuaternion(turn).normalize().multiplyScalar(slack))
+      this.hands[i].position.copy(hand); this.elbows[i].position.copy(elbow)
+      this.arms[i * 2].between(from, elbow); this.arms[i * 2 + 1].between(elbow, hand)
+    })
+    this.hold.p.copy(p).applyMatrix4(this.root.matrixWorld); this.hold.q.copy(this.root.quaternion).multiply(q)
+    return off > 0.003
+  }
+}
+
+/** How a figure spreads its cards. */
+export function fan(n: number) { return { step: Math.min(0.46, 2.4 / n), bend: Math.min(0.075, 0.55 / n) } }
+export const tilt = (a: number) => about(Z, a)
+
+export class Figures {
+  readonly all = new Map<number, Figure>()
+  constructor(scene: Scene, seats: Seat[], me: number, pics: (ImageBitmap | null)[]) {
+    for (const s of seats) if (s.index !== me) { const f = new Figure(s, `Player ${s.index + 1}`, pics[s.index]); this.all.set(s.index, f); scene.add(f.root) }
+  }
+  look(seat: number, g: Gaze | null) { const f = this.all.get(seat); if (f) f.goal = g ?? { eye: HOME_EYE.toArray(), yaw: 0, pitch: HOME.pitch } }
+  hold(seat: number) { return this.all.get(seat)!.hold }
+  get roots(): Object3D[] { return [...this.all.values()].map(f => f.root) }
+  update(dt: number, cards: (seat: number) => number): boolean {
+    let moving = false
+    for (const [seat, f] of this.all) moving = f.update(dt, cards(seat)) || moving
+    return moving
+  }
+}
