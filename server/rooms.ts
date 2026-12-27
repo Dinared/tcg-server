@@ -16,6 +16,7 @@ import type { Fronts } from './fronts.ts'
 import { clean, diff, emptyGame, Game, type GameData, type Outcome, parseCommand, parseSpots, type Print, Refused, type Rules, upgrade, withNames } from './game.ts'
 import { Limit } from './limits.ts'
 import type { Plugins } from './plugins.ts'
+import { Recorder } from './recorder.ts'
 import { draw, MOST_DICE, roll } from './roll.ts'
 import type { Sounds } from './sounds.ts'
 
@@ -28,7 +29,7 @@ interface Aside { name: string; at: number; by: string; players: Record<number, 
 /** One open browser window. The room does not care how messages travel. */
 export interface Link { send(m: ToClient): void; close(): void }
 interface Client { link: Link; seat: number | null; seen: TableView | null }
-export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; downloads: Downloads; sounds: Pick<Sounds, 'said'>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours>; /** Where friends reach this server, if that was set. */ address?: string | null; /** Help browsers connect their voices. */ voice?: VoiceServer[] }
+export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; downloads: Downloads; sounds: Pick<Sounds, 'said'>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours>; /** Where friends reach this server, if that was set. */ address?: string | null; /** Help browsers connect their voices. */ voice?: VoiceServer[]; /** Folder for recordings of every table, if they are wanted. */ records?: string | null }
 
 const PROPOSALS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'clear the whole table', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game', load: 'go back to a saved game' }
 const random = (bytes: number) => randomBytes(bytes).toString('base64url')
@@ -60,9 +61,15 @@ export class Room {
   /** Wrong passwords: a few in a row, then one every ten seconds, for all who try together. */
   private wrong = new Limit(8, 0.1)
   private gone = false
+  private record: Recorder | null = null
   idleSince = Date.now()
 
-  constructor(saved: Saved, s: Services) { this.saved = saved; this.s = s; this.game = new Game(saved.rules, saved.game) }
+  constructor(saved: Saved, s: Services) { this.saved = saved; this.s = s; this.game = new Game(saved.rules, saved.game)
+    if (s.records) {
+      this.record = new Recorder(s.records, saved.id); const { zones, stats, globals, phases } = saved.rules
+      this.record.write('open', { plugin: saved.plugin, zones: zones.map(z => z.key), stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, players: Object.entries(saved.players).map(([seat, p]) => ({ seat: Number(seat), name: p.name, deck: p.deck })) }); this.record.state(this.game.data)
+    }
+  }
   get id() { return this.saved.id }
   get here() { return this.clients.size }
   get empty() { return !this.clients.size }
@@ -92,11 +99,12 @@ export class Room {
         this.saved.players[seat] = { ...profile, key: random(24), portrait: null, mat: null, deck: null }; this.game.sit(seat); this.saved.host ??= seat
       }
     }
-    const c: Client = { link, seat, seen: null }; this.clients.add(c)
+    const c: Client = { link, seat, seen: null }; this.clients.add(c); this.record?.write('comes', { seat, name: seat === null ? null : this.name(seat) })
     const { zones, deck, discard, loads, stats, globals, phases, actions, cardActions, chat, worth, peek, ours } = this.saved.rules, p = this.s.plugins.installed.get(this.saved.plugin)
     const room: RoomInfo = { id: this.id, plugin: this.saved.plugin, zones, deck, discard, loads, stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours, back: p ? this.s.fronts.back(p) : '/img/none', address: this.s.address ?? null }
     link.send({ t: 'welcome', room, you: seat, key: seat === null ? null : this.saved.players[seat].key })
     link.send({ t: 'log', full: true, lines: this.saved.log.slice(-60) })
+    if (this.record) link.send({ t: 'log', lines: [{ seat: null, name: '', text: 'This table is recorded: everything done or written here, whispers and secret messages too, but not your voices' }] })
     this.tellPlayers(); this.tellState(null); link.send({ t: 'table', info: this.game.info() }); this.tellVote(c)
     for (const [s, gaze] of this.gazes) if (s !== seat) link.send({ t: 'gaze', seat: s, gaze })
     if (this.voices.size) this.tellVoices(c)
@@ -105,7 +113,7 @@ export class Room {
   }
   leave(c: Client) {
     if (!this.clients.delete(c)) return
-    this.idleSince = Date.now()
+    this.idleSince = Date.now(); this.record?.write('goes', { seat: c.seat })
     if (c.seat !== null && !this.online(c.seat)) this.gazes.delete(c.seat)
     if (this.voices.delete(c)) this.tellVoices()
     this.tellPlayers(); this.count()
@@ -123,15 +131,22 @@ export class Room {
     this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, host: this.saved.host, locked: !!this.saved.password })
   }
   private name = (seat: number) => this.saved.players[seat]?.name ?? 'someone'
-  private keep(seat: number | null, text: string, more: { chat?: boolean; sound?: string; aloud?: boolean } = {}): LogLine {
+  private keep(seat: number | null, text: string, more: Partial<LogLine> = {}): LogLine {
     const line: LogLine = { seat, name: seat === null ? '' : this.name(seat), text: withNames(text, this.name), ...more }
     // Old sounds and spoken messages must not play again for somebody who joins later.
-    this.saved.log.push({ ...line, sound: undefined, aloud: undefined }); if (this.saved.log.length > LOG) this.saved.log.splice(0, this.saved.log.length - LOG)
+    this.saved.log.push({ ...line, sound: undefined, aloud: undefined, lang: undefined }); this.record?.write('log', line); if (this.saved.log.length > LOG) this.saved.log.splice(0, this.saved.log.length - LOG)
     return line
   }
-  private log(seat: number | null, text: string, more: { chat?: boolean; sound?: string; aloud?: boolean } = {}) { this.all({ t: 'log', lines: [this.keep(seat, text, more)] }) }
+  private log(seat: number | null, text: string, more: Partial<LogLine> = {}) { this.all({ t: 'log', lines: [this.keep(seat, text, more)] }) }
+  /** Somebody without a seat says something, which everybody's browser reads out. Only the host can let them. */
+  speak(name: string, text: string, lang?: string) {
+    const who = clean(name, 24), what = said(text); if (!who || !what) throw new Refused('Give a name and a text')
+    if (Object.values(this.saved.players).some(p => p.name.toLowerCase() === who.toLowerCase())) throw new Refused('A player has that name')
+    this.log(null, what, { name: who, chat: true, aloud: true, ...(lang && /^[a-z]{2,3}(-[a-z\d]{2,8})*$/i.test(lang) ? { lang } : {}) }); this.changed()
+  }
   /** The only place where the state of the game leaves the server. Each viewer gets their own version. */
   private tellState(o: Outcome | null) {
+    this.record?.state(this.game.data)
     const front = (p: Print) => this.s.fronts.front(p, PRIORITY.table), back = (p: Print) => this.s.fronts.other(p, PRIORITY.table), views = new Map<number | null, TableView>()
     for (const c of this.clients) {
       let now = views.get(c.seat); if (!now) views.set(c.seat, now = this.game.view(c.seat, front, back))
@@ -158,6 +173,7 @@ export class Room {
   // ---- What players do.
   receive(c: Client, m: Record<string, unknown>) {
     const { seat } = c; if (seat === null || !this.saved.players[seat]) return
+    this.record?.sent(seat, m)
     try {
       switch (m.do) {
         case 'gaze': { const gaze = parseGaze(m.gaze); if (gaze) { this.gazes.set(seat, gaze); this.all({ t: 'gaze', seat, gaze }, c) } return }
@@ -241,7 +257,7 @@ export class Room {
       if (o.shown) { const { to, from, brief } = o.shown, cards = o.shown.cards.map(q => this.front(q.print)); for (const q of this.clients) if ((brief || q.seat !== seat) && (to === null || q.seat === to)) q.link.send({ t: 'shown', by: this.name(seat), from, cards, ...(brief ? { brief } : {}) }) }
       this.after(seat, o)
       if (command.do === 'stat' || command.do === 'damage' || command.do === 'restart') this.tellPlayers()
-    } catch (e) { if (!(e instanceof Refused)) throw e; c.link.send({ t: 'notice', text: e.message }) }
+    } catch (e) { if (!(e instanceof Refused)) throw e; this.record?.write('refused', { seat, text: e.message }); c.link.send({ t: 'notice', text: e.message }) }
   }
   private front(print: number) { return this.s.fronts.front(this.game.data.prints[print], PRIORITY.table) }
   private after(seat: number, o: Outcome) { this.tellState(o); for (const l of o.log) this.log(seat, l.text, l.sound ? { sound: l.sound } : {}); this.changed() }

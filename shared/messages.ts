@@ -96,7 +96,7 @@ export interface StateMessage {
   moves: [from: string, to: string][]
   shuffled?: string
 }
-export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string; aloud?: boolean }
+export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string; aloud?: boolean; /** The language it is read in, when that is known. */ lang?: string }
 export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null; /** Where friends can reach this server, when it knows. */ address: string | null }
 export interface Arrow { seat: number; from: Point; to: Point }
 export interface TableInfo { turn: { n: number; phase: number; seat: number | null }; globals: number[]; arrows: Arrow[]; hidden: number[] }

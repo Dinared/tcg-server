@@ -77,8 +77,13 @@ have are replaced by such scans for the cards in the decks people play with; Lac
 | `PUBLIC_URL` | Address friends use, for the links that Invite copies | the address you opened |
 | `PROXY` | Addresses of web servers on other computers that pass visitors on, so that each visitor counts on their own | |
 | `VOICE_SERVERS` | Help browsers connect for voice: `stun:host:port`, `turn:name:password@host:port`; empty for the home network only | Cloudflare's STUN |
+| `RECORD` | `1` writes everything that happens at every table to `records` in the data folder; players are told | |
 | `TABLE_DAYS` | Tables nobody opened for so long are deleted; 0 for never | `180` |
 | `DATA_DIR` | Plugins, pictures and card database | `data` |
 | `PLUGINS` | Update lists installed on the first start | Magic and Pokémon |
+
+With `RECORD=1`, `data/records/<table>.jsonl` gets a line for everything players send, every card and number that changes, and the whole log, with
+the time. It knows hidden cards and whispers, but no passwords and no sound. `node tools/claudio.ts watch` follows a table like any other
+viewer, so it sees no hidden cards; `next` waits for the end of a turn or for somebody to write its name, and `say` speaks at the table.
 
 `node tools/compat.ts` loads every plugin on Lackey's public list and writes [docs/compatibility.md](docs/compatibility.md).

@@ -41,7 +41,7 @@ export function openTable(id: string, profile: Profile | null) {
     },
     change: c => later(() => started!.change(c)),
     players: () => later(() => started!.players()),
-    log: (lines, full) => { if (full) clearLog(); for (const l of lines) { log(l.text, { name: l.name, color: game.player(l.seat ?? -1)?.color }, l.chat); if (!full) { sound(l.sound); if (l.aloud && l.seat !== null) { const { seat, text } = l; later(() => started!.speak(seat, text)) } } } },
+    log: (lines, full) => { if (full) clearLog(); for (const l of lines) { log(l.text, { name: l.name, color: game.player(l.seat ?? -1)?.color }, l.chat); if (!full) { sound(l.sound); if (l.aloud) later(() => started!.speak(l.seat ?? -1, l.text, l.lang)) } } },
     gaze: (seat, g) => later(() => started!.gaze(seat, g)),
     voice: m => later(() => started!.voice(m)),
     signal: (from, data) => later(() => started!.signal(from, data)),
@@ -85,7 +85,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   // Sound comes from the heads, so it follows their necks and yours.
   const voice = new Voice({ send: m => game.quietly(m), notice: text => log(text), name: s => game.player(s)?.name ?? 'someone', changed: () => { if (laid) void players() } })
 
-  const speech = new Speech({ distance: s => (s === me ? 0 : figures.mouth(s, new Vector3()).distanceTo(camera.cam.position)), notice: text => log(text) })
+  const speech = new Speech({ distance: s => (s === me || s < 0 ? 0 : figures.mouth(s, new Vector3()).distanceTo(camera.cam.position)), notice: text => log(text) })
 
   // ---- Players: figures, mats and counters follow the list the server sends.
   const pictures = new Map<string, Promise<ImageBitmap | null>>(), picture = (url: string) => { let p = pictures.get(url); if (!p) pictures.set(url, p = loadPicture(url).catch(() => null)); return p }
@@ -302,7 +302,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     gaze(seat: number, g: Gaze) { figures.look(seat, g); redraw() },
     voice(m: Parameters<Voice['list']>[0]) { voice.list(m) },
     signal(from: string, data: string) { voice.signal(from, data) },
-    speak(seat: number, text: string) { speech.say(seat, text) },
+    speak(seat: number, text: string, lang?: string) { speech.say(seat, text, lang) },
     again() { voice.again() }, gone() { voice.gone() },
     roll(seat: number, text: string, r: Parameters<Dice['play']>[0]) { dice.play(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie'); redraw() },
     browse(zone: string, list: Parameters<typeof pileWindow>[2], part: boolean) { const z = game.zone(zone)!, name = zone === HAND ? 'your hand' : z.shared ? `the ${sharedName(z)}` : `your ${z.label}`; pileWindow(game, part ? `The top of ${name}` : name.replace(/^./, c => c.toUpperCase()), list, zone, put, part) },

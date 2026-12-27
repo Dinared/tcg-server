@@ -57,7 +57,7 @@ async function file(res: ServerResponse, path: string, cache: string) {
 
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
 const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: { magic: (file, card) => scryfall(downloads, file, card) }, news: { magic: magicNews(downloads), pokemon: pokemonNews(downloads) }, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours)
-const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds, ours, address: ADDRESS, voice: VOICE }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
+const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds, ours, address: ADDRESS, voice: VOICE, records: process.env.RECORD === '1' ? join(DATA, 'records') : null }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
 const admin = new Admin({ data: DATA, plugins, rooms, uploads, days: DAYS, log })
 /** Per address: questions to the server, and pictures sent to it. */
 const asking = new Limit(120, 20), sending = new Limit(20, 0.02)
@@ -93,6 +93,11 @@ const server = createServer(async (req, res) => {
         return json(res, {})
       }
       return json(res, await admin.status())
+    }
+    if (url.pathname === '/api/say' && req.method === 'POST') {
+      if (!isHost(req) || !sameSite(req)) return json(res, { error: 'Only the host can do this, at the computer that runs the server' }, 403)
+      const b = await body(req) as Record<string, unknown> | null, room = rooms.get(String(b?.table)); if (!room) return json(res, { error: 'This table does not exist' }, 404)
+      room.speak(String(b?.name ?? ''), String(b?.text ?? ''), typeof b?.lang === 'string' ? b.lang : undefined); return json(res, {})
     }
     if (url.pathname === '/api/cards') {
       const q = url.searchParams, id = q.get('plugin') ?? ''
