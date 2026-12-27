@@ -17,6 +17,8 @@ export class Fronts {
   private ours: Map<string, Ours>
   constructor(plugins: Plugins, ours = new Map<string, Ours>()) { this.plugins = plugins; this.ours = ours }
 
+  /** A better picture gets a new address, because browsers keep the old one. */
+  private key(plugin: string, path: string) { return `${plugin} ${path} ${this.plugins.installed.get(plugin)?.pictures.version(path) ?? 0}` }
   private token(key: string, k: Known) {
     let t = this.tokens.get(key); if (!t) this.tokens.set(key, t = randomUUID())
     const old = this.known.get(t)
@@ -26,11 +28,11 @@ export class Fronts {
   /** `priority` is how urgent the picture is when somebody asks for it and it still has to be downloaded. */
   front(c: Print, priority: number): CardFront {
     const ours = this.ours.get(c.plugin), script = field(c, 'script'), sound = field(c, 'sound')
-    const face = this.face(c), url = face ? this.token(`${c.plugin} ${face}`, { path: face, plugin: c.plugin, priority }) : '/img/none'
+    const face = this.face(c), url = face ? this.token(this.key(c.plugin, face), { path: face, plugin: c.plugin, priority }) : '/img/none'
     return { url, name: c.name, text: [field(c, 'type'), field(c, 'text').replaceAll(' | ', '\n')].filter(Boolean).join('\n'), ...(script ? { script } : {}), ...(sound ? { sound } : {}), ...(ours ? kindOf(ours, c.fields) : {}) }
   }
   /** The other side of a double-faced card. */
-  other(c: Print, priority: number): string | null { const face = this.face(c, 1); return face && this.token(`${c.plugin} ${face}`, { path: face, plugin: c.plugin, priority }) }
+  other(c: Print, priority: number): string | null { const face = this.face(c, 1); return face && this.token(this.key(c.plugin, face), { path: face, plugin: c.plugin, priority }) }
   face(c: Print, side = 0): string | null { return (c.faces[side] && this.plugins.installed.get(c.plugin)?.pictures.face(c.set, c.faces[side])?.path) || null }
   file(path: string) { return this.token(`file ${path}`, { file: path }) }
   back(p: Plugin): string {

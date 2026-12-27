@@ -289,11 +289,14 @@ export class Room {
 
   // ---- Pictures.
   private wanter = (seat: number) => `game ${this.id} ${seat}`
-  /** Queues every missing picture of a player's cards: what is on the table first, then hands, then the tops of piles. */
+  private renewed = 0
+  /** Shows better pictures that have arrived, a second's worth at a time. */
+  renewPictures() { const n = this.s.plugins.installed.get(this.saved.plugin)?.pictures.renewed ?? 0; if (n !== this.renewed) { this.renewed = n; this.tellState(null) } }
+  /** Queues every missing picture of a player's cards, and better versions of small ones: what is on the table first, then hands, then the tops of piles. */
   private sortPictures() {
     const p = this.s.plugins.installed.get(this.saved.plugin); if (!p) return
     for (const seat of this.game.seats) {
-      const want: { path: string; priority: number }[] = [], add = (print: number, priority: number) => { const path = this.s.fronts.face(this.game.data.prints[print]); if (path && p.pictures.state(path) === 'waiting') want.push({ path, priority }) }
+      const want: { path: string; priority: number }[] = [], add = (print: number, priority: number) => { const path = this.s.fronts.face(this.game.data.prints[print]); if (path) want.push({ path, priority }) }
       for (const c of this.game.data.table) if (c.owner === seat) add(c.print, PRIORITY.table)
       for (const [zone, pile] of Object.entries(this.game.data.seats[seat].piles)) [...pile].reverse().forEach((c, i) => add(c.print, zone === HAND ? PRIORITY.hand : i < 10 ? PRIORITY.top : PRIORITY.deck))
       for (const pile of Object.values(this.game.data.shared)) for (const c of pile) if (c.owner === seat) add(c.print, PRIORITY.top)
@@ -395,7 +398,7 @@ export class Rooms {
   saveAll() { for (const r of this.open.values()) r.save() }
   tick() {
     for (const r of this.open.values()) {
-      r.countPictures()
+      r.countPictures(); r.renewPictures()
       if (r.empty && Date.now() - r.idleSince > IDLE) { r.close(); this.open.delete(r.id) }
     }
   }

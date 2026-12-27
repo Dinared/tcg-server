@@ -2,12 +2,13 @@ import { randomUUID } from 'node:crypto'
 import { constants, copyFileSync, linkSync, mkdirSync, openSync, closeSync, readdirSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { type Downloads, HttpError, PRIORITY } from './downloads.ts'
+import { pictureSize } from './uploads.ts'
 import { isPicture, safePath, withEnding } from './lackeyFiles.ts'
 
 export interface Sources { general: string[]; /** Lower-case path → address. */ single: Map<string, string> }
 /** One side of a card: where its picture lives in Lackey and where it can be fetched. */
 export interface Face { path: string; name: string; card: string }
-/** Another place for pictures that the plugin's own server does not have. */
+/** A better place for pictures than the plugin's own server, which is then asked only for the rest. */
 export type Elsewhere = (file: string, card: string) => Promise<Uint8Array>
 export type State = 'here' | 'waiting' | 'missing'
 
@@ -25,6 +26,14 @@ export function pictureOnDisk(path: string) {
   try { const b = Buffer.alloc(64); return isPicture(b.subarray(0, readSync(fd, b))) } finally { closeSync(fd) }
 }
 
+/** Pictures narrower than this are replaced by a scan, if there is one. Those of the plugins are 312 wide. */
+const SMALL = 600
+function isSmall(path: string) {
+  let fd: number
+  try { fd = openSync(path, 'r') } catch { return false }
+  try { const b = Buffer.alloc(65536), size = pictureSize(b.subarray(0, readSync(fd, b))); return !!size && size.w < SMALL } catch { return false } finally { closeSync(fd) }
+}
+
 /** The card pictures of one plugin. Each is fetched once, when somebody needs it, and then kept. */
 export class Pictures {
   private here = new Set<string>()
@@ -34,6 +43,13 @@ export class Pictures {
   private reuse = false
   private readonly plugin: string; private readonly dir: string; private readonly downloads: Downloads; private readonly lackey: string | null
   elsewhere: Elsewhere | null = null
+  /** Whether a picture could be better: known once somebody wanted it. */
+  private poor = new Map<string, boolean>()
+  private newer = new Map<string, number>()
+  /** How many pictures were replaced by better ones, all together. */
+  renewed = 0
+  /** Goes up when a picture is replaced, so that it gets a new address. */
+  version(path: string) { return this.newer.get(path) ?? 0 }
   onError: (text: string) => void = () => {}
 
   /** `lackey` is the `setimages` folder of this plugin in an installed Lackey, if there is one. */
@@ -102,28 +118,41 @@ export class Pictures {
   wantOnly(who: string, wants: { path: string; priority: number }[]) {
     const best = new Map<string, number>()
     for (const w of wants) best.set(w.path, Math.min(w.priority, best.get(w.path) ?? Infinity))
-    this.downloads.keepOnly(who, new Set([...best.keys()].map(this.key)))
+    const better = [...best].filter(([path]) => this.improvable(path))
+    this.downloads.keepOnly(who, new Set([...[...best.keys()].map(this.key), ...better.map(([path]) => this.scan(path))]))
     for (const [path, priority] of best) this.want(who, path, priority)
+    for (const [path, priority] of better) this.downloads.want(this.scan(path), who, PRIORITY.better + priority / 100, () => this.improve(path), () => this.poor.set(path, false))
   }
   wantAll(on: boolean) {
     const who = `all ${this.plugin}`
     if (!on) return this.downloads.keepOnly(who, new Set())
     for (const p of this.faces.keys()) this.want(who, p, PRIORITY.all)
   }
+  private improvable(path: string) {
+    if (!this.elsewhere || !this.here.has(path) || !this.faces.has(path)) return false
+    let p = this.poor.get(path); if (p === undefined) this.poor.set(path, p = isSmall(this.file(path))); return p
+  }
+  private async improve(path: string) {
+    const f = this.faces.get(path); if (!f) return
+    const bytes = await this.elsewhere!(f.name, f.card); this.poor.set(path, false)
+    // Lackey keeps its own small picture: `save` puts a new file in the place of ours.
+    if (isPicture(bytes)) { this.save(path, bytes); this.newer.set(path, this.version(path) + 1); this.renewed++ }
+  }
+  private scan = (path: string) => `scan ${this.plugin} ${path}`
   private key = (path: string) => `picture ${this.plugin} ${path}`
 
   private async fetch(path: string) {
-    const urls = this.urls(path), face = this.faces.get(path), other = this.elsewhere && face ? this.elsewhere : null
+    const urls = this.urls(path), face = this.faces.get(path)
+    if (this.elsewhere && face) try {
+      const bytes = await this.elsewhere(face.name, face.card); if (isPicture(bytes)) return this.save(path, bytes)
+    } catch (e) { if (!urls.length) throw e }
     for (const [i, url] of urls.entries()) {
       try {
         const bytes = await this.downloads.get(url)
         if (!isPicture(bytes)) throw new HttpError(415, url)
-        this.save(path, bytes); return
-      } catch (e) { if (!(e instanceof HttpError) || e.status >= 500 || e.status === 429 || (i === urls.length - 1 && !other)) throw e }
+        this.save(path, bytes); if (this.elsewhere) this.poor.set(path, false); return
+      } catch (e) { if (!(e instanceof HttpError) || e.status >= 500 || e.status === 429 || i === urls.length - 1) throw e }
     }
-    if (!other) return
-    const bytes = await other(face!.name, face!.card); if (!isPicture(bytes)) throw new HttpError(415, 'http://elsewhere/')
-    this.save(path, bytes)
   }
   /** Written beside and then renamed: nobody sees half a picture, and a file linked from Lackey is never written into. */
   save(path: string, bytes: Uint8Array) {

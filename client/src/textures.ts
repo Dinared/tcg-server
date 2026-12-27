@@ -1,4 +1,5 @@
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, MeshLambertMaterial, SRGBColorSpace, Texture, type Material } from 'three'
+import { options as settings } from './options.ts'
 import type { CardFront } from '../../shared/types.ts'
 
 /** Sharp bilinear when a picture is enlarged, normal mipmapped filtering when it is small. */
@@ -36,13 +37,14 @@ export async function fetchPicture(url: string, wanted: () => boolean = () => tr
     if (!wanted()) throw new Error('no longer needed')
   }
 }
-export async function loadPicture(url: string, options?: ImageBitmapOptions, wanted?: () => boolean): Promise<ImageBitmap> {
+export async function loadPicture(url: string, options?: ImageBitmapOptions, wanted?: () => boolean, most = 0): Promise<ImageBitmap> {
   const r = await fetchPicture(url, wanted)
   if (!r.ok) throw new Error(`${r.status} for a picture`)
-  return createImageBitmap(await r.blob(), options)
+  const pic = await createImageBitmap(await r.blob(), options); if (!most || pic.width <= most) return pic
+  const small = await createImageBitmap(pic, { resizeWidth: most, resizeHeight: Math.round(pic.height * most / pic.width), resizeQuality: 'high' }); pic.close(); return small
 }
 export async function loadTexture(url: string, wanted?: () => boolean): Promise<Texture> {
-  const t = new Texture(await loadPicture(url, { imageOrientation: 'flipY' }, wanted))
+  const t = new Texture(await loadPicture(url, { imageOrientation: 'flipY' }, wanted, settings.quality === 'high' ? 0 : 336))
   t.flipY = false
   return setup(t)
 }
@@ -82,10 +84,12 @@ export class Front {
   readonly unlit = sharp(new MeshBasicMaterial())
   readonly ready: Promise<void>
   users = 0
+  /** Its picture is here, or will never come. */
+  loaded = false
   gone = false
   constructor(f: CardFront, changed: () => void) {
     this.show(plainFront(f))
-    this.ready = loadTexture(f.url, () => !this.gone).then(t => { if (shaped(t)) { this.cut = true; this.lit.alphaTest = this.unlit.alphaTest = 0.5 } this.show(t); changed() }, e => console.warn(f.name, e))
+    this.ready = loadTexture(f.url, () => !this.gone).then(t => { if (shaped(t)) { this.cut = true; this.lit.alphaTest = this.unlit.alphaTest = 0.5 } this.show(t); changed() }, e => console.warn(f.name, e)).then(() => { this.loaded = true })
   }
   private show(t: Texture) { this.lit.map?.dispose(); this.lit.map = this.unlit.map = t; this.lit.needsUpdate = this.unlit.needsUpdate = true }
   dispose() { this.lit.map?.dispose(); this.lit.dispose(); this.unlit.dispose() }
@@ -99,7 +103,7 @@ export class FrontCache {
   take(f: CardFront): Front {
     const t = this.all.get(f.url) ?? new Front(f, this.changed)
     this.all.delete(f.url); this.all.set(f.url, t); t.users++
-    for (const [k, v] of this.all) { if (this.all.size <= 400) break; if (!v.users) { this.all.delete(k); v.gone = true; v.ready.then(() => v.dispose()) } }
+    for (const [k, v] of this.all) { if (this.all.size <= 200) break; if (!v.users) { this.all.delete(k); v.gone = true; v.ready.then(() => v.dispose()) } }
     return t
   }
   get size() { return this.all.size }

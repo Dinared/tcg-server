@@ -134,10 +134,18 @@ test('pictures the plugin does not have come from elsewhere, and only of the rig
   const cards: Record<string, object> = { '/cards/tle/245': { name: 'Zhao, the Seething Flame', ...large('zhao') }, '/cards/sld/762': { name: 'Elvish Vanguard', ...large('elf') }, '/cards/isd/51': { name: 'Delver of Secrets // Insectile Aberration', card_faces: [{ name: 'Delver of Secrets', ...large('delver') }, { name: 'Insectile Aberration', ...large('insect') }] } }
   const d = { get: async (u: string) => { asked.push(u); const c = cards[u.slice(8)]; if (u.startsWith('http://x/') && !c) throw new HttpError(404, 'http://x'); return c ? json(c) : pic } }, get = (f: string, n: string) => scryfall(d, f, n, 'http://x').then(() => asked.at(-1))
   assert.equal(await get('tle/tle/245', 'Zhao, the Seething Flame'), 'zhao'); assert.equal(await get('1sld/sld/temp_762.jpg', 'Elvish Vanguard'), 'elf'); assert.equal(await get('isd/isd/51', 'Insectile Aberration'), 'insect')
+  assert.equal(await get('isd/isd/51b', 'Insectile Aberration'), 'insect'); await assert.rejects(get('sld/sld/762b', 'Elvish Vanguard'), /404/, 'another version is not the same picture')
   await assert.rejects(get('tle/tle/245', 'Another card'), /404/); await assert.rejects(get('tle/tle/999', 'Zhao'), /404/)
 })
-test('elsewhere is only asked when the plugin has no picture', async t => {
-  const { plugins, url, idle, dir, downloads, db } = setup(t); publish({ 'plugininfo.txt': INFO, 'sets/a.txt': cards('Ant', 'Bee', 'Cat') }); const pic = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(80)]); site.files.set('/img/Ant.jpg', pic)
-  await plugins.update(url); const asked: string[] = [], again = new Plugins({ dir: join(dir, 'plugins'), downloads, db, elsewhere: { test: async (f, card) => { asked.push(`${f} ${card}`); if (card === 'Cat') throw new HttpError(404, 'http://x'); return pic } } }); await again.open()
-  const p = again.installed.get('test')!.pictures; p.wantAll(true); await idle(); assert.deepEqual(asked.sort(), ['S1/Bee.jpg Bee', 'S1/Cat.jpg Cat']); assert.deepEqual(p.counts(), { total: 3, have: 2, missing: 1 })
+test('the better place is asked first, and small pictures are replaced once someone needs them', async t => {
+  const lackey = mkdtempSync(join(tmpdir(), 'lackey-')); t.after(() => rmSync(lackey, { recursive: true })); mkdirSync(join(lackey, 'plugins/test/sets/setimages/S1'), { recursive: true })
+  const { plugins, url, idle, dir, downloads, db } = setup(t, lackey); publish({ 'plugininfo.txt': INFO, 'sets/a.txt': cards('Ant', 'Bee', 'Cat', 'Dog') })
+  const png = (w: number, n = 0) => { const b = Buffer.alloc(100, n); b.writeUInt32BE(0x89504e47, 0); b.writeUInt32BE(0x0d0a1a0a, 4); b.write('IHDR', 12, 'latin1'); b.writeUInt32BE(w, 16); b.writeUInt32BE(400, 20); return b }
+  const theirs = join(lackey, 'plugins/test/sets/setimages/S1/Ant.jpg'); writeFileSync(theirs, png(312)); writeFileSync(join(lackey, 'plugins/test/sets/setimages/S1/Dog.jpg'), png(700)); site.files.set('/img/Cat.jpg', png(312)); await plugins.update(url)
+  const asked: string[] = [], again = new Plugins({ dir: join(dir, 'plugins'), downloads, db, lackey, elsewhere: { test: async (_, card) => { asked.push(card); if (card === 'Cat') throw new HttpError(404, 'http://x'); return png(672, 1) } } }); await again.open()
+  site.asked.length = 0; const p = again.installed.get('test')!.pictures, want = ['ant', 'bee', 'cat', 'dog'].map(n => ({ path: `s1/${n}.jpg`, priority: 1 })); p.wantOnly('me', want); await idle()
+  // The dog is large already, only the cat had to come from the plugin's server.
+  assert.deepEqual([...asked].sort(), ['Ant', 'Bee', 'Cat']); assert.deepEqual(site.asked, ['/img/Cat.jpg']); assert.equal(p.counts().have, 4); assert.equal(asked.at(-1), 'Ant', 'missing ones come before better ones')
+  assert.equal(readFileSync(p.file('s1/ant.jpg')).readUInt32BE(16), 672); assert.equal(readFileSync(theirs).readUInt32BE(16), 312); assert.equal(p.renewed, 1); assert.deepEqual([p.version('s1/ant.jpg'), p.version('s1/bee.jpg')], [1, 0])
+  p.wantOnly('me', want); await idle(); assert.equal(asked.length, 3, 'nothing is asked twice')
 })

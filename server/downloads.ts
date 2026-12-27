@@ -3,7 +3,7 @@ export class HttpError extends Error {
   constructor(status: number, url: string) { super(`${status} from ${new URL(url).host}`); this.status = status }
 }
 /** Lower goes first. */
-export const PRIORITY = { plugin: 0, table: 1, hand: 2, top: 3, browsing: 4, deck: 5, all: 6 } as const
+export const PRIORITY = { plugin: 0, table: 1, hand: 2, top: 3, browsing: 4, deck: 5, /** Only a better version of what is there. */ better: 5.5, all: 6 } as const
 
 interface Job {
   key: string; run: () => Promise<void>

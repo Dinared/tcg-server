@@ -63,6 +63,8 @@ export class Card {
   tap = false
   t = 1; dur = 0.4; delay = 0; lift = 0; side = 0
   front: Front | null = null
+  /** Name of the card on the front. */
+  name = ''
   mesh: Mesh | null = null
   /** Counters, note and marks lying on the card. */
   extras: Group | null = null; shown = ''; drop = 1
@@ -236,6 +238,9 @@ export class CardTable {
     if (!f) return // Keeps showing its old front until it has turned over; `update` then removes it.
     const next = this.cache.take(f)
     if (next === c.front) { next.users--; return }
+    // A better picture of the same card: the old one stays until it is here.
+    if (c.front && c.name === f.name && !next.loaded) { void next.ready.then(() => { next.users--; if (c.front && c.view.front === f) this.setFront(c) }); return }
+    c.name = f.name
     this.dropFront(c); c.front = next
     c.mesh = new Mesh(this.frontGeometry, next.lit)
     c.mesh.matrixAutoUpdate = false; c.mesh.receiveShadow = true; this.scene.add(c.mesh)

@@ -49,8 +49,9 @@ if everybody agrees, be put back that way, also as a start position. Options has
 in the L window, only at the computer that runs the server, shows disk use, tables and backups.
 
 Pictures are downloaded when a card needs one, never more than two at a time. Whatever `~/Games/LackeyCCGWin` already has is
-linked instead (one file, visible in both places), and new pictures are linked back so Lackey sees them too. Magic pictures that the
-plugin's own server does not have come from [Scryfall](https://scryfall.com), as large scans.
+linked instead (one file, visible in both places), and new pictures are linked back so Lackey sees them too. Magic pictures come
+as large scans from [Scryfall](https://scryfall.com), and from the plugin's own server only when Scryfall has none. Small pictures you already
+have are replaced by such scans for the cards in the decks people play with; Lackey keeps its small ones.
 
 | Setting | Meaning | Default |
 |---|---|---|
