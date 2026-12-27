@@ -33,6 +33,8 @@ export function dialog(title: string, ...content: (Node | string)[]): HTMLDialog
 }
 
 const menu = $('menu')
+// Windows asks for the browser's own menu when the button is let go, and by then ours is under the pointer.
+menu.addEventListener('contextmenu', e => e.preventDefault())
 export const closeMenu = () => { menu.hidden = true }
 export function openMenu(x: number, y: number, title: string, items: MenuItem[]) {
   const h = document.createElement('h2'); h.textContent = title
