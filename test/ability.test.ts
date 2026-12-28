@@ -40,7 +40,7 @@ test('without a card it asks which one, and only once for those that share a lim
   g.a.do({ do: 'allow' }); g.use('Pair'); g.answer(g.a); assert.equal(g.held(), 2, '/allow goes against the limits')
 })
 test('what has to be true for an ability is looked at', t => {
-  const g = match(t, ['Plain', 'Lamp', 'Late', 'Sick']); g.use('Lamp'); assert.match(g.said()!, /^Gift of Lamp can't be used now/); g.use('Late'); assert.match(g.said()!, /can't be used now/); g.data.lost = { 0: 2 }; g.use('Late'); g.answer(g.a); assert.equal(g.held(), 3)
+  const g = match(t, ['Plain', 'Lamp', 'Late', 'Sick']); g.use('Lamp'); assert.match(g.said()!, /^Gift of Lamp can't be used now/); g.use('Late'); assert.match(g.said()!, /can't be used now/); g.data.lost = { 0: { turn: 2, cards: [{ print: 0 }] } }; g.use('Late'); g.answer(g.a); assert.equal(g.held(), 3)
   g.card('Sick').counters.blue = 1; g.use('Sick'); assert.match(g.said()!, /^Sick has a Special Condition/); const h = match(t, ['Lamp']); h.use('Lamp'); h.answer(h.a); assert.equal(h.held(), 1)
 })
 test('it can need another Pokémon, and be about the one of the opponent', t => {
@@ -73,7 +73,7 @@ test('a Pokémon goes to the Active Spot by itself, and Energy to another one', 
   const h = match(t, ['Plain', 'Grid'], ['Fire Energy']); h.a.do({ do: 'attach', ids: [h.a.hand()[0].id], to: h.card('Plain').id }); h.use('Grid'); h.answer(h.a); assert.equal(h.data.table.find(c => c.id !== h.card('Grid').id && c.on)?.on, h.card('Grid').id, 'there is only one other'); h.use('Grid'); h.answer(h.a); assert.equal(h.data.table.find(c => c.on)!.on, h.card('Plain').id)
 })
 test('one that beats its own Pokémon, and the damage before that', t => {
-  const g = match(t, ['Plain', 'Fuse']); g.use('Fuse'); g.answer(g.a); g.pick('Foe'); assert.equal(g.card('Fuse'), undefined); assert.equal(g.harm('Foe'), 50); assert.ok(g.last(g.b)!.question, 'the other one is asked about its own'); g.answer(g.b); assert.equal(g.data.turn.n, 3, 'the turn goes on'); assert.equal(g.data.effect, undefined); assert.equal(g.data.lost![0], 3)
+  const g = match(t, ['Plain', 'Fuse']); g.use('Fuse'); g.answer(g.a); g.pick('Foe'); assert.equal(g.card('Fuse'), undefined); assert.equal(g.harm('Foe'), 50); assert.ok(g.last(g.b)!.question, 'the other one is asked about its own'); g.answer(g.b); assert.equal(g.data.turn.n, 3, 'the turn goes on'); assert.equal(g.data.effect, undefined); assert.equal(g.data.lost![0].turn, 3)
 })
 test('an ability can end the turn', t => { const g = match(t, ['Rest']); g.use('Rest'); g.answer(g.a); assert.equal(g.held(), 2); assert.deepEqual([g.data.turn.n, g.data.turn.seat], [4, 1]) })
 test('what a Pokémon does when it comes from the hand is offered at once', t => {
