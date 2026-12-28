@@ -105,7 +105,7 @@ export class RemoteGame {
       const cut = key.indexOf('/'), owner = Number(key.slice(0, cut)), zone = key.slice(cut + 1)
       if (typeof cards === 'number') { for (let i = 0; i < cards; i++) out.push({ id: placeId(owner, zone, i), owner, holder: owner, zone, index: i, faceUp: false, front: null, ...still }) } else {
         // Only the top of a pile can be seen, so only those need a picture.
-        cards.forEach((c, i) => out.push({ id: c.id, owner, holder: owner, zone, index: i, faceUp: true, front: zone === HAND || i >= cards.length - 3 ? c.front : null, ...still, tax: c.tax }))
+        cards.forEach((c, i) => out.push({ id: c.id, owner: c.owner ?? owner, holder: owner, zone, index: i, faceUp: true, front: zone === HAND || i >= cards.length - 3 ? c.front : null, ...still, tax: c.tax }))
       }
     }
     this.view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, holder: c.holder, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, counters: c.counters ?? {}, note: c.note ?? '', hover: !!c.hover, still: !!c.still, on: c.on ?? null, under: !!c.under, front: c.front, back: c.back ?? null, tax: c.tax, token: c.token }))
@@ -126,6 +126,8 @@ export class RemoteGame {
   tokens() { return new Promise<FoundCard[]>(ok => { this.tokensFor.push(ok); this.send({ do: 'tokens' }) }) }
   shuffle(zone = this.room.deck) { this.do({ do: 'shuffle', zone }) }
   toPile(ids: string[], zone: string, at: 'top' | 'bottom' | number = 'top', reveal = false) { this.do({ do: 'pile', ids, zone, at, all: true, reveal }) }
+  /** What was dropped on your hand. Tokens and cards of others stay where they are. */
+  toHand(ids: string[], at: 'top' | number) { this.do({ do: 'pile', ids, zone: HAND, at, all: true, mine: true }) }
   /** Puts cards on the table. `up` leaves the side as it is when omitted. With `home` the server may choose better places. */
   place(moves: { id: string; x: number; z: number }[], up?: boolean, reveal = false, free = false, home = false) { this.do({ do: 'place', moves, reveal, free, home, ...(up === undefined ? {} : { up }) }) }
   flip(ids: string[]) { this.do({ do: 'flip', ids }) }
