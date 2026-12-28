@@ -84,6 +84,6 @@ have are replaced by such scans for the cards in the decks people play with; Lac
 
 With `RECORD=1`, `data/records/<table>.jsonl` gets a line for everything players send, every card and number that changes, and the whole log, with
 the time. It knows hidden cards and whispers, but no passwords and no sound. `node tools/claudio.ts watch` follows a table like any other
-viewer, so it sees no hidden cards; `next` waits for the end of a turn or for somebody to write its name, and `say` speaks at the table.
+viewer, so it sees no hidden cards; `next` waits for the end of a turn or for somebody to write its name, and `say` speaks at the table, or only writes with `--quiet`.
 
 `node tools/compat.ts` loads every plugin on Lackey's public list and writes [docs/compatibility.md](docs/compatibility.md).

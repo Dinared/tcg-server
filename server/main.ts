@@ -97,7 +97,7 @@ const server = createServer(async (req, res) => {
     if (url.pathname === '/api/say' && req.method === 'POST') {
       if (!isHost(req) || !sameSite(req)) return json(res, { error: 'Only the host can do this, at the computer that runs the server' }, 403)
       const b = await body(req) as Record<string, unknown> | null, room = rooms.get(String(b?.table)); if (!room) return json(res, { error: 'This table does not exist' }, 404)
-      room.speak(String(b?.name ?? ''), String(b?.text ?? ''), typeof b?.lang === 'string' ? b.lang : undefined); return json(res, {})
+      room.speak(String(b?.name ?? ''), String(b?.text ?? ''), typeof b?.lang === 'string' ? b.lang : undefined, b?.aloud !== false); return json(res, {})
     }
     if (url.pathname === '/api/cards') {
       const q = url.searchParams, id = q.get('plugin') ?? ''

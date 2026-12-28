@@ -25,3 +25,7 @@ test('somebody without a seat can speak, but not under the name of a player', t 
   assert.throws(() => room.speak('ann', 'x')); assert.throws(() => room.speak('Claudio', ' ')); room.speak('Claudio', 'Hm', '"><b>'); assert.ok(!JSON.stringify(a.take()).includes('lang'))
   const again = JSON.stringify(new Viewer(room, null).got); assert.ok(again.includes('Nice!') && !again.includes('aloud'))
 })
+test('what somebody without a seat says can stay silent', t => {
+  const room = setup(t).rooms.create('test'), a = new Viewer(room, 'Ann'); a.take(); room.speak('Claudio', 'Psst', 'en-US', false)
+  assert.deepEqual(a.take(), [{ t: 'log', lines: [{ seat: null, name: 'Claudio', text: 'Psst', chat: true }] }])
+})
