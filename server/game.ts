@@ -393,7 +393,7 @@ export class Game {
   private desk(o: Outcome): PlayTable {
     const d = this.data, ours = this.rules.ours!, x = ours.texts!, { deck, discard } = this.rules, key = { deck, bottom: deck, hand: HAND, discard: discard ?? deck }, also = (seat: number, c: Command) => this.also(o, seat, c), piles = (seat: number) => this.seat(seat).piles
     const slot = (c: GameCard) => slotOf({ ours, me: c.holder, seat: SEATS[c.holder] }, c), print = (c: GameCard) => this.data.prints[c.print], poke = (c: GameCard) => !!ours.vitals?.kinds.includes(kindOf(ours, print(c).fields).kind ?? ''), names = (l: string | undefined) => l?.toLowerCase().split(' or ').map(n => n.trim()) ?? []
-    const mons = (seat: number) => d.table.filter(c => c.holder === seat && !c.on && this.open(c) && poke(c)).map(card => ({ card, slot: slot(card) === x.active ? 'active' : 'bench', damage: card.counters[x.damage] ?? 0 })), bench = ours.slots.find(s => s.key === x.bench)!
+    const mons = (seat: number) => d.table.filter(c => c.holder === seat && !c.on && this.open(c) && poke(c)).map(card => ({ card, slot: slot(card) === x.active ? 'active' : 'bench', damage: (card.counters[x.damage] ?? 0) * (this.rules.worth[x.damage] ?? 1) })), bench = ours.slots.find(s => s.key === x.bench)!
     const well = (c: GameCard) => { const was = !!c.turn || (ours.conditions).some(k => c.counters[k]); c.turn = 0; for (const k of ours.conditions) delete c.counters[k]; return was }, say = (seat: number, text: string) => { o.log.push({ ...this.line(text), seat }) }
     return {
       seats: () => clockwise(this.seats).filter(s => !d.seats[s].out), pile: (seat, zone) => piles(seat)[key[zone]], print, mons, say, stadium: () => this.piles().some(([, z, l]) => this.inPlay(z) && l.length > 0),

@@ -17,7 +17,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Tired: mon("[C] Slam: 60 damage. During your next turn, this Pokemon can't attack. | [C] Hide: Prevent all damage done to this Pokemon by attacks during your opponent's next turn.", 'Colorless'),
   Odd: mon('[C] Riddle: 40 damage. Your opponent sings a song. | [C] Guess: 40 damage. This attack does more damage if it rains.', 'Colorless'), Counter: mon("[C] Pile: 10+ damage. This attack does 10 more damage for each Energy attached to your opponent's Active Pokemon.", 'Colorless'), Spread: mon("[C] Rain: Put 3 damage counters on your opponent's Pokemon in any way you like.", 'Colorless'),
   Push: mon("[C] Shove: 10 damage. Move an Energy attached to the Defending Pokemon to 1 of your opponent's Benched Pokemon.", 'Colorless'),
-  Shell: mon('Ability: Hard Shell. This Pokemon takes 20 less damage from attacks (after applying Weakness and Resistance).', 'Metal'), Veil: mon('Ability: Veil. If the moon is full, attacks do 50 less damage to this Pokemon.', 'Metal'),
+  Grudge: mon('[C] Payback: 10+ damage. This attack does 10 more damage for each damage counter on this Pokemon.', 'Colorless'), Shell: mon('Ability: Hard Shell. This Pokemon takes 20 less damage from attacks (after applying Weakness and Resistance).', 'Metal'), Veil: mon('Ability: Veil. If the moon is full, attacks do 50 less damage to this Pokemon.', 'Metal'),
   'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' }, 'Double Energy': energy('Double Energy provides [C][C] Energy.'),
 }
 /** Ann's third turn. Each has these Pokémon, the first one Active, and Ann's has this Energy. */
@@ -81,6 +81,9 @@ test('abilities that are understood count, and others are pointed out', t => {
 test('a knock-out is asked about before the next turn begins', t => {
   const g = match(t, ['Burner'], ['Frail', 'Slab', 'Wall'], ['Fire Energy']); g.attack('Ember'); assert.equal(g.data.turn.n, 3); g.answer(g.b); assert.equal(g.data.turn.n, 3); g.pick(g.b, 'Wall'); assert.deepEqual(g.active(1), ['Wall']); assert.deepEqual([g.data.turn.n, g.data.turn.seat], [4, 1])
   const last = match(t, ['Burner'], ['Frail'], ['Fire Energy']); last.attack('Ember'); last.answer(last.b); assert.equal(last.data.turn.n, 3, 'the game is over'); assert.ok(last.lines(last.a).some(l => /no Pokémon left in play, so Ann wins/.test(l)))
+})
+test('damage counters are counted, not a tenth of them', t => {
+  const g = match(t, ['Grudge'], ['Slab'], ['Water Energy']); g.card('Grudge').counters.white = 4; g.attack('Payback'); assert.equal(g.harm('Slab'), 50)
 })
 test('Energy of the opponent is moved among their own Pokémon', t => {
   const g = match(t, ['Push'], ['Wall', 'Slab'], ['Water Energy']); g.data.table.push({ ...g.card('Water Energy'), id: 'theirs', on: g.card('Wall').id, holder: 1, owner: 1 }); g.attack('Shove'); assert.equal(g.data.table.find(c => c.id === 'theirs')!.on, g.card('Slab').id); assert.equal(g.data.turn.n, 4)
