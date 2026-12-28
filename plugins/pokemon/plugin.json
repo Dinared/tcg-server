@@ -94,7 +94,7 @@
   "piles": {
     "Deck": [{ "label": "Draw", "do": { "run": "/draw" } }, { "label": "Shuffle", "do": { "run": "/shuffle" } }, { "label": "Look through", "do": { "look": true } }, { "label": "Discard the top card", "do": { "move": { "from": "Deck", "to": "Discard", "n": 1 } } }],
     "Discard": [{ "label": "Look through", "do": { "look": true } }, { "label": "Top card to hand", "do": { "move": { "from": "Discard", "to": "Hand", "n": 1 } } }],
-    "Stadium": [{ "label": "Discard", "do": { "move": { "from": "Stadium", "to": "Discard", "n": 1 } } }, { "label": "Look through", "do": { "look": true } }]
+    "Stadium": [{ "label": "Use…", "do": { "use": true } }, { "label": "Discard", "do": { "move": { "from": "Stadium", "to": "Discard", "n": 1 } } }, { "label": "Look through", "do": { "look": true } }]
   },
   "vitals": { "kinds": ["pokemon", "evolution"], "health": "HP", "unit": "HP", "changes": { "white": [0, -1] } },
   "holograms": {

@@ -5,11 +5,11 @@ Made by `node tools/cardrules.ts` on 2026-12-28. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 11,187 of 21,284 | 52% |
-| Whole cards with regulation mark G or later | 3,077 of 5,072 | 60% |
-| Attacks | 22,714 of 29,250 | 77% |
-| Abilities, Poké-Powers and Poké-Bodies | 1,398 of 4,284 | 32% |
-| Everything else, such as Trainers | 924 of 3,564 | 25% |
+| **Whole cards** | 11,263 of 21,284 | 52% |
+| Whole cards with regulation mark G or later | 3,094 of 5,072 | 61% |
+| Attacks | 22,734 of 29,250 | 77% |
+| Abilities, Poké-Powers and Poké-Bodies | 1,407 of 4,284 | 32% |
+| Everything else, such as Trainers | 984 of 3,564 | 27% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
 
@@ -32,8 +32,8 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 34 | attack's base damage is N. | SK_038 |
 | 32 | a number of coins equal to the number | JU_035 |
 | 32 | if this Pokemon is damaged by an attack | BKP_055 |
+| 32 | ttach it to this Pokemon. | SS_035 |
 | 30 | that Pokemon. | AQ_087 |
-| 29 | discard pile for a [T] Energy card and | SS_035 |
 | 29 | Knocked Out by damage from an attack from | DAA_137 |
 | 29 | of the Defending Pokemon's attacks. That Pokemon can't | BS_038 |
 | 29 | you find there. | PLS_107 |

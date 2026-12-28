@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Grammar } from '../server/rules/grammar.ts'
-import { doubts, type Line, missingRules, readPokemon } from '../plugins/pokemon/text.ts'
+import { doubts, type Line, missingRules, readPokemon, yours } from '../plugins/pokemon/text.ts'
 
 const card = (text: string, name = 'Wavecalf (PGO)', hp = '120') => readPokemon({ name, text, hp }), one = (text: string, name?: string) => { const l = card(text, name); assert.equal(l.length, 1); return l[0] as any }
 const trainer = (text: string) => card(text, 'Tim (SSH)', '')[0] as any, steps = (text: string, name?: string) => { const l = one(text, name); assert.notEqual(l.kind, 'manual', `${text}\n${l.why}: ${l.rest}`); return l.steps }
@@ -64,8 +64,13 @@ test('trainers, stadiums and the small print', () => {
   assert.deepEqual(trainer('Search your deck for a [W] Pokemon and an Item card, reveal them, and put them into your hand. Then, shuffle your deck.').steps[0].take, [{ n: 1, of: [{ is: 'pokemon', type: 'W' }] }, { n: 1, of: [{ is: 'item' }] }])
   assert.deepEqual(trainer('Choose 1 or both: - Shuffle up to 2 Pokemon from your discard pile into your deck. - Shuffle up to 2 basic Energy cards from your discard pile into your deck.').steps[0].of.length, 2)
   const stadium = trainer("Once during each player's turn, that player may search their deck for an Evolution [G] Pokemon, reveal it, and put it into their hand. Then, that player shuffles their deck.")
-  assert.equal(stadium.kind, 'stadium'); assert.equal(stadium.steps[0].who, 'turn'); assert.equal(stadium.steps[0].steps[0].steps[0].from.who, 'them')
+  assert.equal(stadium.kind, 'stadium'); assert.equal(stadium.use, 'once'); assert.equal(stadium.steps[0].steps[0].from.who, 'you')
   assert.deepEqual(card('When your Pokemon V is Knocked Out, your opponent takes 2 Prize cards.'), [{ kind: 'rule', rule: 'prizes', n: 2 }])
+})
+test('what a Stadium says about a player is said to that player', () => {
+  assert.equal(yours("Once during each player's turn, that player may flip a coin. If heads, the player searches his or her deck for a card, shows it to his or her opponent, and puts it into his or her hand."), 'Once during your turn, you may flip a coin. If heads, search your deck for a card, show it to your opponent, and put it into your hand.')
+  assert.equal(yours("Once during each player's turn, that player may have their opponent reveal their hand."), 'Once during your turn, you may have your opponent reveal their hand.'); assert.equal(yours('Each player draws a card.'), null)
+  assert.equal(trainer("Once during each player's turn, that player may heal 10 damage from this Pokemon.").kind, 'manual', 'a Stadium is no Pokémon')
 })
 test('what is not understood to the last word stays with the players', () => {
   const l = byHand('[W] Song: 20 damage. Draw a card. Then sing a song.'); assert.deepEqual([l.why, l.rest], ['unknown', 'Then sing a song.'])

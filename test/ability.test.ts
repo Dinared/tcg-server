@@ -16,7 +16,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Fuse: able("Once during your turn, you may put 5 damage counters on 1 of your opponent's Pokemon. If you use this Ability, this Pokemon is Knocked Out."), Late: able("Once during your turn, if any of your Pokemon were Knocked Out during your opponent's last turn, you may draw 3 cards."),
   Grid: able('As often as you like during your turn, you may use this Ability. Move a Basic [R] Energy from 1 of your Pokemon to another of your Pokemon.'), Rest: able('Once during your turn, you may draw 2 cards. If you use this Ability, your turn ends.'), Sick: mon("Poke-Power: Cure. Once during your turn (before your attack), you may draw a card. This power can't be used if Sick is affected by a Special Condition."),
   Guest: able('When you play this Pokemon from your hand onto your Bench during your turn, you may draw 2 cards.'), Grown: able('When you play this Pokemon from your hand to evolve 1 of your Pokemon during your turn, you may draw 3 cards.', { Stage: 'Stage 1 - Plain' }), Bard: able('When you play this Pokemon from your hand onto your Bench during your turn, you may sing.'),
-  Baby: mon('Poke-Power: Grow. Once during your turn (before your attack), you may put Plain from your hand onto Baby (this counts as evolving Baby) and remove all damage counters from Baby.'), Friend: able('Once during your turn, if you have Scribe in play, you may make the Defending Pokemon Asleep.'), Riddle: able('Once during your turn, you may sing a song.'), Plain: mon(''), Foe: mon('', { HP: '50' }), Null: mon('Ability: Still. Pokemon in play have no Abilities.'),
+  Baby: mon('Poke-Power: Grow. Once during your turn (before your attack), you may put Plain from your hand onto Baby (this counts as evolving Baby) and remove all damage counters from Baby.'), Friend: able('Once during your turn, if you have Scribe in play, you may make the Defending Pokemon Asleep.'), Well: { Stage: 'Trainer - Stadium', Text: "Once during each player's turn, that player may put a Basic Energy card from their discard pile into their hand." }, Den: { Stage: 'Trainer - Stadium', Text: "Once during each player's turn, that player may shuffle their hand into their deck and draw 5 cards. If they do, their turn ends." }, Fair: { Stage: 'Trainer - Stadium', Text: "Once during each player's turn, that player may sing." }, Bank: { Stage: 'Trainer - Stadium', Text: "Once during each player's turn, that player may discard a card from his or her hand. If they do, that player draws 2 cards." }, Riddle: able('Once during your turn, you may sing a song.'), Plain: mon(''), Foe: mon('', { HP: '50' }), Null: mon('Ability: Still. Pokemon in play have no Abilities.'),
   Null2: mon(''), 'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' },
 }
 /** Ann's third turn. The first Pokémon of each is Active, and Ann holds the rest. */
@@ -45,6 +45,15 @@ test('what has to be true for an ability is looked at', t => {
 })
 test('it can need another Pokémon, and be about the one of the opponent', t => {
   const g = match(t, ['Friend']); g.use('Friend'); assert.match(g.said()!, /can't be used now/); const h = match(t, ['Friend', 'Scribe']); h.use('Friend'); h.answer(h.a); assert.equal(h.card('Foe').turn, 3)
+})
+test('a Stadium is used once by each player in their own turn', t => {
+  const g = match(t, ['Scribe'], ['Bank', 'Plain', 'Well', 'Fire Energy']), lay = (n: string) => g.a.do({ do: 'pile', ids: [g.a.hand().find(c => c.front.name === n)!.id], zone: g.room.game.rules.zones.find(z => z.label === 'Stadium')!.key, at: 'top' })
+  lay('Bank'); const id = Object.values(g.data.shared).flat()[0].id; g.use(); assert.deepEqual(g.labels(), ['Gift – Scribe (Active)', 'Bank', 'None']); g.answer(g.a, 1); g.pick('Fire Energy'); assert.equal(g.held(), 4); assert.ok(g.lines(g.b).some(l => l === 'Ann uses Bank')); g.a.do({ do: 'ability', id }); assert.match(g.said()!, /^Bank has been used this turn/)
+  g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'ability', id }); assert.ok(g.last(g.b)!.question, 'the opponent uses the same one'); assert.equal(g.last(g.a)!.question, null)
+})
+test('a Stadium can end the turn, or stay with the players', t => {
+  const at = (n: string) => { const g = match(t, ['Plain'], [n, 'Lamp']); g.a.do({ do: 'pile', ids: [g.a.hand().find(c => c.front.name === n)!.id], zone: g.room.game.rules.zones.find(z => z.label === 'Stadium')!.key, at: 'top' }); g.use(); return g }
+  const g = at('Den'); g.answer(g.a); assert.equal(g.held(), 5); assert.deepEqual([g.data.turn.n, g.data.turn.seat], [4, 1]); assert.equal(at('Fair').said(), 'Do what Fair says by hand'); assert.match(at('Well').said()!, /^Well would do nothing now/)
 })
 test('Energy is attached as often as one likes, and what follows is about the same Pokémon', t => {
   const g = match(t, ['Plain', 'Stove', 'Nurse'], ['Fire Energy', 'Fire Energy']); g.card('Plain').counters.white = 5; for (const _ of [1]) { g.use('Stove'); g.answer(g.a); g.pick('Fire Energy'); g.pick('Stove') } assert.equal(g.data.table.filter(c => c.on === g.card('Stove').id).length, 1)
@@ -76,7 +85,7 @@ test('a Pokémon that evolves by its own text keeps what is on it but the damage
   const g = match(t, ['Scribe', 'Baby'], ['Plain']); g.card('Baby').counters.white = 3; g.use('Baby'); g.answer(g.a); assert.equal(g.card('Baby').on, g.card('Plain').id); assert.equal(g.harm('Plain'), 0); assert.equal(g.held(), 0)
 })
 test('abilities that are not understood stay with the player, and those that may be stopped are pointed out', t => {
-  const g = match(t, ['Riddle', 'Scribe'], [], ['Null']); g.use('Riddle'); assert.equal(g.said(), 'Do what the ability of Riddle says by hand'); g.use('Scribe'); g.answer(g.a); assert.ok(g.lines(g.a).some(l => /look at Null, whose text may not allow that/.test(l))); g.b.do({ do: 'allow' }); g.a.do({ do: 'ability', id: g.card('Null').id }); assert.match(g.said()!, /not yours$/)
+  const g = match(t, ['Riddle', 'Scribe'], [], ['Null']); g.use('Riddle'); assert.equal(g.said(), 'Do what Riddle says by hand'); g.use('Scribe'); g.answer(g.a); assert.ok(g.lines(g.a).some(l => /look at Null, whose text may not allow that/.test(l))); g.b.do({ do: 'allow' }); g.a.do({ do: 'ability', id: g.card('Null').id }); assert.match(g.said()!, /not yours$/)
 })
 test('an ability is saved while it waits, and can be ended', t => {
   const g = match(t, ['Plain', 'Mover']); g.card('Plain').counters.white = 2; g.use('Mover'); g.answer(g.a); const { data } = g.again().game; assert.equal(data.effect?.name, 'Gift'); assert.deepEqual(data.used?.length, 1)
