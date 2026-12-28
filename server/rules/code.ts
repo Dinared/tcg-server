@@ -75,7 +75,7 @@ export interface SetupSubject {
 // ---- Carrying out cards.
 /** Saved with the table while a card is being carried out, with whatever else the game keeps there. */
 export interface Carried { /** Who played it. */ seat: number; card: string; name: string; text: string; /** Goes up with every answer. */ step: number
-  /** The card stays where it is afterwards. */ stays?: true; /** It was an attack, so there is no other this turn. */ attacked?: true; /** The turn goes on once it is over. */ ends?: true }
+  /** The card stays where it is afterwards. */ stays?: true; /** It was an attack, so there is no other this turn. */ attacked?: true; /** The turn goes on once it is over. */ ends?: true; /** There may be a second attack, so it does not go on yet. */ again?: true }
 export interface PlayQuestion { seat: number; text: string; choices: Choice[]; /** What to choose from: only those that are `ok`, from `least` to `most`. */ cards?: { card: GameCard; ok: boolean; /** The name of the card it is on, where that makes a difference. */ on?: string }[]; least?: number; most?: number }
 /** What the table does for a card. All of it goes through what players could do as well. */
 export interface PlayTable {
@@ -87,11 +87,11 @@ export interface PlayTable {
   /** It is somebody's first turn. */ early(): boolean; /** It came into play or evolved this turn. */ fresh(c: GameCard): boolean; /** The names it evolves from, in small letters. */ from(c: GameCard): string[]; /** The same for any card with this name. */ before(name: string): string[]
   /** What is attached to it; earlier stages lie under it. */ attached(c: GameCard): GameCard[]; host(c: GameCard): GameCard; /** Every card in play that everybody can read, attached ones and piles for everybody too. */ all(): GameCard[]
   /** Whether it has a condition, by its name in `texts`. */ has(c: GameCard, which: string): boolean; /** `by` is whose attack it was. */ hurt(c: GameCard, n: number, how?: string, by?: GameCard): void
-  /** What lasts for a turn on a card in play. It ends when the card leaves its place. */ marks(c: GameCard): unknown[]; /** `after` so many turns from now. */ mark(c: GameCard, after: number, effect: unknown): void
+  /** What lasts for a turn on a card in play. It ends when the card leaves its place. */ marks(c: GameCard): unknown[]; /** `after` so many turns from now, or null for as long as it stays in its place. */ mark(c: GameCard, after: number | null, effect: unknown): void
   /** The same for no card in particular, so that it is also true for those that come later. `by` is the card that said so. */ standing(): { seat: number; by?: string; why: string; effect: unknown }[]; stand(seat: number, after: number, effect: unknown, why: string, by?: string): void
   /** How many prizes a player still has, and how many they have taken. */ prizes(seat: number): { left: number; taken: number }
   /** Whoever began is in the first turn of all. */ opening(): boolean; /** Something that can be done once in a game: whether it was, and that it is now. */ done(seat: number, what: string): boolean; mean(seat: number, what: string): void; /** The same for one turn, whoever it was. */ used(what: string): boolean; use(what: string): void
-  /** Whether a card of theirs was beaten in the turn before this one, or only by an attack. */ lost(seat: number, attack?: boolean): boolean; /** A card in play is beaten, however much it can still take. */ beat(c: GameCard): void; /** Moves damage. */ carry(from: GameCard, to: GameCard, n: number): void
+  /** Cards of theirs that were beaten in the turn before this one, and whether an attack did it. */ lost(seat: number): { print: Print; attack: boolean }[]; /** A card in play is beaten, however much it can still take. */ beat(c: GameCard): void; /** Moves damage. */ carry(from: GameCard, to: GameCard, n: number): void
   /** Takes a card with all that is on it out of play. */ leave(c: GameCard, to: 'deck' | 'hand', /** What is on it is discarded. */ alone?: boolean): void
   move(seat: number, ids: string[], to: 'deck' | 'bottom' | 'hand' | 'discard', reveal?: boolean): void
   hand(seat: number, to: 'deck' | 'discard'): void; draw(seat: number, n: number): void; shuffle(seat: number): void; mill(seat: number, n: number): void; show(seat: number): void

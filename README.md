@@ -68,6 +68,8 @@ Texts that switch off abilities, or change types, Weakness or what Energy counts
 An attack can use an attack of another Pokémon, or keep one from being used: the server asks which. What a card says about a whole turn, such as more damage from all your Pokémon, also counts for Pokémon that come into play later in that turn.
 The server also remembers what happened in a turn, as some texts ask for it: which Pokémon came from the Bench, was healed, or was hit by an attack in the turn before. A text can keep your opponent from playing some cards, such as Items. Then the server refuses them and says why, and `/allow` lets one through as always.
 
+Some cards bend these rules, and the server follows them: a Trainer card that is played as if it were a Pokémon, an attack that also works from the Bench, or an attack that may be used twice. After the first of the two, the turn stays yours: attack again, or go on with the next phase. Pokémon can also evolve straight from the deck, if a card says so.
+
 When a Pokémon has no HP left, its player is asked whether it is Knocked Out, and nothing goes on until then. It goes to the discard pile with all that is attached, the opponent takes as many prizes as its text says,
 and its player chooses a new Active Pokémon. After a slip, take the damage off again and the question is gone; "It has more HP than that" is for cards that raise the HP. The log says who has won.
 
