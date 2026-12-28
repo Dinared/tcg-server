@@ -76,6 +76,7 @@
     "Graveyard": [{ "label": "Look through", "do": { "look": true } }, { "label": "Top card to hand", "do": { "move": { "from": "Graveyard", "to": "Hand", "n": 1 } } }, { "label": "Exile the top card", "do": { "move": { "from": "Graveyard", "to": "Exiled", "n": 1 } } }]
   },
   "drop": { "aura": "attach", "equipment": "attach" },
+  "edges": true,
   "bar": [
     { "label": "Draw", "do": { "run": "/draw" } },
     { "label": "Untap all", "do": { "all": 0 } },
