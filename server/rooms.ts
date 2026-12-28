@@ -64,6 +64,8 @@ export class Room {
   private saving: NodeJS.Timeout | undefined; private sorting: NodeJS.Timeout | undefined
   /** Wrong passwords: a few in a row, then one every ten seconds, for all who try together. */
   private wrong = new Limit(8, 0.1)
+  /** Those the host sent away, by `idOf`. Forgotten when the table is closed, like everything about those who watch. */
+  private away = new Set<string>()
   private gone = false
   private record: Recorder | null = null
   idleSince = Date.now()
@@ -104,7 +106,7 @@ export class Room {
       }
     }
     if (seat === null) {
-      const no = this.saved.playersOnly ? 'the host keeps this table to players only' : null
+      const no = this.saved.playersOnly ? 'the host keeps this table to players only' : key && this.away.has(idOf(key)) ? 'the host has sent you away' : null
       if (no) { link.send({ t: 'gone', text: `${sits ? 'All seats are taken, and you' : 'You'} cannot watch: ${no}` }); link.close(); return null }
       if (sits) link.send({ t: 'notice', text: 'All seats are taken, so you are watching' })
     }
@@ -176,8 +178,8 @@ export class Room {
     for (const c of [...this.clients]) if (c.seat === seat) { c.link.send({ t: 'gone', text: 'You left the table' }); c.link.close(); this.leave(c) }
     this.tellPlayers(); this.tellState(null); this.changed()
   }
-  /** Sends away those who watch. */
-  private sendAway(text: string) { for (const c of [...this.clients]) if (c.seat === null) { c.link.send({ t: 'gone', text }); c.link.close(); this.leave(c) } }
+  /** Sends away those who watch, all of them or only some. */
+  private sendAway(text: string, which: (c: Client) => boolean = () => true) { for (const c of [...this.clients]) if (c.seat === null && which(c)) { c.link.send({ t: 'gone', text }); c.link.close(); this.leave(c) } }
   has(key: string) { return Object.values(this.saved.players).some(p => sameKey(p.key, key)) }
   /** Those who watch, by the key they got; several when one browser has several windows. It only tells who they are and opens nothing. */
   private watchers(key: string) { return [...this.clients].flatMap(({ watcher: w }) => (w && sameKey(w.key, key) ? [w] : [])) }
@@ -276,6 +278,11 @@ export class Room {
           const on = m.on === true; if (on === !!this.saved.playersOnly) return
           this.saved.playersOnly = on; if (on) this.sendAway('The host now keeps this table to players only')
           this.log(seat, on ? 'keeps the table to players only' : 'lets people watch again'); this.tellPlayers(); this.changed(); return
+        }
+        case 'sendaway': {
+          if (seat !== this.saved.host) throw new Refused('Only the host of the table can send people away')
+          const w = [...this.clients].find(q => q.watcher && idOf(q.watcher.key) === m.id)?.watcher; if (!w) throw new Refused('They are not watching any more')
+          this.away.add(idOf(w.key)); this.sendAway('The host has sent you away from this table', q => q.watcher?.key === w.key); this.log(seat, `sends away ${w.name}, who was watching`); this.changed(); return
         }
         case 'leave': return this.stand(seat, 'leaves the table')
         case 'remove': {

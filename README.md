@@ -55,8 +55,10 @@ The volume of the voices and the noise removal are in Options. Messages read alo
 Those who watch hear everyone who talks as soon as they are there, without opening a microphone, and players see their heads and names. They can open Options too.
 Right-click a head or a player to mute their voice for yourself, also when `/tts` reads their messages, until you close the page. Options can hide all heads of those who watch.
 
-The host can keep the table to players only, in the menu:
-then nobody can watch, but people can still sit down.
+The host can send away somebody who watches, by a right click on their head or under "People watching" in the menu, or keep the table to players only, also in the menu:
+then nobody can watch, but people can still sit down. Somebody sent away cannot come back to watch until the table has been empty for ten minutes or the server restarts.
+They are known only by their browser: another browser, a private window or cleared site data gets around it, and while a seat is free they can sit down. A password, or players only, is stronger.
+
 Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of
 the deck, right-click to take one out. The filters write themselves into the search field, where you can also type them: `type:dragon`,
 `power>=4`, `rarity=M`, `"draw a card"`, and a minus in front to leave cards out. Lists from other programs can be pasted. Decks are kept

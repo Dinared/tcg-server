@@ -80,6 +80,8 @@ export type ToServer =
   | { do: 'password'; password: string }
   /** For the host: only players may be here. Those who watch are sent away. */
   | { do: 'playersonly'; on: boolean }
+  /** For the host: sends away somebody who watches, by the `id` they have in the list. */
+  | { do: 'sendaway'; id: string }
   | { do: 'leave' }
   | { do: 'remove'; seat: number }
 

@@ -44,6 +44,18 @@ test('those who watch are heads with a portrait who can talk and listen, but not
   room.leave(w.c!); assert.deepEqual(people(a).watchers.map(q => q.name), ['Xi']); assert.equal(last(a)!.voices.length, 2); assert.ok(!s.rooms.pictures().has('w.jpg')); assert.ok(!room.knows(w.key!))
   const back = new Viewer(room, 'Wim', null, true); assert.equal(back.head, WATCHERS); assert.equal(gazes(back).length, 0)
 })
+test('the host can send away somebody who watches, who cannot come back to watch', t => {
+  const room = setup(t).rooms.create('test'), a = new Viewer(room, 'Ann'), b = new Viewer(room, 'Bob'), w = new Viewer(room, 'Wim', null, true), x = new Viewer(room, 'Xi', null, true), two = new Viewer(room, 'Wim', w.key, true)
+  const people = (v: Viewer) => v.got.findLast(m => m.t === 'players')!, id = people(a).watchers[0].id, sent = (v: Viewer) => v.got.findLast(m => m.t === 'gone')?.text
+  assert.equal(two.key, w.key); assert.deepEqual(people(a).watchers.map(q => q.id === id), [true, false, true]); for (const v of [a, b, x]) assert.ok(!JSON.stringify(v.got).includes(w.key!), 'nobody learns the key of somebody else')
+  room.setPicture(w.key!, 'portrait', 'w.jpg'); assert.deepEqual(people(a).watchers.map(q => q.portrait), ['/up/w.jpg', null, '/up/w.jpg'])
+  b.do({ do: 'sendaway', id }); assert.match(JSON.stringify(b.got.at(-1)), /Only the host/); x.do({ do: 'sendaway', id }); a.do({ do: 'sendaway', id: 'nobody' }); room.receive(a.c!, { do: 'sendaway' }); assert.equal(people(a).watchers.length, 3)
+  w.do({ do: 'voice', on: true }); a.do({ do: 'sendaway', id }); assert.ok(w.closed && two.closed && !x.closed && !b.closed); assert.match(sent(w)!, /sent you away/); assert.deepEqual(people(a).watchers.map(q => q.name), ['Xi']); assert.deepEqual(last(a)!.voices, [])
+  for (const back of [new Viewer(room, 'Other', w.key, true), new Viewer(room, null, w.key)]) { assert.equal(back.c, null); assert.ok(back.closed); assert.match(sent(back)!, /sent you away/); assert.equal(back.got.length, 1) }
+  assert.equal(people(a).watching, 1); assert.equal(new Viewer(room, 'Wim', w.key).seat, 2, 'sitting down is something else')
+  // Without the key they are somebody new.
+  assert.ok(new Viewer(room, 'Wim', null, true).c)
+})
 test('the host can keep a table to players only', t => {
   const { rooms, again } = setup(t), room = rooms.create('test'), a = new Viewer(room, 'Ann'), b = new Viewer(room, 'Bob'), w = new Viewer(room, 'Wim', null, true), unseen = new Viewer(room, null), only = (v: Viewer) => v.got.findLast(m => m.t === 'players')!.playersOnly
   for (const v of [b, w]) v.do({ do: 'playersonly', on: true }); assert.ok(!only(a)); assert.match(JSON.stringify(b.got.at(-1)), /Only the host/)
