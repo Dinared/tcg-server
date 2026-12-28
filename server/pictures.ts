@@ -9,9 +9,11 @@ export interface Sources { general: string[]; /** Lower-case path → address. *
 /** One side of a card: where its picture lives in Lackey and where it can be fetched. */
 export interface Face { path: string; name: string; card: string }
 /** A better place for pictures than the plugin's own server, which is then asked only for the rest. */
-export type Elsewhere = (file: string, card: string) => Promise<Uint8Array>
+export type Elsewhere = (file: string, card: string, /** Only the art of the card. */ art?: true) => Promise<Uint8Array>
 export type State = 'here' | 'waiting' | 'missing'
 
+/** The art of cards lies in a folder beside the sets, under the names of their pictures. Lackey has no use for it. */
+const ART = '.art/'
 const list = (dir: string) => { try { return readdirSync(dir, { withFileTypes: true }) } catch { return [] } }
 /** Same file in two places without using space twice; a copy if the disks differ. Never replaces anything. */
 function link(from: string, to: string) {
@@ -96,7 +98,10 @@ export class Pictures {
     return out
   }
 
-  state(path: string): State { return this.here.has(path) ? 'here' : this.gone.has(path) || (!this.elsewhere && !this.urls(path).length) ? 'missing' : 'waiting' }
+  /** The path of the art of the card with this picture. */
+  art(path: string) { return ART + path }
+  private cardOf(path: string) { return this.faces.get(path.startsWith(ART) ? path.slice(ART.length) : path) }
+  state(path: string): State { return this.here.has(path) ? 'here' : this.gone.has(path) || (this.elsewhere ? path.startsWith(ART) && !this.cardOf(path) : !this.urls(path).length) ? 'missing' : 'waiting' }
   file(path: string) { return join(this.dir, path) }
   counts() {
     let have = 0, missing = 0
@@ -112,7 +117,7 @@ export class Pictures {
   /** Queues what is missing. `who` is the player it is for: players of equal urgency take turns. */
   want(who: string, path: string, priority: number) {
     if (this.state(path) !== 'waiting') return
-    this.downloads.want(this.key(path), who, priority, () => this.fetch(path), e => { this.gone.add(path); this.onError(`${this.faces.get(path)?.name}: ${e.message}`) })
+    this.downloads.want(this.key(path), who, priority, () => this.fetch(path), e => { this.gone.add(path); this.onError(`${path.startsWith(ART) ? 'the art of ' : ''}${this.cardOf(path)?.name}: ${e.message}`) })
   }
   /** Everything one player needs now, most urgent first; what they no longer need leaves the queue. */
   wantOnly(who: string, wants: { path: string; priority: number }[]) {
@@ -142,6 +147,10 @@ export class Pictures {
   private key = (path: string) => `picture ${this.plugin} ${path}`
 
   private async fetch(path: string) {
+    if (path.startsWith(ART)) {
+      const { name, card } = this.cardOf(path)!, bytes = await this.elsewhere!(name, card, true); if (!isPicture(bytes)) throw new HttpError(415, 'http://elsewhere')
+      return this.save(path, bytes)
+    }
     const urls = this.urls(path), face = this.faces.get(path)
     if (this.elsewhere && face) try {
       const bytes = await this.elsewhere(face.name, face.card); if (isPicture(bytes)) return this.save(path, bytes)

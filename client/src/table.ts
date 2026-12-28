@@ -10,7 +10,8 @@ import { FlyCamera, SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
 import { Dice } from './dice.ts'
 import { Figures } from './figures.ts'
-import { RemoteGame, savedKey } from './game.ts'
+import { type Change, RemoteGame, savedKey } from './game.ts'
+import { Holograms } from './holograms.ts'
 import { connect } from './input.ts'
 import { openLibrary, type Page } from './library.ts'
 import { remember } from './lobby.ts'
@@ -81,6 +82,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const look = () => { gl.setPixelRatio(options.quality === 'low' ? Math.min(devicePixelRatio, 1) * 0.75 : Math.min(devicePixelRatio, options.quality === 'medium' ? 1 : 2)); room.shadows = options.quality !== 'low'; document.body.classList.toggle('calm', options.calm); awake = true }
   look()
   const redraw = () => { awake = true }
+  const holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw)
   const dice = new Dice(room.scene, (r, seat, text) => {
     const p = game.player(seat); log(text, { name: p?.name ?? '', color: p?.color })
     if (r.dice[0].kind === 'coin' && r.dice.length === 1) sound(r.dice[0].value ? 'heads' : 'tails')
@@ -342,9 +344,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       const before = performance.now()
       cards.raise = lifting ? cards.raise + (goal - cards.raise) * (1 - Math.exp(-dt * 11)) : goal
       const flying = camera.update(dt); if (flying) input.follow()
-      const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position), moving = cards.update(dt), rolling = dice.update(dt)
+      const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position), moving = cards.update(dt), shining = holograms.update(dt, camera.cam.position, cards.dragged.keys().next().value ?? cards.pointed), rolling = dice.update(dt)
       gl.render(room.scene, camera.cam); placeScripts()
-      awake = flying || posing || moving || rolling || lifting
+      awake = flying || posing || moving || shining || rolling || lifting
       if (speed) { speed.frames++; speed.work += performance.now() - before }
     }
     voice.update(camera.cam, (s, to) => figures.mouth(s, to))
@@ -354,11 +356,11 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }
   requestAnimationFrame(frame)
   if (watching && game.head !== null) voice.listen()
-  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, room, dice, voice, redraw, put, free, run, input, marks, info } })
+  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, holograms, room, dice, voice, redraw, put, free, run, input, marks, info } })
 
   return {
     players: () => void players(),
-    change(c: Parameters<CardTable['sync']>[1]) { cards.sync(game.views(), c); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
+    change(c: Change) { cards.sync(game.views(), c); holograms.sync(c.played); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
     table() { drawTurn(); drawStats(); drawMarks(); void players(); redraw() },
     vote,
     saves(l: SavedGame[]) { savesWindow(game, l) },

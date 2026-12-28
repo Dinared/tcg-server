@@ -108,6 +108,8 @@ export interface StateMessage {
   /** Which card became which, so it can be seen moving. */
   moves: [from: string, to: string][]
   shuffled?: string
+  /** Cards that have just been put face up on the table or turned over there, of those this viewer sees. Not the ones that were there before, such as when coming back. */
+  played?: string[]
 }
 /** A card or mechanic that a text names, from letter `at` on. */
 export interface Link { at: number; n: number; front: CardFront }

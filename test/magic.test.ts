@@ -65,7 +65,7 @@ async function table(t: TestContext) {
     db: { find, get: () => undefined },
     sounds: { said: () => 'gamechat' },
     mentions: { find: () => [], links: () => [] },
-    fronts: { front, back: () => '/img/back', other: () => null, face: () => null },
+    fronts: { front, back: () => '/img/back', other: () => null, face: () => null, artFile: () => null },
   } as unknown as Services
   const rooms = new Rooms(services)
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {

@@ -42,6 +42,12 @@ export interface Button {
 }
 /** `amount` is in what the counter stands for, such as 10 damage, not in single counters. */
 export interface Between { in: string; counter: string; amount: number }
+/** Where the art is on the picture of a card: left, top, right and bottom, 0 to 1. */
+export type ArtWindow = [number, number, number, number]
+/** Cards show their art standing over them: these kinds for as long as they lie there, all others for a moment when they are played.
+ *  With `windows` the art is cut out of the picture of the card, by the first one whose patterns all fit; `Set` is the set of the card, and one without `at` has no art.
+ *  Without `windows` the art is a picture of its own, from where the large scans come from. */
+export interface HologramRules { stay: string[]; windows?: { when: Record<string, string>; at?: ArtWindow }[] }
 /** One of OUR plugins: what it adds to a plugin of Lackey. */
 export interface Ours {
   extends: string
@@ -79,6 +85,7 @@ export interface Ours {
   /** For a click on one of the player's other piles or a shared one, by its label, with `*` for the rest. The most frequent ones only: a right click has them all. */
   piles?: Record<string, Button[]>
   bar: Button[]
+  holograms?: HologramRules
   /** What dropping a card of this kind onto one of your own cards does. */
   drop: Record<string, 'attach' | 'evolve'>
   /** Dropping a card on the part of an attached card that shows is dropping it on the card that one is attached to. */
@@ -99,6 +106,18 @@ export function checkTax(o: Ours) {
   const t = o.tax; if (t === undefined) return
   if (!t || typeof t.label !== 'string' || !t.label || typeof t.zone !== 'string' || !Object.hasOwn(o.zones, t.zone) || !Number.isInteger(t.by) || t.by < 1 || t.by > 9999) throw new Error('"tax" needs a label, one of the zones, and a whole number from 1')
 }
+/** Throws when `holograms` is not what the server and the browsers can work with. */
+export function checkHolograms(o: Ours) {
+  const h = o.holograms; if (h === undefined) return
+  if (!h || !Array.isArray(h.stay) || h.stay.some(k => !o.kinds.some(q => q.key === k))) throw new Error('"holograms" needs a list "stay" of kinds')
+  if (h.windows !== undefined && !Array.isArray(h.windows)) throw new Error('"windows" of "holograms" must be a list')
+  for (const { when, at } of h.windows ?? []) {
+    for (const p of Object.values(when)) new RegExp(p)
+    if (at !== undefined && !(Array.isArray(at) && at.length === 4 && at.every(n => n >= 0 && n <= 1) && at[0] < at[2] && at[1] < at[3])) throw new Error(`"at" of a window must be left, top, right and bottom, 0 to 1: ${JSON.stringify(at)}`)
+  }
+}
+/** Where the art is on a card of a game that cuts it out, if it has any. */
+export const windowOf = (h: HologramRules, set: string, fields: Record<string, string>): ArtWindow | undefined => h.windows?.find(w => Object.entries(w.when).every(([f, p]) => new RegExp(p, 'i').test((f === 'Set' ? set : fields[f]) ?? '')))?.at
 /** Stands in for ours in games that have none, so that their piles have buttons too. */
 export const PLAIN: Ours = { extends: '', peek: 0, zones: {}, shared: [], slots: [], counters: {}, conditions: [], kinds: [], hand: {}, table: {}, attached: [], spread: {}, bar: [], drop: {} }
 const LOOK: Button = { label: 'Look through', do: { look: true } }, DECK: Button[] = [{ label: 'Draw', do: { run: '/draw' } }, { label: 'Shuffle', do: { run: '/shuffle' } }, LOOK]
