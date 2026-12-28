@@ -2,12 +2,11 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { Rooms, type Services } from '../server/rooms.ts'
 import { deck, setup, Viewer } from './room.ts'
 
 type Line = { what: string; seat?: number; text?: string; message?: Record<string, unknown>; changes?: Record<string, unknown> }
 test('a recorded table writes down what players do, every card, and no passwords', t => {
-  const s = setup(t), rooms = new Rooms({ ...(s.rooms as unknown as { s: Services }).s, records: join(s.dir, 'records') }); t.after(() => rooms.close())
+  const s = setup(t), rooms = s.again({ records: join(s.dir, 'records') })
   const room = rooms.create('test'), a = new Viewer(room, 'Ann'), b = new Viewer(room, 'Bob'), told = (v: Viewer) => JSON.stringify(v.got).includes('This table is recorded'); assert.ok(told(a) && told(b))
   a.do({ do: 'deck', text: deck('a'), name: 'mine' }); a.do({ do: 'draw', n: 2 }); a.do({ do: 'turnto', by: 1 }); a.do({ do: 'whisper', to: 1, text: 'psst' }); b.do({ do: 'reveal' }); a.do({ do: 'password', password: 'hunter2' }); a.do({ do: 'voice', on: true }); a.do({ do: 'signal', to: 'x', data: '192.168.7.7' }); room.leave(b.c!)
   const text = readFileSync(join(s.dir, 'records', `${room.id}.jsonl`), 'utf8'), lines = text.trim().split('\n').map(l => JSON.parse(l) as Line)

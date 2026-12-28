@@ -342,8 +342,8 @@ export class CardTable {
     }
     const n = this.counts.get(`${v.holder}/hand`) ?? 1, a = v.index - (n - 1) / 2
     if (v.holder === this.me) {
-      const up = (this.hovered ?? this.focus) === v.id, { size, step, raised } = this.hand(), bend = Math.min(0.04, 0.32 / n)
-      const at = up ? raised(v.index) : { x: a * step, y: -1 + size * (0.42 * this.raise - 0.3 * (1 - this.raise)) - a * a * step * bend * 0.45 + (this.selected.has(v.id) ? size * 0.12 : 0), size }
+      const up = (this.hovered ?? this.focus) === v.id, { size, step, height, raised } = this.hand(), bend = Math.min(0.04, 0.32 / n)
+      const at = up ? raised(v.index) : { x: a * step, y: height(this.raise) - a * a * step * bend * 0.45 + (this.selected.has(v.id) ? size * 0.12 : 0), size }
       // Each card is a little nearer than the one before, the raised one nearest. All shrink to match, so on the screen they stay where they are.
       const gap = Math.min(0.0022, 0.5 / n), d = 1.5 - (up ? n * gap + 0.1 : v.index * gap), h = d * Math.tan(this.cam.fov * Math.PI / 360)
       out.s = at.size * h / CARD_H; out.p.set(at.x * h, at.y * h, -d)
@@ -381,7 +381,13 @@ export class CardTable {
     return 'world'
   }
 
-  handArea(open: boolean) { return this.hand().area(open) }
+  /** How far up your hand is while you do not point at it: all the way with a card chosen in it, and tucked away when you look up at the others. */
+  get rest(): number {
+    if (this.focus && this.cards.get(this.focus)?.view.zone === HAND) return 1
+    return 0.5 * Math.max(0, Math.min(1, (-0.12 - Math.asin(this.cam.getWorldDirection(new Vector3()).y)) / 0.2))
+  }
+  /** It goes by where the hand comes to rest, not by where it is on its way there: else a card held just above it would keep it up. */
+  handArea(open: boolean) { return this.hand().area(open, this.rest) }
   /** Is this point of the screen (-1..1) on your hand? */
   overHand(x: number, y: number, open: boolean): boolean { const { half, top } = this.handArea(open); return Math.abs(x) < half && y < top }
   /** Nothing in your hand can be seen, because it has no cards or you are dragging all of them. */

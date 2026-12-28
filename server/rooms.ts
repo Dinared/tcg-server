@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { join } from 'node:path'
 import { parseScripts } from '../shared/commands.ts'
 import { decode, yes } from '../shared/lackey/text.ts'
-import { type LogLine, type PlayerInfo, type Profile, type Proposal, type RoomInfo, type TableView, type ToClient, type VoiceServer, WATCHERS } from '../shared/messages.ts'
+import { type LogLine, type PlayerInfo, type Profile, type Proposal, type RoomInfo, type TableView, type ToClient, unnamed, type VoiceServer, WATCHERS } from '../shared/messages.ts'
 import { CARD_T, HOME, seats, toTable } from '../shared/layout.ts'
 import { kindOf, layOut, type Ours } from '../shared/ours.ts'
 import type { FoundCard, Gaze, TableInfoLine } from '../shared/types.ts'
@@ -37,8 +37,10 @@ interface Aside { name: string; at: number; by: string; players: Record<number, 
 export interface Link { send(m: ToClient): void; close(): void }
 /** Nothing of those who only watch is kept once they are gone. */
 interface Watcher extends Profile { n: number; key: string; portrait: string | null }
+/** Somebody who watches without a profile. The key is the one they came with, which can be that of a seat they once had, so nothing made from it is told to anybody. */
+interface Unnamed { n: number; id: string; key: string | null }
 type Gone = Extract<ToClient, { t: 'gone' }>
-interface Client { link: Link; seat: number | null; watcher: Watcher | null; seen: TableView | null }
+interface Client { link: Link; seat: number | null; watcher: Watcher | null; unnamed: Unnamed | null; seen: TableView | null }
 export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; mentions: Mentions; downloads: Downloads; sounds: Pick<Sounds, 'said'>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours>; /** Where friends reach this server, if that was set. */ address?: string | null; /** Help browsers connect their voices. */ voice?: VoiceServer[]; /** Folder for recordings of every table, if they are wanted. */ records?: string | null }
 
 const PROPOSALS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'clear the whole table', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game', load: 'go back to a saved game' }
@@ -108,7 +110,7 @@ export class Room {
     this.wrong = new Limit(8, 0.1); return 'yes'
   }
   setPassword(password: string) { const salt = random(12); this.saved.password = password ? { salt, hash: hashed(password.slice(0, 200), salt) } : null }
-  /** Opens a connection. A right key gives the seat back; otherwise a profile takes a new seat, unless they only want to `watch`. Those who watch without a profile are not shown. Null when they may not be here. */
+  /** Opens a connection. A right key gives the seat back; otherwise a profile takes a new seat, unless they only want to `watch`. Those who watch without a profile are only a number. Null when they may not be here. */
   join(link: Link, key: string | null, profile: Profile | null, watch = false): Client | null {
     const known = key ? Object.entries(this.saved.players).find(([, p]) => sameKey(p.key, key)) : undefined
     let seat = known ? Number(known[0]) : null; const sits = !!profile && !watch
@@ -123,12 +125,12 @@ export class Room {
       if (this.saved.playersOnly) { link.send({ t: 'gone', text: `${sits ? 'All seats are taken, and you' : 'You'} cannot watch: the host keeps this table to players only` }); link.close(); return null }
       if (sits) link.send({ t: 'notice', text: 'All seats are taken, so you are watching' })
     }
-    let n = WATCHERS; while ([...this.clients].some(q => q.watcher?.n === n)) n++
-    const watcher = seat === null && profile ? { ...profile, n, key: key && /^[\w-]{32}$/.test(key) ? key : random(24), portrait: null } : null
-    const c: Client = { link, seat, watcher, seen: null }; this.clients.add(c); this.record?.write('comes', { seat, name: seat === null ? null : this.name(seat) })
+    const free = (from: number, taken: (c: Client) => number | undefined) => { let n = from; while ([...this.clients].some(q => taken(q) === n)) n++; return n }, old = key && /^[\w-]{32}$/.test(key) ? key : null
+    const watcher = seat === null && profile ? { ...profile, n: free(WATCHERS, q => q.watcher?.n), key: old ?? random(24), portrait: null } : null
+    const c: Client = { link, seat, watcher, unnamed: seat === null && !profile ? { n: free(1, q => q.unnamed?.n), id: random(9), key: old } : null, seen: null }; this.clients.add(c); this.record?.write('comes', { seat, name: seat === null ? null : this.name(seat) })
     const { zones, deck, discard, loads, stats, globals, phases, actions, cardActions, chat, worth, peek, ours } = this.saved.rules, p = this.s.plugins.installed.get(this.saved.plugin)
     const room: RoomInfo = { id: this.id, plugin: this.saved.plugin, zones, deck, discard, loads, stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours, back: p ? this.s.fronts.back(p) : '/img/none', address: this.s.address ?? null }
-    link.send({ t: 'welcome', room, you: seat, head: watcher?.n ?? null, key: seat === null ? watcher?.key ?? null : this.saved.players[seat].key })
+    link.send({ t: 'welcome', room, you: seat, head: watcher?.n ?? null, key: seat === null ? watcher?.key ?? null : this.saved.players[seat].key, now: Date.now() })
     link.send({ t: 'log', full: true, lines: this.saved.log.slice(-60).map(this.linked) })
     if (this.record) link.send({ t: 'log', lines: [{ seat: null, name: '', text: 'This table is recorded: everything done or written here, whispers and secret messages too, but not your voices' }] })
     this.tellPlayers(); this.tellState(null); link.send({ t: 'table', info: this.game.info() }); this.tellVote(c)
@@ -155,7 +157,7 @@ export class Room {
     const players = Object.entries(this.saved.players).map(([s, p]): PlayerInfo => ({
       seat: Number(s), id: idOf(p.key), name: p.name, color: p.color, portrait: p.portrait && `/up/${p.portrait}`, mat: p.mat && `/up/${p.mat}`, online: this.online(Number(s)), stats: this.game.data.seats[Number(s)].stats, damage: this.game.data.seats[Number(s)].damage ?? {}, deck: p.deck,
     }))
-    this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, watchers: [...this.clients].flatMap(({ watcher: w }) => (w ? [{ seat: w.n, id: idOf(w.key), name: w.name, color: w.color, portrait: w.portrait && `/up/${w.portrait}` }] : [])), host: this.saved.host, locked: !!this.saved.password, playersOnly: !!this.saved.playersOnly })
+    this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, watchers: [...this.clients].flatMap(({ watcher: w }) => (w ? [{ seat: w.n, id: idOf(w.key), name: w.name, color: w.color, portrait: w.portrait && `/up/${w.portrait}` }] : [])), unnamed: [...this.clients].flatMap(({ unnamed: u }) => (u ? [{ id: u.id, n: u.n }] : [])), host: this.saved.host, locked: !!this.saved.password, playersOnly: !!this.saved.playersOnly })
   }
   private name = (seat: number) => this.saved.players[seat]?.name ?? 'someone'
   private linked = ({ links, ...line }: Line): LogLine => { const l = this.s.mentions.links(this.saved.plugin, links); return l.length ? { ...line, links: l } : line }
@@ -320,8 +322,9 @@ export class Room {
             const who = Number(player[0]); if (who === seat) throw new Refused('You cannot send yourself away')
             this.away.add(idOf(player[1].key)); return this.stand(who, 'was sent away by the host', bye)
           }
-          const w = [...this.clients].find(q => q.watcher && idOf(q.watcher.key) === m.id)?.watcher; if (!w) throw new Refused('They are not here any more')
-          this.away.add(idOf(w.key)); this.sendAway(bye, q => q.watcher?.key === w.key); this.log(seat, `sends away ${w.name}, who was watching`); this.changed(); return
+          const c = [...this.clients].find(q => (q.watcher ? idOf(q.watcher.key) : q.unnamed?.id) === m.id), w = c?.watcher ?? c?.unnamed; if (!w) throw new Refused('They are not here any more')
+          // All windows of that browser, with a name or without. Who came without a key cannot be told from somebody new later.
+          if (w.key) this.away.add(idOf(w.key)); this.sendAway(bye, q => q === c || !!w.key && (q.watcher ?? q.unnamed)?.key === w.key); this.log(seat, `sends away ${'name' in w ? w.name : unnamed(w.n)}, who was watching`); this.changed(); return
         }
         case 'leave': return this.stand(seat, 'leaves the table')
         // Only frees the seat. They may just have lost their connection, so they can come back.

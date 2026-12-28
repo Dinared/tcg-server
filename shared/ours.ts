@@ -1,5 +1,5 @@
 import { parseLine, type Context, type Local } from './commands.ts'
-import { CARD_H, CARD_W, MAT_W, type Seat, toSeat, toTable } from './layout.ts'
+import { CARD_H, CARD_W, MAT_W, type Seat, seats, tableTop, toSeat, toTable } from './layout.ts'
 import type { ToServer } from './messages.ts'
 import type { CardFront, CardView } from './types.ts'
 import { cell, HAND, seatOf, TABLE, type Zone, type ZoneSet } from './zones.ts'
@@ -251,12 +251,37 @@ function clearPlace(f: Field, v: CardView, host: CardView, at: { x: number; z: n
   for (const all of [...(s?.row ? [[...own, ...next]] : [own, next]), rows.filter(q => q !== s).flatMap(places)]) { const p = all.filter(free).sort((a, b) => far(a) - far(b))[0]; if (p) return toTable(f.seat, p.x, p.z) }
   return null
 }
+/** The nearest place on the whole table where a card, with what is attached to it, covers nothing: no card, no pile of anybody, and if there is room elsewhere no place that means something in the game.
+ *  In a row of the player it lines up if it can. Null if the table is full. */
+function clearSpot(f: Field, v: CardView, players: number[], p: { x: number; z: number }): { x: number; z: number } | null {
+  type Box = { x: number; z: number; w: number; h: number }
+  const size = (q: CardView) => (q.turn % 2 ? { w: CARD_H, h: CARD_W } : { w: CARD_W, h: CARD_H }), { zones } = f.lines.room, top = tableTop(players, zones), taken = seats(Math.max(...players) + 1).filter(s => players.includes(s.index))
+  const each = (z: Zone) => Array.from({ length: z.grid ? z.grid.columns * z.grid.rows : 1 }, (_, i) => { const c = cell(z, i); return { x: z.x + c.x, z: z.z + c.z } }), card = (q: { x: number; z: number }): Box => ({ ...q, w: CARD_W, h: CARD_H })
+  const lying: Box[] = [...f.views.filter(q => q.zone === TABLE && q.id !== v.id && q.on !== v.id).map(q => ({ x: q.x, z: q.z, ...size(q) })), ...zones.filter(z => z.key !== HAND).flatMap(z => each(z).flatMap(c => (z.shared ? [card({ x: top.mats + c.x, z: c.z })] : taken.map(s => card(toTable(s, c.x, c.z))))))]
+  const kept = f.ours.slots.filter(s => s.position).flatMap(places).flatMap(c => taken.map(s => card(toTable(s, c.x, c.z))))
+  // The card and what is attached to it, as one: how wide, and how far it reaches from the middle of the card.
+  const all = [{ by: 0, ...size(v) }, ...f.views.filter(q => q.on === v.id).map(q => ({ by: q.z - v.z, ...size(q) }))], w = Math.max(...all.map(q => q.w)), up = Math.min(...all.map(q => q.by - q.h / 2)), down = Math.max(...all.map(q => q.by + q.h / 2))
+  const half = CARD_H / 2, far = top.depth / 2 - half, [x0, x1, z0, z1] = [top.left + half, top.right - half, -far - Math.min(...all.map(q => q.by)), far - Math.max(...all.map(q => q.by))]
+  const across = (q: Box, z: number) => z + down > q.z - q.h / 2 + 1e-6 && z + up < q.z + q.h / 2 - 1e-6, beside = (q: Box, x: number) => Math.abs(q.x - x) < (q.w + w) / 2 - 1e-6
+  const find = (not: Box[]) => {
+    let best: { x: number; z: number } | null = null, least = Infinity
+    // The nearest place touches what is in the way, so only the lines along the cards need a look.
+    for (const z of [p.z, ...not.flatMap(q => [q.z - q.h / 2 - down - 0.02, q.z + q.h / 2 - up + 0.02])]) {
+      if (z < z0 || z > z1 || Math.abs(z - p.z) >= least) continue
+      const there = not.filter(q => across(q, z))
+      for (const x of [p.x, ...there.flatMap(q => [-1, 1].map(k => q.x + k * ((q.w + w) / 2 + 0.02)))]) { const d = Math.hypot(x - p.x, z - p.z); if (d < least && x >= x0 && x <= x1 && !there.some(q => beside(q, x))) { least = d; best = { x, z } } }
+    }
+    return best
+  }
+  const spot = find([...lying, ...kept]) ?? find(lying), row = spot && f.ours.slots.find(s => s.row && s.key === slotOf(f, { ...spot, zone: TABLE, holder: f.me })); if (!row) return spot
+  const lined = toTable(f.seat, local(f, spot).x, row.at[1]); return lined.z >= z0 && lined.z <= z1 && !lying.some(q => across(q, lined.z) && beside(q, lined.x)) ? lined : spot
+}
 /** Where one card (and what is attached to it) goes when it is dropped by hand in a slot: the same places the buttons use, but the one next to
- *  the pointer. Null leaves it where it was dropped: outside the slots, for several cards, and on top of a card in a slot that is no row. */
-export function dropPlace(f: Field, ids: string[], lead: string, p: { x: number; z: number }): { x: number; z: number } | null {
+ *  the pointer. `players` are the seats that are taken. Null leaves it where it was dropped: outside the slots, for several cards, and on top of a card in a slot that is no row. */
+export function dropPlace(f: Field, ids: string[], lead: string, p: { x: number; z: number }, players: number[]): { x: number; z: number } | null {
   const v = f.views.find(q => q.id === lead); if (!v || f.views.some(q => ids.includes(q.id) && q.id !== lead && q.on !== lead)) return null
   // On the part of an attached card that shows it would cover that card, or in line with the row the one it is attached to.
-  const edge = topAt(f, lead, p.x, p.z)?.on, host = edge && hosts(f).find(h => h.id === edge), clear = host && clearPlace(f, v, host, toSeat(f.seat, p.x, p.z)); if (clear) return clear
+  const edge = topAt(f, lead, p.x, p.z)?.on, host = edge && f.views.find(h => h.id === edge), clear = host && ((host.holder === f.me && clearPlace(f, v, host, toSeat(f.seat, p.x, p.z))) || clearSpot(f, v, players, p)); if (clear) return clear
   const key = slotOf(f, { ...v, x: p.x, z: p.z, zone: TABLE, holder: f.me }), s = f.ours.slots.find(q => q.key === key); if (!s) return null
   const at = toSeat(f.seat, p.x, p.z), step = s.step?.[0] ?? 0, far = (q: { x: number; z: number }) => Math.hypot(q.x - at.x, q.z - at.z)
   const taken = hosts(f).filter(h => h.id !== lead).map(h => local(f, h)), all = places(s).sort((a, b) => far(a) - far(b)), free = all.find(q => !taken.some(t => covers(t, q)))
@@ -355,12 +380,19 @@ export function press(b: Button, f: Field, id: string | null): Done {
   const target = (b as { target?: string }).target; if (target && id) return done([{ do: 'evolve', id, on: target }])
   const all = [b.do ?? []].flat().map(p => perform(p, f, id)); return { steps: all.flatMap(d => d.steps), notes: all.flatMap(d => d.notes), pick: all.find(d => d.pick)?.pick }
 }
+/** Less than about half a card away from here. */
+const close = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(a.x - b.x) < CARD_W * 0.55 && Math.abs(a.z - b.z) < CARD_H * 0.55
+/** Of the cards put down at these places, the attached ones that stay where they are: they did not get half a card away from their host, or from their own place. Those of one host stay or come off together. */
+export function staying(views: CardView[], moves: { id: string; x: number; z: number }[]): string[] {
+  const by = new Map(views.map(v => [v.id, v])), groups = Map.groupBy(moves, m => by.get(m.id)?.on ?? null)
+  return [...groups].flatMap(([on, all]) => { const host = on && !moves.some(m => m.id === on) && by.get(on); return host && (all.every(m => close(m, by.get(m.id)!)) || all.every(m => close(m, host))) ? all.map(m => m.id) : [] })
+}
 /** What happens when a card is dropped on one of the player's own, or for some kinds on anybody's: attaching or evolving, if it is that kind of card. No steps at all when it is
  *  attached there already: half a card away from its host and from its own place it comes off. Null when it is only put down. */
 export function dropped(f: Field, id: string, x: number, z: number): Steps | null {
   const v = f.views.find(q => q.id === id), what = v?.front && f.ours.drop[v.front.kind ?? '']; if (!v || !(what || v.on) || f.views.some(q => q.on === id)) return null
   const all = what === 'evolve' ? matches(f, v) : what ? f.views.filter(h => h.zone === TABLE && !h.on && (h.holder === f.me || f.ours.across?.includes(v.front!.kind!)) && h.id !== id && f.ours.drop[h.front?.kind ?? ''] !== 'attach') : [], own = f.views.find(q => q.id === v.on); if (own && !all.includes(own)) all.push(own)
-  const close = (h: { x: number; z: number }) => Math.abs(h.x - x) < CARD_W * 0.55 && Math.abs(h.z - z) < CARD_H * 0.55, near = all.filter(close).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
-  const edge = f.ours.edges && topAt(f, id, x, z)?.on, host = all.find(h => h.id === edge) ?? near[0] ?? (close(v) ? own : undefined); if (!host) return null
+  const at = { x, z }, near = all.filter(h => close(h, at)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+  const edge = f.ours.edges && topAt(f, id, x, z)?.on, host = all.find(h => h.id === edge) ?? near[0] ?? (close(v, at) ? own : undefined); if (!host) return null
   return host === own ? [] : [what === 'evolve' ? { do: 'evolve', id, on: host.id } : { do: 'attach', ids: [id], to: host.id }]
 }

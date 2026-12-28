@@ -72,8 +72,8 @@ test('turns skip players who are out, until they come back or a new game begins'
   type('/out', [], d); d.do({ do: 'leave' }); assert.equal(new Viewer(room, 'Eve').seat, 3); assert.ok(!data.seats[3].out)
 })
 test('who is out is saved with the table, and running out of life only makes the page ask', t => {
-  const { type, rooms, again, room, a, data, info } = table(t); type('/out 2'); rooms.close(); const back = new Viewer(again().get(room.id)!, null, a.key), m = back.got.findLast(q => q.t === 'table')!; assert.deepEqual(m.t === 'table' && m.info.out, [1])
-  type('/p1=0'); assert.ok(!data.seats[0].out)
+  const { type, rooms, again, room, a, data, info } = table(t); type('/out 2'); type('/p1=0'); assert.ok(!data.seats[0].out)
+  rooms.close(); const back = new Viewer(again().get(room.id)!, null, a.key), m = back.got.findLast(q => q.t === 'table')!; assert.deepEqual(m.t === 'table' && m.info.out, [1])
   assert.ok(lostLife(info, [3, 0], [0, 0]) && lostLife(info, [3, 0], [-2, 0])); assert.ok(!lostLife(info, undefined, [0, 0]) && !lostLife(info, [0, 0], [-1, 0]) && !lostLife(info, [3, 5], [3, 0]))
   const ours = { versus: { label: 'Damage', limit: 21, stat: 'Poison' } } as unknown as RoomInfo['ours']; assert.ok(lostLife({ ...info, ours }, [3, 5], [3, 0])); assert.ok(!lostLife({ stats: ['Coins'], ours: null }, [1], [0]))
 })
@@ -118,6 +118,15 @@ test('attached cards lie under their host, move with it and come off again', t =
   a.do({ do: 'place', moves: [{ id: x.id, x: -1, z: 1 }] }); assert.equal(card(x.id).on, undefined); a.do({ do: 'attach', ids: [y.id], to: null }); assert.equal(card(y.id).on, undefined)
   a.do({ do: 'attach', ids: [x.id, y.id], to: h.id }); a.do({ do: 'pile', ids: [h.id], zone: 'Discard', at: 'top' }); assert.ok(!card(x.id).on && !card(y.id).on)
   a.do({ do: 'attach', ids: [x.id], to: y.id }); a.do({ do: 'pile', ids: [y.id], zone: 'Discard', at: 'top', all: true }); assert.equal(data.table.length, 0)
+})
+test('attached cards are laid out for the side of whoever has the host now', t => {
+  const { play, a, b, card, said, data } = table(t, 3), [h, x, y] = [play(), play(), play()]; a.do({ do: 'place', moves: [{ id: h.id, x: 0.5, z: 1 }] }); a.do({ do: 'attach', ids: [x.id, y.id], to: h.id })
+  /** Which way they show from under the host: towards the other side of the table. */
+  const laid = (k: 1 | -1, note: string) => { for (const [i, q] of [y, x].entries()) { assert.ok(Math.abs(card(h.id).z - card(q.id).z - k * 0.21 * (i + 1)) < 1e-9 && card(q.id).x === card(h.id).x, `${note}: ${card(q.id).z} under ${card(h.id).z}`); assert.equal(card(q.id).on, h.id) } }
+  const at = { x: card(h.id).x, z: card(h.id).z }; laid(1, 'attached'); b.do({ do: 'control', ids: [h.id] }); assert.match(said(), /takes control/); laid(-1, 'taken'); assert.deepEqual({ x: card(h.id).x, z: card(h.id).z }, at, 'the host does not move')
+  assert.equal(card(x.id).holder, 0, 'only the host changes hands'); a.do({ do: 'control', ids: [h.id] }); laid(1, 'taken back'); b.do({ do: 'control', ids: [h.id] })
+  // Whoever had it leaves, and it goes back to its owner.
+  b.do({ do: 'leave' }); assert.equal(card(h.id).holder, 0); laid(1, 'given back'); assert.equal(data.table.length, 3)
 })
 test('looking at the top, putting back in order, showing, random cards', t => {
   const { type, a, b, all, said, info, context } = table(t, 3); for (const v of all) v.take()
@@ -248,11 +257,12 @@ test('cards made while the cards on the table are hidden stay nameless', t => {
   a.do({ do: 'hide' }); const watcher = new Viewer(room, null); for (const v of [...all, watcher]) v.take()
   type('/spawn TokSecret'); assert.equal(said(b), 'makes a card'); assert.ok(!links()); type('/spawnx3 NoSecret'); assert.equal(said(b), 'makes 3 cards')
   a.do({ do: 'clone', ids: [a.view.table.at(-1)!.id], at: [{ x: 1, z: 1 }] }); assert.equal(said(b), 'makes a copy of a card')
-  assert.equal(a.view.table.at(-1)!.front!.name, 'NoSecret', 'its owner sees it'); rooms.close(); const back = again().get(room.id)!
-  for (const v of [b, all[2], watcher, new Viewer(back, null), new Viewer(back, null, b.key)]) assert.ok(!JSON.stringify(v.got).includes('Secret'))
-  assert.ok(!JSON.stringify(back.saved.log).includes('Secret'))
+  assert.equal(a.view.table.at(-1)!.front!.name, 'NoSecret', 'its owner sees it')
   // The hidden cards of somebody else change nothing.
   b.do({ do: 'spawn', name: 'Tok', at: [{ x: 0, z: 0 }] }); assert.equal(said(b), 'makes Tok')
+  rooms.close(); const back = again().get(room.id)!
+  for (const v of [b, all[2], watcher, new Viewer(back, null), new Viewer(back, null, b.key)]) assert.ok(!JSON.stringify(v.got).includes('Secret'))
+  assert.ok(!JSON.stringify(back.saved.log).includes('Secret'))
 })
 test('the log names every place that cards come from', t => {
   const { a, b, said, play } = table(t), side = () => (a.pile('Side') as { id: string }[])[0].id, shown = () => b.got.flatMap(m => (m.t === 'shown' ? [m.from] : [])).at(-1)
@@ -265,4 +275,19 @@ test('the log names every place that cards come from', t => {
   a.do({ do: 'draw', n: 1 }); a.do({ do: 'pile', ids: [a.hand()[0].id, side()], zone: 'Discard', at: 'top', reveal: true }); assert.match(said(b), /^reveals and moves \w+, \w+ to their Discard$/); assert.equal(shown(), 'their hand and their Side')
   a.do({ do: 'pile', ids: [play().id], zone: 'Discard', at: 'top', reveal: true }); assert.equal(shown(), 'the table')
   const [up, down] = [play(), play(a, false)]; a.do({ do: 'flip', ids: [up.id, down.id] }); assert.equal(said(b), 'turns 2 cards over, some of them face up'); a.do({ do: 'flip', ids: [down.id] }); a.do({ do: 'flip', ids: [up.id, down.id] }); assert.equal(said(b), 'turns 2 cards face up')
+})
+test('while a player hides their cards, the log does not tell which side of one is up', t => {
+  const { a, b, room, said } = table(t), last = () => a.view.table.at(-1)!.id, log = (does: () => void) => { b.take(); does(); return said(b) }
+  const put = (up: boolean, more = {}) => log(() => { a.do({ do: 'draw', n: 1 }); a.do({ do: 'place', moves: [{ id: a.hand()[0].id, x: 0, z: 0 }], up, ...more }) }), off = (up: boolean) => log(() => a.do({ do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', up }))
+  put(true); const [up] = a.view.table.map(c => c.id); put(false); const down = last(), flip = (...ids: string[]) => log(() => a.do({ do: 'flip', ids }))
+  a.do({ do: 'hide' }); const from = room.saved.log.length
+  for (const _ of [1, 2]) { assert.equal(flip(up), 'turns a card over'); assert.equal(flip(up, down), 'turns 2 cards over') }
+  flip(up); assert.equal(flip(up, down), 'turns 2 cards over', 'both of them the same way'); flip(up)
+  for (const side of [true, false, true]) assert.equal(log(() => a.do({ do: 'place', moves: [{ id: up, x: 1, z: 0 }], up: side })), 'turns over a card')
+  assert.equal(put(true), put(false)); assert.equal(off(true), off(false)); assert.equal(put(false), 'puts a card from their hand on the table')
+  assert.match(put(false, { reveal: true }), /^reveals and puts Acard\d+end from their hand on the table$/)
+  assert.equal(log(() => a.do({ do: 'peek', id: last() })), 'looks at one of their cards on the table')
+  assert.ok(room.saved.log.length > from); assert.ok(!/face.(up|down)/.test(JSON.stringify(room.saved.log.slice(from))))
+  // Once they are shown again, it does.
+  a.do({ do: 'hide' }); assert.match(flip(up), /^turns Acard\d+end face down$/); assert.match(put(false), / face down$/); assert.match(off(false), /, face down$/)
 })

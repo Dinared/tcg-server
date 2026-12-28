@@ -28,9 +28,10 @@ export function setup(t: TestContext) {
   } as unknown as Services
   // Cards are called "Annacard1end" here.
   s.mentions = new Mentions({ find: s.db.find, titled: () => [], named: (_: string, l: string[]) => new Map(l.filter(n => /^\w+end$/i.test(n)).map(n => [n.toLowerCase(), n])) } as unknown as CardDb, { front: s.fronts.front.bind(s.fronts), keywords: () => new Map([['firststrike', { text: 'FirstStrike', front: { url: '', name: 'First strike', text: 'Hits first.' } }]]) })
-  const open = () => { const r = new Rooms(s); t.after(() => r.close()); return r }
-  const rooms = open(); t.after(() => rmSync(dir, { recursive: true, force: true }))
-  return { rooms, again: open, dir, ours }
+  // Hooks run in the order they were added, so one hook does it all: closing a room saves it, which needs the folder.
+  const opened: Rooms[] = [], open = (more: Partial<Services> = {}) => { const r = new Rooms({ ...s, ...more }); opened.push(r); return r }
+  t.after(() => { for (const r of opened) r.close(); rmSync(dir, { recursive: true, force: true }) })
+  return { rooms: open(), again: open, dir, ours }
 }
 export class Viewer {
   got: ToClient[] = []; view: TableView = { zones: {}, table: [] }; key: string | null = null; seat: number | null = null; head: number | null = null; closed = false

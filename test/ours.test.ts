@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Game, parseCommand, type Print, type Rules } from '../server/game.ts'
 import { readOurs } from '../server/ours.ts'
-import { CARD_H, CARD_W, seats, toSeat, toTable } from '../shared/layout.ts'
+import { CARD_H, CARD_W, seats, tableTop, toSeat, toTable } from '../shared/layout.ts'
 import { betweenFault, checkTax, homePlaces, tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, dropPlace, type Field, inSlot, kindOf, layOut, matches, type Ours, pileButtons, PLAIN, press, slotOf } from '../shared/ours.ts'
 import type { CardView } from '../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../shared/zones.ts'
@@ -341,7 +341,7 @@ test('hidden cards without a place for their kind go to the free places, also in
 
 /** Drops a card the way the client does, at a spot of the player's own mat, and tells where it lies then. */
 function byHand(t: ReturnType<typeof table>, seat: number, id: string, x: number, z: number) {
-  const p = toTable(SEATS[seat], x, z), goal = dropPlace(t.field(), t.views().filter(v => v.id === id || v.on === id).map(v => v.id), id, p)
+  const p = toTable(SEATS[seat], x, z), goal = dropPlace(t.field(), t.views().filter(v => v.id === id || v.on === id).map(v => v.id), id, p, t.game.seats)
   t.game.act(seat, { do: 'place', moves: [{ id, ...goal ?? p }], up: true }); const v = t.views().find(q => q.id === id)!, q = toSeat(SEATS[seat], v.x, v.z); return [q.x, q.z].map(n => Math.round(n * 1000) / 1000 + 0)
 }
 for (const seat of [0, 1]) test(`Magic: a card dropped in a row lines up with those the buttons put there, from seat ${seat + 1}`, () => {
@@ -360,7 +360,7 @@ for (const seat of [0, 1]) test(`Magic: a card dropped in a row lines up with th
   t.game.act(seat, { do: 'turn', ids: [far], turn: 1 }); assert.deepEqual(put(far, -1.75, 0.6), [-1.75, 0.74]); t.game.act(seat, { do: 'turn', ids: [far], turn: 0 }); put(far, -1.75, 0.6)
   for (let i = 0; i < 2; i++) put(hand('Forest'), -1.7, 0.7); assert.deepEqual(put(hand('Forest'), -1.1, 0.7), [-0.65, 0.74])
   // Several cards at once keep their arrangement.
-  assert.equal(dropPlace(t.field(), [elf, far], elf, toTable(SEATS[seat], 0, -1.1)), null)
+  assert.equal(dropPlace(t.field(), [elf, far], elf, toTable(SEATS[seat], 0, -1.1), t.game.seats), null)
 })
 test('Magic: a card dropped in a crowded row does not jump away', () => {
   const t = table(Array.from({ length: 12 }, () => 'Elf'), 0, magic); t.game.act(0, { do: 'draw', n: 12 }); const id = () => t.all('Elf').find(v => v.zone === HAND)!.id, set = (...xs: number[]) => t.game.act(0, { do: 'place', moves: t.all('Elf').filter(v => v.zone === HAND).slice(0, xs.length).map((v, i) => ({ id: v.id, ...toTable(SEATS[0], xs[i], -1.14) })), up: true })
@@ -408,6 +408,14 @@ test('Pokémon: nothing dropped on a Pokémon of somebody else goes on it', () =
   t.game.load(1, [{ print: { plugin: 'pokemon', name: 'Charmander (BS)', set: 'BS', faces: ['x'], fields: FIELDS['Charmander (BS)'] }, zone: 'Deck' }]); t.game.act(1, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', up: true })
   const { x, z } = t.card('Charmander'); for (const n of ['Fire', 'Belt', 'Charmeleon']) assert.equal(dropped(t.field(), t.card(n).id, x, z), null, n)
 })
+/** Another player gets these cards in play, each with one attached to it. */
+function across(t: ReturnType<typeof table>, other: number, creature: string, on: string, xs: number[], z: number) {
+  if (!t.game.data.seats[other]) t.game.sit(other)
+  const deck = Object.hasOwn(t.game.data.seats[other].piles, 'Library') ? 'Library' : 'Deck', n = xs.length
+  t.game.load(other, [...Array(n).fill(creature), ...Array(n).fill(on)].map((name: string) => ({ print: { plugin: 'pokemon', name: `Their ${name}`, set: 'S', faces: [name], fields: FIELDS[name] }, zone: deck })))
+  t.game.act(other, { do: 'transfer', from: deck, to: TABLE, pick: 'top', at: 'top', n: n * 2, up: true })
+  const all = t.all(`Their ${creature}`).map(v => v.id); t.game.act(other, { do: 'place', moves: all.map((id, i) => ({ id, ...toTable(SEATS[other], xs[i], z) })) }); t.all(`Their ${on}`).forEach((v, i) => t.game.act(other, { do: 'attach', ids: [v.id], to: all[i] })); return all
+}
 /** No other card on the table lies under or over this one. */
 function assertClear(t: ReturnType<typeof table>, id: string, note = '') {
   const size = (v: CardView) => (v.turn % 2 ? [CARD_H, CARD_W] : [CARD_W, CARD_H]), all = t.views().filter(v => v.zone === TABLE), v = all.find(q => q.id === id)!, [w, h] = size(v)
@@ -440,6 +448,40 @@ for (const seat of [0, 1]) test(`Pokémon: a card that cannot be attached goes b
   assert.equal(letGo(t, seat, potion, 0.1, -1.22), null); assertClear(t, potion); assert.equal(spot(potion), null)
   // Nor is there one beside a full bench.
   for (const v of t.all('Fossil').slice(0, 3)) t.push(v.id, 'Bench'); const last = t.all('Fossil').find(v => v.zone === HAND)!.id; assert.equal(letGo(t, seat, last, -1.3, 0.09), null); assertClear(t, last); assert.equal(spot(last), null)
+})
+/** Nor does it lie on the pile of anybody, or past the edge of the table. */
+function assertFree(t: ReturnType<typeof table>, id: string, note = '') {
+  const v = t.views().find(q => q.id === id)!, top = tableTop(t.game.seats, t.game.rules.zones), carried = t.views().filter(q => q.on === id); for (const q of [v, ...carried]) {
+    assertClear(t, q.id === id ? id : v.id, note); assert.ok(q.x >= top.left + CARD_H / 2 - 1e-6 && q.x <= top.right - CARD_H / 2 + 1e-6 && Math.abs(q.z) <= (top.depth - CARD_H) / 2 + 1e-6, `${note} past the edge at ${q.x}, ${q.z}`)
+    for (const s of t.game.seats) for (const z of t.game.rules.zones.filter(k => k.key !== HAND)) { const p = z.shared ? { x: top.mats + z.x, z: z.z } : toTable(SEATS[s], z.x, z.z); assert.ok(Math.abs(p.x - q.x) >= CARD_W - 1e-6 || Math.abs(p.z - q.z) >= CARD_H - 1e-6, `${note} on ${z.label} of seat ${s}`) }
+  }
+  assert.equal(v.zone, TABLE); return v
+}
+for (const seat of [0, 1]) for (const other of [seat ? 2 : 1, seat ? 3 : 2]) test(`Magic: a card that cannot be attached covers nothing at the creature of somebody else, seat ${seat + 1} at seat ${other + 1}`, () => {
+  const t = table(['Ring', 'Bolt', 'Sword', 'Elf', 'Rancor', ...Array(7).fill('Elf')], seat, magic); t.game.act(seat, { do: 'draw', n: 12 })
+  const xs = [-1.95, -1.3, -0.65, 0, 0.65, 1.3, 1.95]; across(t, other, 'Elf', 'Rancor', xs, -1.14); const before = t.views().filter(v => v.zone === TABLE).map(v => [v.id, v.x, v.z, v.holder])
+  for (const n of ['Ring', 'Bolt', 'Sword']) for (const i of [0, 3, 6]) for (const dx of [-0.2, 0.1]) {
+    const id = t.card(n).id, p = toSeat(SEATS[seat], ...Object.values(toTable(SEATS[other], xs[i] + dx, -1.14 - 0.52)) as [number, number]); assert.equal(letGo(t, seat, id, p.x, p.z), null)
+    const v = assertFree(t, id, `${n} at ${i}, ${dx}`); assert.equal(v.holder, seat); assert.ok(Math.hypot(v.x - toTable(SEATS[seat], p.x, p.z).x, v.z - toTable(SEATS[seat], p.x, p.z).z) < 2.5, 'not far away')
+    t.game.act(seat, { do: 'pile', ids: [id], zone: HAND, at: 'top' })
+  }
+  assert.deepEqual(t.views().filter(v => v.zone === TABLE).map(v => [v.id, v.x, v.z, v.holder]), before, 'theirs stay as they are')
+  // With my own row full too, and with a card attached to the one that is dropped.
+  const elves = t.views().filter(v => v.zone === HAND && v.front?.name === 'Elf').map(v => v.id); elves.slice(1).forEach((id, i) => t.game.act(seat, { do: 'place', moves: [{ id, ...toTable(SEATS[seat], xs[i], -1.14) }], up: true }))
+  t.game.act(seat, { do: 'place', moves: [{ id: elves[0], ...toTable(SEATS[seat], 0, 1) }], up: true }); t.game.act(seat, { do: 'attach', ids: [t.all('Rancor').find(v => v.zone === HAND)!.id], to: elves[0] })
+  const p = toSeat(SEATS[seat], ...Object.values(toTable(SEATS[other], 0, -1.66)) as [number, number]); letGo(t, seat, elves[0], p.x, p.z); assertFree(t, elves[0], 'with an aura'); assert.equal(t.views().filter(v => v.on === elves[0]).length, 1)
+})
+for (const seat of [0, 1]) test(`Pokémon: a card that cannot be attached covers neither a Pokémon of somebody else nor a place of theirs, from seat ${seat + 1}`, () => {
+  const t = table(['Potion', 'Fire', 'Squirtle (BS)'], seat), other = 1 - seat; t.game.act(seat, { do: 'draw', n: 3 }); across(t, other, 'Charmander (BS)', 'Fire', [0], -0.72)
+  for (const n of ['Potion', 'Fire', 'Squirtle']) {
+    const id = t.card(n).id, p = toSeat(SEATS[seat], ...Object.values(toTable(SEATS[other], 0.1, -1.2)) as [number, number]); assert.equal(letGo(t, seat, id, p.x, p.z), null); const v = assertFree(t, id, n)
+    for (const s of [seat, other]) assert.equal(slotOf({ ours: pokemon, me: s, seat: SEATS[s] }, { ...v, holder: s }), null, `${n} on a place of seat ${s + 1}`)
+  }
+})
+for (const seat of [0, 1]) test(`Magic: a card that cannot be attached covers nothing when no place on your mat is free, from seat ${seat + 1}`, () => {
+  const t = table(['Elf', 'Rancor', 'Ring', ...Array(24).fill('Elf')], seat, magic); t.game.act(seat, { do: 'draw', n: 40 }); const ids = t.views().filter(v => v.zone === HAND && v.front!.name === 'Elf').map(v => v.id)
+  ids.slice(0, 24).forEach((id, i) => t.game.act(seat, { do: 'place', moves: [{ id, ...toTable(SEATS[seat], -1.95 + i % 8 * 0.65 * (i % 8 === 7 ? 0.98 : 1), [-1.14, -0.2, 0.74][Math.floor(i / 8)]) }], up: true }))
+  t.game.act(seat, { do: 'attach', ids: [t.card('Rancor').id], to: ids[3] }); const ring = t.card('Ring').id; assert.equal(letGo(t, seat, ring, 0, -1.66), null); assertFree(t, ring)
 })
 for (const seat of [0, 1]) test(`Poison and Burn between turns, from seat ${seat + 1}`, () => {
   const t = table(['Charmander (BS)', 'Squirtle (BS)', 'Fire', 'x'], seat), id = (n: string) => t.card(n).id, white = (n: string) => t.card(n).counters.white ?? 0

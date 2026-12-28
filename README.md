@@ -21,6 +21,7 @@ computer's own network address before pressing Invite, so that the link works fo
 Right-click a card, a pile, a player or the table for everything you can do there; the buttons at the top come from the plugin. Drag with
 the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts, or one of your piles to draw, shuffle or look through it.
 Shift- or Ctrl-click selects several cards, on the table or in your hand, to drag them or use the menu and keys on all of them.
+Attached cards, one or several, stay when you drop them back on their host or close to where they lay, and come off when you drag them at least half a card away.
 Tokens and cards of others do not go to your hand: dropped where your hand cards would hide them, they go back to where you picked them up.
 The menu of a hand card can also discard the whole hand or put it back into the deck. The chat field also takes Lackey's
 commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/tts hello` (read aloud by everybody's browser), `/spawn Name`, `/nt`, several
@@ -32,8 +33,7 @@ Sounds come from the plugin and from your installed LackeyCCG; without one there
 
 In Pokémon games the mat has places for the Active Pokémon, the bench, the prizes and a stadium for everybody. Click a card in your hand,
 on the table or among your prizes for what you can do with it: play it, attach it, evolve, damage, conditions, switch, knock out. A double
-click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. An attached card stays when you
-drop it back there, and comes off when you drag it at least half a card away. When the next turn begins,
+click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. When the next turn begins,
 each face-up Active Pokémon takes 10 damage from a Poison marker and 20 from a Burn marker, and the log says so. The coin for Burn, knock-outs
 and cards that change these amounts stay with you. Nothing else happens by itself, no rule is enforced, and every card can still be dragged
 anywhere; dropped on one of the places, it lines up with it. A click on your deck or another pile shows its most frequent actions, listed
@@ -43,7 +43,8 @@ under `piles` in the plugin. All of this is described in
 Magic works the same way: the mat has rows for creatures, other permanents and lands, and equal lands and tokens go on stacks.
 A card you drop in a row goes to the free place or the stack next to it, whatever kind of card it is; outside the rows it stays where you put it.
 Auras and equipment go on the creature you drop them on, auras also on one of another player.
-Any other card you drop on the edge of an attached card goes to a free place beside it. "Tidy up"
+Any other card you drop on the edge of an attached card goes to a free place beside it, or if that is a card of another player or there is no such place,
+to the nearest spot of the table where it covers nothing. "Tidy up"
 puts your rows in order when they get crowded, and every card that others can see in the row of its kind. While you hide your cards on the table, buttons put them on any free place and make no stacks, so that nobody can
 guess what they are. The commander lies open in the command zone. Whichever way you
 put it on the table from there, its tax goes up by 2, for each commander apart; everybody sees it on the card in the command zone. Click the card to correct
@@ -56,6 +57,12 @@ played. Cards that lie face down or are attached to another one have none, and a
 Which kinds keep theirs is `holograms` in each plugin.json; for Pokémon it also says where the art is on the picture of a card, by set and kind. Magic art comes from Scryfall.
 Below the art, on the right, stand the attack and defense of a creature, or the HP a Pokémon has left. They follow the counters on the card: click your creature for "+1 damage", or your Pokémon for "+10 damage".
 A card with nothing left darkens under a red X and loses its hologram; taking it off the table is up to you. Damage in Magic stays until you take it off. Which fields and counters count is `vitals` in each plugin.json.
+
+Behind the players other tables stand, where matches that were really played are played again, move by move. Everybody sees the same there, also who comes later, and after about three hours it begins again.
+Nothing there can be clicked. It moves in small steps, only while something happens in view; medium and low graphics have fewer tables, and Options can switch them off.
+The twelve matches in `shared/matches` are Pokémon games between two computer players from Kaggle's [Pokémon TCG AI Battle](https://www.kaggle.com/datasets/kaggle/pokemon-tcg-ai-battle-episodes-2026-08-15),
+which Kaggle published under CC0. All moves and their order are from there. How long each one takes is made up, as the source has no times a person would need. Damage and conditions are not shown.
+To add more, put episodes in a folder and run `node tools/episodes.ts <folder> shared/matches`; each match says where it is from, its license and what was guessed.
 
 In the chat, `@` names a card and `#` a mechanic, such as `@Fire Lord Azula` or `#FirstStrike`. A list offers up to ten that fit what you have written so far;
 choose with the arrow keys and Tab or Enter, or with the mouse. Pointing at such a name, or at a card that the log mentions, shows the card or explains the mechanic.
@@ -72,7 +79,7 @@ The voice for that comes from the browser or the system. Firefox on Linux needs 
 Those who watch hear everyone who talks as soon as they are there, without opening a microphone, and players see their heads and names. They can open Options too.
 Right-click a head or a player to mute their voice for yourself, also when `/tts` reads their messages, until you close the page. Options can hide all heads of those who watch.
 
-The host can send away another player, by a right click on them, or somebody who watches, by a right click on their head or under "People watching" in the menu. A player's seat and cards are then taken off the table.
+The host can send away another player, by a right click on them, or somebody who watches, by a right click on their head or under "People watching" in the menu. There the host also finds those who watch without a profile, as "Unnamed 1", "Unnamed 2" and so on. A player's seat and cards are then taken off the table.
 Somebody sent away can neither watch nor sit down until the table has been empty for ten minutes or the server restarts.
 They are known only by their browser: another browser, a private window or cleared site data gets around it. A password is stronger, but change it if they know it already.
 A player who is not connected can also just be removed, which frees the seat; they can sit down again. The host can keep the table to players only, also in the menu: then nobody can watch, but people can still sit down.
@@ -124,5 +131,7 @@ have are replaced by such scans for the cards in the decks people play with; Lac
 With `RECORD=1`, `data/records/<table>.jsonl` gets a line for everything players send, every card and number that changes, and the whole log, with
 the time. It knows hidden cards and whispers, but no passwords and no sound. `node tools/claudio.ts watch` follows a table like any other
 viewer, so it sees no hidden cards; `next` waits for the end of a turn or for somebody to write its name, and `say` speaks at the table, or only writes with `--quiet`.
+
+`blender -b -P tools/room.py` makes the picture of the room around the table again, `client/src/surroundings.jpg`, after a change to that script (made with Blender 5.3; add `-- cpu` if the graphics card fails).
 
 `node tools/compat.ts` loads every plugin on Lackey's public list and writes [docs/compatibility.md](docs/compatibility.md).
