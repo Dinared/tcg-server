@@ -107,12 +107,12 @@ export function slotOf(f: Field, v: CardView): string | null {
 export const inSlot = (f: Field, key: string) => hosts(f).filter(v => slotOf(f, v) === key)
 /** Nothing sets this card apart from others with its name. */
 const same = (f: Field, s: Slot, v: CardView) => !!s.stack && !!v.front && [v.front.kind ?? '', ...v.front.tags ?? []].some(k => s.stack!.of.includes(k)) && !v.note && !Object.keys(v.counters).length && !f.views.some(q => q.on === v.id)
-/** Where an equal card goes on a stack that lies there, if there is one with room. */
-function stackTop(f: Field, s: Slot, v: CardView): { x: number; z: number } | null {
+/** Where an equal card goes on a stack that lies there, if there is one with room. With `turn`, on stacks of cards turned like that. */
+function stackTop(f: Field, s: Slot, v: CardView, turn = 0, fits: (stack: { x: number; z: number }[]) => boolean = () => true): { x: number; z: number } | null {
   if (!s.stack || !same(f, s, v)) return null
-  const { by, max } = s.stack, like = inSlot(f, s.key).filter(h => h.id !== v.id && h.faceUp && !h.turn && h.front?.name === v.front!.name && same(f, s, h)).map(h => local(f, h))
+  const { by, max } = s.stack, like = inSlot(f, s.key).filter(h => h.id !== v.id && h.faceUp && h.turn === turn && h.front?.name === v.front!.name && same(f, s, h)).map(h => local(f, h))
   const at = (x: number, z: number) => like.some(p => Math.abs(p.x - x) < 0.02 && Math.abs(p.z - z) < 0.02)
-  for (const p of like) { if (at(p.x + by[0], p.z + by[1])) continue; let n = 1; while (at(p.x - n * by[0], p.z - n * by[1])) n++; if (n < max) return { x: p.x + by[0], z: p.z + by[1] } }
+  for (const p of like) { if (at(p.x + by[0], p.z + by[1])) continue; let n = 1; while (at(p.x - n * by[0], p.z - n * by[1])) n++; if (n < max && fits(Array.from({ length: n }, (_, i) => ({ x: p.x - i * by[0], z: p.z - i * by[1] })))) return { x: p.x + by[0], z: p.z + by[1] } }
   return null
 }
 /** Puts every row in order: equal cards on stacks, and closer together when there are many. */
@@ -158,6 +158,23 @@ export function homePlaces(f: Field, cards: { id: string; front: CardFront | nul
     while (full && others.some(o => Math.abs(o.x - at.x) < 0.02 && Math.abs(o.z - at.z) < 0.02)) { at.x += 0.12; at.z += 0.05 }
     Object.assign(card, toTable(f.seat, at.x, at.z)); views = [...views, card]; return { card, full }
   })
+}
+/** Where one card (and what is attached to it) goes when it is dropped by hand in a slot: the same places the buttons use, but the one next to
+ *  the pointer. Null leaves it where it was dropped: outside the slots, for several cards, and on top of a card in a slot that is no row. */
+export function dropPlace(f: Field, ids: string[], lead: string, p: { x: number; z: number }): { x: number; z: number } | null {
+  const v = f.views.find(q => q.id === lead); if (!v || f.views.some(q => ids.includes(q.id) && q.id !== lead && q.on !== lead)) return null
+  const key = slotOf(f, { ...v, x: p.x, z: p.z, zone: TABLE, holder: f.me }), s = f.ours.slots.find(q => q.key === key); if (!s) return null
+  const at = toSeat(f.seat, p.x, p.z), step = s.step?.[0] ?? 0, far = (q: { x: number; z: number }) => Math.hypot(q.x - at.x, q.z - at.z)
+  const taken = hosts(f).filter(h => h.id !== lead).map(h => local(f, h)), all = places(s).sort((a, b) => far(a) - far(b)), free = all.find(q => !taken.some(t => covers(t, q)))
+  // A card that mostly covers another one is meant to: it must not jump to the place beside it.
+  const over = taken.some(t => covers(t, at) && Math.abs(t.x - at.x) < step / 3), place = free && (free === all[0] || (!over && far(free) < step)) ? free : null
+  const onto = v.faceUp ? stackTop(f, s, v, v.turn, stack => stack.some(q => covers(q, at) && (!place || far(q) < far(place)))) : null
+  const goal = onto ?? place; if (goal) return toTable(f.seat, goal.x, goal.z)
+  if (!s.row) return null
+  // The cards may lie anywhere along the row after "Tidy up": in line, and beside them if there is a gap close by.
+  const wide = (q: CardView) => (q.turn % 2 ? CARD_H : CARD_W), row = inSlot(f, s.key).filter(h => h.id !== lead).map(h => ({ x: local(f, h).x, w: (wide(h) + wide(v)) / 2 })), hits = (x: number) => row.some(h => Math.abs(h.x - x) < h.w - 1e-6)
+  const beside = row.flatMap(h => [h.x - h.w - step + CARD_W, h.x + h.w + step - CARD_W]).filter(x => Math.abs(x - at.x) < step * 2 / 3 && x >= s.at[0] - 1e-6 && x <= s.at[0] + (s.max - 1) * step + 1e-6 && !hits(x)).sort((a, b) => Math.abs(a - at.x) - Math.abs(b - at.x))[0]
+  return toTable(f.seat, hits(at.x) ? beside ?? at.x : at.x, s.at[1])
 }
 /** Own cards that this card can evolve from, by name. */
 export function matches(f: Field, v: CardView): CardView[] {

@@ -1,7 +1,7 @@
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
 import { cardAction, COLORS, counterName, parseScripts } from '../../shared/commands.ts'
 import { CARD_H, CARD_W, toSeat, toTable, type Seat } from '../../shared/layout.ts'
-import { type Button, dropped, type Field } from '../../shared/ours.ts'
+import { type Button, dropped, dropPlace, type Field } from '../../shared/ours.ts'
 import type { Point } from '../../shared/messages.ts'
 import type { CardView } from '../../shared/types.ts'
 import { HAND, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
@@ -114,7 +114,7 @@ export function connect(o: Context) {
     if (pile) return game.toPile(ids, pile)
     if (!p) return
     const host = room.ours && options.drop && views.length === 1 ? dropped(o.field()!, from.id, p.x, p.z) : null; if (host) return o.steps(host)
-    const goal = snap(p), moves = views.map(({ id, by }) => ({ id, x: goal.x + by.x, z: goal.z + by.z }))
+    const goal = (room.ours && dropPlace(o.field()!, ids, d.ids[d.lead], p)) || snap(p), moves = views.map(({ id, by }) => ({ id, x: goal.x + by.x, z: goal.z + by.z }))
     // Cards nobody can see yet arrive face down.
     if (from.zone === TABLE) game.place(moves); else play(moves, from.faceUp)
   }
