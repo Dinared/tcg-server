@@ -53,6 +53,7 @@ function one(c: string, x: Context): Step[] | string {
   if (is(/^(out|in)(?: +(\d+))?$/i)) return [{ do: 'out', on: m![1].toLowerCase() === 'out', ...(m![2] ? { seat: Number(m![2]) - 1 } : {}) }]
   if (/^allow$/i.test(c)) return [{ do: 'allow' }]
   if (/^attack$/i.test(c)) return [{ do: 'attack' }]
+  if (/^ability$/i.test(c)) return [{ do: 'ability' }]
   if (/^(nextphase|np)$/i.test(c)) return [{ do: 'phase', by: 1 }]
   if (/^(previousphase|prevphase|pp)$/i.test(c)) return [{ do: 'phase', by: -1 }]
   if (is(/^(?:setphase|phaseset) *(\d+)$/i)) return [{ do: 'phase', n: Number(m![1]) }]

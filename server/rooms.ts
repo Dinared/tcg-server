@@ -216,7 +216,7 @@ export class Room {
     const info = this.game.info(), text = JSON.stringify(info); if (text !== this.told) { this.told = text; this.all({ t: 'table', info }) }
     for (const c of this.clients) {
       const now = this.game.asked(c.seat), words = (s: string) => withNames(s, this.name)
-      const asked = now && { question: now.question && { ...now.question, choices: now.question.choices.map(q => ({ ...q, label: words(q.label) })), cards: now.question.cards?.map(({ card, ok }) => ({ id: card.id, ok, front: this.front(card.print) })) }, card: now.card, waiting: now.waiting.map(words) }, text = JSON.stringify(asked); if (text !== c.asked) { c.asked = text; c.link.send({ t: 'asked', asked }) }
+      const asked = now && { question: now.question && { ...now.question, choices: now.question.choices.map(q => ({ ...q, label: words(q.label) })), cards: now.question.cards?.map(({ card, ok, on }) => ({ id: card.id, ok, front: this.front(card.print), ...(on ? { on } : {}) })) }, card: now.card, waiting: now.waiting.map(words) }, text = JSON.stringify(asked); if (text !== c.asked) { c.asked = text; c.link.send({ t: 'asked', asked }) }
     }
   }
   private stand(seat: number, text: string, bye: Gone = { t: 'gone', text: 'You left the table' }) {

@@ -53,6 +53,7 @@
     { "key": "evolution", "when": { "Stage": "\\w\\)? ?- .+" }, "from": ["Stage", "\\w\\)? ?- (.+)$"] },
     { "key": "pokemon", "when": { "Stage": "^(Basic|Baby|Legend|V-UNION)" } }
   ],
+  "tags": { "ability": ["Text", "\\b(Ability|Poke-Power|Pokemon Power):[^|]*((once|as often as you like) during your (first )?turn(?!( \\(before your attack\\))?, when )|VSTAR Power)"] },
   "hand": {
     "pokemon": [
       { "label": "Active", "do": { "place": "active" } }, { "label": "Bench", "do": { "place": "bench" } },
@@ -70,14 +71,14 @@
   },
   "table": {
     "pokemon": [
-      { "label": "Attack…", "do": { "run": "/attack" }, "in": "active" }, { "label": "+10 damage", "do": { "counter": "white", "by": 1 } }, { "label": "+50", "do": { "counter": "white", "by": 5 } }, { "label": "+100", "do": { "counter": "white", "by": 10 } }, { "label": "−10", "do": { "counter": "white", "by": -1 } },
+      { "label": "Attack…", "do": { "run": "/attack" }, "in": "active" }, { "label": "Ability…", "do": { "use": true }, "tag": "ability" }, { "label": "+10 damage", "do": { "counter": "white", "by": 1 } }, { "label": "+50", "do": { "counter": "white", "by": 5 } }, { "label": "+100", "do": { "counter": "white", "by": 10 } }, { "label": "−10", "do": { "counter": "white", "by": -1 } },
       { "label": "Poisoned", "do": { "counter": "blue", "toggle": true }, "in": "active", "row": 1 }, { "label": "Burned", "do": { "counter": "red", "toggle": true }, "in": "active", "row": 1 },
       { "label": "Asleep", "do": { "turn": 3 }, "in": "active", "row": 1 }, { "label": "Confused", "do": { "turn": 2 }, "in": "active", "row": 1 }, { "label": "Paralyzed", "do": { "turn": 1 }, "in": "active", "row": 1 },
       { "label": "Switch with…", "do": { "switch": "active" }, "in": "active", "row": 2 }, { "label": "Make Active", "do": { "switch": "active" }, "not": "active", "row": 2 },
       { "label": "Knocked out", "do": { "to": "Discard" }, "row": 2 }
     ],
     "evolution": [
-      { "label": "Attack…", "do": { "run": "/attack" }, "in": "active" }, { "label": "+10 damage", "do": { "counter": "white", "by": 1 } }, { "label": "+50", "do": { "counter": "white", "by": 5 } }, { "label": "+100", "do": { "counter": "white", "by": 10 } }, { "label": "−10", "do": { "counter": "white", "by": -1 } },
+      { "label": "Attack…", "do": { "run": "/attack" }, "in": "active" }, { "label": "Ability…", "do": { "use": true }, "tag": "ability" }, { "label": "+10 damage", "do": { "counter": "white", "by": 1 } }, { "label": "+50", "do": { "counter": "white", "by": 5 } }, { "label": "+100", "do": { "counter": "white", "by": 10 } }, { "label": "−10", "do": { "counter": "white", "by": -1 } },
       { "label": "Poisoned", "do": { "counter": "blue", "toggle": true }, "in": "active", "row": 1 }, { "label": "Burned", "do": { "counter": "red", "toggle": true }, "in": "active", "row": 1 },
       { "label": "Asleep", "do": { "turn": 3 }, "in": "active", "row": 1 }, { "label": "Confused", "do": { "turn": 2 }, "in": "active", "row": 1 }, { "label": "Paralyzed", "do": { "turn": 1 }, "in": "active", "row": 1 },
       { "label": "Switch with…", "do": { "switch": "active" }, "in": "active", "row": 2 }, { "label": "Make Active", "do": { "switch": "active" }, "not": "active", "row": 2 },
@@ -129,6 +130,7 @@
       { "label": "Put out a VSTAR token", "do": { "run": "/spawn #vstartoken.png" } }
     ] },
     { "label": "Attack", "do": { "run": "/attack" } },
+    { "label": "Ability", "do": { "run": "/ability" } },
     { "label": "Take a prize", "do": { "move": { "from": "Prizes", "to": "Hand", "n": 1 } } },
     { "label": "Flip a coin", "do": { "run": "/flip" } }
   ]
