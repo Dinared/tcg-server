@@ -71,10 +71,11 @@ export function plank(w: number, h: number, d: number, corner = CORNER): BufferG
 const THICK = 0.35, LEG = 0.4, INSET = 0.5
 
 /**
- * Where the walls and the ceiling of the room in the picture are, seen from its camera, as a multiple of how high that camera was. A wall that meets
- * its floor at an angle `a` below the horizon is 1 / tan(a) away. From your seat this makes no difference; it is what moves when you do.
+ * Where the walls and the ceiling of the room in the picture are, seen from its camera, as a multiple of how high that camera was. `SIDE` and `TALL`
+ * in tools/room.py, which makes the picture, are the same numbers. In another picture, a wall that meets its floor at an angle `a` below the horizon
+ * is 1 / tan(a) away. They must hold the longest table, with 14 units more for those at its ends who lean out.
  */
-const WALLS = { left: 2.6, right: 3.55, ahead: 4, behind: 4.2, up: 1.3 }
+const WALLS = { left: 9, right: 9, ahead: 9, behind: 9, up: 2.5 }
 
 /** The table and its mats. */
 export class Room {
