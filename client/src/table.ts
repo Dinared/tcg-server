@@ -3,7 +3,7 @@ import { action, parseLine, parseScripts, type Context as Lines, type Local } fr
 import { CARD_H, CARD_W, seats as makeSeats, toSeat, toTable, type Seat } from '../../shared/layout.ts'
 import { type Button, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, PLAIN, pileButtons, press, vitalsOf } from '../../shared/ours.ts'
 import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToClient, ToServer } from '../../shared/messages.ts'
-import { lifeStat, lostLife, WATCHERS } from '../../shared/messages.ts'
+import { lifeStat, lostLife, unnamed, WATCHERS } from '../../shared/messages.ts'
 import type { CardView, Gaze } from '../../shared/types.ts'
 import { HAND, seatOf, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
 import { Bumps, bumpSound, readyKiss } from './bumps.ts'
@@ -104,8 +104,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const personMenu = (seat: number): MenuItem[] => {
     const id = whose(seat), who = game.person(seat), off = quiet.has(id); if (!who || seat === me) return []
     return [[off ? 'Hear their voice again' : 'Mute their voice for me', () => { if (off) quiet.delete(id); else quiet.add(id); voice.hush(); void players() }],
-      ...(game.host === me && (!('online' in who) || who.online) ? [['Send away…', () => { if (confirm(`Send ${who.name} away? ${seat < WATCHERS ? 'Their seat and their cards are taken off this table. ' : ''}They can neither watch nor sit down here until this table has been empty for a while.`)) game.send({ do: 'sendaway', id: who.id }) }] as MenuItem] : [])]
+      ...(game.host === me && (!('online' in who) || who.online) ? [sendAway(who.name, who.id, seat < WATCHERS ? 'Their seat and their cards are taken off this table. ' : '')] : [])]
   }
+  const sendAway = (name: string, id: string, more = ''): MenuItem => ['Send away…', () => { if (confirm(`Send ${name} away? ${more}They can neither watch nor sit down here until this table has been empty for a while.`)) game.send({ do: 'sendaway', id }) }]
 
   // Sound comes from the heads, so it follows their necks and yours.
   const voice = new Voice({ send: m => game.quietly(m), notice: text => log(text), name: s => game.person(s)?.name ?? 'someone', quiet: s => quiet.has(whose(s)), changed: () => { if (laid) void players() } })
@@ -291,7 +292,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }, page)
   let tools = ''
   function drawTools() {
-    const deck = !!game.player(me)?.deck, heads = game.watchers.filter(w => w.seat !== game.head), now = `${watching} ${deck} ${game.players.length < 2} ${game.host === me} ${game.locked} ${game.playersOnly} ${JSON.stringify(heads.map(w => [w.id, w.name, quiet.has(w.id)]))} ${voice.on} ${voice.muted} ${options.mic} ${voice.talkers}`; if (now === tools) return
+    const deck = !!game.player(me)?.deck, heads = game.watchers.filter(w => w.seat !== game.head), nameless = game.host === me && !watching ? game.unnamed : [], now = `${watching} ${deck} ${game.players.length < 2} ${game.host === me} ${game.locked} ${game.playersOnly} ${JSON.stringify(heads.map(w => [w.id, w.name, quiet.has(w.id)]))} ${JSON.stringify(nameless)} ${voice.on} ${voice.muted} ${options.mic} ${voice.talkers}`; if (now === tools) return
     tools = now
     const extra = plain.filter(a => a.button && a.kind !== 'SPAWNCARD' && !/^(ROLLD|FLIPCOIN)/.test(a.kind)).map(act)
     toolbar([
@@ -302,7 +303,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       ...(watching && game.head === null ? [] : voice.on ? [options.mic === 'push' ? [voice.muted ? 'Hold V to talk' : 'Talking', () => voice.mute()] : [voice.muted ? 'Unmute' : 'Mute', () => voice.mute(), 'V'], [options.mic === 'push' ? 'Use open mic' : 'Use push to talk', () => { setOption('mic', options.mic === 'push' ? 'open' : 'push'); voice.mode() }], [watching ? 'Stop talking' : 'Leave voice', () => voice.stop()]] : [[`${watching ? 'Talk' : 'Voice'}${voice.talkers ? ` (${voice.talkers} talking)` : ''}`, () => void voice.start()]]) as MenuItem[],
       ...(game.players.length < 2 ? [['Invite', () => void invite()] as MenuItem] : []),
       ['Menu', [['Cards and deck editor', () => library(), 'L'], ['Booster packs', () => library('packs')], ['Invite others', () => void invite()], ...(watching ? [] : [['Saved games', () => game.send({ do: 'saves' })]] as MenuItem[]), ...(game.host === me && !watching ? [[game.locked ? 'Change the password' : 'Set a password', () => passwordWindow(game)], [game.playersOnly ? 'Let people watch again' : 'Players only: nobody may watch', () => game.send({ do: 'playersonly', on: !game.playersOnly })]] as MenuItem[] : []),
-        ...(heads.length ? [['People watching…', heads.map((w): MenuItem => [w.name, personMenu(w.seat)])]] as MenuItem[] : []), ...(watching && game.head === null ? [] : [[watching ? 'You: name, portrait' : 'You: name, portrait, playmat', you]] as MenuItem[]), [watching ? 'Options' : 'Options and chat buttons', () => optionsWindow(game, drawCanned, look, voice, speech)], ['Help', () => toggleHelp(watching ? flying : help)]]],
+        ...(heads.length + nameless.length ? [['People watching…', [...heads.map((w): MenuItem => [w.name, personMenu(w.seat)]), ...nameless.map((u): MenuItem => [unnamed(u.n), [sendAway(unnamed(u.n), u.id)]])]]] as MenuItem[] : []), ...(watching && game.head === null ? [] : [[watching ? 'You: name, portrait' : 'You: name, portrait, playmat', you]] as MenuItem[]), [watching ? 'Options' : 'Options and chat buttons', () => optionsWindow(game, drawCanned, look, voice, speech)], ['Help', () => toggleHelp(watching ? flying : help)]]],
     ])
     $('bar').querySelectorAll('button').forEach(b => { if (b.textContent === 'Load a deck' || b.textContent === 'Unmute' || b.textContent === 'Talking') b.classList.add('main') })
   }

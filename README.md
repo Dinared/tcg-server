@@ -72,7 +72,7 @@ The voice for that comes from the browser or the system. Firefox on Linux needs 
 Those who watch hear everyone who talks as soon as they are there, without opening a microphone, and players see their heads and names. They can open Options too.
 Right-click a head or a player to mute their voice for yourself, also when `/tts` reads their messages, until you close the page. Options can hide all heads of those who watch.
 
-The host can send away another player, by a right click on them, or somebody who watches, by a right click on their head or under "People watching" in the menu. A player's seat and cards are then taken off the table.
+The host can send away another player, by a right click on them, or somebody who watches, by a right click on their head or under "People watching" in the menu. There the host also finds those who watch without a profile, as "Unnamed 1", "Unnamed 2" and so on. A player's seat and cards are then taken off the table.
 Somebody sent away can neither watch nor sit down until the table has been empty for ten minutes or the server restarts.
 They are known only by their browser: another browser, a private window or cleared site data gets around it. A password is stronger, but change it if they know it already.
 A player who is not connected can also just be removed, which frees the seat; they can sit down again. The host can keep the table to players only, also in the menu: then nobody can watch, but people can still sit down.
