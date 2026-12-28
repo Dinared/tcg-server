@@ -53,6 +53,8 @@ export type Command =
   | { do: 'allow' }
   /** Asks which attack, and carries it out. */
   | { do: 'attack' }
+  /** Takes the card in the place in front back to the others, for what that costs. */
+  | { do: 'retreat' }
   /** Uses what this card in play lets its player do, or asks which one of all their cards. */
   | { do: 'ability'; id?: string }
   | { do: 'peek'; id: string }

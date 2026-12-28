@@ -51,7 +51,7 @@ test('an attack costs Energy, counts Weakness and ends the turn', t => {
   a.do({ do: 'attack' }); assert.equal(g.notices(a).at(-1), 'It is not your turn'); b.do({ do: 'attack' }); assert.match(g.notices(b).at(-1)!, /^Wall has no attack it can use now with the Energy it has\. If a card/); b.do({ do: 'allow' }); g.attack('Lean', b); assert.equal(g.harm('Burner'), 10); assert.equal(data.turn.n, 5)
 })
 test('Energy is discarded after the damage, and whoever attacks chooses it', t => {
-  const g = match(t, ['Burner'], ['Slab'], ['Fire Energy', 'Fire Energy', 'Double Energy']); g.attack('Blaze'); assert.equal(g.harm('Slab'), 120); const q = g.last(g.a)!.question!; assert.deepEqual([q.least, q.most, q.cards!.length], [1, 2, 3], 'one that provides two is enough'); g.pick(g.a, 'Double Energy'); assert.deepEqual(g.data.seats[0].piles.Discard.map(c => g.data.prints[c.print].name), ['Double Energy']); assert.equal(g.data.turn.n, 4)
+  const g = match(t, ['Burner'], ['Slab'], ['Fire Energy', 'Fire Energy', 'Double Energy']); g.attack('Blaze'); assert.equal(g.harm('Slab'), 120); const q = g.last(g.a)!.question!; assert.deepEqual([q.least, q.most, q.cards!.length], [1, 2, 3], 'one that provides two is enough'); g.pick(g.a, 'Fire Energy'); assert.match(g.notices(g.a).at(-1)!, /^That is too little Energy/); g.pick(g.a, 'Double Energy'); assert.deepEqual(g.data.seats[0].piles.Discard.map(c => g.data.prints[c.print].name), ['Double Energy']); assert.equal(g.data.turn.n, 4)
 })
 test('coins change the damage before it is done', t => {
   const at = (n: string, coins: boolean[]) => { const g = match(t, ['Twin'], ['Slab'], ['Water Energy'], coins); g.attack(n); return g.harm('Slab') }

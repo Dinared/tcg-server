@@ -74,14 +74,14 @@
       { "label": "Attack…", "do": { "run": "/attack" }, "in": "active" }, { "label": "Ability…", "do": { "use": true }, "tag": "ability" }, { "label": "+10 damage", "do": { "counter": "white", "by": 1 } }, { "label": "+50", "do": { "counter": "white", "by": 5 } }, { "label": "+100", "do": { "counter": "white", "by": 10 } }, { "label": "−10", "do": { "counter": "white", "by": -1 } },
       { "label": "Poisoned", "do": { "counter": "blue", "toggle": true }, "in": "active", "row": 1 }, { "label": "Burned", "do": { "counter": "red", "toggle": true }, "in": "active", "row": 1 },
       { "label": "Asleep", "do": { "turn": 3 }, "in": "active", "row": 1 }, { "label": "Confused", "do": { "turn": 2 }, "in": "active", "row": 1 }, { "label": "Paralyzed", "do": { "turn": 1 }, "in": "active", "row": 1 },
-      { "label": "Switch with…", "do": { "switch": "active" }, "in": "active", "row": 2 }, { "label": "Make Active", "do": { "switch": "active" }, "not": "active", "row": 2 },
+      { "label": "Retreat…", "do": { "run": "/retreat" }, "in": "active", "row": 2 }, { "label": "Switch with…", "do": { "switch": "active" }, "in": "active", "row": 2 }, { "label": "Make Active", "do": { "switch": "active" }, "not": "active", "row": 2 },
       { "label": "Knocked out", "do": { "to": "Discard" }, "row": 2 }
     ],
     "evolution": [
       { "label": "Attack…", "do": { "run": "/attack" }, "in": "active" }, { "label": "Ability…", "do": { "use": true }, "tag": "ability" }, { "label": "+10 damage", "do": { "counter": "white", "by": 1 } }, { "label": "+50", "do": { "counter": "white", "by": 5 } }, { "label": "+100", "do": { "counter": "white", "by": 10 } }, { "label": "−10", "do": { "counter": "white", "by": -1 } },
       { "label": "Poisoned", "do": { "counter": "blue", "toggle": true }, "in": "active", "row": 1 }, { "label": "Burned", "do": { "counter": "red", "toggle": true }, "in": "active", "row": 1 },
       { "label": "Asleep", "do": { "turn": 3 }, "in": "active", "row": 1 }, { "label": "Confused", "do": { "turn": 2 }, "in": "active", "row": 1 }, { "label": "Paralyzed", "do": { "turn": 1 }, "in": "active", "row": 1 },
-      { "label": "Switch with…", "do": { "switch": "active" }, "in": "active", "row": 2 }, { "label": "Make Active", "do": { "switch": "active" }, "not": "active", "row": 2 },
+      { "label": "Retreat…", "do": { "run": "/retreat" }, "in": "active", "row": 2 }, { "label": "Switch with…", "do": { "switch": "active" }, "in": "active", "row": 2 }, { "label": "Make Active", "do": { "switch": "active" }, "not": "active", "row": 2 },
       { "label": "Devolve", "do": { "devolve": true }, "row": 2 }, { "label": "Knocked out", "do": { "to": "Discard" }, "row": 2 }
     ],
     "hidden": [{ "label": "Turn over", "do": { "turnup": ["active", "bench"] } }, { "label": "Back to hand", "do": { "to": "Hand" } }],
