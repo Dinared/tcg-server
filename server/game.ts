@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { COLORS, counterName } from '../shared/commands.ts'
 import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
-import { clockwise, EDGE_X, EDGE_Z, seats as allSeats } from '../shared/layout.ts'
+import { clockwise, onTable, seats as allSeats, tableTop } from '../shared/layout.ts'
 import type { Arrow, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
 import { homeOf, homePlaces, kindOf, type Ours, slotOf } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
@@ -67,6 +67,7 @@ export class Game {
     for (const z of rules.zones) if (z.shared) data.shared[z.key] ??= []
     for (const s of Object.values(data.seats)) { s.damage ??= {}; for (const r of rules.stats.slice(s.stats.length)) s.stats.push(r.initial) }
     if (data.globals.length !== rules.globals.length) data.globals = rules.globals.map(g => g.initial)
+    this.keepOn()
   }
 
   private zone(key: string): Zone { const z = this.rules.zones.find(q => q.key === key); if (!z) throw new Refused('There is no such zone'); return z }
@@ -86,7 +87,7 @@ export class Game {
     // Cards of others that this player held go back to their owners.
     for (const c of this.data.table) if (c.holder === seat) c.holder = c.owner
     if (this.data.turn.seat === seat) this.data.turn.seat = null
-    this.data.arrows = this.data.arrows.filter(a => a.seat !== seat); this.tidy()
+    this.data.arrows = this.data.arrows.filter(a => a.seat !== seat); this.tidy(); this.keepOn()
   }
   /** Takes every card of a player out of the game, wherever it is. */
   private remove(owner: number) {
@@ -185,6 +186,12 @@ export class Game {
     // Everybody sees where cards of an open pile end up, so those may keep their names.
     if (!this.isPublic(this.zone(zone))) for (const c of l) c.id = randomUUID()
   }
+  private top() { return tableTop(this.seats, this.rules.zones) }
+  /** Brings in cards that lie past the edge: from games saved when that was possible, or because the table got smaller. */
+  private keepOn() {
+    const top = this.top()
+    for (const c of this.data.table.filter(q => !q.on)) { const p = onTable(top, c); if (p.x !== c.x || p.z !== c.z) { Object.assign(c, p); this.arrange(c) } }
+  }
   /** Lays attached cards under their host, so that the top of each one shows. */
   private arrange(host: GameCard) {
     // The first one under the host is the last one before it in the list.
@@ -192,7 +199,7 @@ export class Game {
     if (!on.length) return
     // Many attached cards move closer together, so they do not reach the other side of the table.
     const peek = this.rules.ours?.peek ?? PEEKS, stages = on.filter(c => c.under).length, step = Math.min(peek, peek * 4 / Math.max(1, on.length - stages))
-    on.forEach((c, i) => { c.x = host.x; c.z = clamp(host.z - k * step * Math.max(0, i + 1 - stages), EDGE_Z) })
+    const top = this.top(); on.forEach((c, i) => Object.assign(c, onTable(top, { x: host.x, z: host.z - k * step * Math.max(0, i + 1 - stages) })))
     const rest = t.filter(c => c.on !== host.id); rest.splice(rest.indexOf(host), 0, ...[...on].reverse())
     this.data.table = rest
   }
@@ -204,7 +211,7 @@ export class Game {
   private root(c: GameCard): GameCard { const h = c.on && this.data.table.find(q => q.id === c.on); return h ? h : c }
   private names(cards: GameCard[], seen: boolean[] = []) { return cards.length === 1 && (seen[0] || this.open(cards[0])) ? this.data.prints[cards[0].print].name : many(cards.length) }
   private sound(cards: GameCard[], otherwise: string) { const p = cards.length === 1 && this.open(cards[0]) ? field(this.data.prints[cards[0].print], 'sound') : ''; return p || otherwise }
-  private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) { cards.forEach((c, i) => { const p = at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 }; c.x = clamp(p.x, EDGE_X); c.z = clamp(p.z, EDGE_Z) }) }
+  private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) { const top = this.top(); cards.forEach((c, i) => Object.assign(c, onTable(top, at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 }))) }
 
   /** Where cards go that were put on the table without choosing a place: to the one for their kind, if they have one, or else to `spots`.
    *  Whoever moves a hidden card does not know its kind. Where others see only the back, the place would tell them. */
@@ -400,7 +407,7 @@ export class Game {
       }
       case 'attach': {
         const cards = c.to === null ? laid(c.ids) : need(this.mine(seat, c.ids))
-        if (c.to === null) { const hosts = cards.map(q => this.root(q)); for (const q of cards) { q.on = null; q.under = false; q.x = clamp(q.x + 0.35, EDGE_X) } for (const h of hosts) this.arrange(h); break }
+        if (c.to === null) { const hosts = cards.map(q => this.root(q)); for (const q of cards) { q.on = null; q.under = false; this.put([q], [{ x: q.x + 0.35, z: q.z }]) } for (const h of hosts) this.arrange(h); break }
         const to = d.table.find(q => q.id === c.to); if (!to) break
         const host = this.root(to), own = cards.filter(q => q !== host); if (!own.length) break
         const fresh = own.filter(q => q.zone !== TABLE); if (fresh.length) { this.move(fresh, TABLE, (l, m) => l.push(...m), o, () => seat); for (const q of fresh) q.up = true }
