@@ -264,7 +264,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     game.info.out.includes(me) ? ['Come back into the game', () => game.send({ do: 'out', on: false })] : ['I am out of the game', () => game.send({ do: 'out', on: true })],
     ...(game.info.arrows.length ? [['Wipe all arrows and marks', () => game.send({ do: 'erase' })] as MenuItem] : []), ['For everybody (all must agree)…', everybody()],
   ]
-  const input = connect({ canvas, camera, cards, game, figures, seats, marks, redraw, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, personMenu, whisper, selected: drawScripts })
+  const input = connect({ canvas, camera, cards, game, figures, reach: ray => room.reach(ray), seats, marks, redraw, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, personMenu, whisper, selected: drawScripts })
 
   // ---- Buttons.
   const help: [string, string][] = [
