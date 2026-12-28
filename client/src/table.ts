@@ -1,9 +1,9 @@
 import { PCFShadowMap, Vector3, WebGLRenderer } from 'three'
 import { action, parseLine, parseScripts, type Context as Lines, type Local } from '../../shared/commands.ts'
 import { CARD_H, CARD_W, GAP, MAT_D, seats as makeSeats, toSeat, toTable, type Seat } from '../../shared/layout.ts'
-import { type Button, buttonsFor, freePlace, homeOf, tokenPlaces, type Done, type Field, isOn, press } from '../../shared/ours.ts'
-import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, ToClient, ToServer } from '../../shared/messages.ts'
-import type { Gaze } from '../../shared/types.ts'
+import { type Button, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, press } from '../../shared/ours.ts'
+import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToClient, ToServer } from '../../shared/messages.ts'
+import type { CardView, Gaze } from '../../shared/types.ts'
 import { HAND, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
 import { SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
@@ -137,7 +137,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
 
   // ---- Cards.
   /** Free places on your mat, for cards that are not dropped anywhere in particular. */
-  let given: { x: number; z: number; until: number }[] = []
+  let given: { x: number; z: number; until: number; /** The card on its way there, if its front is known. */ card?: CardView }[] = []
   function free(n: number): { x: number; z: number }[] {
     const seat = seats[me], now = Date.now(); given = given.filter(g => g.until > now)
     if (info.ours?.tokens && !watching) { const at = tokenPlaces(field()!, n, given); given.push(...at.map(p => ({ ...p, until: now + 1200 }))); return at }
@@ -150,11 +150,20 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     // Places given away a moment ago may not be filled yet.
     const all = out.map(p => toTable(seat, p.x, p.z)); given.push(...all.map(p => ({ ...p, until: now + 1200 }))); return all
   }
-  const put = (ids: string[], up: boolean, reveal = false) => {
-    // Cards known to us go where cards of their kind go.
-    const f = field(), views = ids.map(id => f?.views.find(v => v.id === id))
-    if (up && f && ids.length === 1 && views[0]?.front) { const home = homeOf(f.ours, views[0]); if (home) { const { x, z } = freePlace(f, home, views[0]); return game.place([{ id: ids[0], x, z }], up, reveal) } }
- const at = free(ids.length); game.place(ids.map((id, i) => ({ id, ...at[i] })), up, reveal) }
+  /** `seen` are the fronts from a pile somebody looks through, which the view of the table does not have. */
+  const put = (ids: string[], up: boolean, reveal = false, seen: SeenCard[] = []) => {
+    const f = up ? field() : null, at = new Map<string, { x: number; z: number }>()
+    // Cards known to us go where cards of their kind go. Face down that would tell what they are.
+    if (f) {
+      const now = Date.now(), there = new Set(f.views.filter(v => v.zone === TABLE).map(v => v.id)); given = given.filter(g => g.until > now && !(g.card && there.has(g.card.id)))
+      const coming = given.flatMap(g => g.card ?? []), views = [...f.views.filter(v => !coming.some(c => c.id === v.id)), ...coming], cards = ids.map(id => ({ id, front: (seen.find(c => c.id === id) ?? f.views.find(v => v.id === id))?.front ?? null }))
+      const homes = homePlaces({ ...f, views }, cards, given.filter(g => !g.card)).filter(h => h !== null)
+      for (const { card } of homes) { const p = { x: card.x, z: card.z }; at.set(card.id, p); given.push({ ...p, card, until: now + 1200 }) }
+      for (const n of new Set(homes.map(h => h.full))) if (n) log(n)
+    }
+    const rest = ids.filter(id => !at.has(id)); if (rest.length) free(rest.length).forEach((p, i) => at.set(rest[i], p))
+    game.place(ids.map(id => ({ id, ...at.get(id)! })), up, reveal)
+  }
   const browse = (seat: number, zone: string) => {
     const z = game.zone(zone)!, seen = game.open(seat, zone)
     if (seat === SHARED && watching && seen) return pileWindow(game, z.label, seen, null, put)

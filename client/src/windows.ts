@@ -16,7 +16,7 @@ export function deckWindow(game: RemoteGame, build: () => void) {
 }
 
 /** Look through a pile, or only its top. In your own you can pick cards and send them somewhere, in the order you click them. */
-export function pileWindow(game: RemoteGame, title: string, cards: SeenCard[], own: string | null, toTable: (ids: string[], up: boolean, reveal: boolean) => void, part = false) {
+export function pileWindow(game: RemoteGame, title: string, cards: SeenCard[], own: string | null, toTable: (ids: string[], up: boolean, reveal: boolean, seen: SeenCard[]) => void, part = false) {
   const chosen: string[] = [], grid = el('div', { className: 'grid' }), bar = el('div', { className: 'row wrap' }), note = el('p', { className: 'note' }), show = el('input', { type: 'checkbox' }), revealing = el('label', { className: 'row' }, show, 'Reveal moving cards: everybody briefly sees what you move somewhere else, also in the chat')
   const d = dialog(title, ...(own ? [bar, revealing] : []), note, grid), look = pictureLoader(d), figures = new Map<string, HTMLElement>()
   const count = () => {
@@ -31,7 +31,7 @@ export function pileWindow(game: RemoteGame, title: string, cards: SeenCard[], o
   }
   if (own) {
     const to = (label: string, f: (ids: string[]) => void) => el('button', { textContent: label, onclick: act(f) }), pile = (i: string[], zone: string, at: 'top' | 'bottom' = 'top') => game.toPile([...i].reverse(), zone, at, show.checked)
-    bar.append(to('To the table', i => toTable(i, true, show.checked)), to('Face down', i => toTable(i, false, show.checked)), ...game.room.zones.filter(z => z.key !== own).map(z => to(z.key === HAND ? 'To hand' : `To ${z.label}`, i => pile(i, z.key))), to(part ? 'Back on top' : 'To the top', i => pile(i, own)), to(part ? 'Back to the bottom' : 'To the bottom', i => pile(i, own, 'bottom')))
+    bar.append(to('To the table', i => toTable(i, true, show.checked, cards)), to('Face down', i => toTable(i, false, show.checked, cards)), ...game.room.zones.filter(z => z.key !== own).map(z => to(z.key === HAND ? 'To hand' : `To ${z.label}`, i => pile(i, z.key))), to(part ? 'Back on top' : 'To the top', i => pile(i, own)), to(part ? 'Back to the bottom' : 'To the bottom', i => pile(i, own, 'bottom')))
     const mix = el('button', { textContent: 'Shuffle and close', onclick: () => { game.shuffle(own); d.close() } }); mix.dataset.always = 'yes'; bar.append(mix)
   }
   count()

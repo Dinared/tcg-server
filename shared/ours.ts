@@ -1,7 +1,7 @@
 import { parseLine, type Context, type Local } from './commands.ts'
 import { CARD_H, CARD_W, type Seat, toSeat, toTable } from './layout.ts'
 import type { ToServer } from './messages.ts'
-import type { CardView } from './types.ts'
+import type { CardFront, CardView } from './types.ts'
 import { HAND, seatOf, TABLE, type Zone, type ZoneSet } from './zones.ts'
 
 /** A place on the mat for cards in play. It only decides where buttons put cards; anything can be dragged anywhere. */
@@ -147,6 +147,17 @@ export function freePlace(f: Field, key: string, v?: CardView, avoid: { x: numbe
   }
   const extra = Math.max(0, inSlot(f, key).length - s.max), last = all[extra % all.length], p = free ?? { x: last.x + (s.max === 1 ? 0.14 * (extra + 1) : 0.06), z: last.z + 0.28 * (s.max === 1 ? 0.5 * (extra + 1) : 1 + Math.floor(extra / all.length)) }
   return { ...toTable(f.seat, p.x, p.z), full: free ? null : `${s.label} is full already, so the card lies across` }
+}
+/** Where known cards go that are played face up together: each one as if those before it lay there already, equal ones on a stack. Null for a card without a place for its kind. */
+export function homePlaces(f: Field, cards: { id: string; front: CardFront | null }[], avoid: { x: number; z: number }[] = []): ({ card: CardView; full: string | null } | null)[] {
+  let views = f.views.filter(v => !cards.some(c => c.id === v.id))
+  return cards.map(({ id, front }) => {
+    const card: CardView = { id, owner: f.me, holder: f.me, zone: TABLE, index: 0, faceUp: true, x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, front, back: null }, key = front && homeOf(f.ours, card); if (!key) return null
+    const now = { ...f, views }, { full, ...p } = freePlace(now, key, card, avoid.filter(a => slotOf(f, { ...card, ...a }) === key)), at = toSeat(f.seat, p.x, p.z), others = [...hosts(now), ...avoid].map(o => toSeat(f.seat, o.x, o.z))
+    // Across a full place there is room for a few only; the next ones still must not hide each other.
+    while (full && others.some(o => Math.abs(o.x - at.x) < 0.02 && Math.abs(o.z - at.z) < 0.02)) { at.x += 0.12; at.z += 0.05 }
+    Object.assign(card, toTable(f.seat, at.x, at.z)); views = [...views, card]; return { card, full }
+  })
 }
 /** Own cards that this card can evolve from, by name. */
 export function matches(f: Field, v: CardView): CardView[] {

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { Game, type Print, type Rules } from '../server/game.ts'
 import { readOurs } from '../server/ours.ts'
 import { seats, toSeat } from '../shared/layout.ts'
-import { tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, type Field, inSlot, kindOf, layOut, matches, type Ours, press, slotOf } from '../shared/ours.ts'
+import { homePlaces, tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, type Field, inSlot, kindOf, layOut, matches, type Ours, press, slotOf } from '../shared/ours.ts'
 import type { CardView } from '../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../shared/zones.ts'
 
@@ -147,4 +147,35 @@ test('Magic: commander damage goes off life and is counted for each opponent', (
   const t = table(['Elf'], 0, magic), s = () => t.game.data.seats[0]
   t.game.act(0, { do: 'damage', from: 1, by: 7 }); t.game.act(0, { do: 'damage', from: 1, by: -2 }); assert.deepEqual([s().damage, s().stats[0]], [{ 1: 5 }, 15])
   t.game.act(0, { do: 'damage', from: 1, by: -50 }); assert.deepEqual([s().damage, s().stats[0]], [{}, 20]); assert.throws(() => t.game.act(0, { do: 'damage', from: 7, by: 1 }))
+})
+/** Plays cards out of a pile somebody looks through: the view of the table does not know them. */
+function fromPile(t: ReturnType<typeof table>, names: string[]) {
+  const pile = t.game.act(0, { do: 'browse', zone: t.game.rules.deck }).reply as { cards: { id: string; print: number }[] }, left = [...pile.cards]
+  const cards = names.map(n => { const c = left.splice(left.findIndex(q => t.game.data.prints[q.print].name === n), 1)[0]; return { id: c.id, front: { url: n, name: n, text: '', ...kindOf(t.field().ours, FIELDS[n]) } } })
+  const f = t.field(); assert.ok(!f.views.some(v => cards.some(c => c.id === v.id)), 'the view does not have them')
+  const to = homePlaces(f, cards), moves = to.flatMap(h => (h ? [{ id: h.card.id, x: h.card.x, z: h.card.z }] : [])); if (moves.length) t.game.act(0, { do: 'place', moves, up: true }); return to
+}
+const spots = (t: ReturnType<typeof table>) => t.views().filter(v => v.zone === TABLE).map(v => `${v.x.toFixed(2)} ${v.z.toFixed(2)}`)
+test('Magic: cards played from the library go to the row of their kind', () => {
+  const t = table(['Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Island', 'Elf', 'Ring', 'Bolt'], 0, magic); fromPile(t, ['Forest']); assert.equal(t.slot('Forest'), 'lands')
+  fromPile(t, ['Forest', 'Elf', 'Island', 'Ring', 'Bolt', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest'])
+  assert.deepEqual(['Forest', 'Island', 'Elf', 'Ring', 'Bolt'].map(t.slot), ['lands', 'lands', 'creatures', 'others', 'spell']); assert.equal(inSlot(t.field(), 'lands').length, 8); assert.equal(new Set(spots(t)).size, 11)
+  // Five on the first stack, the Island next to it, the other two after that.
+  const x = t.all('Forest').map(v => toSeat(SEATS[0], v.x, v.z).x); assert.equal(x.filter(q => q < -1.4).length, 5); assert.ok(Math.max(...x) > -0.7)
+  // Places promised to cards that are not there yet are kept free.
+  const elf = { id: 'e', front: t.card('Elf').front }, first = homePlaces(t.field(), [elf])[0]!.card, second = homePlaces(t.field(), [elf], [first])[0]!.card; assert.ok(second.x - first.x > 0.6)
+})
+test('Magic: a full row is told, and nothing lies exactly on another card', () => {
+  const t = table(Array(20).fill('Elf'), 0, magic), to = fromPile(t, Array(20).fill('Elf'))
+  assert.equal(to.filter(h => h!.full).length, 13); assert.match(to[7]!.full!, /creatures is full/); assert.equal(new Set(spots(t)).size, 20)
+})
+test('the other side of the table plays towards its own player', () => {
+  const card = [{ id: 'a', front: { url: '', name: 'Forest', text: '', kind: 'land' } }], [near, far] = [0, 1].map(s => { const p = homePlaces(table(['Forest'], s, magic).field(), card)[0]!.card; return toSeat(SEATS[s], p.x, p.z) })
+  assert.ok(Math.abs(near.x - far.x) < 1e-9 && Math.abs(near.z - far.z) < 1e-9)
+})
+test('Pokémon played from the deck go to the Bench, and cards without a place of their own, or not known, are left to others', () => {
+  const t = table([...Array(7).fill('Squirtle (BS)'), ...Array(7).fill('Potion'), 'Fire'])
+  const to = fromPile(t, ['Squirtle (BS)', 'Fire', 'Potion']); assert.deepEqual([t.slot('Squirtle'), to[1], t.slot('Potion')], ['bench', null, 'play'])
+  assert.match(fromPile(t, [...Array(6).fill('Squirtle (BS)'), ...Array(6).fill('Potion')])[5]!.full!, /Bench is full/); assert.equal(new Set(spots(t)).size, 14)
+  assert.deepEqual(homePlaces(t.field(), [{ id: 'x', front: null }]), [null])
 })
