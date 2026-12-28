@@ -11,7 +11,7 @@ export interface CardPlayed {
   /** Put on the table, attached to another card, put on top of one, or put on a pile that everybody shares. */
   readonly as: 'put' | 'attach' | 'evolve' | 'share'
   /** It comes from the hand. If not, it was on the table already and is only moved. */ readonly fresh: boolean
-  readonly onto: { name: string; fields: Fields; /** It came into play or evolved this turn. */ fresh: boolean; /** The kinds of the cards attached to it. */ has: string[] } | null
+  readonly onto: { name: string; fields: Fields; /** It came into play or evolved this turn. */ fresh: boolean; /** The kinds of the cards attached to it. */ has: string[]; /** So many cards of this kind can be attached to it, if a text says so. */ most?: number } | null
   /** Names of the cards on the shared pile. */ readonly lies: string[]
   /** What the game is waiting for. */ readonly busy: string | null
   readonly own: boolean; /** It is their first turn. */ readonly first: boolean; /** The first turn of all, with others at the table. */ readonly begins: boolean
@@ -38,7 +38,7 @@ export function limitRules(ours: Ours | null): Rule<CardPlayed>[] {
     if (e.other) no(`No ${e.what} with the name of the one in play`, s => is(s) && s.lies.some(n => plain(n) === plain(s.name)), s => `${plain(s.name)} is in play already`)
     rules.push({ name: `${e.what} cards are counted`, priority: MEDIUM, check: is, execute: s => { s.counts.push(e.what); return 'next' } })
   }
-  for (const [kind, n] of Object.entries(l.attached ?? {})) no(`Only ${n} card${n === 1 ? '' : 's'} of the kind "${kind}" on each card`, s => s.as === 'attach' && s.kind === kind && !!s.onto && s.onto.has.filter(k => k === kind).length >= n, s => `${plain(s.onto!.name)} has ${n === 1 ? an(kind) : `${n} cards like that`} already`)
+  for (const [kind, n] of Object.entries(l.attached ?? {})) no(`Only ${n} card${n === 1 ? '' : 's'} of the kind "${kind}" on each card`, s => s.as === 'attach' && s.kind === kind && !!s.onto && s.onto.has.filter(k => k === kind).length >= Math.max(n, s.onto.most ?? 0), s => `${plain(s.onto!.name)} has ${Math.max(n, s.onto!.most ?? 0) === 1 ? an(kind) : `${Math.max(n, s.onto!.most ?? 0)} cards like that`} already`)
   const most = l.inPlay; if (most) no(`Only ${most.n} cards with vitals in play`, s => s.fresh && s.as === 'put' && !!ours.vitals?.kinds.includes(s.kind) && s.inPlay >= most.n, () => most.why)
   const v = l.evolve; if (v) {
     const early = (s: CardPlayed) => [s.fields, s.onto!.fields].some(f => new RegExp(v.early, 'i').test(text(f))), evolves = (s: CardPlayed) => s.fresh && s.as === 'evolve' && !!s.onto

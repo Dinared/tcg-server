@@ -324,4 +324,6 @@ Who has abilities (`hushed`) and which types are worked out from the open cards 
 What is true for a whole turn is kept for the player and not for a card (`stand` in the engine, `stands` in `play.ts`). "It", "that Pokémon" and "the new Active Pokémon" are replaced by what they stand for right after reading (`resolve` in `text.ts`), so that nothing has to guess later.
 What happened to a card in a turn is noticed after each command (`notice` in the engine), so it does not matter whether a button, a card or a player's hand moved it. "For each of your Pokémon" is done for one after the other (`each`), and `bars` says which cards cannot be played.
 An attack belongs to the Pokémon that uses it, not always to the Active one (`by`). `again` keeps the turn open after the first of two attacks. A mark without a turn lasts until its card leaves its place.
+What a card keeps from its earlier stage is put behind its own lines (`text` in `play.ts`), so nothing else has to know about it. What happens to a card later waits in `came`: `fed` when something was attached, `beaten` when an attack beat it. Only `beaten` is still done when the attack ends the turn.
+When a Pokémon loses an ability that let it carry more Tools, the extra ones are discarded by hand.
 Next come more wordings again: `docs/card-rules.md` lists them by how many cards they hold back.
