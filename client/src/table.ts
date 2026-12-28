@@ -21,6 +21,7 @@ import { Marks } from './marks.ts'
 import { detailed, options, setOption, sound, soundsOf } from './options.ts'
 import { profileForm, readPicture, sharePicture } from './profile.ts'
 import { loadModels } from './models.ts'
+import { Shy } from './reach.ts'
 import { Room } from './room.ts'
 import { loadPicture, loadTexture, paint } from './textures.ts'
 import { Speech } from './speech.ts'
@@ -30,7 +31,7 @@ import { canned, deckWindow, optionsWindow, passing, passwordWindow, pileWindow,
 import { Voice } from './voice.ts'
 
 const $ = (id: string) => document.getElementById(id)!
-const GAZE_MS = 100
+const GAZE_MS = 100, REACH_MS = 100
 
 /** Sends a picture of yours to the table. When that fails you are told, as nobody else sees it then. */
 const share = (id: string, kind: 'portrait' | 'mat', key = savedKey(id)!) => void sharePicture(id, key, kind).catch((e: Error) => { log(`Your ${kind === 'mat' ? 'playmat' : 'portrait'} was not changed at this table: ${e.message}. Press "Save" under "You" to send it again`); sound('error') })
@@ -56,6 +57,7 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
     players: () => later(() => started!.players()),
     log: (lines, full) => { if (full) clearLog(); for (const l of lines) { log(l.text, { name: l.name, color: game.player(l.seat ?? -1)?.color }, l.chat, '', l.links); if (!full) { sound(l.sound); if (l.aloud) later(() => started!.speak(l.seat ?? -1, spoken(l.text, l.links), l.lang)) } } },
     gaze: (seat, g) => later(() => started!.gaze(seat, g)),
+    reach: (seat, at) => later(() => started!.reach(seat, at)),
     bump: (seats, hard) => later(() => started!.bump(seats, hard)),
     voice: m => later(() => started!.voice(m)),
     signal: (from, data) => later(() => started!.signal(from, data)),
@@ -350,6 +352,13 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     const g = camera.gaze(), round3 = (n: number) => Math.round(n * 1000) / 1000, now = { eye: g.eye.map(round3), yaw: round3(g.yaw), pitch: round3(g.pitch) }, text = JSON.stringify(now)
     if (text !== told) { told = text; toldAt = t; game.gaze(now) }
   }
+  const shy = new Shy(); let reached = 'null', reachedAt = 0
+  /** Moves your own hand to what you drag, and tells the others where it is, as far as they may know. */
+  function tellReach(t: number) {
+    const held = input.held(); figures.reachFor(held && held.p)
+    const at = shy.at(t, held && { ...held, p: toSeat(seats[me], held.p.x, held.p.z) }), text = JSON.stringify(at)
+    if (text !== reached && (!at || t - reachedAt > REACH_MS)) { reached = text; reachedAt = t; game.reach(at) }
+  }
   // The server tells everybody, you too: so all hear the same, once, and both heads bounce or neither. It has to know first that you are there.
   const bumps = new Bumps((seat, hard) => { tellGaze(performance.now()); game.bump(seat, hard) }), faced = !watching || game.head !== null
   void readyKiss()
@@ -359,6 +368,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const speed = new URLSearchParams(location.search).has('fps') ? { frames: 0, work: 0, since: last } : null
   function frame(t: number) {
     const dt = Math.min(0.05, (t - last) / 1000); last = t
+    if (!watching) tellReach(t)
     if (figures.talk(s => Math.max(voice.level(s), speech.level(s)))) awake = true
     const goal = input.raiseGoal(), lifting = Math.abs(goal - cards.raise) > 0.002
     // Of the other tables only a few steps are drawn each second. Nothing at ours changed then, so its shadows stay as they are.
@@ -385,11 +395,12 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
 
   return {
     players: () => void players(),
-    change(c: Change) { cards.sync(game.views(), c); holograms.sync(c.played); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
+    change(c: Change) { cards.sync(game.views(), c); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
     table() { drawTurn(); drawStats(); drawMarks(); void players(); redraw() },
     vote,
     saves(l: SavedGame[]) { savesWindow(game, l) },
     gaze(seat: number, g: Gaze) { if (seat >= WATCHERS) gazes.set(seat, g); figures.look(seat, g); redraw() },
+    reach(seat: number, at: [x: number, z: number] | null) { figures.reach(seat, at); redraw() },
     bump(seats: [number, number], hard: boolean) {
       const own = watching ? game.head : me
       // Heads you do not want to see are not there for you.
@@ -399,8 +410,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     voice(m: Parameters<Voice['list']>[0]) { voice.list(m) },
     signal(from: string, data: string) { voice.signal(from, data) },
     speak(seat: number, text: string, lang?: string) { if (!quiet.has(whose(seat))) speech.say(seat, text, lang) },
-    /** Connected again. The server forgot where you look. */
-    again() { told = ''; voice.again() }, gone() { voice.gone() },
+    /** Connected again. The server forgot where you look and reach, and tells who else does. */
+    again() { told = ''; reached = 'null'; figures.letGo(); voice.again() }, gone() { voice.gone() },
     roll(seat: number, text: string, r: Parameters<Dice['play']>[0]) { dice.play(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie'); redraw() },
     browse(zone: string, list: Parameters<typeof pileWindow>[2], part: boolean) { const z = game.zone(zone)!, name = zone === HAND ? 'your hand' : z.shared ? `the ${sharedName(z)}` : `your ${z.label}`; pileWindow(game, part ? `The top of ${name}` : name.replace(/^./, c => c.toUpperCase()), list, zone, put, part) },
   }

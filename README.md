@@ -70,6 +70,9 @@ choose with the arrow keys and Tab or Enter, or with the mouse. Pointing at such
 Pointing at a card shows its text, and below it what its keywords mean, such as flying or ward; for Pokémon cards it explains the Special
 Conditions they mention. The explanations are in `keywords.json` next to each plugin.json.
 
+Players hold their cards with both hands. While somebody drags a card, everybody sees their right hand let go and follow it, and go back when it is dropped; for a card moved without dragging it reaches there for a moment.
+An arm that has to stretch turns green, the more the farther it goes. Which card of a hand is dragged stays hidden: the others are only told a place on the table, and for cards from a hand not before the mouse has stopped somewhere away from it.
+
 Faces cannot go through each other. When two touch slowly, everybody hears a kiss; when they touch fast, a bang, and both heads bounce back to their seats. The volume of the sounds in Options counts for these too.
 
 Press Voice to talk, or Talk if you only watch. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.
@@ -128,7 +131,7 @@ have are replaced by such scans for the cards in the decks people play with; Lac
 | `DATA_DIR` | Plugins, pictures and card database | `data` |
 | `PLUGINS` | Update lists installed on the first start | Magic and Pokémon |
 
-With `RECORD=1`, `data/records/<table>.jsonl` gets a line for everything players send, every card and number that changes, and the whole log, with
+With `RECORD=1`, `data/records/<table>.jsonl` gets a line for everything players send (not where a hand reaches), every card and number that changes, and the whole log, with
 the time. It knows hidden cards and whispers, but no passwords and no sound. `node tools/claudio.ts watch` follows a table like any other
 viewer, so it sees no hidden cards; `next` waits for the end of a turn or for somebody to write its name, and `say` speaks at the table, or only writes with `--quiet`.
 

@@ -69,6 +69,8 @@ export type ToServer =
   | { do: 'tokens' }
   | { do: 'propose'; what: Proposal; /** Which saved game to load. */ name?: string } | { do: 'agree'; yes: boolean }
   | { do: 'gaze'; gaze: Gaze }
+  /** Where the right hand is while you drag cards: a place on the table as seen from your seat, and nothing about the cards. Null once you let go. */
+  | { do: 'reach'; at: [x: number, z: number] | null }
   /** Your face touched that of somebody else. `hard` when you were fast. */
   | { do: 'bump'; seat: number; hard: boolean }
   /** Whether you take part in the voice chat. The sound itself never comes to the server. */
@@ -132,6 +134,8 @@ export type ToClient =
   | { t: 'players'; players: PlayerInfo[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; /** The others, without a name. */ unnamed: UnnamedInfo[]; host: number | null; /** New people need a password. */ locked: boolean; /** Nobody may watch. */ playersOnly: boolean }
   | { t: 'log'; lines: LogLine[]; full?: boolean }
   | { t: 'gaze'; seat: number; gaze: Gaze }
+  /** Where a player's right hand is, seen from their seat, or null when it is back. */
+  | { t: 'reach'; seat: number; at: [x: number, z: number] | null }
   /** Two faces touched. After a hard one both go back to where they started. */
   | { t: 'bump'; seats: [number, number]; hard: boolean }
   /** Everyone in the voice chat. `id` is new each time somebody begins; `you` is null while you are not in it. */

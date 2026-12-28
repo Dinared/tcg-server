@@ -11,6 +11,7 @@ import type { Figures } from './figures.ts'
 import type { RemoteGame } from './game.ts'
 import type { Marks } from './marks.ts'
 import { options } from './options.ts'
+import type { Held } from './reach.ts'
 import { moveWindow } from './windows.ts'
 import { ask, closeMenu, hideBox, hint, openMenu, selectionBox, showHandPlace, showPreview, type MenuItem } from './ui.ts'
 
@@ -45,7 +46,7 @@ export function connect(o: Context) {
   const { canvas, camera, cards, game, figures, seats, marks, redraw, browse, put, run } = o
   const ray = new Raycaster(), mouse = new Vector2(), at = { x: 0, y: 0 }, me = game.me, seat = seats[Math.max(0, me)], { room } = game, { discard } = room
   let press: { button: number; x: number; y: number; card: Card | null; moved: boolean; from: { x: number; z: number } | null; /** Where the card was touched. */ hit: Vector3 | null } | null = null
-  let drag: { ids: string[]; offsets: Vector3[]; lead: number; /** From the mouse to the middle of the card, when it was picked up at `start`. */ grab: Vector3; start: Vector3; /** Where it would come down now. */ goal: { p: Vector3; pile: string | null } | null } | null = null
+  let drag: { ids: string[]; /** All can see where they were. */ open: boolean; offsets: Vector3[]; lead: number; /** From the mouse to the middle of the card, when it was picked up at `start`. */ grab: Vector3; start: Vector3; /** Where it would come down now. */ goal: { p: Vector3; pile: string | null } | null } | null = null
   let boxing = false, drawing = false, hoverTimer = 0, handOpen = false, picking: ((id: string) => void) | null = null
 
   /** Once a card is lifted out of the hand, the hand gives way: it would lie over the front row and take cards meant for that. Sideways the card only changes its place in it. */
@@ -106,7 +107,7 @@ export function connect(o: Context) {
     // Hand cards go in the order they were selected: others must not learn how they lay in the hand.
     all.sort((a, b) => (v.zone === HAND ? ids.indexOf(a.view.id) - ids.indexOf(b.view.id) : a.view.index - b.view.index))
     const lead = cards.cards.get(ids.includes(v.id) ? v.id : ids[0])!, first = all.indexOf(lead), side = seat.yaw ? -1 : 1; cards.holding = true
-    drag = { ids: all.map(q => q.view.id), offsets: all.map((q, i) => (v.zone === TABLE ? new Vector3(q.now.p.x - lead.now.p.x, i * 0.008, q.now.p.z - lead.now.p.z) : new Vector3((i - first) * 2 * GRID_X * side, i * 0.008, 0))), lead: first, grab: v.zone === TABLE && press?.hit ? lead.now.p.clone().sub(press.hit).setY(0) : new Vector3(), start: press?.hit ?? new Vector3(), goal: null }
+    drag = { ids: all.map(q => q.view.id), open: v.zone !== HAND && !spread(c), offsets: all.map((q, i) => (v.zone === TABLE ? new Vector3(q.now.p.x - lead.now.p.x, i * 0.008, q.now.p.z - lead.now.p.z) : new Vector3((i - first) * 2 * GRID_X * side, i * 0.008, 0))), lead: first, grab: v.zone === TABLE && press?.hit ? lead.now.p.clone().sub(press.hit).setY(0) : new Vector3(), start: press?.hit ?? new Vector3(), goal: null }
     hover(null); showPreview(null); moveDrag()
   }
   /** With no cards to be seen in it, the hand shows where it takes the ones you drag. */
@@ -355,6 +356,8 @@ export function connect(o: Context) {
     /** Your hand rises when you point at it and tucks away when you look up at the others. */
     raiseGoal: () => (handOpen ? 1 : cards.rest),
     arrived, pickCard,
+    /** The place on the table over which you hold cards. Over your hand there is none. */
+    held: (): Held | null => (drag?.goal && lifted() && !handOpen ? { p: drag.goal.p, open: drag.open } : null),
     follow: () => { aim(at.x, at.y); if (drag) moveDrag() },
     play,
   }

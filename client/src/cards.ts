@@ -156,6 +156,8 @@ export class CardTable {
   /** True while the mouse holds the dragged cards. */
   holding = false
   dirty = true
+  /** Where other players just moved a card of theirs. Empty when they moved many at once. */
+  touched: { seat: number; p: Vector3 }[] = []
   /** 1 when your hand is fully raised, 0 when it is tucked away. */
   raise = 0.5
   private scene: Scene
@@ -204,7 +206,7 @@ export class CardTable {
     this.counts.clear()
     for (const v of views) this.counts.set(key(v), (this.counts.get(key(v)) ?? 0) + 1)
     this.stackTable(views)
-    let order = 0
+    let order = 0; this.touched = []
     for (const v of views) {
       let c = next.get(v.id)
       const fresh = !c
@@ -226,6 +228,10 @@ export class CardTable {
       }
       const mixing = (opt.shuffled === key(v) || opt.shuffled === `*/${v.zone}`) && v.zone !== HAND
       if (!changed && !mixing) continue
+      if (v.holder !== this.me && v.holder !== SHARED && old.holder === v.holder && (old.zone !== v.zone || (v.zone === TABLE && (old.x !== v.x || old.z !== v.z || old.turn !== v.turn || old.faceUp !== v.faceUp)))) {
+        const at = pose(); if (v.zone === HAND) at.p.copy(c.now.p); else this.target(c, at)
+        this.touched.push({ seat: v.holder, p: at.p })
+      }
       const moved = old.zone !== v.zone, tap = !moved && old.turn !== v.turn && old.x === v.x && old.z === v.z && old.faceUp === v.faceUp
       this.start(c, {
         tap, dur: mixing ? 0.75 : tap ? 0.38 : moved ? 0.55 : old.faceUp !== v.faceUp ? 0.5 : 0.28,
@@ -234,6 +240,7 @@ export class CardTable {
         side: mixing ? (v.index % 2 ? 0.52 : -0.52) * (0.9 + 0.1 * wobble(v.index)) : 0,
       })
     }
+    if (this.touched.length > 3) this.touched = []
     for (const list of lost.values()) for (const c of list) this.drop(c)
     if (!this.holding) this.dragged.clear(); else for (const id of [...this.dragged.keys()]) if (!ids.has(id)) this.dragged.delete(id)
     this.dirty = true
