@@ -16,10 +16,11 @@ export class Fronts {
   private tokens = new Map<string, string>()
   private plugins: Plugins
   private ours: Map<string, Ours>
-  private keywords: Map<string, Keywords>
+  private words: Map<string, Keywords>
+  private keyed = new Map<string, Map<string, { text: string; front: CardFront }>>()
   /** A table asks for the same cards again with every move. */
   private explained = new WeakMap<Print['fields'], string[]>()
-  constructor(plugins: Plugins, ours = new Map<string, Ours>(), keywords = new Map<string, Keywords>()) { this.plugins = plugins; this.ours = ours; this.keywords = keywords }
+  constructor(plugins: Plugins, ours = new Map<string, Ours>(), keywords = new Map<string, Keywords>()) { this.plugins = plugins; this.ours = ours; this.words = keywords }
 
   /** A better picture gets a new address, because browsers keep the old one. */
   private key(plugin: string, path: string) { return `${plugin} ${path} ${this.plugins.installed.get(plugin)?.pictures.version(path) ?? 0}` }
@@ -30,9 +31,11 @@ export class Fronts {
     return `/img/${t}`
   }
   private explain(c: Print): string[] {
-    let e = this.explained.get(c.fields); if (!e) this.explained.set(c.fields, e = this.keywords.get(c.plugin)?.explain(field(c, 'type'), field(c, 'text')) ?? [])
+    let e = this.explained.get(c.fields); if (!e) this.explained.set(c.fields, e = this.words.get(c.plugin)?.explain(field(c, 'type'), field(c, 'text')) ?? [])
     return e
   }
+  /** Every mechanic of a game by its tag in small letters, such as `firststrike`. */
+  keywords(plugin: string): Map<string, { text: string; front: CardFront }> { return this.keyed.get(plugin) ?? this.keyed.set(plugin, new Map((this.words.get(plugin)?.list() ?? []).map(w => [w.tag.toLowerCase(), { text: w.tag, front: { url: '', name: w.name, text: w.means } }]))).get(plugin)! }
   /** `priority` is how urgent the picture is when somebody asks for it and it still has to be downloaded. */
   front(c: Print, priority: number): CardFront {
     const ours = this.ours.get(c.plugin), script = field(c, 'script'), sound = field(c, 'sound'), explained = this.explain(c)

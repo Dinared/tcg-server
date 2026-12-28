@@ -42,6 +42,20 @@ export class Keywords {
     for (const { line, kind } of lines(type, text)) for (const w of this.read(line, kind)) if (w.told) told.add(w.name); else if (!found.has(w.line)) found.set(w.line, w.name)
     return [...found].filter(([, name]) => !told.has(name)).map(([line]) => line)
   }
+  /**
+   * Every word once, explained without a card: "Ward: Whenever this permanent becomes the target …, unless that player pays its ward cost."
+   * Of several forms, such as `Ward $mana` and `Ward $cost`, the one that says least about the card is taken. `tag` is how people write it in the chat.
+   */
+  list(): { tag: string; name: string; means: string }[] {
+    const all = new Map<string, { tag: string; name: string; means: string; rank: number }>()
+    for (const { word, means } of this.words) {
+      const name = word.replace(/(?<=\$.*)$| ?-? ?\$.*$/, '').replace(/-[A-Z].*$/, '').replace(/ (\d+|X, where X is)$/, '').replace(/ (from|for|with|onto)( .*)?$/, ''), tag = name.split(/[^\p{L}\p{N}]+/u).map((p, i) => (p.length === 1 && i && name.includes(`'${p}`) ? p : capital(p))).join('')
+      const rank = name === word ? 0 : /\$cost/.test(word) ? 1 : /\$n/.test(word) ? 2 : /\$color/.test(word) ? 3 : 4, old = all.get(tag.toLowerCase()); if (old && old.rank <= rank) continue
+      const cost = /-\$rest/.test(word), own: Record<string, string> = { this: 'this permanent', n: 'N', N: 'N', color: 'of the color it names', text: 'things it names', list: 'things it names', rest: cost ? 'its cost' : 'permanent of the kind it names' }
+      all.set(tag.toLowerCase(), { tag, name, rank, means: capital(means.replace(/\ban additional \$(cost|mana)/g, 'an additional cost').replace(/\$([a-zA-Z]+)\d?/g, (_, k: string) => own[k] ?? 'its cost')) })
+    }
+    return [...all.values()].map(({ tag, name, means }) => ({ tag, name, means }))
+  }
   /** The words of a line, or none if anything else stands there: "Haste" is an ability, "Haste makes waste" is not. */
   private read(line: string, type: string) {
     const all: { name: string; line: string; told: boolean }[] = []

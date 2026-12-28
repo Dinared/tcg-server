@@ -46,6 +46,9 @@ it, or to put it on the battlefield without tax, for example after a mistake. Be
 your life you can count commander damage for each opponent (which also goes off your life), poison, energy and experience. When a creature
 leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plugin.json](plugins/magic/plugin.json).
 
+In the chat, `@` names a card and `#` a mechanic, such as `@Fire Lord Azula` or `#FirstStrike`. A list offers up to ten that fit what you have written so far;
+choose with the arrow keys and Tab or Enter, or with the mouse. Pointing at such a name, or at a card that the log mentions, shows the card or explains the mechanic.
+
 Pointing at a card shows its text, and below it what its keywords mean, such as flying or ward; for Pokémon cards it explains the Special
 Conditions they mention. The explanations are in `keywords.json` next to each plugin.json.
 
