@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -94,8 +94,10 @@ test('missing pictures are not asked for again, errors are retried, junk is refu
   publish({ 'plugininfo.txt': INFO, 'sets/a.txt': cards('none', 'busy', 'junk') }); await plugins.update(url)
   const p = plugins.installed.get('test')!.pictures; site.asked.length = 0
   site.files.set('/img/busy.jpg', 500); site.files.set('/img/junk.jpg', Buffer.from('<html>not a picture but quite long, long enough to pass for one</html>'))
+  // The site works again once it has answered with an error, however long that takes.
+  const mend = (req: IncomingMessage, res: ServerResponse) => { if (req.url!.includes('busy')) { web.off('request', mend); res.on('finish', () => site.files.set('/img/busy.jpg', picture('ok'))) } }
+  web.on('request', mend)
   for (const n of ['none', 'busy', 'junk']) p.want('A', `s1/${n}.jpg`, 1)
-  setTimeout(() => site.files.set('/img/busy.jpg', picture('ok')), 25)
   await idle(); for (const n of ['none', 'junk']) p.want('A', `s1/${n}.jpg`, 1); await idle()
   assert.equal(site.asked.filter(a => a.includes('none')).length, 1); assert.equal(site.asked.filter(a => a.includes('junk')).length, 1); assert.ok(site.asked.filter(a => a.includes('busy')).length > 1)
   assert.deepEqual(p.counts(), { total: 3, have: 1, missing: 2 })
