@@ -847,7 +847,7 @@ export class Game {
         break
       }
       case 'answer': {
-        if (d.effect) { if (d.effect.step === c.step && this.code!.cards!.answer(d.effect, seat, c, this.desk(o))) this.goOnWith(o); break }
+        if (d.effect) { const done = d.effect.step === c.step && this.code!.cards!.answer(d.effect, seat, c, this.desk(o)); if (typeof done === 'string') throw new Refused(done); if (done) this.goOnWith(o); break }
         if (!d.setup) { this.answerFall(o, seat, c); break }
         const mine = d.setup?.seats[seat], p = mine && this.code!.setup!.place(mine)
         // A second click arrives when the question has already changed.

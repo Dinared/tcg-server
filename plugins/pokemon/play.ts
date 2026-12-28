@@ -146,6 +146,11 @@ const unitsOn = (t: PlayTable, c: GameCard, most = false) => units(energy(t, c).
 const stuck = (t: PlayTable, c: GameCard, p: Pick) => t.attached(c).filter(q => !q.under && p.of.some(k => { const { type, ...rest } = k; return fits(rest, t.print(q)) && (k.is !== 'energy' || energyFits({ type }, t.print(q))) }))
 /** As many cards as it takes for so many Energy, since one card can be worth more. */
 function fewest(t: PlayTable, l: GameCard[], n: number): number { let left = n, k = 0; for (const v of l.map(c => Math.max(1, IS.energy(field(t.print(c), 'stage'), '') ? provides(t.print(c)).units.length : 1)).sort((a, b) => b - a)) { if (left <= 0) break; left -= v; k++ } return k }
+/** Whether the chosen cards are worth as much as asked for, or as there is. */
+function enough(ok: GameCard[], ids: string[], p: Pick, t: PlayTable): boolean {
+  if (typeof p.n !== 'number' || p.upTo || !p.of.every(k => k.is === 'energy')) return true
+  const worth = (l: GameCard[]) => l.reduce((n, c) => n + provides(t.print(c)).most.length, 0); return worth(ok.filter(c => ids.includes(c.id))) >= Math.min(p.n, worth(ok))
+}
 function toStrip(e: Effect, t: PlayTable, from: Mon, p: Pick) {
   const ok = targets(e, from, t).flatMap(c => stuck(t, c, p)), most = p.n === 'all' || p.n === 'any' ? ok.length : Math.min(ok.length, p.n); return { ok, most, least: p.n === 'any' || p.upTo ? 0 : p.n === 'all' ? ok.length : fewest(t, ok, p.n) }
 }
@@ -309,11 +314,12 @@ export function run(e: Effect, t: PlayTable): boolean {
   return true
 }
 /** Takes an answer. Null if it does not fit the question. */
-export function answer(e: Effect, seat: number, a: { port: string; value?: number; ids?: string[] }, t: PlayTable): true | null {
+export function answer(e: Effect, seat: number, a: { port: string; value?: number; ids?: string[] }, t: PlayTable): true | string | null {
   open(e); const q = asks(e, t), first = e.todo[0]; if (!q || q.seat !== seat || !q.choices.some(c => c.port === a.port && c.value === a.value)) return null
   e.step++; const s = first.step
   if (a.port === PICK) {
     const ids = [...new Set(a.ids ?? [])]; if (ids.length < q.least! || ids.length > q.most! || !ids.every(id => q.cards!.some(c => c.ok && c.card.id === id))) { e.step--; return null }
+    if (s.do === 'strip' && !enough(q.cards!.filter(c => c.ok).map(c => c.card), ids, s.take[0], t)) { e.step--; return 'That is too little Energy. Choose more' }
     if ('take' in s && s.take || s.do === 'skip stage' || s.do === 'evolve') carry(e, t, ids); else first.ids = ids
   } else if (s.do === 'may') { e.todo.shift(); e.did = a.port === 'yes'; if (e.did) e.todo.unshift(...entries(first.as, s.steps)) }
   else if (s.do === 'attack') { e.todo.shift(); if (a.port === 'attack') launch(e, attacks(e, t)[a.value!], t) }

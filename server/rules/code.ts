@@ -20,7 +20,7 @@ export interface GameCode {
     run(e: Carried, t: PlayTable): boolean
     asks(e: Carried, t: PlayTable): PlayQuestion | null
     /** Null if the answer does not fit the question. */
-    answer(e: Carried, seat: number, a: { port: string; value?: number; ids?: string[] }, t: PlayTable): true | null
+    answer(e: Carried, seat: number, a: { port: string; value?: number; ids?: string[] }, t: PlayTable): true | /** Why it does not do. */ string | null
     /** Whose deck has to be shuffled when it is stopped half way. */
     shuffles(e: Carried): number[]
     /** Begins an attack with whatever card can do that, or says why there is none. `free` goes against the limits. */
