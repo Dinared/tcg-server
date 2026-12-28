@@ -14,7 +14,7 @@ dialog select { background: #0004; padding: 7px 11px } dialog form > .main { mar
 .passing { position: fixed; inset: auto; left: 50%; translate: -50%; margin: 0; max-width: 92vw; color: inherit; background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; padding: 10px 14px; box-shadow: 0 8px 30px #0008; transition: opacity .5s; cursor: pointer } .passing.old { opacity: 0 }
 .passing p { margin: 0 0 8px; text-align: center; font-weight: 600 } .passing > div { display: flex; gap: 8px; justify-content: center } .passing figure { margin: 0; width: min(130px, 8.4vw); font-size: 12px } .passing figcaption { margin-top: 3px }
 #hint { position: fixed; z-index: 4; top: 110px; left: 50%; translate: -50%; background: var(--accent); color: #23262e; border-radius: 10px; padding: 6px 14px; pointer-events: none }
-#canned { display: none; flex-wrap: wrap; gap: 4px; margin-top: 5px; flex: none; pointer-events: auto; max-height: 24vh; overflow: auto } #chat:focus-within #canned { display: flex } #canned button { padding: 2px 9px; font-size: 13px }
+#canned { display: none; flex-wrap: wrap; gap: 4px; margin-top: 5px; flex: none; pointer-events: auto; max-height: 24vh; overflow: auto } #chat:focus-within:not(.still) #canned { display: flex } #canned button { padding: 2px 9px; font-size: 13px }
 button, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 11px; cursor: pointer }
 button:hover, select:hover { border-color: var(--accent) }
 button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
@@ -25,7 +25,8 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 #grip { position: absolute; right: calc(100% + 3px); bottom: 0; width: 20px; height: 20px; padding: 0; pointer-events: auto; touch-action: none; cursor: nesw-resize; opacity: .5; background: linear-gradient(225deg, #0000 58%, var(--accent) 58% 66%, #0000 66% 76%, var(--accent) 76% 84%, #0000 84%) var(--panel) } #grip:hover, #grip:focus-visible { opacity: 1 }
 #log li { background: var(--panel); border-radius: 8px; padding: 4px 10px; margin-bottom: 4px; flex: none; transition: opacity .6s; overflow-wrap: anywhere }
 #log li.old { opacity: 0; transition-duration: 1.8s } #log b { color: color-mix(in srgb, var(--who, #fff) 55%, #fff) } #log .said { background: #26304af2 } #log .whisper { background: #4b2f55f2; font-style: italic }
-#chat:focus-within #log { overflow: auto; pointer-events: auto; max-height: var(--chat-h, 60vh) } #chat:focus-within li.old { opacity: 1 }
+/* still: opening moves the field, which has to wait until the browser's menu was asked for. */
+#chat:focus-within:not(.still) #log { overflow: auto; pointer-events: auto; max-height: var(--chat-h, 60vh) } #chat:focus-within li.old { opacity: 1 }
 #say { width: 100%; flex: none; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; pointer-events: auto }
 #say:focus-visible { outline: 2px solid var(--accent) }
 body:not(.playing) :is(#table, #chat, #top) { display: none }
