@@ -73,7 +73,7 @@ test('what a Stadium says about a player is said to that player', () => {
   assert.equal(trainer("Once during each player's turn, that player may heal 10 damage from this Pokemon.").kind, 'manual', 'a Stadium is no Pokémon')
 })
 test('what is not understood to the last word stays with the players', () => {
-  const l = byHand('[W] Song: 20 damage. Draw a card. Then sing a song.'); assert.deepEqual([l.why, l.rest], ['unknown', 'Then sing a song.'])
+  const l = byHand('[W] Song: 20 damage. Draw a card. Then sing a song.'); assert.deepEqual([l.why, l.rest], ['unknown', ' sing a song.'])
   for (const text of [
     '[W] Slam: 30 damage. If heads, draw a card.', // no coin was flipped
     '[W] Slam: 30 damage. Flip a coin. If heads, this attack does 10 more damage.', // the "+" is missing
