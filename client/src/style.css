@@ -25,6 +25,9 @@ button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); o
 #grip { position: absolute; right: calc(100% + 3px); bottom: 0; width: 20px; height: 20px; padding: 0; pointer-events: auto; touch-action: none; cursor: nesw-resize; opacity: .5; background: linear-gradient(225deg, #0000 58%, var(--accent) 58% 66%, #0000 66% 76%, var(--accent) 76% 84%, #0000 84%) var(--panel) } #grip:hover, #grip:focus-visible { opacity: 1 }
 #log li { background: var(--panel); border-radius: 8px; padding: 4px 10px; margin-bottom: 4px; flex: none; transition: opacity .6s; overflow-wrap: anywhere }
 #log li.old { opacity: 0; transition-duration: 1.8s } #log b { color: color-mix(in srgb, var(--who, #fff) 55%, #fff) } #log .said { background: #26304af2 } #log .whisper { background: #4b2f55f2; font-style: italic }
+/* Names of cards and mechanics. The rest of the log lets the pointer through to the table. */
+.link { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 3px; cursor: help } #log li:not(.old) .link, #chat:focus-within .link { pointer-events: auto } .link:hover { text-decoration-style: solid }
+#suggest { position: absolute; z-index: 3; left: 0; right: 0; max-height: 45vh; overflow: auto; pointer-events: auto; background: #171b26; border: 1px solid var(--accent); border-radius: 10px; padding: 4px; box-shadow: 0 8px 30px #0008 } #suggest div { padding: 4px 8px; border-radius: 7px; cursor: pointer; overflow-wrap: anywhere } #suggest [aria-selected=true] { background: var(--accent); color: #23262e }
 #chat:focus-within #log { overflow: auto; pointer-events: auto; max-height: var(--chat-h, 60vh) } #chat:focus-within li.old { opacity: 1 }
 #say { width: 100%; flex: none; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; pointer-events: auto }
 #say:focus-visible { outline: 2px solid var(--accent) }

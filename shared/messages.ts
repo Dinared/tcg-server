@@ -105,7 +105,9 @@ export interface StateMessage {
   moves: [from: string, to: string][]
   shuffled?: string
 }
-export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string; aloud?: boolean; /** The language it is read in, when that is known. */ lang?: string }
+/** A card or mechanic that a text names, from letter `at` on. */
+export interface Link { at: number; n: number; front: CardFront }
+export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string; aloud?: boolean; /** The language it is read in, when that is known. */ lang?: string; links?: Link[] }
 export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null; /** Where friends can reach this server, when it knows. */ address: string | null }
 export interface Arrow { seat: number; from: Point; to: Point }
 export interface TableInfo { turn: { n: number; phase: number; seat: number | null }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[] }
@@ -127,7 +129,7 @@ export type ToClient =
   /** Cards somebody shows you. They carry no ids: those would let you recognise the cards later. */
   | { t: 'shown'; by: string; from: string; cards: CardFront[]; /** Seen in passing, while the cards move. */ brief?: true }
   | { t: 'tokens'; cards: FoundCard[] }
-  | { t: 'whisper'; from: string; to: string; text: string }
+  | { t: 'whisper'; from: string; to: string; text: string; links: Link[] }
   | { t: 'vote'; what: Proposal | null; by: string; waiting: string[]; /** The saved game to load. */ name?: string; /** Whether you still have to answer. */ ask: boolean }
   | { t: 'left'; n: number }
   | { t: 'notice'; text: string }

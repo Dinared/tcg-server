@@ -2,7 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TestContext } from 'node:test'
+import type { CardDb } from '../server/cardDb.ts'
 import type { Print } from '../server/game.ts'
+import { Mentions } from '../server/mentions.ts'
 import { type Room, Rooms, type Services } from '../server/rooms.ts'
 import { parsePluginInfo } from '../shared/lackey/plugininfo.ts'
 import type { Ours } from '../shared/ours.ts'
@@ -24,6 +26,8 @@ export function setup(t: TestContext) {
     sounds: { said: () => 'gamechat' }, ours,
     fronts: { front: (p: Print) => ({ url: `/img/${p.name}`, name: p.name, text: p.fields.Text }), back: () => '/img/back', other: () => '/img/other', face: () => null },
   } as unknown as Services
+  // Cards are called "Annacard1end" here.
+  s.mentions = new Mentions({ find: s.db.find, titled: () => [], named: (_: string, l: string[]) => new Map(l.filter(n => /^\w+end$/i.test(n)).map(n => [n.toLowerCase(), n])) } as unknown as CardDb, { front: s.fronts.front.bind(s.fronts), keywords: () => new Map([['firststrike', { text: 'FirstStrike', front: { url: '', name: 'First strike', text: 'Hits first.' } }]]) })
   const open = () => { const r = new Rooms(s); t.after(() => r.close()); return r }
   const rooms = open(); t.after(() => rmSync(dir, { recursive: true, force: true }))
   return { rooms, again: open, dir, ours }
