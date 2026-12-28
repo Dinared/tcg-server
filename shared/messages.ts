@@ -80,13 +80,14 @@ export type ToServer =
   | { do: 'password'; password: string }
   /** For the host: only players may be here. Those who watch are sent away. */
   | { do: 'playersonly'; on: boolean }
-  /** For the host: sends away somebody who watches, by the `id` they have in the list. */
+  /** For the host: sends away another player or somebody who watches, by the `id` they have in the list. They cannot come back. */
   | { do: 'sendaway'; id: string }
   | { do: 'leave' }
+  /** For the host: frees the seat of a player who is not connected. They can come back. */
   | { do: 'remove'; seat: number }
 
 export interface Profile { name: string; color: string }
-export interface PlayerInfo extends Profile { seat: number; portrait: string | null; mat: string | null; online: boolean; stats: number[]; /** Such as commander damage, by the seat it came from. */ damage: Record<number, number>; deck: string | null }
+export interface PlayerInfo extends Profile { seat: number; /** Another one after they left and sat down again. */ id: string; portrait: string | null; mat: string | null; online: boolean; stats: number[]; /** Such as commander damage, by the seat it came from. */ damage: Record<number, number>; deck: string | null }
 /** Somebody who watches, as a head that flies around. `seat` tells them apart from players wherever a message has a seat; it starts at `WATCHERS`. */
 export interface WatcherInfo extends Profile { seat: number; /** Stays the same when the same browser comes back. */ id: string; portrait: string | null }
 export const WATCHERS = 100
@@ -142,7 +143,7 @@ export type ToClient =
   | { t: 'saves'; saves: SavedGame[] }
   /** This table has a password. Say hello again with the right one. */
   | { t: 'password'; text: string }
-  | { t: 'gone'; text: string }
+  | { t: 'gone'; text: string; /** The host sent you away. */ away?: true }
 
 /** The counter a player loses by, if the game has one. */
 export function lifeStat({ stats, ours }: Pick<RoomInfo, 'stats' | 'ours'>) { const name = (ours?.versus?.stat ?? 'Life').toLowerCase(); return stats.findIndex(s => s.toLowerCase() === name) }

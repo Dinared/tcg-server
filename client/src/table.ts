@@ -97,7 +97,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const personMenu = (seat: number): MenuItem[] => {
     const id = whose(seat), who = game.person(seat), off = quiet.has(id); if (!who || seat === me) return []
     return [[off ? 'Hear their voice again' : 'Mute their voice for me', () => { if (off) quiet.delete(id); else quiet.add(id); voice.hush(); void players() }],
-      ...(seat >= WATCHERS && game.host === me ? [['Send away…', () => { if (confirm(`Send ${who.name} away? They cannot come back to watch until this table has been empty for a while.`)) game.send({ do: 'sendaway', id }) }] as MenuItem] : [])]
+      ...(game.host === me && (!('online' in who) || who.online) ? [['Send away…', () => { if (confirm(`Send ${who.name} away? ${seat < WATCHERS ? 'Their seat and their cards are taken off this table. ' : ''}They can neither watch nor sit down here until this table has been empty for a while.`)) game.send({ do: 'sendaway', id: who.id }) }] as MenuItem] : [])]
   }
 
   // Sound comes from the heads, so it follows their necks and yours.
