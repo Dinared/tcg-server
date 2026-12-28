@@ -61,6 +61,7 @@ test('turns skip players who are out, until they come back or a new game begins'
   // Only the host does it for others.
   b.take(); type('/out 3', [], b); assert.ok(b.got.some(m => m.t === 'notice')); assert.ok(!data.seats[2].out); type('/out 2', [], b); assert.ok(data.seats[1].out); type('/in 2'); assert.match(said(), /brings Bob back/); type('/out 3'); assert.match(said(d), /takes Cy out/); type('/in 3', [], b); assert.ok(data.seats[2].out)
   type('/in 3'); type('/out 9'); assert.equal(info()!.out.length, 0)
+  type('/out 2'); for (let i = 0; i < 40; i++) { type('/pc'); assert.doesNotMatch(said(), /Bob/, 'chance picks among those still in') } type('/in 2')
   // In their own turn it passes on, once.
   while (data.turn.seat !== 0) type('/nt'); type('/np'); const n = data.turn.n; type('/out'); assert.deepEqual(data.turn, { n: n + 1, phase: 0, seat: x }); type('/out'); assert.equal(data.turn.n, n + 1)
   // Everybody out: nobody's turn, and no endless search. Who comes back can begin.
