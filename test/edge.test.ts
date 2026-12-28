@@ -6,11 +6,13 @@ import { allOnTable, CARD_H, CARD_W, seats, tableTop, toTable } from '../shared/
 import { type Ours, places } from '../shared/ours.ts'
 import { type Zone, zonesOf } from '../shared/zones.ts'
 import { deck, setup, Viewer } from './room.ts'
+import { models } from './models.ts'
 
 // The client paints the mats; here nobody looks at them.
 const brush: unknown = new Proxy(() => {}, { get: () => brush, apply: () => brush, set: () => true })
 Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => brush }) } })
 const { Room } = await import('../client/src/room.ts')
+await models()
 
 /** The table as it is drawn for this many seats. */
 function drawn(zones: Zone[], count: number) {

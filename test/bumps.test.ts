@@ -6,10 +6,12 @@ import { FlyCamera, SeatCamera, type View } from '../client/src/camera.ts'
 import { type ToClient, WATCHERS } from '../shared/messages.ts'
 import { HOME, seats } from '../shared/layout.ts'
 import { setup, Viewer } from './room.ts'
+import { models } from './models.ts'
 
 const brush: unknown = new Proxy(() => {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 1 : brush), apply: () => brush, set: () => true })
 Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => brush }) } })
 const { Figures } = await import('../client/src/figures.ts')
+await models()
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z)
 
 /** Your camera and somebody else's head, frame by frame. */

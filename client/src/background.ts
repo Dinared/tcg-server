@@ -1,12 +1,12 @@
 import {
-  BufferAttribute, type BufferGeometry, BoxGeometry, Color, CylinderGeometry, DynamicDrawUsage, Frustum, Group, InstancedMesh, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  type PerspectiveCamera, PlaneGeometry, Quaternion, type Scene, Sphere, SphereGeometry, Vector3,
+  BufferAttribute, type BufferGeometry, BoxGeometry, Color, DynamicDrawUsage, Frustum, Group, InstancedMesh, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  type PerspectiveCamera, PlaneGeometry, Quaternion, type Scene, Sphere, Vector3,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CARD_H, CARD_T, CARD_W, FLOOR } from '../../shared/layout.ts'
 import { apply, type Board, boardAfter, GATHER, type Kind, LOOK, type Match, movesBy, ownerOf, type Showing, showing } from '../../shared/replay.ts'
 import { options } from './options.ts'
-import { plank } from './room.ts'
+import { assemble } from './models.ts'
 import { paint } from './textures.ts'
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z)
@@ -23,7 +23,7 @@ export const SITES: readonly { x: number; z: number; yaw: number }[] = [
 /** How many tables there are and how often they move in a second. Between these steps nothing is drawn for them. At a step each millisecond they move in every frame. In low quality there are none. */
 const EFFORT = { veryhigh: { tables: SITES.length, rate: 1000 }, high: { tables: SITES.length, rate: 10 }, medium: { tables: 6, rate: 8 } }
 /** Half the length and width of a table, and where the hips of a player are. */
-const LONG = 2.75, WIDE = 2.6, BODY = 3.75, THICK = 0.3
+const LONG = 2.75, WIDE = 2.6, BODY = 3.75
 /** How far everything at one table is from its middle at most. */
 export const REACH = 4.9
 
@@ -153,27 +153,25 @@ function tint([name, kind]: [string, Kind]): string {
   let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0
   return PASTELS[h % PASTELS.length]
 }
-const CARDS = 124, LIMB = 0.05, UP = Y
+const CARDS = 124, LIMB = 0.06, UP = Y
 const colored = (g: BufferGeometry, color: string, ...moves: ((g: BufferGeometry) => unknown)[]) => {
   for (const m of moves) m(g)
   g.deleteAttribute('uv'); if (g.index) g = g.toNonIndexed()
   const c = new Color(color), n = g.attributes.position.count, all = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(all, i * 3)
   return g.setAttribute('color', new BufferAttribute(all, 3))
 }
-const between = (a: Vector3, b: Vector3, r: number) => { const d = b.clone().sub(a), l = d.length() || 1e-4; return new Matrix4().compose(a.clone().addScaledVector(d, 0.5), new Quaternion().setFromUnitVectors(UP, d.divideScalar(l)), v(r, l, r)) }
-const HEAD = v(0, 1.62, BODY - 0.3), CHEST = v(0, 0.98, BODY - 0.05), HIPS = v(0, -0.95, BODY)
+/** Puts an arm, which points up in its model and is 1 long, between two joints. */
+const between = (a: Vector3, b: Vector3, r: number) => { const d = b.clone().sub(a), l = d.length() || 1e-4; return new Matrix4().compose(a, new Quaternion().setFromUnitVectors(UP, d.divideScalar(l)), v(r, l, r)) }
+const HEAD = v(0, 1.62, BODY - 0.3), CHEST = v(0, 0.98, BODY - 0.05), HIPS = -0.95
 
 /** Everything at the tables that never moves, in one piece; each table has as many corners as the others. */
 function furniture(): { geometry: BufferGeometry; each: number } {
   const all = SITES.map((s, i) => {
-    const wood = ['#7d4e2e', '#6b4329', '#86582f'][i % 3], leg = -THICK - FLOOR, parts = [colored(plank(2 * WIDE, THICK, 2 * LONG), wood, g => g.translate(0, -THICK / 2 - 0.01, 0))]
-    for (const x of [-1, 1]) for (const z of [-1, 1]) parts.push(colored(new BoxGeometry(0.3, leg, 0.3), wood, g => g.translate(x * (WIDE - 0.4), FLOOR + leg / 2, z * (LONG - 0.4))))
+    const wood = ['#7d4e2e', '#6b4329', '#86582f'][i % 3], parts = [assemble([{ part: 'crowd_table', colors: { wood } }]).toNonIndexed()]
     for (const seat of [0, 1]) {
-      const skin = SKINS[(i * 3 + seat) % SKINS.length], turn = (g: BufferGeometry) => g.applyQuaternion(seatTurn[seat]), limb = (a: Vector3, b: Vector3, color = skin) => parts.push(colored(new CylinderGeometry(1, 1, 1, 7, 1, true), color, g => g.applyMatrix4(between(a, b, LIMB)), turn)), ball = (p: Vector3, r: number) => parts.push(colored(new SphereGeometry(r, 8, 6), skin, g => g.translate(p.x, p.y, p.z), turn))
-      parts.push(colored(new BoxGeometry(2 * WIDE - 0.3, 0.02, LONG - 0.25), MATS[(i * 2 + seat * 3 + (i >> 1)) % MATS.length], g => g.translate(0, 0.005, LONG / 2), turn))
-      limb(HIPS, CHEST); limb(CHEST, HEAD); limb(v(-0.27, CHEST.y, CHEST.z), v(0.27, CHEST.y, CHEST.z))
-      for (const x of [-0.3, 0.3]) { const knee = v(x, -0.95, BODY - 0.8), foot = v(x, FLOOR + 0.1, BODY - 0.75); limb(HIPS, knee); limb(knee, foot); ball(knee, LIMB); ball(foot, 0.1) }
-      parts.push(colored(new CylinderGeometry(0.42, 0.42, 0.08, 16), '#6d4d38', g => g.translate(0, -1.04, BODY), turn)); limb(v(0, -1.05, BODY), v(0, FLOOR, BODY), '#6d4d38')
+      const turn = new Matrix4().makeRotationFromQuaternion(seatTurn[seat]), at = (y: number) => turn.clone().multiply(new Matrix4().makeTranslation(0, y, BODY))
+      parts.push(colored(new BoxGeometry(2 * WIDE - 0.3, 0.02, LONG - 0.25), MATS[(i * 2 + seat * 3 + (i >> 1)) % MATS.length], g => g.translate(0, 0.005, LONG / 2), g => g.applyMatrix4(turn)))
+      parts.push(assemble([{ part: 'crowd_chair', at: at(FLOOR) }, { part: 'crowd_body', at: at(HIPS), colors: { skin: SKINS[(i * 3 + seat) % SKINS.length] } }]).toNonIndexed())
     }
     return mergeGeometries(parts).applyMatrix4(placeOf(s))
   })
@@ -211,7 +209,7 @@ export class Background {
   private matches: Match[] | null = null; private asked = false; private built = false; private tick = NaN; private effort = ''
   private load: () => Promise<Match[]>
   private still!: Mesh; private shades!: Mesh; private each = 0
-  private fronts!: InstancedMesh; private backs!: InstancedMesh; private stacks!: InstancedMesh; private limbs!: InstancedMesh; private balls!: InstancedMesh; private masks!: InstancedMesh
+  private fronts!: InstancedMesh; private backs!: InstancedMesh; private stacks!: InstancedMesh; private limbs!: InstancedMesh; private balls!: InstancedMesh; private heads!: InstancedMesh; private masks!: InstancedMesh
   private places = SITES.map(placeOf); private bounds = SITES.map(s => new Sphere(v(s.x, -0.3, s.z), REACH + 0.4))
   constructor(scene: Scene, load: () => Promise<Match[]>) { this.load = load; this.root.visible = false; scene.add(this.root) }
 
@@ -224,10 +222,11 @@ export class Background {
     const quad = (up: boolean) => new PlaneGeometry(CARD_W, CARD_H).rotateX(-Math.PI / 2).applyQuaternion(up ? new Quaternion() : UPSIDE)
     this.fronts = many(quad(true), new MeshLambertMaterial({ map: front() }), CARDS); this.backs = many(quad(false), new MeshLambertMaterial({ map: back() }), CARDS)
     this.stacks = many(new BoxGeometry(CARD_W, 1, CARD_H), new MeshLambertMaterial({ color: '#e8e4da' }), 6)
-    this.limbs = many(new CylinderGeometry(1, 1, 1, 7, 1, true), new MeshLambertMaterial(), 8); this.balls = many(new SphereGeometry(1, 14, 10), new MeshLambertMaterial(), 10); this.masks = many(maskShape(), new MeshLambertMaterial({ map: face() }), 2)
+    const pale = (part: string) => assemble([{ part, colors: { skin: '#fff' } }]), skin = new MeshLambertMaterial({ vertexColors: true })
+    this.limbs = many(pale('crowd_limb'), skin, 8); this.balls = many(pale('crowd_hand'), skin, 8); this.heads = many(pale('crowd_head'), skin, 2); this.masks = many(maskShape(), new MeshLambertMaterial({ map: face() }), 2)
     const c = new Color()
     for (let t = 0; t < n; t++) for (let seat = 0; seat < 2; seat++) {
-      c.set(SKINS[(t * 3 + seat) % SKINS.length]); for (let i = 0; i < 4; i++) this.limbs.setColorAt(t * 8 + seat * 4 + i, c); for (let i = 0; i < 5; i++) this.balls.setColorAt(t * 10 + seat * 5 + i, c)
+      c.set(SKINS[(t * 3 + seat) % SKINS.length]); for (let i = 0; i < 4; i++) { this.limbs.setColorAt(t * 8 + seat * 4 + i, c); this.balls.setColorAt(t * 8 + seat * 4 + i, c) } this.heads.setColorAt(t * 2 + seat, c)
       this.masks.setColorAt(t * 2 + seat, c.set(PASTELS[(t * 5 + seat * 2) % PASTELS.length]).lerp(new Color('#fff'), 0.45))
     }
     this.fronts.setColorAt(0, c)
@@ -265,7 +264,7 @@ export class Background {
     }
     return changed || dirty.length > 0
   }
-  private parts() { return [this.fronts, this.backs, this.stacks, this.limbs, this.balls, this.masks] }
+  private parts() { return [this.fronts, this.backs, this.stacks, this.limbs, this.balls, this.heads, this.masks] }
 
   private draw(t: number, m: Match, s: Scenery) {
     const place = this.places[t], one = v(1, 1, 1), at = new Matrix4(), none = new Matrix4().makeScale(0, 0, 0), color = new Color(), cards = m.decks.flat()
@@ -292,14 +291,14 @@ export class Background {
     while (i < CARDS) { const slot = t * CARDS + i++; this.fronts.setMatrixAt(slot, none); this.backs.setMatrixAt(slot, none) }
     while (k < 6) this.stacks.setMatrixAt(t * 6 + k++, none)
     s.bodies.forEach((b, seat) => {
-      const turn = seatTurn[seat]; let ball = t * 10 + seat * 5, limb = t * 8 + seat * 4
+      const turn = seatTurn[seat]; let ball = t * 8 + seat * 4, limb = t * 8 + seat * 4
       const round = (p: Vector3, r: number) => this.balls.setMatrixAt(ball++, at.makeScale(r, r, r).setPosition(p).premultiply(place)), rod = (a: Vector3, c: Vector3) => this.limbs.setMatrixAt(limb++, between(a, c, LIMB).premultiply(place))
-      const head = HEAD.clone().applyQuaternion(turn); round(head, 0.33)
-      this.masks.setMatrixAt(t * 2 + seat, at.compose(head, turn.clone().multiply(about(Y, b.yaw + Math.PI)).multiply(about(X, -b.pitch)), one).premultiply(place))
+      const head = HEAD.clone().applyQuaternion(turn)
+      this.heads.setMatrixAt(t * 2 + seat, at.compose(head, turn.clone().multiply(about(Y, b.yaw + Math.PI)).multiply(about(X, -b.pitch)), one).premultiply(place)); this.masks.setMatrixAt(t * 2 + seat, at)
       for (const [side, hand] of [[-1, b.left], [1, b.right]] as const) {
         const from = v(side * 0.27, CHEST.y, CHEST.z).applyQuaternion(turn), d = hand.clone().sub(from), slack = Math.sqrt(Math.max(0.01, 0.75 ** 2 - (d.length() / 2) ** 2))
         const elbow = from.clone().addScaledVector(d, 0.5).add(v(side * 0.75, -0.5, 0.2).normalize().multiplyScalar(slack).applyQuaternion(turn))
-        rod(from, elbow); rod(elbow, hand); round(elbow, LIMB); round(hand, 0.115)
+        rod(from, elbow); rod(elbow, hand); round(elbow, 0.065); round(hand, 0.115)
       }
     })
   }

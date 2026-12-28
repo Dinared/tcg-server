@@ -1,11 +1,11 @@
 import {
-  BackSide, CubicBezierCurve3, CylinderGeometry, Group, MathUtils, Mesh, MeshLambertMaterial, PlaneGeometry, Quaternion, RepeatWrapping,
-  SphereGeometry, Sprite, SpriteMaterial, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Object3D, type Scene, type Texture,
+  CubicBezierCurve3, Group, MathUtils, Matrix4, Mesh, MeshLambertMaterial, Quaternion, RepeatWrapping, Sprite, SpriteMaterial, TubeGeometry, Vector3, type BufferGeometry, type Object3D, type Scene, type Texture,
 } from 'three'
 import { FLOOR, HOME, type Seat } from '../../shared/layout.ts'
 import type { Gaze } from '../../shared/types.ts'
 import { TOUCH } from './bumps.ts'
 import { options } from './options.ts'
+import { assemble, COLORS, maskSheet } from './models.ts'
 import { paint } from './textures.ts'
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z)
@@ -13,16 +13,18 @@ const UP = v(0, 1, 0), X = v(1, 0, 0), Z = v(0, 0, 1), about = (axis: Vector3, a
 // All in seat coordinates: the player sits at +z and looks towards -z.
 const HOME_EYE = v(0, HOME.y, HOME.back), HEAD = v(0, 1.62, 3), CHEST = v(0, 0.98, 3.25), HIPS = v(0, -0.95, 3.3), REACH = 0.8
 const SPRING = 75, DAMPING = 8
-const LIMB = 0.045, SKIN = '#f3ead6'
+/** How long an upper arm and a forearm are. When they have to reach further they stretch. */
+const BONE = 0.72
 
-const skin = new MeshLambertMaterial({ color: SKIN }), paper = new MeshLambertMaterial({ color: '#d9d2c0', side: BackSide })
-const wood = new MeshLambertMaterial({ color: '#6d4d38' }), cord = new MeshLambertMaterial({ color: '#b5463c' })
-const stick = new CylinderGeometry(LIMB, LIMB, 1, 10), ball = new SphereGeometry(1, 24, 16)
-const maskShape = new PlaneGeometry(1, 1, 14, 1)
-{ // A sheet of paper bent around the face.
-  const p = maskShape.attributes.position
-  for (let i = 0; i < p.count; i++) p.setZ(i, -0.42 * p.getX(i) ** 2)
-  maskShape.computeVertexNormals()
+/** For the neck, and for all models, which bring their own colours. */
+const skin = new MeshLambertMaterial({ color: COLORS.skin }), painted = new MeshLambertMaterial({ vertexColors: true })
+const move = (p: Vector3) => new Matrix4().setPosition(p)
+/** What all figures are made of. Whatever moves together is one piece. */
+let made: Record<'body' | 'chest' | 'upper' | 'elbow' | 'fore' | 'holding' | 'resting' | 'head' | 'mask', BufferGeometry> | null = null
+const shapes = () => made ??= {
+  body: assemble([{ part: 'chair', at: move(v(0, FLOOR, HIPS.z)) }, ...['legs', 'pelvis', 'spine'].map(part => ({ part, at: move(HIPS) }))]), chest: assemble([{ part: 'chest' }, { part: 'collar' }]),
+  upper: assemble([{ part: 'upper_arm' }]), elbow: assemble([{ part: 'elbow' }]), fore: assemble([{ part: 'forearm' }]), holding: assemble([{ part: 'hold' }]), resting: assemble([{ part: 'rest' }]),
+  head: assemble([{ part: 'head' }, { part: 'mask_back' }, { part: 'string' }]), mask: maskSheet(),
 }
 const patches = paint(256, 128, g => {
   g.clearRect(0, 0, 256, 128); g.fillStyle = '#9a5a23'
@@ -34,7 +36,6 @@ const patches = paint(256, 128, g => {
 
 function maskPicture(pic: ImageBitmap | null, seat: number): Texture {
   return paint(512, 512, g => {
-    g.beginPath(); g.roundRect(4, 4, 504, 504, 70); g.clip()
     g.fillStyle = '#fbf8f0'; g.fillRect(0, 0, 512, 512)
     if (!pic) { g.fillStyle = '#46506b'; g.font = 'bold 260px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(seat + 1), 256, 270); return }
     g.save(); g.beginPath(); g.roundRect(26, 26, 460, 460, 50); g.clip()
@@ -43,25 +44,15 @@ function maskPicture(pic: ImageBitmap | null, seat: number): Texture {
   })
 }
 
-class Limb {
-  readonly mesh = new Mesh<BufferGeometry, MeshLambertMaterial>(stick, skin)
-  constructor(parent: Object3D, mat = skin) { this.mesh.material = mat; this.mesh.castShadow = true; parent.add(this.mesh) }
-  between(a: Vector3, b: Vector3) {
-    const d = b.clone().sub(a), l = d.length() || 1e-4
-    this.mesh.position.copy(a).addScaledVector(d, 0.5); this.mesh.quaternion.setFromUnitVectors(UP, d.divideScalar(l)); this.mesh.scale.set(1, l, 1)
-  }
-}
-const sphere = (r: number, parent: Object3D) => { const m = new Mesh(ball, skin); m.scale.setScalar(r); m.castShadow = true; parent.add(m); return m }
+const piece = (g: BufferGeometry, parent: Object3D) => { const m = new Mesh(g, painted); m.castShadow = true; parent.add(m); return m }
+/** Puts a bone, which points up in its model, between two joints. */
+function between(m: Mesh, a: Vector3, b: Vector3) { const d = b.clone().sub(a), l = d.length() || 1e-4; m.position.copy(a); m.quaternion.setFromUnitVectors(UP, d.divideScalar(l)); m.scale.y = l / BONE }
 
 /** Puts a face with a portrait on a head. */
 function wear(head: Group, pic: ImageBitmap | null, seat: number) {
-  sphere(0.33, head)
-  const map = maskPicture(pic, seat)
+  const map = maskPicture(pic, seat); piece(shapes().head, head)
   // Partly glowing, so the portrait keeps its colours when it faces away from the light.
-  const front = new Mesh(maskShape, new MeshLambertMaterial({ map, color: '#777', emissive: '#fff', emissiveMap: map, emissiveIntensity: 0.7, alphaTest: 0.5 })), back = new Mesh(maskShape, paper)
-  front.position.z = back.position.z = 0.37; front.castShadow = true
-  const string = new Mesh(new TorusGeometry(0.335, 0.012, 8, 40), cord); string.rotation.x = Math.PI / 2
-  head.add(front, back, string)
+  const front = new Mesh(shapes().mask, new MeshLambertMaterial({ map, color: '#777', emissive: '#fff', emissiveMap: map, emissiveIntensity: 0.7 })); front.castShadow = true; head.add(front)
 }
 const facing = (yaw: number, pitch: number) => about(UP, yaw + Math.PI).multiply(about(X, -pitch))
 function write(name: Sprite, text: string, color: string) {
@@ -76,7 +67,7 @@ function write(name: Sprite, text: string, color: string) {
 }
 function discard(root: Group) {
   root.removeFromParent()
-  root.traverse(o => { if ((o instanceof Mesh || o instanceof Sprite) && o.material !== skin && o.material !== paper && o.material !== wood && o.material !== cord) for (const m of [o.material].flat()) { m.map?.dispose(); m.dispose() } })
+  root.traverse(o => { if ((o instanceof Mesh || o instanceof Sprite) && o.material !== skin && o.material !== painted) for (const m of [o.material].flat()) { m.map?.dispose(); m.dispose() } })
 }
 /** The mask stretches while they speak. Returns whether that changed. */
 function stretch(head: Group, loud: number): boolean {
@@ -135,6 +126,8 @@ const INSIDE = 0.6
 const NAPE = v(0, -0.7, 0.2)
 /** Where it ends while you face your body: at the back of your head. */
 const CROWN = v(0, 0.15, 0.35)
+/** Where the right wrist is, from the middle of the last card it holds, and when it lies on the table. */
+const GRIP = v(0.295, -0.54, 0), REST = v(0.42, 0.117, 2.42)
 /** A stick figure that wears its player's portrait, holds their cards and looks where they look. */
 class Figure {
   readonly root = new Group()
@@ -146,7 +139,7 @@ class Figure {
   private head = new Group()
   private name: Sprite
   private neck: Mesh; private spots: Mesh<BufferGeometry, MeshLambertMaterial>
-  private hands: Mesh[]; private elbows: Mesh[]; private arms: Limb[]; private shoulders: Limb
+  private hands: Mesh[]; private elbows: Mesh[]; private arms: Mesh[]; private chest: Mesh
   private settled = false; /** Nothing changed since it was last posed. */ private still = false
   /** Your own: you look out of its head, so that is not drawn. */
   private own: boolean
@@ -162,14 +155,10 @@ class Figure {
     const tex = patches.clone(); tex.wrapS = tex.wrapT = RepeatWrapping
     this.spots = new Mesh(undefined, new MeshLambertMaterial({ map: tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }))
     this.neck.frustumCulled = this.spots.frustumCulled = false; r.add(this.neck, this.spots)
-    new Limb(r).between(HIPS, CHEST); this.shoulders = new Limb(r)
-    this.arms = [0, 1, 2, 3].map(() => new Limb(r)); this.elbows = [0, 1].map(() => sphere(LIMB, r)); this.hands = [0, 1].map(() => sphere(0.115, r))
-    for (const s of [-1, 1]) {
-      const knee = v(s * 0.3, -0.95, 2.55), foot = v(s * 0.3, FLOOR + 0.1, 2.6)
-      new Limb(r).between(HIPS, knee); new Limb(r).between(knee, foot); sphere(LIMB, r).position.copy(knee); sphere(0.1, r).position.copy(foot)
-    }
-    const stool = new Mesh(new CylinderGeometry(0.42, 0.42, 0.08, 28), wood); stool.position.set(0, -1.04, 3.3); stool.castShadow = true; r.add(stool)
-    new Limb(r, wood).between(v(0, -1.05, 3.3), v(0, FLOOR, 3.3))
+    const all = shapes(); piece(all.body, r); this.chest = piece(all.chest, r); this.chest.position.copy(CHEST)
+    this.arms = [all.upper, all.fore, all.upper, all.fore].map(g => piece(g, r)); this.elbows = [0, 1].map(() => piece(all.elbow, r)); this.hands = [0, 1].map(() => piece(all.resting, r))
+    // The model is a right hand.
+    this.hands[0].scale.x = -1
     this.name = new Sprite(new SpriteMaterial()); r.add(this.name); if (own) this.name.visible = false; else this.label(label, color)
     r.traverse(o => { o.userData.seat = seat.index })
   }
@@ -240,16 +229,18 @@ class Figure {
     // Cards are held out in the direction they look; the body turns along.
     const turn = about(UP, MathUtils.clamp(this.yaw, -1.4, 1.4))
     const p = v(0, 0.66, CHEST.z).add(v(0, 0, -REACH).applyQuaternion(turn)), q = turn.clone().multiply(about(X, -0.22))
-    const half = cards ? Math.max(0.16, fan(cards).step * (cards - 1) / 2 * 0.9) : 0
-    const side = [-1, 1].map(s => v(s * 0.27, 0, 0).applyQuaternion(turn).add(CHEST))
-    this.shoulders.between(side[0], side[1])
+    const side = [-1, 1].map(s => v(s * 0.27, 0, 0).applyQuaternion(turn).add(CHEST)), { step, bend } = fan(Math.max(1, cards)), last = (cards - 1) / 2
+    this.chest.quaternion.copy(turn)
     side.forEach((from, i) => {
-      const s = i ? 1 : -1
-      const hand = cards ? v(s * half, -0.4 - half * 0.08, i ? 0.05 : -0.05).applyQuaternion(q).add(p) : v(s * 0.42, 0.115, 2.25)
-      const d = hand.clone().sub(from), slack = Math.sqrt(Math.max(0.01, 0.72 ** 2 - (d.length() / 2) ** 2))
+      const s = i ? 1 : -1, hand = this.hands[i]
+      if (cards) {
+        // By the outer edge of the last card on this side, turned like it, near its lower corner.
+        hand.quaternion.copy(q).multiply(tilt(-s * last * bend)); hand.position.copy(GRIP).setX(s * GRIP.x).applyQuaternion(hand.quaternion).add(v(s * last * step, -last * last * step * bend * 0.5, s * last * 0.01).applyQuaternion(q)).add(p)
+      } else { hand.quaternion.identity(); hand.position.copy(REST).setX(s * REST.x) }
+      hand.geometry = cards ? shapes().holding : shapes().resting
+      const d = hand.position.clone().sub(from), slack = Math.sqrt(Math.max(0.01, BONE ** 2 - (d.length() / 2) ** 2))
       const elbow = from.clone().addScaledVector(d, 0.5).add(v(s * 0.75, -0.65, 0.2).applyQuaternion(turn).normalize().multiplyScalar(slack))
-      this.hands[i].position.copy(hand); this.elbows[i].position.copy(elbow)
-      this.arms[i * 2].between(from, elbow); this.arms[i * 2 + 1].between(elbow, hand)
+      between(this.arms[i * 2], from, elbow); between(this.arms[i * 2 + 1], elbow, hand.position); this.elbows[i].position.copy(elbow); this.elbows[i].quaternion.copy(this.arms[i * 2].quaternion)
     })
     this.hold.p.copy(p).applyMatrix4(this.root.matrixWorld); this.hold.q.copy(this.root.quaternion).multiply(q)
   }

@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PerspectiveCamera, Raycaster, Scene, Vector2, Vector3 } from 'three'
 import { HOME, seats, toTable } from '../shared/layout.ts'
+import { models } from './models.ts'
 
 // The client paints a few pictures as it loads; here nobody looks at them.
 const brush: unknown = new Proxy(() => {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 1 : brush), apply: () => brush, set: () => true })
 Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => brush }) } })
 const { Room } = await import('../client/src/room.ts'), { Figures } = await import('../client/src/figures.ts')
+await models()
 
 test('of a player only what the table does not hide can be clicked', () => {
   const [mine, other] = seats(2), room = new Room([]), figures = new Figures(new Scene(), seats(2)), ray = new Raycaster()
