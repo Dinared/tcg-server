@@ -59,7 +59,7 @@ Below the art, on the right, stand the attack and defense of a creature, or the 
 A card with nothing left darkens under a red X and loses its hologram; taking it off the table is up to you. Damage in Magic stays until you take it off. Which fields and counters count is `vitals` in each plugin.json.
 
 Behind the players other tables stand, where matches that were really played are played again, move by move. Everybody sees the same there, also who comes later, and after about three hours it begins again.
-Nothing there can be clicked. It moves in small steps, only while something happens in view; medium and low graphics have fewer tables, and Options can switch them off.
+Nothing there can be clicked. It moves in small steps, or in every frame with very high graphics, and only while something happens in view. Medium graphics have fewer tables and low ones none, and Options can switch them off.
 The twelve matches in `shared/matches` are Pokémon games between two computer players from Kaggle's [Pokémon TCG AI Battle](https://www.kaggle.com/datasets/kaggle/pokemon-tcg-ai-battle-episodes-2026-08-15),
 which Kaggle published under CC0. All moves and their order are from there. How long each one takes is made up, as the source has no times a person would need. Damage and conditions are not shown.
 To add more, put episodes in a folder and run `node tools/episodes.ts <folder> shared/matches`; each match says where it is from, its license and what was guessed.

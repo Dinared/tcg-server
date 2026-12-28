@@ -4,7 +4,7 @@ import { TABLE } from '../../shared/zones.ts'
 import type { Vitals } from '../../shared/ours.ts'
 import type { CardView } from '../../shared/types.ts'
 import type { Card } from './cards.ts'
-import { options } from './options.ts'
+import { detailed, options } from './options.ts'
 import { type Front, loadTexture, paint } from './textures.ts'
 
 /** How long cards show their art when they are played, unless their kind keeps it. */
@@ -43,7 +43,7 @@ class Arts {
     let a = this.all.get(url)
     if (!a) {
       const made = a = { users: 0, picture: null as Texture | null, gone: false }
-      loadTexture(url, () => !made.gone, options.quality === 'high' ? 512 : 256).then(t => { if (made.gone) t.dispose(); else { made.picture = t; this.changed() } }, () => { /* No art, no hologram. */ })
+      loadTexture(url, () => !made.gone, detailed() ? 512 : 256).then(t => { if (made.gone) t.dispose(); else { made.picture = t; this.changed() } }, () => { /* No art, no hologram. */ })
     }
     this.all.delete(url); this.all.set(url, a); a.users++; return a
   }

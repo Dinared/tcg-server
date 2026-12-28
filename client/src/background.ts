@@ -20,8 +20,8 @@ export const SITES: readonly { x: number; z: number; yaw: number }[] = [
   { x: -10, z: -22, yaw: 0.35 }, { x: 10, z: 22, yaw: 0.25 }, { x: 11, z: -22, yaw: -0.5 }, { x: -11, z: 22, yaw: -0.45 }, { x: 0.5, z: -27.5, yaw: 1.45 }, { x: -0.5, z: 27.5, yaw: 1.7 },
   { x: -21, z: -27, yaw: 1.2 }, { x: 21, z: 27, yaw: 1.25 }, { x: 21.5, z: -27, yaw: -1.3 }, { x: -21.5, z: 27, yaw: -1.2 },
 ]
-/** How many tables there are and how often they move in a second. Between these steps nothing is drawn for them. */
-const EFFORT = { high: { tables: SITES.length, rate: 10 }, medium: { tables: 6, rate: 8 }, low: { tables: 4, rate: 5 } }
+/** How many tables there are and how often they move in a second. Between these steps nothing is drawn for them. At a step each millisecond they move in every frame. In low quality there are none. */
+const EFFORT = { veryhigh: { tables: SITES.length, rate: 1000 }, high: { tables: SITES.length, rate: 10 }, medium: { tables: 6, rate: 8 } }
 /** Half the length and width of a table, and where the hips of a player are. */
 const LONG = 2.75, WIDE = 2.6, BODY = 3.75, THICK = 0.3
 /** How far everything at one table is from its middle at most. */
@@ -237,10 +237,10 @@ export class Background {
 
   /** Moves the tables on to `now` by the clock of the server. Returns whether that can be seen, so the picture has to be drawn again. */
   update(now: number | null, cam: PerspectiveCamera): boolean {
-    const on = options.others && now !== null && !!this.matches?.length
-    if (options.others && !this.asked) { this.asked = true; this.load().then(m => { this.matches = m }, e => console.warn('background tables', e)) }
-    if (!on) { const was = this.root.visible; this.root.visible = false; this.shown = []; this.tick = NaN; return was }
-    const { tables, rate } = EFFORT[options.quality], tick = Math.floor(now / 1000 * rate), effort = `${options.quality} ${options.calm}`
+    const { quality } = options, wanted = options.others && quality !== 'low'
+    if (wanted && !this.asked) { this.asked = true; this.load().then(m => { this.matches = m }, e => console.warn('background tables', e)) }
+    if (!wanted || now === null || !this.matches?.length) { const was = this.root.visible; this.root.visible = false; this.shown = []; this.tick = NaN; return was }
+    const { tables, rate } = EFFORT[quality], tick = Math.floor(now / 1000 * rate), effort = `${quality} ${options.calm}`
     if (tick === this.tick && effort === this.effort) return false
     if (!this.built) this.build()
     let changed = false

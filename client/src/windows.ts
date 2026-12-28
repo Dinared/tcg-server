@@ -109,7 +109,7 @@ export function optionsWindow(game: RemoteGame, changed: () => void, look: () =>
   const clean = el('input', { type: 'checkbox', checked: options.clean, onchange: () => { setOption('clean', clean.checked); void voice.renew() } })
   const mic = el('select', { onchange: () => { setOption('mic', mic.value as typeof options.mic); voice.mode() } }, new Option('Always open, V mutes', 'open'), new Option('Push to talk: only while V is held', 'push')); mic.value = options.mic
   const lines = el('textarea', { rows: 10, value: canned(game).join('\n'), ariaLabel: 'Chat buttons, one per line' })
-  const quality = el('select', { onchange: () => { setOption('quality', quality.value as typeof options.quality); look() } }, new Option('High', 'high'), new Option('Medium: less sharp, for slower computers', 'medium'), new Option('Low: no shadows either', 'low')); quality.value = options.quality
+  const quality = el('select', { onchange: () => { setOption('quality', quality.value as typeof options.quality); look() } }, new Option('Very high: the other tables move in every frame', 'veryhigh'), new Option('High', 'high'), new Option('Medium: less sharp, for slower computers', 'medium'), new Option('Low: no shadows and no other tables either', 'low')); quality.value = options.quality
   const calm = el('input', { type: 'checkbox', checked: options.calm, onchange: () => { setOption('calm', calm.checked); look() } })
   const heads = el('input', { type: 'checkbox', checked: options.hideHeads, onchange: () => { setOption('hideHeads', heads.checked); look() } })
   const holograms = el('input', { type: 'checkbox', checked: options.holograms, onchange: () => { setOption('holograms', holograms.checked); look() } })

@@ -18,7 +18,7 @@ import { connect } from './input.ts'
 import { openLibrary, type Page } from './library.ts'
 import { remember } from './lobby.ts'
 import { Marks } from './marks.ts'
-import { options, setOption, sound, soundsOf } from './options.ts'
+import { detailed, options, setOption, sound, soundsOf } from './options.ts'
 import { profileForm, readPicture, sharePicture } from './profile.ts'
 import { Room } from './room.ts'
 import { loadPicture, loadTexture, paint } from './textures.ts'
@@ -85,7 +85,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const look = () => { gl.setPixelRatio(options.quality === 'low' ? Math.min(devicePixelRatio, 1) * 0.75 : Math.min(devicePixelRatio, options.quality === 'medium' ? 1 : 2)); room.shadows = options.quality !== 'low'; document.body.classList.toggle('calm', options.calm); awake = true }
   look()
   const redraw = () => { awake = true }
-  loadTexture(new URL('./wood.jpg', import.meta.url).href, undefined, options.quality === 'high' ? 0 : 512).then(t => { room.grain = t; redraw() }, e => console.warn('wood', e))
+  loadTexture(new URL('./wood.jpg', import.meta.url).href, undefined, detailed() ? 0 : 512).then(t => { room.grain = t; redraw() }, e => console.warn('wood', e))
   // The picture of the room is optional: without one there is a plain floor.
   const [around] = Object.values(import.meta.glob<string>('./surroundings.{png,jpg}', { eager: true, query: '?url', import: 'default' }))
   if (around) loadTexture(around, undefined, 0).then(t => { room.surround(t, new Vector3(0, HOME.y, 0)); redraw() }, e => console.warn('surroundings', e))

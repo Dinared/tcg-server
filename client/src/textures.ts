@@ -1,5 +1,5 @@
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, MeshLambertMaterial, SRGBColorSpace, Texture, type Material } from 'three'
-import { options as settings } from './options.ts'
+import { detailed } from './options.ts'
 import type { CardFront } from '../../shared/types.ts'
 
 /** Sharp bilinear when a picture is enlarged, normal mipmapped filtering when it is small. */
@@ -43,7 +43,7 @@ export async function loadPicture(url: string, options?: ImageBitmapOptions, wan
   const pic = await createImageBitmap(await r.blob(), options); if (!most || pic.width <= most) return pic
   const small = await createImageBitmap(pic, { resizeWidth: most, resizeHeight: Math.round(pic.height * most / pic.width), resizeQuality: 'high' }); pic.close(); return small
 }
-export async function loadTexture(url: string, wanted?: () => boolean, most = settings.quality === 'high' ? 0 : 336): Promise<Texture> {
+export async function loadTexture(url: string, wanted?: () => boolean, most = detailed() ? 0 : 336): Promise<Texture> {
   const t = new Texture(await loadPicture(url, { imageOrientation: 'flipY' }, wanted, most))
   t.flipY = false
   return setup(t)

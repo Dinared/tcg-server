@@ -50,8 +50,9 @@ test('it asks for a new picture only a few times a second, and only for tables i
   const { b, cam } = await hall(), frames = (from: number) => { let n = 0; for (let i = 0; i < 600; i++) if (b.update(from + i * 1000 / 60, cam)) n++; return n }
   t.after(() => Object.assign(options, { quality: 'high', calm: false, others: true }))
   const high = frames(NOW); assert.ok(high > 5 && high <= 102, `${high} in ten seconds`)
-  options.quality = 'low'; const low = frames(NOW + 10_000); assert.ok(low <= 52, `${low} in ten seconds`)
-  const cards = b.root.children.find(o => o instanceof InstancedMesh)!; assert.equal(cards.count / (cards.instanceMatrix.count / SITES.length), 4, 'fewer tables')
+  options.quality = 'veryhigh'; const all = frames(NOW); assert.ok(all > high * 3, `${all} in ten seconds with very high quality, ${high} with high`)
+  options.quality = 'medium'; const medium = frames(NOW + 10_000); assert.ok(medium <= 82, `${medium} in ten seconds`)
+  const cards = b.root.children.find(o => o instanceof InstancedMesh)!; assert.equal(cards.count / (cards.instanceMatrix.count / SITES.length), 6, 'fewer tables')
   options.quality = 'high'; options.calm = true; const calm = frames(NOW + 20_000); assert.ok(calm < high / 2, `${calm} with less movement`)
   options.calm = false; cam.lookAt(0, -50, 5.2); cam.updateMatrixWorld(); b.update(NOW + 30_000, cam); assert.equal(frames(NOW + 30_100), 0, 'nobody looks there')
 })
@@ -60,4 +61,10 @@ test('it can be switched off, and is not even loaded then', async t => {
   const { b, cam, asked } = await hall(); assert.equal(asked(), 0); assert.ok(!b.update(NOW, cam)); assert.ok(!b.root.visible)
   options.others = true; b.update(NOW, cam); await new Promise(r => setImmediate(r)); assert.equal(asked(), 1); assert.ok(!b.update(null, cam), 'nor before the server told the time'); assert.ok(b.update(NOW, cam)); assert.ok(b.root.visible)
   options.others = false; assert.ok(b.update(NOW + 1, cam), 'one more picture, without them'); assert.ok(!b.root.visible); assert.ok(!b.update(NOW + 2, cam))
+})
+test('in low quality there are no other tables, and they are not loaded', async t => {
+  t.after(() => { options.quality = 'high' }); options.quality = 'low'
+  const { b, cam, asked } = await hall(); assert.equal(asked(), 0); assert.ok(!b.update(NOW, cam)); assert.ok(!b.root.visible)
+  options.quality = 'high'; b.update(NOW, cam); await new Promise(r => setImmediate(r)); assert.ok(b.update(NOW, cam)); assert.ok(b.root.visible)
+  options.quality = 'low'; assert.ok(b.update(NOW + 1, cam), 'one more picture, without them'); assert.ok(!b.root.visible); assert.ok(!b.update(NOW + 2, cam))
 })
