@@ -99,7 +99,7 @@ async function table(t: TestContext) {
   return {
     url, rooms,
     async connect(room: string, name: string, key?: string | null) {
-      const c = new HeadlessClient({ url, room, profile: { name, color: '#336699' }, ...(key ? { key } : {}), quietMs: 5, fallbackMs: 40, timeout: 3000 })
+      const c = new HeadlessClient({ url, room, profile: { name, color: '#336699' }, ...(key ? { key } : {}), quietMs: 5, timeout: 3000 })
       clients.push(c)
       await c.connect()
       return c

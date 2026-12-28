@@ -228,7 +228,6 @@ async function main() {
     profile: saved?.profile ?? null,
     timeout: 15_000,
     quietMs: 10,
-    fallbackMs: 40,
     onMessage: m => { if (ready && (m.t === 'log' || m.t === 'table' || m.t === 'state' || m.t === 'gone')) check() },
   })
   await client.connect()

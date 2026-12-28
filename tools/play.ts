@@ -20,7 +20,6 @@ interface Options {
   json: boolean
   noKey: boolean
   quiet?: number
-  fallback?: number
   timeout?: number
   help: boolean
 }
@@ -42,7 +41,6 @@ Options:
   --no-key             Ignore the saved seat and sit down as a new player
   --json               Print machine-readable JSON
   --quiet <ms>         Quiet time after an action (default 25)
-  --fallback <ms>      Wait for a reply when none arrives (default 120)
   --timeout <ms>       Connection and wait timeout (default 15000)
   -h, --help           Show this help
 
@@ -131,7 +129,6 @@ function parseFlags(argv: string[]): { opts: Options; rest: string[] } {
       case '--no-key': opts.noKey = true; break
       case '--json': opts.json = true; break
       case '--quiet': opts.quiet = Number(value(flag, inline)); break
-      case '--fallback': opts.fallback = Number(value(flag, inline)); break
       case '--timeout': opts.timeout = Number(value(flag, inline)); break
       default: throw new HeadlessError(`Unknown option ${flag}`)
     }
@@ -643,7 +640,6 @@ async function main() {
   const { opts, rest } = parsed
   if (opts.help) { help(); return }
   if (opts.quiet !== undefined && !Number.isFinite(opts.quiet)) throw new HeadlessError('--quiet must be a number')
-  if (opts.fallback !== undefined && !Number.isFinite(opts.fallback)) throw new HeadlessError('--fallback must be a number')
   if (opts.timeout !== undefined && !Number.isFinite(opts.timeout)) throw new HeadlessError('--timeout must be a number')
   const sp = opts.session
   const saved = readSession(sp)
@@ -671,7 +667,6 @@ async function main() {
     url: opts.url, room, profile, key, password,
     ...(opts.timeout !== undefined ? { timeout: opts.timeout } : {}),
     ...(opts.quiet !== undefined ? { quietMs: opts.quiet } : {}),
-    ...(opts.fallback !== undefined ? { fallbackMs: opts.fallback } : {}),
   })
   await client.connect()
   const keepInterrupt = !opts.create && !opts.noKey && savedHere?.interrupt === true

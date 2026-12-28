@@ -20,7 +20,6 @@ export interface HeadlessOptions {
   password?: string
   timeout?: number
   quietMs?: number
-  fallbackMs?: number
   onMessage?: (m: ToClient) => void
 }
 
@@ -126,6 +125,7 @@ export class HeadlessClient {
   private ws: WebSocket | null = null
   private msgCount = 0
   private lastMsgAt = 0
+  private pings = 0
   private sleepers = new Set<() => void>()
   private given: { x: number; z: number; until: number }[] = []
 
@@ -221,11 +221,13 @@ export class HeadlessClient {
   get isOpen() { return !!this.ws && this.ws.readyState === WebSocket.OPEN && !this.closed }
 
   async settle(): Promise<void> {
-    const quiet = this.opts.quietMs ?? 25, fallback = this.opts.fallbackMs ?? 120, timeout = this.opts.timeout ?? 15_000
-    const started = Date.now(), from = this.msgCount
-    while (!this.closed && this.msgCount === from && Date.now() - started < fallback && Date.now() - started < timeout) {
-      const left = Math.min(fallback - (Date.now() - started), timeout - (Date.now() - started))
-      await this.sleep(Math.min(10, Math.max(1, left)))
+    const quiet = this.opts.quietMs ?? 25, timeout = this.opts.timeout ?? 15_000, started = Date.now(), from = this.msgCount
+    // The server answers in order: once it returns the ping, its answers to all we sent are here. A message alone proves nothing, it may be a late greeting.
+    if (this.isOpen) {
+      let back = false; const ws = this.ws!, mark = String(++this.pings), pong = (d: Buffer) => { if (String(d) !== mark) return; back = true; for (const wake of [...this.sleepers]) wake() }
+      ws.on('pong', pong); ws.ping(mark)
+      while (!back && !this.closed && Date.now() - started < timeout) await this.sleep(timeout)
+      ws.off('pong', pong)
     }
     while (!this.closed && this.msgCount > from && Date.now() - this.lastMsgAt < quiet && Date.now() - started < timeout) await this.sleep(2)
   }
