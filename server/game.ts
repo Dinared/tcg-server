@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { COLORS, counterName } from '../shared/commands.ts'
 import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
-import { clockwise, onTable, seats as allSeats, tableTop } from '../shared/layout.ts'
+import { allOnTable, clockwise, onTable, seats as allSeats, tableTop } from '../shared/layout.ts'
 import type { Arrow, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
 import { homeOf, homePlaces, kindOf, type Ours, slotOf } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
@@ -211,7 +211,7 @@ export class Game {
   private root(c: GameCard): GameCard { const h = c.on && this.data.table.find(q => q.id === c.on); return h ? h : c }
   private names(cards: GameCard[], seen: boolean[] = []) { return cards.length === 1 && (seen[0] || this.open(cards[0])) ? this.data.prints[cards[0].print].name : many(cards.length) }
   private sound(cards: GameCard[], otherwise: string) { const p = cards.length === 1 && this.open(cards[0]) ? field(this.data.prints[cards[0].print], 'sound') : ''; return p || otherwise }
-  private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) { const top = this.top(); cards.forEach((c, i) => Object.assign(c, onTable(top, at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 }))) }
+  private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) { const to = allOnTable(this.top(), cards.map((c, i) => at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 })); cards.forEach((c, i) => Object.assign(c, to[i])) }
 
   /** Where cards go that were put on the table without choosing a place: to the one for their kind, if they have one, or else to `spots`.
    *  Whoever moves a hidden card does not know its kind. Where others see only the back, the place would tell them. */

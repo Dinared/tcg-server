@@ -1,6 +1,6 @@
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
 import { cardAction, COLORS, counterName, parseScripts } from '../../shared/commands.ts'
-import { CARD_H, CARD_W, onTable, tableTop, toSeat, toTable, type Seat } from '../../shared/layout.ts'
+import { allOnTable, CARD_H, CARD_W, tableTop, toSeat, toTable, type Seat } from '../../shared/layout.ts'
 import { type Button, dropped, dropPlace, type Field } from '../../shared/ours.ts'
 import type { Point } from '../../shared/messages.ts'
 import type { CardView } from '../../shared/types.ts'
@@ -99,16 +99,18 @@ export function connect(o: Context) {
   }
   /** With no cards to be seen in it, the hand shows where it takes the ones you drag. */
   const handPlace = () => showHandPlace(drag && cards.handBare && takes() ? cards.handArea(handOpen && !lifted()) : null, handOpen)
+  /** Dragged cards stay on the table as a whole. The server does the same, but does not count attached cards. */
+  const edges = () => tableTop(game.players.map(q => q.seat), room.zones)
   function moveDrag() {
     handPlace()
     // Towards the sky there is no such place; the last one stays, for the picture and for the drop.
     const to = drag && cards.under(ray.ray); if (!to || !drag) return
     // A card touched at its corner does not jump, but comes to lie with its middle under the mouse as it moves on.
     const { p } = to; p.addScaledVector(drag.grab, Math.max(0, 1 - Math.hypot(p.x - drag.start.x, p.z - drag.start.z) / CARD_H))
-    // The mouse can point past the edge of the table; the server keeps cards within the same limits.
-    const top = tableTop(game.players.map(q => q.seat), room.zones), keep = (q: Vector3) => Object.assign(q, onTable(top, q))
-    keep(p); drag.goal = { p, pile: to.pile ?? cards.pileAt(p) }
-    cards.dragged = new Map(drag.ids.map((id, i) => { const q = keep(p.clone().add(drag!.offsets[i])); q.y += FLOAT; return [id, q] }))
+    const all = drag.offsets.map(q => q.clone().add(p)); allOnTable(edges(), all).forEach((q, i) => Object.assign(all[i], q))
+    // A pile takes the cards where the mouse points, also where the others hold back the one it drags, or where that one is seen.
+    drag.goal = { p: all[drag.lead].clone(), pile: to.pile ?? cards.pileAt(p) ?? cards.pileAt(all[drag.lead]) }
+    cards.dragged = new Map(drag.ids.map((id, i) => { all[i].y += FLOAT; return [id, all[i]] }))
   }
   /** Lets go of the cards. They float until the server has answered; if nothing changes they go back by themselves. */
   function release() {
@@ -129,7 +131,7 @@ export function connect(o: Context) {
     if (!d.goal) return
     const { p, pile } = d.goal; if (pile) return game.toPile(ids, pile)
     const host = room.ours && options.drop && views.length === 1 ? dropped(o.field()!, from.id, p.x, p.z) : null; if (host) return o.steps(host)
-    const goal = (room.ours && dropPlace(o.field()!, ids, d.ids[d.lead], p)) || snap(p), moves = views.map(({ id, by }) => ({ id, x: goal.x + by.x, z: goal.z + by.z }))
+    const goal = (room.ours && dropPlace(o.field()!, ids, d.ids[d.lead], p)) || snap(p), moves = allOnTable(edges(), views.map(({ by }) => ({ x: goal.x + by.x, z: goal.z + by.z }))).map((q, i) => ({ id: ids[i], ...q }))
     // Cards nobody can see yet arrive face down.
     if (from.zone === TABLE) game.place(moves); else play(moves, from.faceUp)
   }

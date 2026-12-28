@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { Box3 } from 'three'
-import { CARD_H, CARD_W, seats, toTable } from '../shared/layout.ts'
+import { allOnTable, CARD_H, CARD_W, seats, tableTop, toTable } from '../shared/layout.ts'
 import { type Ours, places } from '../shared/ours.ts'
 import { type Zone, zonesOf } from '../shared/zones.ts'
 import { deck, setup, Viewer } from './room.ts'
@@ -63,4 +63,36 @@ test('cards saved past the edge come back onto the table, with what is attached 
   assert.equal(back.view.table.length, 3); for (const c of back.view.table) assertOn(b, c, 'saved')
   assert.equal(at(on).on, host); assert.equal(at(on).x, at(host).x); assert.ok(at(host).z - at(on).z > 0.2, 'the attached card still shows')
   assert.deepEqual([at(inside).x, at(inside).z], [1, 2])
+})
+
+type Place = { x: number; z: number }
+function assertSame(got: Place[], want: Place[], note: string) { got.forEach((p, i) => assert.ok(Math.hypot(p.x - want[i].x, p.z - want[i].z) < 1e-9, `${note}: card ${i} lies at ${p.x}, ${p.z} and not ${want[i].x}, ${want[i].z}`)) }
+const from = (l: Place[]) => l.map(p => ({ x: p.x - l[0].x, z: p.z - l[0].z }))
+
+test('cards that move together stop at the edge as a whole', () => {
+  const t = tableTop([0, 1], []), half = CARD_H / 2, group = [{ x: 0, z: 0 }, { x: 0.7, z: 0.1 }, { x: -1.4, z: 0.95 }, { x: 0, z: -0.2 }]
+  assert.deepEqual(allOnTable(t, group), group); assert.deepEqual(allOnTable(t, []), [])
+  for (const by of FAR) {
+    const at = allOnTable(t, group.map(p => ({ x: p.x + by.x, z: p.z + by.z }))); assertSame(from(at), group, `dragged to ${by.x}, ${by.z}`)
+    if (by.x) assert.ok(Math.abs(by.x > 0 ? Math.max(...at.map(p => p.x)) - (t.right - half) : Math.min(...at.map(p => p.x)) - (t.left + half)) < 1e-9, 'the outermost card reaches the edge')
+    assertSame(allOnTable(t, at), at, 'a second time')
+  }
+})
+
+test('cards that need more room than the table has move closer together, evenly', () => {
+  const t = tableTop([0, 1], []), half = CARD_H / 2, at = allOnTable(t, Array.from({ length: 41 }, (_, i) => ({ x: 50 + i, z: i % 2 }))), step = (t.right - t.left - CARD_H) / 40
+  assertSame(at, at.map((_, i) => ({ x: t.left + half + i * step, z: i % 2 })), 'forty-one in a row')
+})
+
+test('a selection placed past the edge keeps its distances, with turned and attached cards', t => {
+  const { rooms } = setup(t), room = rooms.create('test'), b = drawn(room.saved.rules.zones, 2)
+  for (const v of [new Viewer(room, 'Ann'), new Viewer(room, 'Bob')]) {
+    v.do({ do: 'deck', name: 'x', text: deck('A') }); v.do({ do: 'draw', n: 4 }); const ids = v.hand().map(c => c.id), group = [{ x: 0, z: 0 }, { x: 0.7, z: 0 }, { x: 0.35, z: 0.9 }], [host, turned, , on] = ids
+    v.do({ do: 'place', moves: ids.map((id, i) => ({ id, ...group[i] ?? group[0] })), up: true }); v.do({ do: 'turn', ids: [turned], turn: 1 }); v.do({ do: 'attach', ids: [on], to: host })
+    const at = (id: string) => v.view.table.find(c => c.id === id)!
+    for (const p of FAR) {
+      v.do({ do: 'place', moves: group.map((g, i) => ({ id: ids[i], x: g.x + p.x, z: g.z + p.z })) })
+      assertSame(from(ids.slice(0, 3).map(at)), group, `to ${p.x}, ${p.z}`); for (const id of ids) assertOn(b, at(id), 'in a selection'); assert.equal(at(on).on, host)
+    }
+  }
 })
