@@ -3,3 +3,4 @@ dist/
 data/
 .tcg-headless.json
 .claude/
+__pycache__/

@@ -134,4 +134,7 @@ viewer, so it sees no hidden cards; `next` waits for the end of a turn or for so
 
 `blender -b -P tools/room.py` makes the picture of the room around the table again, `client/src/surroundings.jpg`, after a change to that script (made with Blender 5.3; add `-- cpu` if the graphics card fails).
 
+The table, the chairs and the players are models as well. Each script in `tools/models` builds one file in `client/src/models` with Blender, such as `blender -b --factory-startup -P tools/models/chair.py`;
+with `-- preview chair.png` behind it, it only makes a picture. The table is put together from pieces for the number of players, so the sizes in the scripts have to stay as they are. `crowd.py` makes the simple ones for the tables in the background.
+
 `node tools/compat.ts` loads every plugin on Lackey's public list and writes [docs/compatibility.md](docs/compatibility.md).
