@@ -9,8 +9,8 @@ interface Words { text: string; /** Height of the letters, and the room there is
 /** A rounded rectangle with a white line around it, darker inside. Places and sizes are those of the table, seen from the player, from the middle of what it is printed on. */
 export interface Mark { x: number; z: number; w: number; h: number; radius: number; line: number; dash?: boolean; /** How strong the line and the dark inside are. */ alpha: [line: number, fill: number]; words: Words[] }
 
-/** The line around a mat without a picture. */
-const BORDER: Mark = { x: 0, z: 0, w: MAT_W - 0.08, h: MAT_D - 0.08, radius: 0.03, line: 0.02, alpha: [0.6, 0], words: [] }
+/** The line around a mat without a picture, between the hem and the places. */
+const BORDER: Mark = { x: 0, z: 0, w: MAT_W - 0.116, h: MAT_D - 0.116, radius: 0.05, line: 0.014, alpha: [0.6, 0], words: [] }
 /** The places marked on a mat: the rows, then the zones and the single places. */
 export function matMarks(zones: Zone[], slots: Slot[]): Mark[] {
   const spot = (text: string, p: { x: number; z: number }, dash: boolean): Mark => ({ ...p, w: CARD_W, h: CARD_H, radius: 0.04, line: 0.01, dash, alpha: [0.5, 0.18], words: [{ text, size: 0.105, room: [CARD_W - 0.07, CARD_H * 0.8], alpha: 0.78 }] })

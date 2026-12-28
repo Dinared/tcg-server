@@ -1,9 +1,10 @@
 import {
   BackSide, Box3, BoxGeometry, BufferGeometry, CircleGeometry, Color, DirectionalLight, EquirectangularReflectionMapping, Float32BufferAttribute, Fog, Group, HemisphereLight, LinearFilter, Mesh, MeshLambertMaterial, PlaneGeometry, type Ray, RepeatWrapping, Scene, ShaderMaterial, ShadowMaterial, type Texture, Vector3,
 } from 'three'
-import { FLOOR, GAP, MAT_D, MAT_W, type Seat, tableTop } from '../../shared/layout.ts'
+import { FLOOR, GAP, MAT_W, type Seat, tableTop } from '../../shared/layout.ts'
 import type { Slot } from '../../shared/ours.ts'
 import type { Zone } from '../../shared/zones.ts'
+import { cloth, clothGeometry } from './cloth.ts'
 import { type MatInfo, matTop, SHARED_SIZE, sharedTop } from './mat.ts'
 import { COLORS, table, TOP, UNDER } from './models.ts'
 
@@ -84,9 +85,8 @@ export class Room {
       m.position.set(edge + z.x, -0.028, z.z); m.rotation.x = -Math.PI / 2; m.receiveShadow = true; s.add(m)
     }
     for (const q of seats) {
-      const edge = new MeshLambertMaterial({ color: '#23252e' })
-      const mat = new Mesh(new BoxGeometry(MAT_W, 0.03, MAT_D), [edge, edge, matTop(q.index, mats[q.index], this.zones, this.slots), edge, edge, edge])
-      mat.position.set(q.x, -0.015, q.z); mat.rotation.y = q.yaw; mat.receiveShadow = true; s.add(mat)
+      const mat = new Mesh(clothGeometry(), cloth(matTop(q.index, mats[q.index], this.zones, this.slots), mats[q.index]?.color))
+      mat.position.set(q.x, 0, q.z); mat.rotation.y = q.yaw; mat.receiveShadow = true; s.add(mat)
     }
   }
 }
