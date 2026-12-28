@@ -23,7 +23,7 @@ import type { Sounds } from './sounds.ts'
 export const MOST_SEATS = 10
 const SEATS = seats(MOST_SEATS), LOG = 300, IDLE = 10 * 60_000, MOST_HERE = 40, MOST_SAVES = 20, LONGEST_SIGNAL = 20_000
 interface Player extends Profile { key: string; portrait: string | null; mat: string | null; deck: string | null; /** Written down, not shown to anyone yet. */ secret?: string }
-interface Saved { id: string; plugin: string; rules: Rules; players: Record<number, Player>; host: number | null; game: GameData; log: LogLine[]; /** Never the password itself. */ password?: { salt: string; hash: string } | null }
+interface Saved { id: string; plugin: string; rules: Rules; players: Record<number, Player>; host: number | null; game: GameData; log: LogLine[]; /** Never the password itself. */ password?: { salt: string; hash: string } | null; /** Nobody may watch. */ playersOnly?: boolean }
 /** A game put aside under a name. Kept in a file of its own, as it can be large and rarely changes. */
 interface Aside { name: string; at: number; by: string; players: Record<number, { name: string; deck: string | null }>; game: GameData }
 /** One open browser window. The room does not care how messages travel. */
@@ -91,15 +91,20 @@ export class Room {
     this.wrong = new Limit(8, 0.1); return 'yes'
   }
   setPassword(password: string) { const salt = random(12); this.saved.password = password ? { salt, hash: hashed(password.slice(0, 200), salt) } : null }
-  /** Opens a connection. A right key gives the seat back; otherwise a profile takes a new seat, unless they only want to `watch`. Those who watch without a profile are not shown. */
+  /** Opens a connection. A right key gives the seat back; otherwise a profile takes a new seat, unless they only want to `watch`. Those who watch without a profile are not shown. Null when they may not watch. */
   join(link: Link, key: string | null, profile: Profile | null, watch = false): Client | null {
     const known = key ? Object.entries(this.saved.players).find(([, p]) => sameKey(p.key, key)) : undefined
-    let seat = known ? Number(known[0]) : null
-    if (seat === null && profile && !watch) {
+    let seat = known ? Number(known[0]) : null; const sits = !!profile && !watch
+    if (seat === null && sits) {
       seat = [...Array(MOST_SEATS).keys()].find(i => !this.saved.players[i]) ?? null
-      if (seat === null) { link.send({ t: 'notice', text: 'All seats are taken, so you are watching' }) } else {
+      if (seat !== null) {
         this.saved.players[seat] = { ...profile, key: random(24), portrait: null, mat: null, deck: null }; this.game.sit(seat); this.saved.host ??= seat
       }
+    }
+    if (seat === null) {
+      const no = this.saved.playersOnly ? 'the host keeps this table to players only' : null
+      if (no) { link.send({ t: 'gone', text: `${sits ? 'All seats are taken, and you' : 'You'} cannot watch: ${no}` }); link.close(); return null }
+      if (sits) link.send({ t: 'notice', text: 'All seats are taken, so you are watching' })
     }
     let n = WATCHERS; while ([...this.clients].some(q => q.watcher?.n === n)) n++
     const watcher = seat === null && profile ? { ...profile, n, key: random(24), portrait: null } : null
@@ -133,7 +138,7 @@ export class Room {
     const players = Object.entries(this.saved.players).map(([s, p]): PlayerInfo => ({
       seat: Number(s), name: p.name, color: p.color, portrait: p.portrait && `/up/${p.portrait}`, mat: p.mat && `/up/${p.mat}`, online: this.online(Number(s)), stats: this.game.data.seats[Number(s)].stats, damage: this.game.data.seats[Number(s)].damage ?? {}, deck: p.deck,
     }))
-    this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, watchers: [...this.clients].flatMap(({ watcher: w }) => (w ? [{ seat: w.n, name: w.name, color: w.color, portrait: w.portrait && `/up/${w.portrait}` }] : [])), host: this.saved.host, locked: !!this.saved.password })
+    this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, watchers: [...this.clients].flatMap(({ watcher: w }) => (w ? [{ seat: w.n, name: w.name, color: w.color, portrait: w.portrait && `/up/${w.portrait}` }] : [])), host: this.saved.host, locked: !!this.saved.password, playersOnly: !!this.saved.playersOnly })
   }
   private name = (seat: number) => this.saved.players[seat]?.name ?? 'someone'
   private keep(seat: number | null, text: string, more: Partial<LogLine> = {}): LogLine {
@@ -169,6 +174,8 @@ export class Room {
     for (const c of [...this.clients]) if (c.seat === seat) { c.link.send({ t: 'gone', text: 'You left the table' }); c.link.close(); this.leave(c) }
     this.tellPlayers(); this.tellState(null); this.changed()
   }
+  /** Sends away those who watch. */
+  private sendAway(text: string) { for (const c of [...this.clients]) if (c.seat === null) { c.link.send({ t: 'gone', text }); c.link.close(); this.leave(c) } }
   has(key: string) { return Object.values(this.saved.players).some(p => sameKey(p.key, key)) }
   /** Those who watch, by the key they got. It does not let them in again. */
   private watcher(key: string) { for (const { watcher: w } of this.clients) if (w && sameKey(w.key, key)) return w; return null }
@@ -261,6 +268,12 @@ export class Room {
         case 'password': {
           if (seat !== this.saved.host) throw new Refused('Only the host of the table can change the password')
           this.setPassword(typeof m.password === 'string' ? m.password : ''); this.log(seat, this.saved.password ? 'sets a password for new people' : 'takes the password away'); this.tellPlayers(); this.changed(); return
+        }
+        case 'playersonly': {
+          if (seat !== this.saved.host) throw new Refused('Only the host of the table can decide who may watch')
+          const on = m.on === true; if (on === !!this.saved.playersOnly) return
+          this.saved.playersOnly = on; if (on) this.sendAway('The host now keeps this table to players only')
+          this.log(seat, on ? 'keeps the table to players only' : 'lets people watch again'); this.tellPlayers(); this.changed(); return
         }
         case 'leave': return this.stand(seat, 'leaves the table')
         case 'remove': {

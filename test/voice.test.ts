@@ -44,6 +44,16 @@ test('those who watch are heads with a portrait who can talk and listen, but not
   room.leave(w.c!); assert.deepEqual(people(a).watchers.map(q => q.name), ['Xi']); assert.equal(last(a)!.voices.length, 2); assert.ok(!s.rooms.pictures().has('w.jpg')); assert.ok(!room.knows(w.key!))
   const back = new Viewer(room, 'Wim', null, true); assert.equal(back.head, WATCHERS); assert.equal(gazes(back).length, 0)
 })
+test('the host can keep a table to players only', t => {
+  const { rooms, again } = setup(t), room = rooms.create('test'), a = new Viewer(room, 'Ann'), b = new Viewer(room, 'Bob'), w = new Viewer(room, 'Wim', null, true), unseen = new Viewer(room, null), only = (v: Viewer) => v.got.findLast(m => m.t === 'players')!.playersOnly
+  for (const v of [b, w]) v.do({ do: 'playersonly', on: true }); assert.ok(!only(a)); assert.match(JSON.stringify(b.got.at(-1)), /Only the host/)
+  a.do({ do: 'playersonly', on: true }); assert.ok(only(b)); assert.ok(w.closed && unseen.closed && !a.closed && !b.closed); assert.match(JSON.stringify(w.got.at(-1)), /players only/)
+  for (const v of [new Viewer(room, 'Wim', w.key, true), new Viewer(room, null)]) { assert.equal(v.c, null); assert.match(JSON.stringify(v.got), /You cannot watch: .*players only/) }
+  rooms.close(); const back = again().get(room.id)!, a2 = new Viewer(back, null, a.key), b2 = new Viewer(back, null, b.key, true); assert.deepEqual([a2.seat, b2.seat], [0, 1]); assert.ok(only(a2))
+  for (let i = 2; i < 10; i++) assert.equal(new Viewer(back, `P${i}`).seat, i)
+  const late = new Viewer(back, 'Late'); assert.equal(late.c, null); assert.match(JSON.stringify(late.got), /All seats are taken, and you cannot watch/)
+  a2.do({ do: 'playersonly', on: false }); assert.ok(new Viewer(back, 'Late').head !== null)
+})
 test('voice servers are read from the setting', () => {
   assert.deepEqual(voiceServers(''), []); assert.deepEqual(voiceServers('stun:a.example:3478  turn:me:s3:cret@b.example:3478'), [{ urls: 'stun:a.example:3478' }, { urls: 'turn:b.example:3478', username: 'me', credential: 's3:cret' }])
   for (const bad of ['a.example', 'turn:b.example:3478', 'https://a.example']) assert.throws(() => voiceServers(bad), /VOICE_SERVERS/)

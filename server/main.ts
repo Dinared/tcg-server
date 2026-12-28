@@ -136,7 +136,7 @@ const server = createServer(async (req, res) => {
     if (inRoom) {
       const room = rooms.get(inRoom[1]), what = inRoom[2] as 'decks' | 'portrait' | 'mat' | undefined
       if (!room) return json(res, { error: 'This table does not exist' }, 404)
-      if (!what) return json(res, { plugin: room.saved.plugin, locked: !!room.saved.password, players: Object.values(room.saved.players).map(p => ({ name: room.saved.password ? '' : p.name, color: p.color })) })
+      if (!what) return json(res, { plugin: room.saved.plugin, locked: !!room.saved.password, playersOnly: !!room.saved.playersOnly, players: Object.values(room.saved.players).map(p => ({ name: room.saved.password ? '' : p.name, color: p.color })) })
       if (what === 'decks') return json(res, room.deckNames())
       const key = String(req.headers['x-key'] ?? '')
       if (!sameSite(req) || !(req.method === 'PUT' || req.method === 'DELETE')) return json(res, { error: 'Not allowed' }, 403)

@@ -54,6 +54,8 @@ Your microphone stays open and V mutes it; with push to talk, which you choose a
 The volume of the voices and the noise removal are in Options. Messages read aloud, by `/tts` or by Claudio, have a volume of their own there; at 0 nothing is read.
 Those who watch hear everyone who talks as soon as they are there, without opening a microphone, and players see their heads and names. They can open Options too.
 
+The host can keep the table to players only, in the menu:
+then nobody can watch, but people can still sit down.
 Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of
 the deck, right-click to take one out. The filters write themselves into the search field, where you can also type them: `type:dragon`,
 `power>=4`, `rarity=M`, `"draw a card"`, and a minus in front to leave cards out. Lists from other programs can be pasted. Decks are kept

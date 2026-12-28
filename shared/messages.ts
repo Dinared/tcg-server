@@ -78,6 +78,8 @@ export type ToServer =
   | { do: 'save'; name: string } | { do: 'saves' } | { do: 'unsave'; name: string }
   /** For the host: a password for everyone who does not sit here yet, or none. */
   | { do: 'password'; password: string }
+  /** For the host: only players may be here. Those who watch are sent away. */
+  | { do: 'playersonly'; on: boolean }
   | { do: 'leave' }
   | { do: 'remove'; seat: number }
 
@@ -114,7 +116,7 @@ export interface VoiceServer { urls: string; username?: string; credential?: str
 export type ToClient =
   | { t: 'welcome'; room: RoomInfo; you: number | null; /** Your number among those who watch, if you have a name. */ head: number | null; /** Proves who you are when you come back. */ key: string | null }
   | StateMessage
-  | { t: 'players'; players: PlayerInfo[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; host: number | null; /** New people need a password. */ locked: boolean }
+  | { t: 'players'; players: PlayerInfo[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; host: number | null; /** New people need a password. */ locked: boolean; /** Nobody may watch. */ playersOnly: boolean }
   | { t: 'log'; lines: LogLine[]; full?: boolean }
   | { t: 'gaze'; seat: number; gaze: Gaze }
   /** Everyone in the voice chat. `id` is new each time somebody begins; `you` is null while you are not in it. */

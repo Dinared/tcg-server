@@ -38,12 +38,12 @@ export const forget = (room: string) => localStorage.removeItem(seatKey(room))
 /** This player's end of the game. It knows only what the server told it, and asks the server for everything. */
 export class RemoteGame {
   readonly id: string
-  me = -1; /** Your number while you watch. */ head: number | null = null; /** Lets you share your portrait. */ key: string | null = null; watchers: WatcherInfo[] = []; host: number | null = null; room!: RoomInfo; players: PlayerInfo[] = []; watching = 0; locked = false
+  me = -1; /** Your number while you watch. */ head: number | null = null; /** Lets you share your portrait. */ key: string | null = null; watchers: WatcherInfo[] = []; host: number | null = null; room!: RoomInfo; players: PlayerInfo[] = []; watching = 0; locked = false; playersOnly = false
   info: TableInfo = { turn: { n: 1, phase: 0, seat: null }, globals: [], arrows: [], hidden: [], out: [] }
   /** Waits for the list of tokens asked for. */
   private tokensFor: ((l: FoundCard[]) => void)[] = []
   private view: TableView = { zones: {}, table: [] }
-  private ws: WebSocket | null = null; private ended = false; private tries = 0; private fresh = true
+  private ws: WebSocket | null = null; private ended = false; private tries = 0; private fresh = true; /** The key said hello with. */ private tried: string | null = null
   private on: Events; private profile: { name: string; color: string } | null; private watch: boolean; private pass: string | undefined
 
   /** With `watch`, or without a profile and without an earlier seat, you only watch. */
@@ -59,7 +59,7 @@ export class RemoteGame {
       setTimeout(() => this.connect(), Math.min(8000, 400 * 2 ** this.tries++) * (0.8 + Math.random() * 0.4))
     }
   }
-  private hello() { this.ws!.send(JSON.stringify({ do: 'hello', key: savedKey(this.id), profile: this.profile, watch: this.watch, password: this.pass })) }
+  private hello() { this.ws!.send(JSON.stringify({ do: 'hello', key: this.tried = savedKey(this.id), profile: this.profile, watch: this.watch, password: this.pass })) }
   /** Tries a password. It is kept until this tab is closed, for when the connection breaks. */
   enter(password: string) { this.pass = password; setPassword(this.id, password); if (this.ws?.readyState === WebSocket.OPEN) this.hello() }
   private receive(m: ToClient) {
@@ -72,7 +72,7 @@ export class RemoteGame {
         if (this.me >= 0 && m.you !== this.me) return location.reload()
         this.me = m.you ?? -1; this.on.online(); return this.on.welcome(m.room, m.you)
       case 'state': this.view = applyState(this.view, m); this.on.change({ shuffled: m.shuffled, moves: m.moves, instant: this.fresh }); this.fresh = false; return
-      case 'players': this.players = m.players; this.watchers = m.watchers; this.host = m.host; this.watching = m.watching; this.locked = m.locked; return this.on.players()
+      case 'players': this.players = m.players; this.watchers = m.watchers; this.host = m.host; this.watching = m.watching; this.locked = m.locked; this.playersOnly = m.playersOnly; return this.on.players()
       case 'log': return this.on.log(m.lines, !!m.full)
       case 'gaze': return this.on.gaze(m.seat, m.gaze)
       case 'voice': return this.on.voice(m)
@@ -89,7 +89,10 @@ export class RemoteGame {
       case 'password': return this.on.password(m.text)
       case 'left': return this.on.left(m.n)
       case 'notice': return this.on.notice(m.text)
-      case 'gone': this.ended = true; forget(this.id); return this.on.offline(m.text, false)
+      case 'gone': this.ended = true
+        // Another window of this browser may have sat down since.
+        if ([this.tried, this.key].includes(savedKey(this.id))) forget(this.id)
+        return this.on.offline(m.text, false)
     }
   }
   send(m: ToServer) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); else this.on.notice('Not connected right now') }
