@@ -317,4 +317,5 @@ is on it is saved with the table. Setting up Pokémon (`plugins/pokemon/setup.ts
 `plugins/pokemon/play.ts` carries out Trainers from what was read of their text. What is still to do is a list of steps, saved with the table, so a card can wait for an answer like the setup does. A card is carried out
 as a whole or not at all: `can` lists the steps that are known, and one more there, with its part in `carry`, helps every card that has it. Everything goes through what players could do by hand as well (`desk` in `server/game.ts`).
 Abilities that a player uses go the same way (`ability` and `arrives` in `play.ts`). What was used this turn or in this game is saved with the table, and a Pokémon that comes from the hand while another card is carried out waits its turn (`came`).
-Next come Stadiums that a player uses, abilities that work by themselves, and more wordings.
+What a Stadium says about "that player" is said to that player first (`yours` in `text.ts`), and is then read and used like an ability.
+Next come abilities and Stadiums that work by themselves, and more wordings.

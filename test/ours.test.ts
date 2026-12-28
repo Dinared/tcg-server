@@ -106,7 +106,8 @@ test('buttons for piles that no plugin of ours describes, and where each card ha
 })
 test('Pokémon: the stadium is discarded with a button', () => {
   const t = table(['Pool'], 1); t.game.act(1, { do: 'draw', n: 1 }); t.push(t.card('Pool').id, 'Play'); const f = t.field(), id = t.card('Pool').id
-  t.act(press(pileButtons(f, id)[0], f, id)); assert.equal(t.card('Pool').zone, 'Discard')
+  assert.deepEqual(press(pileButtons(f, id)[0], f, id).steps, [{ do: 'ability', id }], 'the first one uses it')
+  t.act(press(pileButtons(f, id).find(b => b.label === 'Discard')!, f, id)); assert.equal(t.card('Pool').zone, 'Discard')
 })
 test('a full bench still takes a card, with a remark', () => {
   const t = table(Array.from({ length: 7 }, (_, i) => `Fossil${i}`));
