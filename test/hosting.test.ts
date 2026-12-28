@@ -75,3 +75,14 @@ test('backups bring back deleted tables, and old tables go by themselves', async
   writeFileSync(join(at, 'AAAAAAAAAAAA.json'), 'broken'); assert.equal(rooms.list().length, 2); assert.equal(rooms.get('AAAAAAAAAAAA'), null)
   for (let i = 1; i < 15; i++) admin.backup(`2020-01-${String(i).padStart(2, '0')}`); assert.equal(admin.backups().length, 10)
 })
+test('a portrait shows for the others, also for who comes later, until it is replaced or taken away', t => {
+  const { rooms, again, dir } = setup(t), up = new Uploads(join(dir, 'up')), room = rooms.create('test'), a = new Viewer(room, 'Ann'), b = new Viewer(room, 'Bob')
+  const seen = (v: Viewer) => { const m = v.got.findLast(q => q.t === 'players'); return m?.t === 'players' ? m.players.map(p => p.portrait) : null }
+  const one = up.add(png(1))!, two = up.add(png(2))!; assert.deepEqual(seen(b), [null, null])
+  assert.ok(room.setPicture(a.key!, 'portrait', one)); assert.deepEqual(seen(b), [`/up/${one}`, null]); assert.deepEqual(readFileSync(up.path(one)!), png(1)); assert.deepEqual(seen(new Viewer(room, null)), [`/up/${one}`, null])
+  assert.ok(room.setPicture(a.key!, 'portrait', two)); assert.deepEqual(seen(b), [`/up/${two}`, null])
+  // A new name or colour keeps the portrait, and nobody without a seat can change it.
+  a.do({ do: 'profile', profile: { name: 'Anna', color: '#445566' } }); assert.ok(!room.setPicture('no such key', 'portrait', one)); assert.deepEqual(seen(b), [`/up/${two}`, null])
+  rooms.close(); const back = again().get(room.id)!, a2 = new Viewer(back, null, a.key), c = new Viewer(back, 'Cid'); assert.equal(a2.seat, 0); assert.deepEqual(seen(c), [`/up/${two}`, null, null])
+  assert.ok(back.setPicture(a.key!, 'portrait', null)); assert.deepEqual(seen(c), [null, null, null]); assert.deepEqual(seen(new Viewer(back, null)), [null, null, null])
+})

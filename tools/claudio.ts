@@ -11,6 +11,7 @@ import { WebSocket } from 'ws'
 import { seats, toTable } from '../shared/layout.ts'
 import { applyState, type PlayerInfo, type RoomInfo, type SeenCard, type TableCard, type TableInfo, type TableView, type ToClient } from '../shared/messages.ts'
 import type { CardFront, TableInfoLine } from '../shared/types.ts'
+import { arrowText, drawn } from './arrows.ts'
 
 const NAME = 'Claudio', SERVER = new URL(process.env.SERVER ?? 'http://localhost:3000').origin, DIR = join(process.env.DATA_DIR ?? join(import.meta.dirname, '../data'), 'claudio')
 const EVENTS = join(DIR, 'events.log'), CURSOR = join(DIR, 'cursor'), TABLE = join(DIR, 'table'), NOW = join(DIR, 'now.md'), LOG = join(DIR, 'log.txt')
@@ -48,7 +49,12 @@ class Watch {
     } else if (m.t === 'roll') this.line(`${m.name} ${m.text}`)
     else if (m.t === 'shown') this.line(`${m.by} shows from ${m.from}: ${m.cards.map(c => c.name).join(', ')}`)
     else if (m.t === 'table') {
-      const old = this.info?.turn, now = m.info.turn; this.info = m.info
+      const was = this.info, old = was?.turn, now = m.info.turn; this.info = m.info
+      if (was && this.room && JSON.stringify(was.arrows) !== JSON.stringify(m.info.arrows)) {
+        // An arrow may be wiped before the turn ends, so it is also written down like everything else that happens.
+        const a = drawn(was, m.info); if (a) this.line(arrowText(a, { players: this.players, room: this.room, table: this.view.table }))
+        this.write()
+      }
       // The server says so to everybody who comes, before this message.
       if (!old && !this.recorded) this.o.event('NOT RECORDED: the server runs without RECORD=1')
       if (old && (old.n !== now.n || old.seat !== now.seat)) {
@@ -72,6 +78,7 @@ class Watch {
     for (const p of this.players) out.push('', `## ${p.name}${p.online ? '' : ' (disconnected)'}, deck ${p.deck ?? 'none'}`, `${room.stats.map((s, i) => `${s} ${p.stats[i]}`).join(' · ')}`, ...Object.entries(view.zones).filter(([k]) => k.startsWith(`${p.seat}/`)).map(([k, z]) => zone(k.slice(k.indexOf('/') + 1), z)), ...view.table.filter(c => c.holder === p.seat && !c.on).map(c => `- in play: ${card(c)}`))
     const mine = new Set(this.players.map(p => p.seat)), rest = view.table.filter(c => !mine.has(c.holder) && !c.on), shared = Object.entries(view.zones).filter(([k]) => !mine.has(Number(k.split('/')[0])))
     if (rest.length || shared.length) out.push('', '## Shared', ...shared.map(([k, z]) => zone(k, z)), ...rest.map(c => `- in play: ${card(c)}`))
+    if (info.arrows.length) out.push('', '## Arrows on the table now', ...info.arrows.map(a => `- ${arrowText(a, { players: this.players, room, table: view.table })}`))
     out.push('', '## The turn before', ...this.before, '', '## This turn', ...this.lines, '', '## Card texts', ...[...texts].map(([n, t]) => `- ${n}: ${t.replace(/\s*\n\s*/g, ' / ')}`))
     writeFileSync(NOW, `${out.join('\n')}\n`)
   }

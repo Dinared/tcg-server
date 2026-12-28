@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Vector3 } from 'three'
 import { SeatCamera } from '../client/src/camera.ts'
-import { seats } from '../shared/layout.ts'
+import { CARD_H, CARD_W, handOnScreen, seats } from '../shared/layout.ts'
 
 const settle = (c: SeatCamera) => { for (let i = 0; i < 400; i++) c.update(1 / 60) }
 for (const mine of seats(6)) test(`seat ${mine.index}: rolling back always returns to the seat`, () => {
@@ -32,5 +32,18 @@ test('zooming in goes straight ahead at every angle, without sliding sideways', 
       assert.ok(Math.abs(moved.dot(right)) < 1e-9, 'slid sideways'); assert.ok(moved.dot(ahead) > -1e-9, 'went backwards')
     }
     assert.ok(at.distanceTo(new SeatCamera(mine).cam.position) > 2)
+  }
+})
+
+test('the raised card of your hand is all in view, and rises where you point', () => {
+  for (const aspect of [0.3, 0.5, 1, 1.6, 16 / 9, 3.5]) for (const n of [1, 2, 7, 20, 60]) {
+    const hand = handOnScreen(n, aspect)
+    for (let i = 0; i < n; i++) {
+      const { x, y, size } = hand.raised(i), half = size * CARD_W / CARD_H / 2, note = `card ${i + 1} of ${n} at ${aspect}`
+      assert.ok(y - size / 2 > -1 && y + size / 2 < 1, note); assert.ok(Math.abs(x) + half < aspect, note)
+      const strip = (i - (n - 1) / 2) * hand.step - hand.width / 2 + hand.step / 2
+      assert.equal(hand.at(strip), i, note)
+      if (Math.abs(strip) < aspect - 0.02) assert.ok(Math.abs(strip - x) < half, `${note} is under the mouse`)
+    }
   }
 })

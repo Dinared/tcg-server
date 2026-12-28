@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { COLORS, counterName } from '../shared/commands.ts'
 import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
-import { clockwise, seats as allSeats } from '../shared/layout.ts'
+import { clockwise, EDGE_X, EDGE_Z, seats as allSeats } from '../shared/layout.ts'
 import type { Arrow, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
 import type { Ours } from '../shared/ours.ts'
 import type { CardFront } from '../shared/types.ts'
@@ -47,7 +47,7 @@ export interface Outcome {
 }
 interface Origin { id: string; seat: number; zone: string; index: number; size: number }
 
-const EDGE_X = 20, EDGE_Z = 4.4, MOST_CARDS = 5000, SEATS = allSeats(10), PEEKS = 0.21
+const MOST_CARDS = 5000, SEATS = allSeats(10), PEEKS = 0.21
 const many = (n: number) => (n === 1 ? 'a card' : `${n} cards`)
 const clamp = (n: number, most: number) => Math.max(-most, Math.min(most, n))
 const sum = (old: number, op: string, n: number) => clamp(Math.trunc(op === '=' ? n : op === '+' ? old + n : op === '-' ? old - n : old * n), 999_999)

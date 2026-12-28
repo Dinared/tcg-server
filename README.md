@@ -27,10 +27,11 @@ Sounds come from the plugin and from your installed LackeyCCG; without one there
 In Pokémon games the mat has places for the Active Pokémon, the bench, the prizes and a stadium for everybody. Click a card in your hand,
 on the table or among your prizes for what you can do with it: play it, attach it, evolve, damage, conditions, switch, knock out. A double
 click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. Nothing happens by itself,
-no rule is enforced, and every card can still be dragged anywhere. All of this is described in
+no rule is enforced, and every card can still be dragged anywhere; dropped on one of the places, it lines up with it. All of this is described in
 [plugins/pokemon/plugin.json](plugins/pokemon/plugin.json), which adds to Lackey's plugin without changing it; restart the server after editing it.
 
-Magic works the same way: the mat has rows for creatures, other permanents and lands, and equal lands and tokens go on stacks. "Tidy up"
+Magic works the same way: the mat has rows for creatures, other permanents and lands, and equal lands and tokens go on stacks.
+A card you drop in a row goes to the free place or the stack next to it, whatever kind of card it is; outside the rows it stays where you put it. "Tidy up"
 puts your rows in order when they get crowded. The commander lies open in the command zone; casting it from there can add to the tax. Below
 your life you can count commander damage for each opponent (which also goes off your life), poison, energy and experience. When a creature
 leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plugin.json](plugins/magic/plugin.json).

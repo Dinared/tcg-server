@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Game, type Print, type Rules } from '../server/game.ts'
 import { readOurs } from '../server/ours.ts'
-import { seats, toSeat } from '../shared/layout.ts'
-import { tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, type Field, inSlot, kindOf, layOut, matches, type Ours, press, slotOf } from '../shared/ours.ts'
+import { seats, toSeat, toTable } from '../shared/layout.ts'
+import { homePlaces, tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, dropPlace, type Field, inSlot, kindOf, layOut, matches, type Ours, press, slotOf } from '../shared/ours.ts'
 import type { CardView } from '../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../shared/zones.ts'
 
@@ -147,4 +147,72 @@ test('Magic: commander damage goes off life and is counted for each opponent', (
   const t = table(['Elf'], 0, magic), s = () => t.game.data.seats[0]
   t.game.act(0, { do: 'damage', from: 1, by: 7 }); t.game.act(0, { do: 'damage', from: 1, by: -2 }); assert.deepEqual([s().damage, s().stats[0]], [{ 1: 5 }, 15])
   t.game.act(0, { do: 'damage', from: 1, by: -50 }); assert.deepEqual([s().damage, s().stats[0]], [{}, 20]); assert.throws(() => t.game.act(0, { do: 'damage', from: 7, by: 1 }))
+})
+/** Plays cards out of a pile somebody looks through: the view of the table does not know them. */
+function fromPile(t: ReturnType<typeof table>, names: string[]) {
+  const pile = t.game.act(0, { do: 'browse', zone: t.game.rules.deck }).reply as { cards: { id: string; print: number }[] }, left = [...pile.cards]
+  const cards = names.map(n => { const c = left.splice(left.findIndex(q => t.game.data.prints[q.print].name === n), 1)[0]; return { id: c.id, front: { url: n, name: n, text: '', ...kindOf(t.field().ours, FIELDS[n]) } } })
+  const f = t.field(); assert.ok(!f.views.some(v => cards.some(c => c.id === v.id)), 'the view does not have them')
+  const to = homePlaces(f, cards), moves = to.flatMap(h => (h ? [{ id: h.card.id, x: h.card.x, z: h.card.z }] : [])); if (moves.length) t.game.act(0, { do: 'place', moves, up: true }); return to
+}
+const spots = (t: ReturnType<typeof table>) => t.views().filter(v => v.zone === TABLE).map(v => `${v.x.toFixed(2)} ${v.z.toFixed(2)}`)
+test('Magic: cards played from the library go to the row of their kind', () => {
+  const t = table(['Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Island', 'Elf', 'Ring', 'Bolt'], 0, magic); fromPile(t, ['Forest']); assert.equal(t.slot('Forest'), 'lands')
+  fromPile(t, ['Forest', 'Elf', 'Island', 'Ring', 'Bolt', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest'])
+  assert.deepEqual(['Forest', 'Island', 'Elf', 'Ring', 'Bolt'].map(t.slot), ['lands', 'lands', 'creatures', 'others', 'spell']); assert.equal(inSlot(t.field(), 'lands').length, 8); assert.equal(new Set(spots(t)).size, 11)
+  // Five on the first stack, the Island next to it, the other two after that.
+  const x = t.all('Forest').map(v => toSeat(SEATS[0], v.x, v.z).x); assert.equal(x.filter(q => q < -1.4).length, 5); assert.ok(Math.max(...x) > -0.7)
+  // Places promised to cards that are not there yet are kept free.
+  const elf = { id: 'e', front: t.card('Elf').front }, first = homePlaces(t.field(), [elf])[0]!.card, second = homePlaces(t.field(), [elf], [first])[0]!.card; assert.ok(second.x - first.x > 0.6)
+})
+test('Magic: a full row is told, and nothing lies exactly on another card', () => {
+  const t = table(Array(20).fill('Elf'), 0, magic), to = fromPile(t, Array(20).fill('Elf'))
+  assert.equal(to.filter(h => h!.full).length, 13); assert.match(to[7]!.full!, /creatures is full/); assert.equal(new Set(spots(t)).size, 20)
+})
+test('the other side of the table plays towards its own player', () => {
+  const card = [{ id: 'a', front: { url: '', name: 'Forest', text: '', kind: 'land' } }], [near, far] = [0, 1].map(s => { const p = homePlaces(table(['Forest'], s, magic).field(), card)[0]!.card; return toSeat(SEATS[s], p.x, p.z) })
+  assert.ok(Math.abs(near.x - far.x) < 1e-9 && Math.abs(near.z - far.z) < 1e-9)
+})
+test('Pokémon played from the deck go to the Bench, and cards without a place of their own, or not known, are left to others', () => {
+  const t = table([...Array(7).fill('Squirtle (BS)'), ...Array(7).fill('Potion'), 'Fire'])
+  const to = fromPile(t, ['Squirtle (BS)', 'Fire', 'Potion']); assert.deepEqual([t.slot('Squirtle'), to[1], t.slot('Potion')], ['bench', null, 'play'])
+  assert.match(fromPile(t, [...Array(6).fill('Squirtle (BS)'), ...Array(6).fill('Potion')])[5]!.full!, /Bench is full/); assert.equal(new Set(spots(t)).size, 14)
+  assert.deepEqual(homePlaces(t.field(), [{ id: 'x', front: null }]), [null])
+})
+
+/** Drops a card the way the client does, at a spot of the player's own mat, and tells where it lies then. */
+function byHand(t: ReturnType<typeof table>, seat: number, id: string, x: number, z: number) {
+  const p = toTable(SEATS[seat], x, z), goal = dropPlace(t.field(), t.views().filter(v => v.id === id || v.on === id).map(v => v.id), id, p)
+  t.game.act(seat, { do: 'place', moves: [{ id, ...goal ?? p }], up: true }); const v = t.views().find(q => q.id === id)!, q = toSeat(SEATS[seat], v.x, v.z); return [q.x, q.z].map(n => Math.round(n * 1000) / 1000 + 0)
+}
+for (const seat of [0, 1]) test(`Magic: a card dropped in a row lines up with those the buttons put there, from seat ${seat + 1}`, () => {
+  const t = table(['Elf', 'Elf', 'Elf', 'Jace', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Rancor'], seat, magic), put = (id: string, x: number, z: number) => byHand(t, seat, id, x, z), hand = (n: string) => t.all(n).find(v => v.zone === HAND)!.id
+  t.game.act(seat, { do: 'draw', n: 30 }); t.push(hand('Elf'), 'Cast')
+  // The place next to the pointer, not the next one in the row; any kind of card.
+  const elf = hand('Elf'); assert.deepEqual(put(elf, -0.5, -1.3), [-0.65, -1.14]); assert.deepEqual(put(hand('Jace'), -1.5, -0.95), [-1.3, -1.14])
+  assert.deepEqual(put(elf, -0.55, -1), [-0.65, -1.14], 'a small push changes nothing'); t.push(hand('Elf'), 'Cast'); assert.equal(new Set(t.views().filter(v => v.zone === TABLE).map(v => v.x)).size, 4)
+  // On top of a card on purpose it stays there, in line; outside the rows it stays anywhere.
+  assert.deepEqual(put(elf, -1.8, -1.3), [-1.8, -1.14]); assert.deepEqual(put(elf, -0.3, 1.5), [-0.3, 1.5])
+  // Attached cards come along.
+  const aura = hand('Rancor'); t.game.act(seat, { do: 'attach', ids: [aura], to: elf }); assert.deepEqual(put(elf, 1.2, -1.2), [1.3, -1.14]); assert.deepEqual([t.card('Rancor').on, t.card('Rancor').x], [elf, t.views().find(v => v.id === elf)!.x])
+  // Equal lands go on the stack they are dropped on, and the sixth beside it.
+  t.push(hand('Forest'), 'Play'); assert.deepEqual(put(hand('Forest'), -1.9, 0.8), [-1.83, 0.79]); const far = hand('Forest'); assert.deepEqual(put(far, 0.7, 0.6), [0.65, 0.74]); assert.deepEqual(put(far, -1.7, 0.6), [-1.71, 0.84])
+  // A tapped one does not go on a stack of untapped ones.
+  t.game.act(seat, { do: 'turn', ids: [far], turn: 1 }); assert.deepEqual(put(far, -1.75, 0.6), [-1.75, 0.74]); t.game.act(seat, { do: 'turn', ids: [far], turn: 0 }); put(far, -1.75, 0.6)
+  for (let i = 0; i < 2; i++) put(hand('Forest'), -1.7, 0.7); assert.deepEqual(put(hand('Forest'), -1.1, 0.7), [-0.65, 0.74])
+  // Several cards at once keep their arrangement.
+  assert.equal(dropPlace(t.field(), [elf, far], elf, toTable(SEATS[seat], 0, -1.1)), null)
+})
+test('Magic: a card dropped in a crowded row does not jump away', () => {
+  const t = table(Array.from({ length: 12 }, () => 'Elf'), 0, magic); t.game.act(0, { do: 'draw', n: 12 }); const id = () => t.all('Elf').find(v => v.zone === HAND)!.id, set = (...xs: number[]) => t.game.act(0, { do: 'place', moves: t.all('Elf').filter(v => v.zone === HAND).slice(0, xs.length).map((v, i) => ({ id: v.id, ...toTable(SEATS[0], xs[i], -1.14) })), up: true })
+  // Cards that lie between the places leave no place free, but there is room for one between them.
+  set(-0.35, 0.95); assert.deepEqual(byHand(t, 0, id(), 0.22, -1), [0.3, -1.14])
+  set(-1.95, -1.6, -1.2, -0.8, 1.6, 1.95); const [x, z] = byHand(t, 0, id(), -1.42, -1.3); assert.deepEqual([x, z], [-1.42, -1.14])
+})
+for (const seat of [0, 1]) test(`Pokémon: dropping on the bench and switching by hand, from seat ${seat + 1}`, () => {
+  const t = table(['Charmander (BS)', 'Squirtle (BS)', 'Fossil', 'Fire', 'Potion'], seat), put = (n: string, x: number, z: number) => byHand(t, seat, t.card(n).id, x, z); t.game.act(seat, { do: 'draw', n: 5 })
+  assert.deepEqual(put('Charmander', 0.2, -0.6), [0, -0.72]); assert.deepEqual(put('Squirtle', 0.1, 0.4), [0, 0.58]); assert.deepEqual(put('Fossil', 0.4, 0.7), [0.68, 0.58]); t.push(t.card('Fire').id, 'Attach to the Active')
+  // The Active one goes onto the bench card, that one to the free place, and the first one where it was.
+  assert.deepEqual(put('Charmander', 0.1, 0.5), [0.1, 0.5]); assert.deepEqual(put('Squirtle', -0.1, -0.8), [0, -0.72]); assert.deepEqual(put('Charmander', 0.1, 0.5), [0, 0.58]); assert.equal(t.card('Fire').on, t.card('Charmander').id)
+  assert.deepEqual(put('Potion', 0.15, -0.5), [0.15, -0.5], 'a card held against the Active one stays on it')
 })
