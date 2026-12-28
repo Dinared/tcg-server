@@ -53,6 +53,21 @@ export function handOnScreen(n: number, aspect: number) {
   }
 }
 
+export interface Box { left: number; top: number; right: number; bottom: number }
+/**
+ * Where the large preview goes, in pixels: on the left, unless it would lie over the card pointed at. Then beside the chat, or below it where
+ * the window is too narrow for that. `height` is what it would like to have. Once `aside` it stays there until the left is clear for a preview
+ * of any height, so going along the hand moves it only once.
+ */
+export function previewPlace(o: { window: { width: number; height: number }; width: number; height: number; card: Box | null; chat: Box; aside: boolean }) {
+  const { window: w, width, card, chat } = o, edge = 12, home = { x: edge, y: 104, aside: false }, tall = (y: number) => w.height - edge - y
+  const clear = (x: number, y: number, height: number) => !card || card.right <= x || card.left >= x + width || card.bottom <= y || card.top >= y + height
+  if (!card || clear(home.x, home.y, o.aside ? Infinity : Math.min(o.height, tall(home.y)))) return home
+  // Beside the chat only if there is room for a card between both places: else a neighbour in the hand would send it on. The corner that resizes the chat stays free.
+  const beside = { x: chat.left - 28 - width, y: home.y, aside: true }, below = { x: w.width - edge - width, y: Math.max(home.y, chat.bottom + 8), aside: true }
+  if (beside.x >= edge + width + card.right - card.left && clear(beside.x, beside.y, Infinity)) return beside
+  return tall(below.y) >= w.height / 2 && clear(below.x, below.y, Infinity) ? below : home
+}
 
 /** The seats in the order a turn goes round the table. */
 export function clockwise(taken: number[]): number[] {

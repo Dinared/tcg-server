@@ -1,3 +1,4 @@
+import { type Box, CARD_H, CARD_W, previewPlace } from '../../shared/layout.ts'
 import type { CardFront } from '../../shared/types.ts'
 import { options, setOption } from './options.ts'
 import { fetchPicture } from './textures.ts'
@@ -81,15 +82,22 @@ export function openMenu(x: number, y: number, title: string, items: MenuItem[])
 addEventListener('pointerdown', e => { if (!menu.contains(e.target as Node)) closeMenu() }, true)
 
 const preview = $('preview')
-let shown: CardFront | null = null, told = ''
-export function showPreview(f: CardFront | null, more = '') {
-  if (f === shown && more === told) return
+let shown: CardFront | null = null, told = '', aside = false
+/** `card` is where the card lies on the screen, which the preview then keeps clear of. */
+export function showPreview(f: CardFront | null, more = '', card: Box | null = null) {
+  if (f === shown && more === told) { if (f) placePreview(card); return }
   shown = f; told = more; preview.hidden = !f
-  if (!f) return
+  if (!f) { aside = false; return }
   const img = preview.querySelector('img')!; img.hidden = true
   fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false; fitPreview() } }, () => {})
   preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.textContent = more ? `${more}\n${f.text}` : f.text
-  preview.querySelector('.explained')!.textContent = (f.explained ?? []).join('\n'); fitPreview()
+  preview.querySelector('.explained')!.textContent = (f.explained ?? []).join('\n'); placePreview(card)
+}
+/** Counts the picture before it is there, so that the preview does not move when it arrives. */
+function placePreview(card: Box | null) {
+  const text = preview.querySelector('div')!, width = preview.offsetWidth; text.style.fontSize = '13px'
+  const to = previewPlace({ window: { width: innerWidth, height: innerHeight }, width, height: text.offsetHeight + (width - 16) * CARD_H / CARD_W + 16, card, chat: $('chat').getBoundingClientRect(), aside })
+  aside = to.aside; preview.style.setProperty('--x', `${to.x}px`); preview.style.setProperty('--y', `${to.y}px`); fitPreview()
 }
 /** Nobody can scroll here, so long text gets smaller until it fits. The picture has given up some of its room before. */
 function fitPreview() { const text = preview.querySelector('div')!; for (let size = 13; size >= 8; size -= 0.5) { text.style.fontSize = `${size}px`; if (preview.scrollHeight <= preview.clientHeight) break } }
