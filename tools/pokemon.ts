@@ -39,6 +39,8 @@ export interface PlayerBoard {
   seat: number
   name: string
   online: boolean
+  /** Gets no more turns. */
+  out: boolean
   stats: number[]
   active: CardSummary[]
   bench: CardSummary[]
@@ -179,7 +181,7 @@ export class PokemonPlayer {
         list.push(this.summary(h, views, true))
       }
       return {
-        seat, name: p.name, online: p.online, stats: p.stats,
+        seat, name: p.name, online: p.online, out: this.client.info.out.includes(seat), stats: p.stats,
         active: rows.active ?? [], bench: rows.bench ?? [], play: rows.play ?? [],
         other: [...(rows.other ?? []), ...Object.entries(rows).filter(([k]) => !['active', 'bench', 'play', 'other'].includes(k)).flatMap(([, l]) => l)],
         hand: this.zoneSummary(seat, HAND, views).count,

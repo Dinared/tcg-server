@@ -21,6 +21,8 @@ Right-click a card, a pile, a player or the table for everything you can do ther
 the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts. The chat field also takes Lackey's
 commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/tts hello` (read aloud by everybody's browser), `/spawn Name`, `/nt`, several
 joined by `;`. Whatever changes the game for everybody, such as swapping hands or clearing the table, happens once all who are there agree.
+Players who have lost can stay and watch: "I am out of the game" in the menu of the table, or `/out`, makes turns skip them until they come back with
+`/in` or a new game begins. The host can do it for others in their menu, or with `/out 2`. When life runs out you are asked, but nothing happens by itself.
 Drag the corner of the chat to resize it; your browser remembers the size, and a double click on the corner sets it back.
 Sounds come from the plugin and from your installed LackeyCCG; without one there are only the plugin's.
 

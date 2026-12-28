@@ -235,6 +235,7 @@ for (const seat of [0, 1]) test(`Poison and Burn between turns, from seat ${seat
   go({ do: 'flip', ids: [id('Charmander')] }); go({ do: 'turnto', by: 1 }); assert.equal(t.views().find(v => v.counters.red && !v.on)!.counters.white, 6, 'not face down')
   t.game.act(seat, { do: 'flip', ids: [t.views().find(v => v.counters.red && !v.on)!.id] }); for (let i = 0; i < 3; i++) t.game.act(other, { do: 'turnto', by: 1 })
   assert.deepEqual([t.slot('Charmander'), white('Charmander')], ['active', 12], 'whoever ends the turn, and never knocked out')
+  go({ do: 'out', on: true }); t.game.act(other, { do: 'turnto', by: 1 }); assert.ok(white('Charmander') === 12, 'nothing more once its player is out of the game')
 })
 test('what a counter does between turns has to fit the rest of the plugin', () => {
   const broken = (b: object) => betweenFault({ ...pokemon, counters: { ...pokemon.counters, blue: { between: { in: 'active', counter: 'white', amount: 10, ...b } } } })

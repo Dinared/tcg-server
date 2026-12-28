@@ -226,6 +226,7 @@ export function connect(o: Context) {
         ['Look at their mat', () => camera.visit(seats[other])],
         ...(z && game.open(other, z) ? [[`Look through ${game.zone(z)!.label}`, () => browse(other, z)] as MenuItem] : []),
         ...(me >= 0 ? [['Whisper…', () => o.whisper(other)] as MenuItem, ...(card ? [] : room.stats.map((label, i): MenuItem => ({ label: `Their ${label}`, minus: () => game.stat(i, -1, other), plus: () => game.stat(i, 1, other) })))] : []),
+        ...(p && !card && game.host === me ? [game.info.out.includes(other) ? ['Bring back into the game', () => game.send({ do: 'out', on: false, seat: other })] : ['Take out of the game', () => game.send({ do: 'out', on: true, seat: other })]] as MenuItem[] : []),
         ...(p && !p.online && game.host === me ? [['Remove from the table', () => game.send({ do: 'remove', seat: other })] as MenuItem] : []),
       ])
     }

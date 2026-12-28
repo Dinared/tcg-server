@@ -50,6 +50,7 @@ function one(c: string, x: Context): Step[] | string {
   if (/^(nextturn|nt)$/i.test(c)) return [{ do: 'turnto', by: 1 }]
   if (/^(previousturn|prevturn|pt)$/i.test(c)) return [{ do: 'turnto', by: -1 }]
   if (is(/^(?:setturn|turnset) *(\d+)$/i)) return [{ do: 'turnto', n: Number(m![1]) }]
+  if (is(/^(out|in)(?: +(\d+))?$/i)) return [{ do: 'out', on: m![1].toLowerCase() === 'out', ...(m![2] ? { seat: Number(m![2]) - 1 } : {}) }]
   if (/^(nextphase|np)$/i.test(c)) return [{ do: 'phase', by: 1 }]
   if (/^(previousphase|prevphase|pp)$/i.test(c)) return [{ do: 'phase', by: -1 }]
   if (is(/^(?:setphase|phaseset) *(\d+)$/i)) return [{ do: 'phase', n: Number(m![1]) }]

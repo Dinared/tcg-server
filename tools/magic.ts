@@ -38,6 +38,8 @@ export interface MagicPlayerBoard {
   seat: number
   name: string
   online: boolean
+  /** Gets no more turns. */
+  out: boolean
   stats: { label: string; value: number }[]
   life: number | null
   damage: Record<number, number>
@@ -153,7 +155,7 @@ export class MagicPlayer {
         list.push(this.summary(h, views, true))
       }
       return {
-        seat, name: p.name, online: p.online,
+        seat, name: p.name, online: p.online, out: this.client.info.out.includes(seat),
         stats: this.room.stats.map((label, i) => ({ label, value: p.stats[i] ?? 0 })),
         life: this.statOf(p, 'life'),
         damage: p.damage,

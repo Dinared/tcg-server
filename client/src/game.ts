@@ -39,7 +39,7 @@ export const forget = (room: string) => localStorage.removeItem(seatKey(room))
 export class RemoteGame {
   readonly id: string
   me = -1; host: number | null = null; room!: RoomInfo; players: PlayerInfo[] = []; watching = 0; locked = false
-  info: TableInfo = { turn: { n: 1, phase: 0, seat: null }, globals: [], arrows: [], hidden: [] }
+  info: TableInfo = { turn: { n: 1, phase: 0, seat: null }, globals: [], arrows: [], hidden: [], out: [] }
   /** Waits for the list of tokens asked for. */
   private tokensFor: ((l: FoundCard[]) => void)[] = []
   private view: TableView = { zones: {}, table: [] }
