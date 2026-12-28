@@ -160,7 +160,7 @@ export class CardTable {
   private cache = new FrontCache(() => { this.dirty = true })
   private frontGeometry = cardGeometry('front')
   /** Bodies with a black front, and bodies that carry a picture; on the table and in your hand. */
-  private table: InstancedMesh[]; private held: InstancedMesh[]; private glow: InstancedMesh
+  private table: InstancedMesh[]; private held: InstancedMesh[]; private glow: InstancedMesh[]
   private counts = new Map<string, number>()
 
   constructor(scene: Scene, seats: Seat[], me: number, cam: PerspectiveCamera, back: Texture, capacity: number, info: Pick<RoomInfo, 'zones' | 'worth' | 'cardActions' | 'ours'>, hold: (seat: number) => Pick<Pose, 'p' | 'q'>) {
@@ -179,8 +179,7 @@ export class CardTable {
     })
     this.table = make(true, capacity)
     this.held = make(false, capacity); for (const m of this.held) onTop(m, true)
-    this.glow = new InstancedMesh(this.frontGeometry, new MeshBasicMaterial({ color: '#ffd36b' }), capacity)
-    this.glow.frustumCulled = false; this.glow.count = 0; scene.add(this.glow)
+    this.glow = [false, true].map(hand => { const m = new InstancedMesh(this.frontGeometry, new MeshBasicMaterial({ color: '#ffd36b' }), capacity); m.frustumCulled = false; m.count = 0; scene.add(m); onTop(m, hand); return m })
   }
 
   /** Takes a new set of views and starts the animations that lead to it. */
@@ -206,6 +205,8 @@ export class CardTable {
       const old = c.view, y = this.heights.get(v.id) ?? 0
       const changed = old.zone !== v.zone || old.faceUp !== v.faceUp || old.x !== v.x || old.z !== v.z || old.turn !== v.turn || old.hover !== v.hover || old.holder !== v.holder || Math.abs(c.y - y) > 1e-4
         || (v.zone !== TABLE && (old.index !== v.index)) || (!this.holding && this.dragged.has(v.id))
+      // A selection never mixes places, so a card that goes elsewhere leaves it.
+      if (old.zone !== v.zone) this.selected.delete(v.id)
       c.view = v; c.y = y
       this.setFront(c)
       this.setExtras(c)
@@ -332,7 +333,7 @@ export class CardTable {
     const n = this.counts.get(`${v.holder}/hand`) ?? 1, a = v.index - (n - 1) / 2
     if (v.holder === this.me) {
       const up = (this.hovered ?? this.focus) === v.id, { size, step, raised } = this.hand(), bend = Math.min(0.04, 0.32 / n)
-      const at = up ? raised(v.index) : { x: a * step, y: -1 + size * (0.42 * this.raise - 0.3 * (1 - this.raise)) - a * a * step * bend * 0.45, size }
+      const at = up ? raised(v.index) : { x: a * step, y: -1 + size * (0.42 * this.raise - 0.3 * (1 - this.raise)) - a * a * step * bend * 0.45 + (this.selected.has(v.id) ? size * 0.12 : 0), size }
       // Each card is a little nearer than the one before, the raised one nearest. All shrink to match, so on the screen they stay where they are.
       const gap = Math.min(0.0022, 0.5 / n), d = 1.5 - (up ? n * gap + 0.1 : v.index * gap), h = d * Math.tan(this.cam.fov * Math.PI / 360)
       out.s = at.size * h / CARD_H; out.p.set(at.x * h, at.y * h, -d)
@@ -395,8 +396,8 @@ export class CardTable {
 
   /** Advances the animations and writes all positions. Returns true while anything still moves. */
   update(dt: number): boolean {
-    const nt = [0, 0], nh = [0, 0]
-    let moving = false, ng = 0
+    const nt = [0, 0], nh = [0, 0], ng = [0, 0]
+    let moving = false
     const goal = pose(), m = new Matrix4(), scale = new Vector3()
     for (const c of this.cards.values()) {
       const space = this.target(c, goal), float = this.dragged.has(c.view.id), inHand = space === 'view'
@@ -422,7 +423,7 @@ export class CardTable {
       const cut = !!c.front?.cut && c.view.faceUp && c.t >= 1; if (c.mesh) c.mesh.castShadow = cut
       if (cut) { /* only its picture */ } else if (inHand) this.held[k].setMatrixAt(nh[k]++, m); else this.table[k].setMatrixAt(nt[k]++, m)
       if (c.mesh) { c.mesh.matrix.copy(m); c.mesh.material = inHand ? c.front!.unlit : c.front!.lit; onTop(c.mesh, inHand) }
-      if (this.selected.has(c.view.id) || (this.focus === c.view.id && c.view.zone !== HAND)) this.glow.setMatrixAt(ng++, m.compose(c.now.p, c.now.q, scale.set(1.07, 0.6, 1.05)))
+      if (this.selected.has(c.view.id) || (this.focus === c.view.id && c.view.zone !== HAND)) this.glow[+inHand].setMatrixAt(ng[+inHand]++, m.compose(c.now.p, c.now.q, scale.set(1.07, 0.6, 1.05).multiplyScalar(c.now.s)))
       if (c.back) c.back.mesh.matrix.compose(c.now.p, c.now.q, scale.set(1, 1.15, 1)).multiply(UNDER)
       if (c.extras) {
         if (c.drop < 1) { c.drop = Math.min(1, c.drop + dt / 0.55); moving = true }
@@ -431,7 +432,7 @@ export class CardTable {
         for (const e of c.extras.children) { if (e.userData.upright) e.rotation.y = this.myYaw + Math.PI / 2 - yaw; if (e.userData.fresh) e.position.y = e.userData.h as number + bounce * (e.userData.rest ? 0.35 : 0.9); if (e.userData.rest) e.children[0].quaternion.setFromAxisAngle(TUMBLE, (1 - t) ** 2 * 11).multiply(e.userData.rest as Quaternion) }
       }
     }
-    for (const [mesh, n] of [[this.table[0], nt[0]], [this.table[1], nt[1]], [this.held[0], nh[0]], [this.held[1], nh[1]], [this.glow, ng]] as const) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true }
+    for (const [mesh, n] of [[this.table[0], nt[0]], [this.table[1], nt[1]], [this.held[0], nh[0]], [this.held[1], nh[1]], [this.glow[0], ng[0]], [this.glow[1], ng[1]]] as const) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true }
     this.dirty = false
     return moving
   }

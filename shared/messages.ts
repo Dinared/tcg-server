@@ -15,6 +15,8 @@ export type Command =
   | { do: 'shuffle'; zone: string }
   | { do: 'pile'; ids: string[]; zone: string; at: 'top' | 'bottom' | number; /** Takes along everything attached. */ all?: boolean; /** Shows everybody what moves, for a moment and in the log. */ reveal?: boolean }
   | { do: 'transfer'; from: string; pick: 'top' | 'bottom' | 'random'; to: string; at: 'top' | 'bottom'; up: boolean; /** One card if left out. */ n?: number; spots?: Spot[]; reveal?: boolean }
+  /** The whole hand at once. */
+  | { do: 'hand'; to: string; at: 'top' | 'bottom' | 'shuffle' }
   | { do: 'place'; moves: (Spot & { id: string })[]; up?: boolean; reveal?: boolean; /** Without raising the tax. */ free?: boolean }
   | { do: 'flip'; ids: string[] }
   | { do: 'turn'; ids: string[]; turn: number | 'next' }
