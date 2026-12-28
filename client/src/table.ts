@@ -20,6 +20,7 @@ import { remember } from './lobby.ts'
 import { Marks } from './marks.ts'
 import { detailed, options, setOption, sound, soundsOf } from './options.ts'
 import { profileForm, readPicture, sharePicture } from './profile.ts'
+import { loadModels } from './models.ts'
 import { Room } from './room.ts'
 import { loadPicture, loadTexture, paint } from './textures.ts'
 import { Speech } from './speech.ts'
@@ -37,6 +38,8 @@ const share = (id: string, kind: 'portrait' | 'mat', key = savedKey(id)!) => voi
 /** Opens a table and stays there. With `watch` you fly around it instead of sitting down. */
 export function openTable(id: string, profile: Profile | null, watch = false) {
   document.body.classList.add('playing')
+  // Most of a table is made of these, so there is none without them.
+  const models = loadModels(); models.catch(e => { console.error(e); banner('The table could not be loaded. Reload the page to try again.') })
   let started: ReturnType<typeof start> | null = null, begun = false, seated = !!savedKey(id)
   const waiting: (() => void)[] = [], later = (f: () => void) => { if (started) f(); else waiting.push(f) }
   const game: RemoteGame = new RemoteGame(id, profile, watch, {
@@ -46,7 +49,7 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
       if (you === null && game.key && readPicture('portrait')) share(id, 'portrait', game.key)
       if (begun) return later(() => started!.again())
       begun = true; soundsOf(room.plugin); remember(id, room.plugin); if (location.search.includes('sit')) history.replaceState(null, '', `/t/${id}`)
-      const back = await loadTexture(room.back).catch(() => paint(315, 440, g => { g.fillStyle = '#5b2333'; g.fillRect(0, 0, 315, 440) }))
+      const back = await loadTexture(room.back).catch(() => paint(315, 440, g => { g.fillStyle = '#5b2333'; g.fillRect(0, 0, 315, 440) })); await models
       started = start(game, room, back); for (const f of waiting.splice(0)) f()
     },
     change: c => later(() => started!.change(c)),

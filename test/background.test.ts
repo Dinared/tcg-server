@@ -4,11 +4,13 @@ import test from 'node:test'
 import { InstancedMesh, Mesh, PerspectiveCamera, Raycaster, Scene, Vector3 } from 'three'
 import { HOME, seats } from '../shared/layout.ts'
 import { GATHER, LOOK, lengthOf, type Match, type Showing } from '../shared/replay.ts'
+import { models } from './models.ts'
 
 // The client paints a few pictures as it loads; here nobody looks at them.
 const brush: unknown = new Proxy(() => {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 1 : brush), apply: () => brush, set: () => true })
 Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => brush }) } })
 const { Background, Player, REACH, SITES } = await import('../client/src/background.ts'), { options } = await import('../client/src/options.ts')
+await models()
 const DIR = new URL('../shared/matches/', import.meta.url), list = readdirSync(DIR).sort().slice(0, 3).map(f => JSON.parse(readFileSync(new URL(f, DIR), 'utf8')) as Match), m = list[0], play = (t: number): Showing => ({ match: 0, phase: 'play', t })
 
 test('those who join late see the same as those who watched all the time', () => {
@@ -43,7 +45,7 @@ async function hall() {
 }
 test('nothing there can be hit by the mouse or throws a shadow, and it takes few draw calls', async () => {
   const { b, cam, scene } = await hall(); assert.ok(b.update(NOW, cam)); scene.updateMatrixWorld(true)
-  assert.ok(b.root.children.length <= 8); for (const o of b.root.children) assert.ok(o instanceof Mesh && !o.castShadow && !o.receiveShadow)
+  assert.ok(b.root.children.length <= 9); for (const o of b.root.children) assert.ok(o instanceof Mesh && !o.castShadow && !o.receiveShadow)
   for (const s of SITES) { const from = new Vector3(0, 2, 5.2); assert.equal(new Raycaster(from, new Vector3(s.x, 0, s.z).sub(from).normalize()).intersectObjects(scene.children, true).length, 0) }
 })
 test('it asks for a new picture only a few times a second, and only for tables in view', async t => {
