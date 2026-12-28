@@ -3,7 +3,12 @@ import { el } from './ui.ts'
 
 export const COLORS = ['#2c8f8b', '#b25a78', '#5269c4', '#bb7f3d', '#5f9a49', '#8259b8', '#c04a44', '#5b6475']
 type Kind = 'portrait' | 'mat'
-const SIZE: Record<Kind, [number, number]> = { portrait: [512, 512], mat: [1220, 712] }
+/** The largest size they are kept in. The mat has the shape of the one on the table, and is as wide as the server allows. */
+const SIZE: Record<Kind, [number, number]> = { portrait: [512, 512], mat: [2048, 1195] }
+/** In base64, which is how this browser keeps them: it has about 5 million characters for everything, and the server takes 1.5 MB. */
+const LONGEST = 1_800_000
+/** What to draw a picture on so that it fills all of it: no larger than `most`, nor than the picture itself. */
+export function fit(w: number, h: number, [W, H]: [number, number], most = 1) { const k = Math.max(W / w, H / h), by = Math.min(1, 1 / k, most); return { w: Math.max(1, Math.round(W * by)), h: Math.max(1, Math.round(H * by)) } }
 
 export function readProfile(): Profile | null {
   try { const p = JSON.parse(localStorage.getItem('profile') ?? '') as Profile; return p.name && p.color ? p : null } catch { return null }
@@ -13,13 +18,14 @@ export const readPicture = (k: Kind) => localStorage.getItem(k)
 export const unsent = new Set<Kind>()
 const last: Partial<Record<Kind, Promise<void>>> = {}
 
-/** Made smaller here, before it leaves this computer. Drawing it again also removes hidden data such as where a photo was taken. */
-async function shrink(file: Blob, kind: Kind): Promise<string> {
-  const pic = await createImageBitmap(file), [w, h] = SIZE[kind], c = document.createElement('canvas'); c.width = w; c.height = h
+/** Made smaller here, before it leaves this computer. Drawing it again also removes hidden data such as where a photo was taken. `most` is the part of the largest size it may have. */
+async function shrink(file: Blob, kind: Kind, most: number): Promise<string> {
+  const pic = await createImageBitmap(file), c = document.createElement('canvas'), { w, h } = fit(pic.width, pic.height, SIZE[kind], most); c.width = w; c.height = h
   const k = Math.max(w / pic.width, h / pic.height), g = c.getContext('2d')!
   g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.imageSmoothingQuality = 'high'
-  g.drawImage(pic, (w - pic.width * k) / 2, (h - pic.height * k) / 2, pic.width * k, pic.height * k)
-  return c.toDataURL('image/jpeg', 0.86)
+  g.drawImage(pic, (w - pic.width * k) / 2, (h - pic.height * k) / 2, pic.width * k, pic.height * k); pic.close()
+  let url = ''; for (const q of [0.88, 0.8, 0.7, 0.5]) { url = c.toDataURL('image/jpeg', q); if (url.length <= LONGEST) break }
+  return url
 }
 /** Sends your saved portrait or mat to a table, or takes it away there. Throws with a reason to show the player. One after the other, so that an older picture never arrives after a newer one. */
 export function sharePicture(room: string, key: string, kind: Kind): Promise<void> {
@@ -48,9 +54,13 @@ export function profileForm(done: (p: Profile, unsent: Kind[]) => void, label: s
   const picture = (kind: Kind, title: string, standard: string | null) => {
     const img = el('img', { alt: title, className: kind }), input = el('input', { type: 'file', accept: 'image/*', hidden: true }), clear = el('button', { type: 'button', textContent: 'Use the standard one' })
     const show = () => { const p = readPicture(kind); img.hidden = !(p ?? standard); img.src = p ?? standard ?? ''; clear.hidden = !p }
-    const set = (v: string | null) => { try { if (v) localStorage.setItem(kind, v); else localStorage.removeItem(kind); unsent.add(kind); note.textContent = '' } catch { note.textContent = 'This browser has no room to keep that picture' } show() }
-    input.onchange = async () => { const f = input.files?.[0]; input.value = ''; if (f) try { set(await shrink(f, kind)) } catch { note.textContent = 'That file is not a picture this browser can open' } }
-    clear.onclick = () => set(null); show()
+    const set = (v: string | null) => { try { if (v) localStorage.setItem(kind, v); else localStorage.removeItem(kind) } catch { return false } unsent.add(kind); note.textContent = ''; show(); return true }
+    input.onchange = async () => {
+      const f = input.files?.[0]; input.value = ''; if (!f) return
+      // Smaller where the browser has little room left.
+      try { for (const most of [1, 0.6, 0.3]) if (set(await shrink(f, kind, most))) return; note.textContent = 'This browser has no room to keep that picture' } catch { note.textContent = 'That file is not a picture this browser can open' }
+    }
+    clear.onclick = () => { set(null) }; show()
     return el('div', { className: 'pick' }, img, el('div', {}, el('b', { textContent: title }), el('div', { className: 'row' }, el('button', { type: 'button', textContent: 'Choose a picture', onclick: () => input.click() }), clear, input)))
   }
   const form = el('form', { className: 'profile' }, el('label', {}, 'Name', name), el('div', { className: 'row' }, ...swatches), picture('portrait', 'Portrait', '/demo/portrait.png'), picture('mat', 'Playmat', null), ...extra, note, el('button', { className: 'main', textContent: label }))

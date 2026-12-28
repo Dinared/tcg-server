@@ -118,7 +118,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const speech = new Speech({ distance: s => (s === me || s < 0 ? 0 : figures.mouth(s, new Vector3()).distanceTo(camera.cam.position)), notice: text => log(text) })
 
   // ---- Players: figures, mats and counters follow the list the server sends.
-  const pictures = new Map<string, Promise<ImageBitmap | null>>(), picture = (url: string) => { let p = pictures.get(url); if (!p) pictures.set(url, p = loadPicture(url).catch(() => null)); return p }
+  const pictures = new Map<string, Promise<ImageBitmap | null>>(), picture = (url: string) => { let p = pictures.get(url); if (!p) pictures.set(url, p = loadPicture(url, undefined, undefined, detailed() ? 0 : 1220).catch(() => null)); return p }
   let laid = '', round = 0
   /** Where those who watch are. This is often known before their portrait has come. */
   const gazes = new Map<number, Gaze>()
