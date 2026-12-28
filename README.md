@@ -21,6 +21,7 @@ computer's own network address before pressing Invite, so that the link works fo
 Right-click a card, a pile, a player or the table for everything you can do there; the buttons at the top come from the plugin. Drag with
 the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts, or one of your piles to draw, shuffle or look through it.
 Shift- or Ctrl-click selects several cards, on the table or in your hand, to drag them or use the menu and keys on all of them.
+Tokens and cards of others do not go to your hand: dropped where your hand cards would hide them, they go back to where you picked them up.
 The menu of a hand card can also discard the whole hand or put it back into the deck. The chat field also takes Lackey's
 commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/tts hello` (read aloud by everybody's browser), `/spawn Name`, `/nt`, several
 joined by `;`. Whatever changes the game for everybody, such as swapping hands or clearing the table, happens once all who are there agree.
@@ -31,7 +32,8 @@ Sounds come from the plugin and from your installed LackeyCCG; without one there
 
 In Pokémon games the mat has places for the Active Pokémon, the bench, the prizes and a stadium for everybody. Click a card in your hand,
 on the table or among your prizes for what you can do with it: play it, attach it, evolve, damage, conditions, switch, knock out. A double
-click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. When the next turn begins,
+click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. An attached card stays when you
+drop it back there, and comes off when you drag it at least half a card away. When the next turn begins,
 each face-up Active Pokémon takes 10 damage from a Poison marker and 20 from a Burn marker, and the log says so. The coin for Burn, knock-outs
 and cards that change these amounts stay with you. Nothing else happens by itself, no rule is enforced, and every card can still be dragged
 anywhere; dropped on one of the places, it lines up with it. A click on your deck or another pile shows its most frequent actions, listed
@@ -39,8 +41,10 @@ under `piles` in the plugin. All of this is described in
 [plugins/pokemon/plugin.json](plugins/pokemon/plugin.json), which adds to Lackey's plugin without changing it; restart the server after editing it.
 
 Magic works the same way: the mat has rows for creatures, other permanents and lands, and equal lands and tokens go on stacks.
-A card you drop in a row goes to the free place or the stack next to it, whatever kind of card it is; outside the rows it stays where you put it. "Tidy up"
-puts your rows in order when they get crowded. While you hide your cards on the table, buttons put them on any free place and make no stacks, so that nobody can
+A card you drop in a row goes to the free place or the stack next to it, whatever kind of card it is; outside the rows it stays where you put it.
+Auras and equipment go on the creature you drop them on, auras also on one of another player.
+Any other card you drop on the edge of an attached card goes to a free place beside it. "Tidy up"
+puts your rows in order when they get crowded, and every card that others can see in the row of its kind. While you hide your cards on the table, buttons put them on any free place and make no stacks, so that nobody can
 guess what they are. The commander lies open in the command zone. Whichever way you
 put it on the table from there, its tax goes up by 2, for each commander apart; everybody sees it on the card in the command zone. Click the card to correct
 it, or to put it on the battlefield without tax, for example after a mistake. Below
@@ -66,9 +70,10 @@ The voice for that comes from the browser or the system. Firefox on Linux needs 
 Those who watch hear everyone who talks as soon as they are there, without opening a microphone, and players see their heads and names. They can open Options too.
 Right-click a head or a player to mute their voice for yourself, also when `/tts` reads their messages, until you close the page. Options can hide all heads of those who watch.
 
-The host can send away somebody who watches, by a right click on their head or under "People watching" in the menu, or keep the table to players only, also in the menu:
-then nobody can watch, but people can still sit down. Somebody sent away cannot come back to watch until the table has been empty for ten minutes or the server restarts.
-They are known only by their browser: another browser, a private window or cleared site data gets around it, and while a seat is free they can sit down. A password, or players only, is stronger.
+The host can send away another player, by a right click on them, or somebody who watches, by a right click on their head or under "People watching" in the menu. A player's seat and cards are then taken off the table.
+Somebody sent away can neither watch nor sit down until the table has been empty for ten minutes or the server restarts.
+They are known only by their browser: another browser, a private window or cleared site data gets around it. A password is stronger, but change it if they know it already.
+A player who is not connected can also just be removed, which frees the seat; they can sit down again. The host can keep the table to players only, also in the menu: then nobody can watch, but people can still sit down.
 
 Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of
 the deck, right-click to take one out. The filters write themselves into the search field, where you can also type them: `type:dragon`,

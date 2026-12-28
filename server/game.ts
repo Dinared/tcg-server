@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { COLORS, counterName } from '../shared/commands.ts'
 import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
-import { allOnTable, clockwise, onTable, seats as allSeats, tableTop } from '../shared/layout.ts'
+import { allOnTable, clockwise, seats as allSeats, tableTop } from '../shared/layout.ts'
 import type { Arrow, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
 import { homeOf, homePlaces, kindOf, type Ours, slotOf } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
@@ -195,19 +195,26 @@ export class Game {
     if (!this.isPublic(this.zone(zone))) for (const c of l) c.id = randomUUID()
   }
   private top() { return tableTop(this.seats, this.rules.zones) }
-  /** Brings in cards that lie past the edge: from games saved when that was possible, or because the table got smaller. */
+  /** Brings in cards that lie past the edge, themselves or with what is attached to them: from games saved when that was possible, or because the table got smaller. */
   private keepOn() {
     const top = this.top()
-    for (const c of this.data.table.filter(q => !q.on)) { const p = onTable(top, c); if (p.x !== c.x || p.z !== c.z) { Object.assign(c, p); this.arrange(c) } }
+    for (const c of this.data.table.filter(q => !q.on)) { const [p] = allOnTable(top, [c, ...this.below(c, c)]); if (p.x !== c.x || p.z !== c.z) { Object.assign(c, p); this.arrange(c) } }
   }
-  /** Lays attached cards under their host, so that the top of each one shows. */
-  private arrange(host: GameCard) {
-    // The first one under the host is the last one before it in the list.
-    const t = this.data.table, all = t.filter(c => c.on === host.id).reverse(), on = [...all.filter(c => c.under), ...all.filter(c => !c.under)], k = SEATS[host.holder]?.yaw ? -1 : 1
-    if (!on.length) return
+  /** The cards attached to a host, from the one right under it to the lowest. */
+  private attached(host: GameCard) { const all = this.data.table.filter(c => c.on === host.id).reverse(); return [...all.filter(c => c.under), ...all.filter(c => !c.under)] }
+  /** Where they lie when the host lies at `p`: the top of each one shows. */
+  private below(host: GameCard, p: { x: number; z: number }) {
+    const on = this.attached(host), k = SEATS[host.holder]?.yaw ? -1 : 1
     // Many attached cards move closer together, so they do not reach the other side of the table.
     const peek = this.rules.ours?.peek ?? PEEKS, stages = on.filter(c => c.under).length, step = Math.min(peek, peek * 4 / Math.max(1, on.length - stages))
-    const top = this.top(); on.forEach((c, i) => Object.assign(c, onTable(top, { x: host.x, z: host.z - k * step * Math.max(0, i + 1 - stages) })))
+    return on.map((_, i) => ({ x: p.x, z: p.z - k * step * Math.max(0, i + 1 - stages) }))
+  }
+  /** Lays attached cards under their host. At the edge the host makes room for them. */
+  private arrange(host: GameCard) {
+    const t = this.data.table, on = this.attached(host)
+    if (!on.length) return
+    const at = allOnTable(this.top(), [host, ...this.below(host, host)]); [host, ...on].forEach((c, i) => Object.assign(c, at[i]))
+    // The first one under the host is the last one before it in the list.
     const rest = t.filter(c => c.on !== host.id); rest.splice(rest.indexOf(host), 0, ...[...on].reverse())
     this.data.table = rest
   }
@@ -223,7 +230,11 @@ export class Game {
   private told: Print[] = []
   private line(text: string, sound?: string): Outcome['log'][number] { const cards = this.told.splice(0); return { text, ...(sound ? { sound } : {}), ...(cards.length ? { cards } : {}) } }
   private sound(cards: GameCard[], otherwise: string) { const p = cards.length === 1 && this.open(cards[0]) ? field(this.data.prints[cards[0].print], 'sound') : ''; return p || otherwise }
-  private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) { const to = allOnTable(this.top(), cards.map((c, i) => at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 })); cards.forEach((c, i) => Object.assign(c, to[i])) }
+  /** Lays cards down, all of them on the table and with room for what is attached to them. */
+  private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) {
+    const spots = cards.map((c, i) => at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 }), to = allOnTable(this.top(), [...spots, ...cards.flatMap((c, i) => this.below(c, spots[i]))])
+    cards.forEach((c, i) => Object.assign(c, to[i]))
+  }
 
   /** Where cards go that were put on the table without choosing a place: to the one for their kind, if they have one, or else to `spots`.
    *  Whoever moves a hidden card does not know its kind. Where others see only the back, the place would tell them. */
@@ -272,8 +283,10 @@ export class Game {
     this.seat(seat); if (this.data.table.length + at.length > 1000) throw new Refused('The table is full')
     let n = this.data.prints.findIndex(p => p.name === print.name && p.set === print.set && p.faces.join() === print.faces.join()); if (n < 0) n = this.data.prints.push(print) - 1
     const cards = at.map(() => { const c = this.create(seat, n, TABLE, true); c.up = true; return c })
-    this.put(cards, at); this.data.table.push(...cards)
-    return { log: [{ text: `makes ${cards.length > 1 ? `${cards.length} × ` : ''}${print.name}`, sound: 'spawncard', cards: [print] }], moved: [] }
+    this.put(cards, at); this.data.table.push(...cards); this.told = []
+    // They are all the same card, so several have a name too, but not while the others see only backs.
+    const what = this.open(cards[0]) ? `${cards.length > 1 ? `${cards.length} × ` : ''}${this.tell(cards[0])}` : many(cards.length)
+    return { log: [this.line(`makes ${what}`, 'spawncard')], moved: [] }
   }
   /** Something for everybody, once all have agreed. */
   carryOut(what: Exclude<Proposal, 'load'>): Outcome {
@@ -313,6 +326,8 @@ export class Game {
   act(seat: number, c: Command): Outcome {
     const o: Outcome = { log: [], moved: [] }, s = this.seat(seat), d = this.data, say = (text: string, sound?: string) => { o.log.push(this.line(text, sound)) }; this.told = []
     const label = (key: string) => (key === HAND ? 'their hand' : this.zone(key).shared ? `the ${sharedName(this.zone(key))}` : `their ${this.zone(key).label}`), pileOf = (key: string) => { this.zone(key); return this.pile(seatOf(key, seat), key) }
+    /** Every place these cards are in now. Where a card comes from is no secret: `moves` tells it to everybody. */
+    const places = (cards: GameCard[]) => [...new Set(cards.map(q => (q.zone === TABLE ? 'the table' : label(q.zone))))].join(' and ')
     const need = (cards: GameCard[]) => { if (!cards.length) throw new Refused('Those are not your cards'); return cards }
     const laid = (ids: string[]) => { const cards = need(this.mine(seat, ids)).filter(q => q.zone === TABLE); if (!cards.length) throw new Refused('The cards have to be on the table for that'); return cards }
     const draw = (n: number) => {
@@ -339,7 +354,7 @@ export class Game {
           if (stay.length) say(`leaves ${this.names(stay)} in place, because tokens and cards of others do not go to ${label(c.zone)}`)
           cards = cards.filter(q => !stay.includes(q)); if (!cards.length) break
         }
-        const seen = cards.map(q => this.open(q)), from = new Set(cards.map(q => q.zone)), names = c.reveal && !from.has(c.zone) ? reveal(cards, label([...from].find(z => z !== TABLE) ?? c.zone)) : ''
+        const seen = cards.map(q => this.open(q)), from = new Set(cards.map(q => q.zone)), names = c.reveal && !from.has(c.zone) ? reveal(cards, places(cards)) : ''
         this.move(cards, c.zone, (l, m) => l.splice(c.at === 'top' ? l.length : c.at === 'bottom' ? 0 : Math.min(c.at, l.length), 0, ...m), o, this.home(c.zone))
         if (from.size > 1 || !from.has(c.zone)) {
           const where = from.size === 1 && !from.has(TABLE) ? ` from ${label([...from][0])}` : ''
@@ -374,14 +389,14 @@ export class Game {
       case 'place': {
         const at = new Map(c.moves.map(m => [this.find(seat, m.id), m])); at.delete(undefined)
         let cards = [...at.keys()] as GameCard[]; if (!cards.length) break
-        const fresh = cards.filter(q => q.zone !== TABLE), origin = fresh[0]?.zone ?? TABLE, seen = fresh.map(q => this.open(q)), turned = cards.filter(q => q.zone === TABLE && c.up !== undefined && q.up !== c.up), names = c.reveal && fresh.length ? reveal(fresh, label(origin)) : ''
+        const fresh = cards.filter(q => q.zone !== TABLE), origin = places(fresh), seen = fresh.map(q => this.open(q)), turned = cards.filter(q => q.zone === TABLE && c.up !== undefined && q.up !== c.up), names = c.reveal && fresh.length ? reveal(fresh, origin) : ''
         // Dragged away from its host, a card comes off; moved together with it, it stays.
         for (const q of cards) if (q.on && !cards.some(h => h.id === q.on)) { q.on = null; q.under = false }
         cards = cards.filter(q => !q.on)
         this.move(cards, TABLE, (l, m) => l.push(...m), o, () => seat)
         const to = cards.map(q => at.get(q)); this.put(cards, c.home ? this.homes(seat, cards, c.up, to, o) : to); for (const q of cards) q.up = c.up ?? q.up
         for (const q of cards) if (!q.on) this.arrange(q)
-        if (fresh.length) say(`${names ? `reveals and puts ${names}` : `puts ${this.names(fresh, seen)}`} from ${label(origin)} on the table${fresh[0].up ? '' : ' face down'}`, this.sound(fresh, 'pop'))
+        if (fresh.length) say(`${names ? `reveals and puts ${names}` : `puts ${this.names(fresh, seen)}`} from ${origin} on the table${fresh[0].up ? '' : ' face down'}`, this.sound(fresh, 'pop'))
         else if (turned.length) say(`turns over ${this.names(turned)}`, 'cardflip')
         break
       }
@@ -389,7 +404,7 @@ export class Game {
         const cards = this.mine(seat, c.ids, TABLE); if (!cards.length) break
         const seen = cards.map(q => this.open(q))
         for (const q of cards) q.up = !q.up
-        say(`turns ${this.names(cards, seen)} face ${cards[0].up ? 'up' : 'down'}`, 'cardflip')
+        say(`turns ${this.names(cards, seen)} ${cards.some(q => q.up !== cards[0].up) ? 'over, some of them face up' : cards[0].up ? 'face up' : 'face down'}`, 'cardflip')
         break
       }
       case 'turn': { const cards = this.mine(seat, c.ids, TABLE); for (const q of cards) q.turn = c.turn === 'next' ? (q.turn ? 0 : 1) : c.turn; break }

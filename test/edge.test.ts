@@ -96,3 +96,32 @@ test('a selection placed past the edge keeps its distances, with turned and atta
     }
   }
 })
+
+test('attached cards stay visible at every edge, and the host makes room for them', t => {
+  const { rooms, again } = setup(t), room = rooms.create('test'), players = Array.from({ length: 4 }, (_, i) => new Viewer(room, `P${i}`)), b = drawn(room.saved.rules.zones, 4), hosts: string[] = []
+  const at = (v: Viewer, id: string) => v.view.table.find(c => c.id === id)!
+  /** Each one lies a step further from the player than the one before, the host in front. */
+  const assertLaid = (v: Viewer, host: string, n: number, step: number, note: string) => [host, ...v.view.table.filter(c => c.on === host).map(c => c.id).reverse()].forEach((id, i, { length }) => {
+    const c = at(v, id), h = at(v, host), k = seats(10)[v.seat!].yaw ? -1 : 1; assert.equal(length, n + 1, note)
+    assertOn(b, c, note); assert.ok(Math.abs(c.x - h.x) < 1e-9 && Math.abs((h.z - c.z) * k - i * step) < 1e-9, `${note}: card ${i} of seat ${v.seat} lies ${(h.z - c.z) * k} behind its host`)
+  })
+  for (const v of players) {
+    v.do({ do: 'deck', name: 'x', text: deck('A') }); v.do({ do: 'draw', n: 8 }); const all = v.hand().map(c => c.id), [host, ...on] = all.slice(0, 7), other = all[7]
+    for (const n of [1, 3, 6]) for (const p of FAR) {
+      const ids = [host, ...on.slice(0, n)], step = 0.21 * Math.min(1, 4 / n), note = `${n} at ${p.x}, ${p.z}`
+      // Attached while the host lies there already, and then dragged there.
+      v.do({ do: 'place', moves: ids.map(id => ({ id, ...p })), up: true }); v.do({ do: 'attach', ids: ids.slice(1), to: host }); assertLaid(v, host, n, step, `attached, ${note}`)
+      const edge = at(v, host)
+      v.do({ do: 'place', moves: [{ id: host, x: 0, z: 0 }] }); assert.deepEqual([at(v, host).x, at(v, host).z], [0, 0]); assertLaid(v, host, n, step, `dragged away, ${note}`)
+      v.do({ do: 'place', moves: [{ id: host, ...p }] }); assertLaid(v, host, n, step, `dragged there, ${note}`); assertSame([at(v, host)], [edge], note)
+      // Another card dragged along keeps its distance to the host.
+      v.do({ do: 'place', moves: [{ id: host, ...p }, { id: other, x: p.x + 0.7, z: p.z }], up: true }); assertLaid(v, host, n, step, `with another card, ${note}`); assertSame(from([at(v, host), at(v, other)]), [{ x: 0, z: 0 }, { x: 0.7, z: 0 }], note)
+      v.do({ do: 'attach', ids: ids.slice(1), to: null })
+    }
+    v.do({ do: 'place', moves: [host, ...on].map(id => ({ id, x: 0, z: 0 })), up: true }); v.do({ do: 'attach', ids: on, to: host }); hosts.push(host)
+  }
+  // Tables saved when they still hid under the host.
+  for (const [i, h] of hosts.entries()) for (const c of room.game.data.table) if (c.id === h || c.on === h) Object.assign(c, { x: 0, z: (i % 2 ? 1 : -1) * (tableTop([0], []).depth / 2 - CARD_H / 2) })
+  rooms.close(); const back = new Viewer(again().get(room.id)!, null)
+  hosts.forEach((h, i) => { back.seat = i; assertLaid(back, h, 6, 0.14, 'saved') })
+})

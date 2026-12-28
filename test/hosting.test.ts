@@ -39,6 +39,30 @@ test('a table lets in only so many, but always those who sit there', t => {
   const room = setup(t).rooms.create('test'), a = new Viewer(room, 'Ann'); for (let i = 0; i < 39; i++) new Viewer(room, null)
   assert.equal(room.admits(null, undefined), 'full'); assert.equal(room.admits(a.key, undefined), 'yes')
 })
+test('the host can send away a connected player, with all their windows, who cannot come back', t => {
+  const { rooms, again } = setup(t), room = rooms.create('test', 'sesame'), a = new Viewer(room, 'Ann'), b = new Viewer(room, 'Bob'), two = new Viewer(room, null, b.key), c = new Viewer(room, 'Cid'), w = new Viewer(room, 'Wim', null, true)
+  const people = (v: Viewer) => v.got.findLast(m => m.t === 'players')!, bye = (v: Viewer) => v.got.findLast(m => m.t === 'gone'), id = (seat: number) => people(a).players.find(p => p.seat === seat)!.id
+  for (const v of [a, c, w]) assert.ok(!JSON.stringify(v.got).includes(b.key!), 'nobody learns the key of somebody else')
+  b.do({ do: 'deck', name: 'B', text: deck('B') }); b.do({ do: 'voice', on: true }); b.do({ do: 'gaze', gaze: { eye: [0, 1, 1], yaw: 0, pitch: 0 } }); c.do({ do: 'propose', what: 'shuffle-all' })
+  // Only the host can, and not themselves.
+  const bob = id(1); c.do({ do: 'sendaway', id: bob }); assert.match(JSON.stringify(c.got.at(-1)), /Only the host/); w.do({ do: 'sendaway', id: bob }); a.do({ do: 'sendaway', id: id(0) }); assert.match(JSON.stringify(a.got.at(-1)), /yourself/)
+  a.do({ do: 'remove', seat: 1 }); assert.match(JSON.stringify(a.got.at(-1)), /connected again/); assert.ok(room.has(b.key!) && !b.closed && !a.closed)
+  a.do({ do: 'sendaway', id: bob }); assert.ok(b.closed && two.closed && !a.closed && !c.closed && !w.closed); for (const v of [b, two]) { const m = bye(v); assert.ok(m?.t === 'gone' && m.away); assert.match(m.text, /sent you away/) }
+  assert.deepEqual(people(c).players.map(p => p.name), ['Ann', 'Cid']); assert.equal(c.pile('Deck', 1), undefined); const voice = c.got.findLast(m => m.t === 'voice'); assert.ok(voice?.t === 'voice' && !voice.voices.length)
+  const vote = c.got.findLast(m => m.t === 'vote'); assert.ok(vote?.t === 'vote' && vote.what === null); assert.ok(!new Viewer(room, null).got.some(m => m.t === 'gaze')); assert.match(JSON.stringify(c.got), /was sent away by the host/)
+  // The old key is known, also without the password. Nothing they try gives them a place.
+  assert.equal(room.admits(b.key, undefined), 'yes'); assert.match(room.admits(null, undefined), /password/)
+  for (const back of [new Viewer(room, null, b.key), new Viewer(room, 'Bob', b.key), new Viewer(room, 'Bob', b.key, true)]) { assert.equal(back.c, null); assert.ok(back.closed); assert.equal(back.got.length, 1); assert.match(JSON.stringify(back.got), /neither watch nor sit down/) }
+  // The seat is free for others. Once the table is closed it is all forgotten.
+  assert.equal(new Viewer(room, 'Dan').seat, 1); assert.notEqual(id(1), bob); a.do({ do: 'sendaway', id: bob }); assert.ok(room.saved.players[1], 'the id is not that of the seat')
+  rooms.close(); assert.equal(new Viewer(again().get(room.id)!, 'Bob', b.key).seat, 3)
+})
+test('a player who is not connected can come back after being removed, but not after being sent away', t => {
+  const room = setup(t).rooms.create('test'), a = new Viewer(room, 'Ann'), b = new Viewer(room, 'Bob'), c = new Viewer(room, 'Cid'), id = a.got.findLast(m => m.t === 'players')!.players[2].id
+  room.leave(b.c!); a.do({ do: 'remove', seat: 1 }); assert.ok(!room.has(b.key!)); assert.equal(new Viewer(room, 'Bob', b.key).seat, 1)
+  // The connection broke while the host was asked.
+  room.leave(c.c!); a.do({ do: 'sendaway', id }); assert.ok(!room.has(c.key!)); assert.equal(new Viewer(room, 'Cid', c.key).c, null)
+})
 test('saved games: everybody agrees, hands come back, newcomers start empty', t => {
   const { rooms, dir } = setup(t), room = rooms.create('test'), a = new Viewer(room, 'Ann'), b = new Viewer(room, 'Bob')
   a.do({ do: 'deck', name: 'A', text: deck('A') }); b.do({ do: 'deck', name: 'B', text: deck('B') }); a.do({ do: 'draw', n: 3 }); b.do({ do: 'draw', n: 2 })

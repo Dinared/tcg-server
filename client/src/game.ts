@@ -31,7 +31,7 @@ export interface Events {
 }
 const seatKey = (room: string) => `seat ${room}`
 export const savedKey = (room: string) => localStorage.getItem(seatKey(room))
-/** What the server knows you by while you watch. */
+/** What the server knows you by while you watch, or after the host sent you away. */
 const watchKey = (room: string) => `watch ${room}`
 const passKey = (room: string) => `password ${room}`
 export const setPassword = (room: string, password: string) => { if (password) sessionStorage.setItem(passKey(room), password) }
@@ -61,7 +61,7 @@ export class RemoteGame {
       setTimeout(() => this.connect(), Math.min(8000, 400 * 2 ** this.tries++) * (0.8 + Math.random() * 0.4))
     }
   }
-  private hello() { this.ws!.send(JSON.stringify({ do: 'hello', key: this.tried = savedKey(this.id) ?? localStorage.getItem(watchKey(this.id)), profile: this.profile, watch: this.watch, password: this.pass })) }
+  private hello() { this.key = null; this.ws!.send(JSON.stringify({ do: 'hello', key: this.tried = savedKey(this.id) ?? localStorage.getItem(watchKey(this.id)), profile: this.profile, watch: this.watch, password: this.pass })) }
   /** Tries a password. It is kept until this tab is closed, for when the connection breaks. */
   enter(password: string) { this.pass = password; setPassword(this.id, password); if (this.ws?.readyState === WebSocket.OPEN) this.hello() }
   private receive(m: ToClient) {
@@ -94,6 +94,8 @@ export class RemoteGame {
       case 'gone': this.ended = true
         // Another window of this browser may have sat down since.
         if ([this.tried, this.key].includes(savedKey(this.id))) forget(this.id)
+        // The server still has to know you by it, or you would be somebody new.
+        if (m.away) { const known = this.key ?? this.tried; if (known) localStorage.setItem(watchKey(this.id), known) }
         return this.on.offline(m.text, false)
     }
   }
