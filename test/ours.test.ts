@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Game, parseCommand, type Print, type Rules } from '../server/game.ts'
 import { readOurs } from '../server/ours.ts'
-import { seats, toSeat, toTable } from '../shared/layout.ts'
+import { CARD_H, CARD_W, seats, toSeat, toTable } from '../shared/layout.ts'
 import { betweenFault, checkTax, homePlaces, tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, dropPlace, type Field, inSlot, kindOf, layOut, matches, type Ours, pileButtons, PLAIN, press, slotOf } from '../shared/ours.ts'
 import type { CardView } from '../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../shared/zones.ts'
@@ -395,6 +395,39 @@ test('Pokémon: nothing dropped on a Pokémon of somebody else goes on it', () =
   const t = table(['Fire', 'Belt', 'Charmeleon (BS)']); t.game.act(0, { do: 'draw', n: 3 }); t.game.sit(1)
   t.game.load(1, [{ print: { plugin: 'pokemon', name: 'Charmander (BS)', set: 'BS', faces: ['x'], fields: FIELDS['Charmander (BS)'] }, zone: 'Deck' }]); t.game.act(1, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', up: true })
   const { x, z } = t.card('Charmander'); for (const n of ['Fire', 'Belt', 'Charmeleon']) assert.equal(dropped(t.field(), t.card(n).id, x, z), null, n)
+})
+/** No other card on the table lies under or over this one. */
+function assertClear(t: ReturnType<typeof table>, id: string, note = '') {
+  const size = (v: CardView) => (v.turn % 2 ? [CARD_H, CARD_W] : [CARD_W, CARD_H]), all = t.views().filter(v => v.zone === TABLE), v = all.find(q => q.id === id)!, [w, h] = size(v)
+  for (const q of all) if (q !== v && q.on !== id) assert.ok(Math.abs(q.x - v.x) >= (size(q)[0] + w) / 2 - 1e-6 || Math.abs(q.z - v.z) >= (size(q)[1] + h) / 2 - 1e-6, `${note} ${v.front?.name} at ${v.x}, ${v.z} touches ${q.front?.name} at ${q.x}, ${q.z}`)
+}
+for (const seat of [0, 1]) test(`Magic: a card that cannot be attached goes beside the card whose edge it is dropped on, from seat ${seat + 1}`, () => {
+  const drop = (kind: string, home: string, n: number, name: string, dx: number, more: string[] = []) => {
+    const t = table([kind, ...Array(n).fill('Rancor'), name, ...more], seat, magic); t.game.act(seat, { do: 'draw', n: 40 }); const host = t.all(kind)[0].id, id = t.all(name).at(-1)!.id; t.act(press(buttonsFor(t.field(), host)[0], t.field(), host))
+    for (const q of t.all('Rancor')) t.game.act(seat, { do: 'attach', ids: [q.id], to: host }); for (const n of more) t.push(t.all(n).find(v => v.zone === HAND && v.id !== id)!.id, 'Cast')
+    const h = t.views().find(v => v.id === host)!, at = toSeat(SEATS[seat], h.x, h.z); assert.equal(slotOf(t.field(), h), home)
+    assert.equal(letGo(t, seat, id, at.x + dx, at.z - 0.44 - 0.17 * n + 0.08), null); assertClear(t, id, `${kind}, ${n} auras`); assert.equal(t.views().find(v => v.id === host)!.x, h.x)
+    const v = t.views().find(q => q.id === id)!, to = toSeat(SEATS[seat], v.x, v.z); return [to.x - at.x, to.z - at.z].map(q => Math.round(q * 1000) / 1000 + 0)
+  }
+  for (const n of [1, 2, 4]) for (const name of ['Ring', 'Bolt', 'Boss', 'Forest']) assert.deepEqual(drop('Elf', 'creatures', n, name, 0.1), [0.65, 0])
+  assert.deepEqual(drop('Forest', 'lands', 1, 'Ring', -0.1), [0.65, 0], 'in the same row, not in the one above'); assert.deepEqual(drop('Jace', 'others', 1, 'Ring', 0), [0.65, 0])
+  assert.deepEqual(drop('Elf', 'creatures', 1, 'Ring', 0.1, ['Elf', 'Soldier']), [1.95, 0], 'the next free one')
+  // The row is full: a free place in another one.
+  assert.equal(drop('Elf', 'creatures', 1, 'Ring', 0, Array(6).fill('Elf'))[1], 0.94)
+})
+test('Magic: a card held against the creature itself still lies across it', () => {
+  const t = table(['Elf', 'Rancor', 'Ring'], 0, magic); t.game.act(0, { do: 'draw', n: 3 }); t.push(t.card('Elf').id, 'Cast'); t.push(t.card('Rancor').id, 'Cast on…', t.card('Elf').id)
+  assert.deepEqual(byHand(t, 0, t.card('Ring').id, -1.8, -1.3), [-1.8, -1.14])
+})
+for (const seat of [0, 1]) test(`Pokémon: a card that cannot be attached goes beside the Pokémon whose energy it is dropped on, from seat ${seat + 1}`, () => {
+  const t = table(['Squirtle (BS)', 'Squirtle (BS)', 'Charmander (BS)', 'Potion', 'Fire', 'Fire', 'Fossil', 'Fossil', 'Fossil', 'Fossil'], seat); t.game.act(seat, { do: 'draw', n: 10 })
+  const [active, bench] = t.all('Squirtle').map(v => v.id), [fire, fire2] = t.all('Fire').map(v => v.id), id = t.card('Charmander').id, potion = t.card('Potion').id, spot = (id: string) => { const v = t.views().find(q => q.id === id)!; return slotOf(t.field(), v) }
+  t.push(active, 'Active'); t.push(bench, 'Bench'); t.game.act(seat, { do: 'attach', ids: [fire], to: active }); t.game.act(seat, { do: 'attach', ids: [fire2], to: bench })
+  assert.equal(letGo(t, seat, id, -1.3, 0.09), null); assertClear(t, id); assert.equal(spot(id), 'bench'); assert.ok(Math.abs(toSeat(SEATS[seat], t.card('Charmander').x, 0).x + 0.68) < 1e-6)
+  // Beside the Active one is no place that means something in the game.
+  assert.equal(letGo(t, seat, potion, 0.1, -1.22), null); assertClear(t, potion); assert.equal(spot(potion), null)
+  // Nor is there one beside a full bench.
+  for (const v of t.all('Fossil').slice(0, 3)) t.push(v.id, 'Bench'); const last = t.all('Fossil').find(v => v.zone === HAND)!.id; assert.equal(letGo(t, seat, last, -1.3, 0.09), null); assertClear(t, last); assert.equal(spot(last), null)
 })
 for (const seat of [0, 1]) test(`Poison and Burn between turns, from seat ${seat + 1}`, () => {
   const t = table(['Charmander (BS)', 'Squirtle (BS)', 'Fire', 'x'], seat), id = (n: string) => t.card(n).id, white = (n: string) => t.card(n).counters.white ?? 0
