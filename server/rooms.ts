@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { parseScripts } from '../shared/commands.ts'
 import { decode, yes } from '../shared/lackey/text.ts'
 import { type LogLine, type PlayerInfo, type Profile, type Proposal, type RoomInfo, type TableView, type ToClient, unnamed, type VoiceServer, WATCHERS } from '../shared/messages.ts'
-import { CARD_T, HOME, seats, toTable } from '../shared/layout.ts'
+import { CARD_T, HOME, seats, tableTop, toTable } from '../shared/layout.ts'
 import { kindOf, layOut, type Ours } from '../shared/ours.ts'
 import type { FoundCard, Gaze, TableInfoLine } from '../shared/types.ts'
 import { HAND, zonesOf } from '../shared/zones.ts'
@@ -60,6 +60,11 @@ export function parseGaze(v: unknown): Gaze | null {
   const g = v as Gaze | null, num = (n: unknown, most: number) => typeof n === 'number' && Math.abs(n) <= most
   return g && Array.isArray(g.eye) && g.eye.length === 3 && g.eye.every(n => num(n, 60)) && num(g.yaw, 10) && num(g.pitch, 2) ? { eye: g.eye, yaw: g.yaw, pitch: g.pitch } : null
 }
+/** A place on the table, or null for none. Undefined when it is neither. */
+export function parseReach(v: unknown): [number, number] | null | undefined {
+  if (v === null) return null
+  return Array.isArray(v) && v.length === 2 && v.every(n => typeof n === 'number' && Math.abs(n) <= 60) ? [Math.round(v[0] * 100) / 100, Math.round(v[1] * 100) / 100] : undefined
+}
 
 export class Room {
   readonly saved: Saved
@@ -67,6 +72,8 @@ export class Room {
   private s: Services
   private clients = new Set<Client>()
   private gazes = new Map<number, Gaze>()
+  /** Hands that are away from their cards, and the window that said so. */
+  private reaches = new Map<number, { c: Client; at: [number, number] }>()
   /** When two faces touched last, by their seats. */
   private bumps = new Map<string, { at: number; hard: boolean }>()
   private voices = new Map<Client, { id: string; muted: boolean; listens: boolean }>()
@@ -135,6 +142,7 @@ export class Room {
     if (this.record) link.send({ t: 'log', lines: [{ seat: null, name: '', text: 'This table is recorded: everything done or written here, whispers and secret messages too, but not your voices' }] })
     this.tellPlayers(); this.tellState(null); link.send({ t: 'table', info: this.game.info() }); this.tellVote(c)
     for (const [s, gaze] of this.gazes) if (s !== seat) link.send({ t: 'gaze', seat: s, gaze })
+    for (const [s, { at }] of this.reaches) if (s !== seat) link.send({ t: 'reach', seat: s, at })
     if (this.voices.size) this.tellVoices(c)
     if (seat !== null && !known) this.log(seat, 'sits down')
     this.changed(); return c
@@ -144,6 +152,7 @@ export class Room {
     this.idleSince = Date.now(); this.record?.write('goes', { seat: c.seat })
     if (c.seat !== null && !this.online(c.seat)) this.gazes.delete(c.seat)
     if (c.watcher) this.gazes.delete(c.watcher.n)
+    if (c.seat !== null && this.reaches.get(c.seat)?.c === c) this.reach(c, c.seat, null)
     if (this.voices.delete(c)) this.tellVoices()
     this.tellPlayers(); this.count()
   }
@@ -214,6 +223,16 @@ export class Room {
 
   // ---- What players and those who watch do.
   private gaze(c: Client, seat: number, m: Record<string, unknown>) { const gaze = parseGaze(m.gaze); if (gaze) { this.gazes.set(seat, gaze); this.all({ t: 'gaze', seat, gaze }, c) } }
+  /** Only passed on to those who are here: it is neither saved nor recorded. */
+  private reach(c: Client, seat: number, v: unknown) {
+    const at = parseReach(v); if (at === undefined) return
+    if (at) {
+      const p = toTable(SEATS[seat], ...at), t = tableTop(this.game.seats, this.saved.rules.zones); if (p.x < t.left || p.x > t.right || Math.abs(p.z) > t.depth / 2) return
+      this.reaches.set(seat, { c, at })
+    // Another window of the same player may be the one that holds something.
+    } else if (this.reaches.get(seat)?.c === c) this.reaches.delete(seat); else return
+    this.all({ t: 'reach', seat, at }, c)
+  }
   /** Where somebody's eyes are on the table, or null if they are not here or never said so. */
   private eyes(seat: number): [number, number, number] | null {
     const at = this.gazes.get(seat)?.eye; if (!Object.hasOwn(this.saved.players, seat)) return at ? [at[0], at[1], at[2]] : null
@@ -247,6 +266,7 @@ export class Room {
   }
   receive(c: Client, m: Record<string, unknown>) {
     const { seat } = c; if (seat === null) return this.fromWatcher(c, m); if (!this.saved.players[seat]) return
+    if (m.do === 'reach') return this.reach(c, seat, m.at)
     this.record?.sent(seat, m)
     try {
       switch (m.do) {

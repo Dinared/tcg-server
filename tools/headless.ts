@@ -348,7 +348,7 @@ export class HeadlessClient {
     const out: { x: number; z: number }[] = []
     const kept = (this.room.ours?.slots ?? []).flatMap(s => Array.from({ length: s.max }, (_, i) => ({ x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0) })))
     if (kept.length) {
-      for (const x of [0.68, -0.68, -1.36]) {
+      for (const x of [0.66, -0.66, -1.32]) {
         if (out.length < n && ![...taken, ...kept].some(t => Math.abs(t.x - x) < CARD_W && Math.abs(t.z + 0.72) < CARD_H)) out.push({ x, z: -0.72 })
       }
     }

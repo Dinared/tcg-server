@@ -11,6 +11,7 @@ export interface Events {
   players(): void
   log(lines: LogLine[], full: boolean): void
   gaze(seat: number, g: Gaze): void
+  reach(seat: number, at: [x: number, z: number] | null): void
   bump(seats: [number, number], hard: boolean): void
   voice(m: Extract<ToClient, { t: 'voice' }>): void
   signal(from: string, data: string): void
@@ -80,6 +81,7 @@ export class RemoteGame {
       case 'players': this.players = m.players; this.watchers = m.watchers; this.unnamed = m.unnamed; this.host = m.host; this.watching = m.watching; this.locked = m.locked; this.playersOnly = m.playersOnly; return this.on.players()
       case 'log': return this.on.log(m.lines, !!m.full)
       case 'gaze': return this.on.gaze(m.seat, m.gaze)
+      case 'reach': return this.on.reach(m.seat, m.at)
       case 'bump': return this.on.bump(m.seats, m.hard)
       case 'voice': return this.on.voice(m)
       case 'signal': return this.on.signal(m.from, m.data)
@@ -108,6 +110,7 @@ export class RemoteGame {
   /** For what nobody has to be told about when it does not get through. */
   quietly(m: ToServer) { if ((this.me >= 0 || this.head !== null) && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)) }
   gaze(gaze: Gaze) { this.quietly({ do: 'gaze', gaze }) }
+  reach(at: [x: number, z: number] | null) { this.quietly({ do: 'reach', at }) }
   bump(seat: number, hard: boolean) { this.quietly({ do: 'bump', seat, hard }) }
 
   /** Every card as the table should show it. */

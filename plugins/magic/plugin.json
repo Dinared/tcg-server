@@ -5,7 +5,7 @@
     "Library": { "at": [2.65, -0.24] },
     "Graveyard": { "at": [2.65, 0.74] },
     "Exiled": { "at": [2.65, -1.22] },
-    "Command": { "at": [-2.72, 0.74], "open": true, "grid": { "columns": 3, "rows": 1, "step": [0.13, 0] } },
+    "Command": { "at": [-2.65, 0.74], "open": true, "grid": { "columns": 1, "rows": 3, "step": [0, 0.17] } },
     "Sideboard": { "at": [-2.65, -0.24] }
   },
   "shared": [],

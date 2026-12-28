@@ -4,7 +4,7 @@ import { test, type TestContext } from 'node:test'
 
 // ui.ts needs a page as soon as it is loaded; sending a picture does not.
 registerHooks({ resolve: (name, context, next) => (name === './ui.ts' ? { url: 'data:text/javascript,export const el = null', shortCircuit: true } : next(name, context)) })
-const { sharePicture, unsent } = await import('../client/src/profile.ts')
+const { fit, sharePicture, unsent } = await import('../client/src/profile.ts')
 
 /** A browser's storage and network, until the test is over. */
 function browser(t: TestContext, saved: Record<string, string>, fetch: typeof globalThis.fetch) {
@@ -47,4 +47,11 @@ test('what did not arrive stays to be sent, and a newer picture waits for the ol
   // Chosen while an older one is on its way, but not sent: still to be sent after that one arrived.
   const running = sharePicture('r', 'key', 'mat'); while (!answers.length) await new Promise(setImmediate)
   unsent.add('mat'); await answer(true); await running; assert.deepEqual([...unsent], ['mat'])
+})
+
+test('a picture is kept as large as it is, up to the size of a mat', () => {
+  const mat: [number, number] = [2048, 1195]
+  assert.deepEqual(fit(6000, 4000, mat), { w: 2048, h: 1195 }); assert.deepEqual(fit(6000, 4000, mat, 0.5), { w: 1024, h: 598 })
+  // Only the part that shows counts, and nothing is made larger than it was.
+  assert.deepEqual(fit(1220, 712, mat), { w: 1220, h: 712 }); assert.deepEqual(fit(5000, 598, mat), { w: 1025, h: 598 }); assert.deepEqual(fit(1, 1, mat), { w: 1, h: 1 })
 })
