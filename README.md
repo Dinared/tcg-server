@@ -128,7 +128,7 @@ have are replaced by such scans for the cards in the decks people play with; Lac
 | `DATA_DIR` | Plugins, pictures and card database | `data` |
 | `PLUGINS` | Update lists installed on the first start | Magic and Pokémon |
 
-With `RECORD=1`, `data/records/<table>.jsonl` gets a line for everything players send, every card and number that changes, and the whole log, with
+With `RECORD=1`, `data/records/<table>.jsonl` gets a line for everything players send (not where a hand reaches), every card and number that changes, and the whole log, with
 the time. It knows hidden cards and whispers, but no passwords and no sound. `node tools/claudio.ts watch` follows a table like any other
 viewer, so it sees no hidden cards; `next` waits for the end of a turn or for somebody to write its name, and `say` speaks at the table, or only writes with `--quiet`.
 
