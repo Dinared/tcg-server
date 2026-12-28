@@ -5,7 +5,7 @@ import { type Button, dropped, dropPlace, type Field } from '../../shared/ours.t
 import type { Point } from '../../shared/messages.ts'
 import type { CardView } from '../../shared/types.ts'
 import { HAND, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
-import type { SeatCamera } from './camera.ts'
+import type { View } from './camera.ts'
 import type { Card, CardTable } from './cards.ts'
 import type { Figures } from './figures.ts'
 import type { RemoteGame } from './game.ts'
@@ -15,7 +15,7 @@ import { moveWindow } from './windows.ts'
 import { ask, closeMenu, hideBox, hint, openMenu, selectionBox, showPreview, type MenuItem } from './ui.ts'
 
 export interface Context {
-  canvas: HTMLCanvasElement; camera: SeatCamera; cards: CardTable; game: RemoteGame; figures: Figures; seats: Seat[]; marks: Marks
+  canvas: HTMLCanvasElement; camera: View; cards: CardTable; game: RemoteGame; figures: Figures; seats: Seat[]; marks: Marks
   /** Opens a pile to look through it. */
   browse(seat: number, zone: string): void
   /** Puts cards on free places of your mat. */
@@ -160,7 +160,8 @@ export function connect(o: Context) {
     if (!press) return hover(pick())
     if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return
     const first = !press.moved; press.moved = true
-    if (press.button === 2) return camera.look(e.movementX, e.movementY)
+    // Who only watches has nothing to drag.
+    if (press.button === 2 || me < 0) return camera.look(e.movementX, e.movementY)
     if (first && me >= 0 && (press.button === 1 || (press.button === 0 && e.shiftKey))) drawing = true
     if (drawing) { const to = flat(); return marks.sketch(press.from && to ? { from: press.from, to, color: color() } : null) }
     if (press.button !== 0) return

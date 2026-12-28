@@ -5,27 +5,36 @@ import type { Gaze } from '../../shared/types.ts'
 
 const LOWEST = 0.7, HIGHEST = 7, FARTHEST = 14, STEP = 0.004
 
+/** What the table needs from a camera. */
+export interface View {
+  readonly cam: PerspectiveCamera; pitch: number
+  visit(s: Seat): void; reset(): void; look(dx: number, dy: number): void; zoom(amount: number): void; gaze(): Gaze; update(dt: number): boolean
+}
+const LENS = [56, 1, 0.3, 90] as const
+const turned = (yaw: number, pitch: number) => new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), pitch))
+/** The same angle between -180 and 180 degrees. */
+const around = (a: number) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI
+
 /**
  * A seated player. The seat never moves: you can turn your head, and lean in from the seat with the wheel.
  * Rolling back always ends at the seat, whatever you looked at in between.
  */
-export class SeatCamera {
-  readonly cam = new PerspectiveCamera(56, 1, 0.3, 90)
+export class SeatCamera implements View {
+  readonly cam = new PerspectiveCamera(...LENS)
   yaw: number; pitch: number
   private readonly home: Seat
-  /** Spectators stand behind the players and look over their heads. */
-  private readonly above: number; private readonly rest: number
+  private readonly rest = HOME.pitch
   private readonly seat: Vector3
   /** How far the eyes are from the seat, and where they are going. */
   private lean = new Vector3(); private leanTo = new Vector3()
   private turnTo: { yaw: number; pitch: number } | null = null
 
-  constructor(home: Seat, above = 0) {
-    this.home = home; this.above = above; this.rest = this.pitch = HOME.pitch - above * 0.09; this.yaw = home.yaw
+  constructor(home: Seat) {
+    this.home = home; this.pitch = this.rest; this.yaw = home.yaw
     this.seat = this.spot(home); this.apply()
   }
   /** The same view of a mat as you have of your own, always from your side of the table so left stays left. */
-  private spot(s: Seat) { return new Vector3(s.x, HOME.y + this.above, s.z + (this.home.yaw === 0 ? 1 : -1) * HOME.back) }
+  private spot(s: Seat) { return new Vector3(s.x, HOME.y, s.z + (this.home.yaw === 0 ? 1 : -1) * HOME.back) }
 
   /** Leans over to someone's mat; `reset` or rolling back returns to your seat. */
   visit(s: Seat) { this.leanTo.copy(this.spot(s)).sub(this.seat); this.turnTo = { yaw: this.home.yaw, pitch: this.rest } }
@@ -49,7 +58,7 @@ export class SeatCamera {
     if (next.length() <= FARTHEST) to.copy(next)
   }
   private apply() {
-    this.cam.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), this.yaw).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), this.pitch))
+    this.cam.quaternion.copy(turned(this.yaw, this.pitch))
     this.cam.position.copy(this.seat).add(this.lean)
     this.cam.updateMatrixWorld()
   }
@@ -69,5 +78,54 @@ export class SeatCamera {
     }
     this.apply()
     return true
+  }
+}
+
+/** How far those who watch can fly: all around the table, but not through the floor or out of sight. */
+const SKY = { min: new Vector3(-26, 0.5, -16), max: new Vector3(26, 12, 16) }
+/** Units per second, and with Shift. */
+const FLY = 6, FAST = 16
+/** Which way each key flies: right, up, ahead. By their place on the keyboard, whatever is printed on them. */
+const WAYS: Record<string, [number, number, number]> = {
+  KeyW: [0, 0, 1], ArrowUp: [0, 0, 1], KeyS: [0, 0, -1], ArrowDown: [0, 0, -1], KeyA: [-1, 0, 0], ArrowLeft: [-1, 0, 0], KeyD: [1, 0, 0], ArrowRight: [1, 0, 0], KeyE: [0, 1, 0], KeyQ: [0, -1, 0],
+}
+
+/** Somebody who watches: a head without a body that flies wherever it likes. */
+export class FlyCamera implements View {
+  readonly cam = new PerspectiveCamera(...LENS)
+  yaw = 0; pitch = 0; fast = false
+  private at = new Vector3(); private to = new Vector3(); private turnTo: { yaw: number; pitch: number } | null = null
+  private keys = new Set<string>(); private readonly start: number
+
+  /** The first one starts behind the middle of the near side, the others next to them. */
+  constructor(n = 0) {
+    this.start = (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 0.9; this.reset(); this.at.copy(this.to); Object.assign(this, this.turnTo); this.turnTo = null; this.apply()
+  }
+  private go(x: number, y: number, z: number, yaw: number) { this.to.set(x, y, z).clamp(SKY.min, SKY.max); this.turnTo = { yaw: this.yaw + around(yaw - this.yaw), pitch: HOME.pitch - 0.22 } }
+  /** Looks at a mat over the head of its player. */
+  visit(s: Seat) { this.go(s.x, HOME.y + 2.4, s.z + (s.yaw ? -1 : 1) * HOME.back, s.yaw) }
+  reset() { this.go(this.start, HOME.y + 2.4, 5.8, 0) }
+  look(dx: number, dy: number) { this.turnTo = null; this.yaw = around(this.yaw - dx * 0.0028); this.pitch = MathUtils.clamp(this.pitch - dy * 0.0028, -1.5, 1.5); this.apply() }
+  /** Wheel: straight ahead or back. */
+  zoom(amount: number) { this.to.addScaledVector(this.cam.getWorldDirection(new Vector3()), -amount * STEP).clamp(SKY.min, SKY.max) }
+  /** A key went down or up. Returns whether it is one for flying. */
+  key(code: string, down: boolean): boolean { if (!Object.hasOwn(WAYS, code)) return false; if (down) this.keys.add(code); else this.keys.delete(code); return true }
+  /** Lets go of all keys, for when their release would go unnoticed. */
+  stop() { this.keys.clear(); this.fast = false }
+  private apply() { this.cam.quaternion.copy(turned(this.yaw, this.pitch)); this.cam.position.copy(this.at); this.cam.updateMatrixWorld() }
+  /** In the coordinates of the table, as they have no seat. */
+  gaze(): Gaze { return { eye: this.at.toArray(), yaw: around(this.yaw), pitch: this.pitch } }
+  update(dt: number): boolean {
+    if (this.keys.size) {
+      const way = new Vector3(); for (const k of this.keys) { const [x, y, z] = WAYS[k]; way.x += x; way.y += y; way.z -= z }
+      // Up and down stay that, wherever you look.
+      const up = way.y; way.setY(0).applyQuaternion(this.cam.quaternion); way.y += up
+      if (way.lengthSq() > 1e-6) { this.turnTo = null; this.to.addScaledVector(way.normalize(), (this.fast ? FAST : FLY) * dt).clamp(SKY.min, SKY.max) }
+    }
+    const t = this.turnTo, off = this.at.distanceTo(this.to); if (!off && !t) return this.keys.size > 0
+    const k = options.calm ? 1 : 1 - Math.exp(-dt * 10)
+    if (off < 0.002) this.at.copy(this.to); else this.at.lerp(this.to, k)
+    if (t) { if (Math.abs(t.yaw - this.yaw) + Math.abs(t.pitch - this.pitch) < 0.001) { this.yaw = t.yaw; this.pitch = t.pitch; this.turnTo = null } else { this.yaw += (t.yaw - this.yaw) * k; this.pitch += (t.pitch - this.pitch) * k } }
+    this.apply(); return true
   }
 }

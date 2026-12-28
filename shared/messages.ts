@@ -83,6 +83,9 @@ export type ToServer =
 
 export interface Profile { name: string; color: string }
 export interface PlayerInfo extends Profile { seat: number; portrait: string | null; mat: string | null; online: boolean; stats: number[]; /** Such as commander damage, by the seat it came from. */ damage: Record<number, number>; deck: string | null }
+/** Somebody who watches, as a head that flies around. `seat` tells them apart from players wherever a message has a seat; it starts at `WATCHERS`. */
+export interface WatcherInfo extends Profile { seat: number; portrait: string | null }
+export const WATCHERS = 100
 export interface SavedGame { name: string; at: number; by: string; players: string[] }
 export interface SeenCard { id: string; front: CardFront; /** What `tax` of our plugin counts, once it was used. */ tax?: number }
 export interface TableCard {
@@ -109,9 +112,9 @@ export interface TableInfo { turn: { n: number; phase: number; seat: number | nu
 /** As browsers want it for RTCPeerConnection. */
 export interface VoiceServer { urls: string; username?: string; credential?: string }
 export type ToClient =
-  | { t: 'welcome'; room: RoomInfo; you: number | null; /** Proves who you are when you come back. */ key: string | null }
+  | { t: 'welcome'; room: RoomInfo; you: number | null; /** Your number among those who watch, if you have a name. */ head: number | null; /** Proves who you are when you come back. */ key: string | null }
   | StateMessage
-  | { t: 'players'; players: PlayerInfo[]; watching: number; host: number | null; /** New people need a password. */ locked: boolean }
+  | { t: 'players'; players: PlayerInfo[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; host: number | null; /** New people need a password. */ locked: boolean }
   | { t: 'log'; lines: LogLine[]; full?: boolean }
   | { t: 'gaze'; seat: number; gaze: Gaze }
   /** Everyone who talks. `id` is new each time somebody begins; `you` is null while you do not talk. */

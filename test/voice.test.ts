@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseLine } from '../shared/commands.ts'
-import type { ToClient } from '../shared/messages.ts'
+import { type ToClient, WATCHERS } from '../shared/messages.ts'
 import { voiceServers } from '../server/voice.ts'
 import { setup, Viewer } from './room.ts'
 
@@ -14,7 +14,7 @@ test('players who talk are introduced to each other, and signals reach only the 
   a.do({ do: 'signal', to: 'x', data: 'early' }); a.do({ do: 'voice', on: true }); b.do({ do: 'voice', on: true, muted: true })
   const [ia, ib] = [last(a)!.you!, last(b)!.you!]; assert.ok(ia && ib && ia !== ib); assert.deepEqual(last(c)!.voices, [{ id: ia, seat: 0, muted: false }, { id: ib, seat: 1, muted: true }]); assert.equal(last(c)!.you, null)
   a.do({ do: 'signal', to: ib, data: 'hi' }); assert.deepEqual(signals(b), [{ t: 'signal', from: ia, data: 'hi' }]); assert.equal(signals(a).length + signals(c).length + signals(w).length, 0)
-  // Those who do not talk, and those who only watch, cannot reach anybody. Neither can huge or odd messages.
+  // Those who are not in the voice chat, and those who watch without a name, cannot reach anybody. Neither can huge or odd messages.
   c.do({ do: 'signal', to: ia, data: 'no' }); w.do({ do: 'voice', on: true }); w.do({ do: 'signal', to: ia, data: 'no' }); b.do({ do: 'signal', to: ia, data: 'x'.repeat(20_001) }); room.receive(b.c!, { do: 'signal', to: ia, data: { a: 1 } })
   assert.equal(signals(a).length, 0); assert.equal(last(a)!.voices.length, 2)
   b.do({ do: 'voice', on: true }); assert.equal(last(b)!.you, ib); assert.equal(last(a)!.voices[1].muted, false)
@@ -25,6 +25,20 @@ test('a player has one voice, and it goes with them', t => {
   a.do({ do: 'voice', on: true }); b.do({ do: 'voice', on: true }); const old = last(a)!.you
   again.do({ do: 'voice', on: true }); assert.equal(last(a)!.you, null); assert.notEqual(last(again)!.you, old); assert.equal(last(b)!.voices.length, 2)
   room.leave(again.c!); assert.deepEqual(last(b)!.voices.map(v => v.seat), [1]); b.do({ do: 'voice', on: false }); assert.deepEqual(last(a)!.voices, [])
+})
+test('those who watch are heads with a portrait but do not play', t => {
+  const s = setup(t), room = s.rooms.create('test'), a = new Viewer(room, 'Ann'), w = new Viewer(room, 'Wim', null, true), x = new Viewer(room, 'Xi', null, true), unseen = new Viewer(room, null)
+  const people = (v: Viewer) => v.got.findLast(m => m.t === 'players')!, gazes = (v: Viewer) => v.got.filter(m => m.t === 'gaze')
+  assert.deepEqual([w.seat, w.head, x.head, unseen.head, unseen.key], [null, WATCHERS, WATCHERS + 1, null, null])
+  assert.deepEqual(people(a).watchers.map(q => q.name), ['Wim', 'Xi']); assert.equal(people(a).players.length, 1); assert.equal(people(a).watching, 3)
+  const gaze = { eye: [1, 5, -9], yaw: 3, pitch: 0.2 }; w.do({ do: 'gaze', gaze }); unseen.do({ do: 'gaze', gaze })
+  for (const v of [a, x, unseen, new Viewer(room, 'Bob')]) assert.deepEqual(gazes(v), [{ t: 'gaze', seat: WATCHERS, gaze }]); assert.equal(gazes(w).length, 0)
+  assert.ok(room.knows(w.key!) && !room.has(w.key!)); assert.ok(room.setPicture(w.key!, 'portrait', 'w.jpg')); assert.ok(!room.setPicture(w.key!, 'mat', 'w.jpg'))
+  assert.equal(people(a).watchers[0].portrait, '/up/w.jpg'); assert.ok(s.rooms.pictures().has('w.jpg'))
+  w.do({ do: 'profile', profile: { name: 'Will', color: '#445566' } }); assert.equal(people(a).watchers[0].name, 'Will')
+  const lines = room.saved.log.length; w.do({ do: 'draw', n: 1 }); w.do({ do: 'say', text: 'no' }); w.do({ do: 'leave' }); assert.equal(room.saved.log.length, lines)
+  room.leave(w.c!); assert.deepEqual(people(a).watchers.map(q => q.name), ['Xi']); assert.ok(!s.rooms.pictures().has('w.jpg')); assert.ok(!room.knows(w.key!))
+  const back = new Viewer(room, 'Wim', null, true); assert.equal(back.head, WATCHERS); assert.equal(gazes(back).length, 0)
 })
 test('voice servers are read from the setting', () => {
   assert.deepEqual(voiceServers(''), []); assert.deepEqual(voiceServers('stun:a.example:3478  turn:me:s3:cret@b.example:3478'), [{ urls: 'stun:a.example:3478' }, { urls: 'turn:b.example:3478', username: 'me', credential: 's3:cret' }])

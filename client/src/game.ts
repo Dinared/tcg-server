@@ -1,4 +1,4 @@
-import type { Command, LogLine, PlayerInfo, RoomInfo, SavedGame, SeenCard, TableInfo, TableView, ToClient, ToServer } from '../../shared/messages.ts'
+import type { Command, LogLine, PlayerInfo, WatcherInfo, RoomInfo, SavedGame, SeenCard, TableInfo, TableView, ToClient, ToServer } from '../../shared/messages.ts'
 import { applyState } from '../../shared/messages.ts'
 import type { CardFront, FoundCard, CardView, Gaze, RollResult } from '../../shared/types.ts'
 import { HAND, placeId, SHARED, seatOf, TABLE } from '../../shared/zones.ts'
@@ -38,16 +38,16 @@ export const forget = (room: string) => localStorage.removeItem(seatKey(room))
 /** This player's end of the game. It knows only what the server told it, and asks the server for everything. */
 export class RemoteGame {
   readonly id: string
-  me = -1; host: number | null = null; room!: RoomInfo; players: PlayerInfo[] = []; watching = 0; locked = false
+  me = -1; /** Your number while you watch. */ head: number | null = null; /** Lets you share your portrait. */ key: string | null = null; watchers: WatcherInfo[] = []; host: number | null = null; room!: RoomInfo; players: PlayerInfo[] = []; watching = 0; locked = false
   info: TableInfo = { turn: { n: 1, phase: 0, seat: null }, globals: [], arrows: [], hidden: [], out: [] }
   /** Waits for the list of tokens asked for. */
   private tokensFor: ((l: FoundCard[]) => void)[] = []
   private view: TableView = { zones: {}, table: [] }
   private ws: WebSocket | null = null; private ended = false; private tries = 0; private fresh = true
-  private on: Events; private profile: { name: string; color: string } | null; private pass: string | undefined
+  private on: Events; private profile: { name: string; color: string } | null; private watch: boolean; private pass: string | undefined
 
-  /** Without a profile and without an earlier seat you only watch. */
-  constructor(id: string, profile: { name: string; color: string } | null, on: Events) { this.pass = sessionStorage.getItem(passKey(id)) ?? undefined; this.id = id; this.profile = profile; this.on = on; this.connect() }
+  /** With `watch`, or without a profile and without an earlier seat, you only watch. */
+  constructor(id: string, profile: { name: string; color: string } | null, watch: boolean, on: Events) { this.watch = watch; this.pass = sessionStorage.getItem(passKey(id)) ?? undefined; this.id = id; this.profile = profile; this.on = on; this.connect() }
 
   private connect() {
     const ws = this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${this.id}`)
@@ -59,19 +59,20 @@ export class RemoteGame {
       setTimeout(() => this.connect(), Math.min(8000, 400 * 2 ** this.tries++) * (0.8 + Math.random() * 0.4))
     }
   }
-  private hello() { this.ws!.send(JSON.stringify({ do: 'hello', key: savedKey(this.id), profile: this.profile, password: this.pass })) }
+  private hello() { this.ws!.send(JSON.stringify({ do: 'hello', key: savedKey(this.id), profile: this.profile, watch: this.watch, password: this.pass })) }
   /** Tries a password. It is kept until this tab is closed, for when the connection breaks. */
   enter(password: string) { this.pass = password; setPassword(this.id, password); if (this.ws?.readyState === WebSocket.OPEN) this.hello() }
   private receive(m: ToClient) {
     switch (m.t) {
       case 'welcome':
         this.tries = 0; this.room = m.room; this.fresh = true
-        if (m.key) localStorage.setItem(seatKey(this.id), m.key)
+        this.head = m.head; this.key = m.key
+        if (m.key && m.you !== null) localStorage.setItem(seatKey(this.id), m.key)
         // A seat we lost while away: start over instead of showing someone else's table.
         if (this.me >= 0 && m.you !== this.me) return location.reload()
         this.me = m.you ?? -1; this.on.online(); return this.on.welcome(m.room, m.you)
       case 'state': this.view = applyState(this.view, m); this.on.change({ shuffled: m.shuffled, moves: m.moves, instant: this.fresh }); this.fresh = false; return
-      case 'players': this.players = m.players; this.host = m.host; this.watching = m.watching; this.locked = m.locked; return this.on.players()
+      case 'players': this.players = m.players; this.watchers = m.watchers; this.host = m.host; this.watching = m.watching; this.locked = m.locked; return this.on.players()
       case 'log': return this.on.log(m.lines, !!m.full)
       case 'gaze': return this.on.gaze(m.seat, m.gaze)
       case 'voice': return this.on.voice(m)
@@ -94,7 +95,7 @@ export class RemoteGame {
   send(m: ToServer) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); else this.on.notice('Not connected right now') }
   private do = (c: Command) => this.send(c)
   /** For what nobody has to be told about when it does not get through. */
-  quietly(m: ToServer) { if (this.me >= 0 && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)) }
+  quietly(m: ToServer) { if ((this.me >= 0 || this.head !== null) && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)) }
   gaze(gaze: Gaze) { this.quietly({ do: 'gaze', gaze }) }
 
   /** Every card as the table should show it. */
@@ -110,6 +111,8 @@ export class RemoteGame {
     this.view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, holder: c.holder, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, counters: c.counters ?? {}, note: c.note ?? '', hover: !!c.hover, still: !!c.still, on: c.on ?? null, under: !!c.under, front: c.front, back: c.back ?? null, tax: c.tax }))
     return out
   }
+  /** A player, or somebody who watches. */
+  person(seat: number) { return this.player(seat) ?? this.watchers.find(w => w.seat === seat) }
   player(seat: number) { return this.players.find(p => p.seat === seat) }
   zone(key: string) { return this.room.zones.find(z => z.key === key) }
   /** The cards of a pile this player may see, or null. */

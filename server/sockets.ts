@@ -30,12 +30,12 @@ export function connectSockets(server: Server, rooms: Rooms, allowed: (r: Incomi
       let m: Record<string, unknown>
       try { m = JSON.parse(String(data)); if (!m || typeof m !== 'object') return } catch { return }
       try {
-        // The first message says who this is: a key from an earlier visit, a profile to sit down, or neither to watch.
+        // The first message says who this is: a key from an earlier visit, a profile to sit down or to `watch`, or neither to watch unseen.
         if (!me) { 
           if (m.do !== 'hello') return
           clearTimeout(hello); const key = typeof m.key === 'string' ? m.key : null, may = room.admits(key, m.password)
           if (may === 'full') { link.send({ t: 'gone', text: 'Too many people are at this table' }); return ws.close(4003) }
-          if (may === 'yes') me = room.join(link, key, parseProfile(m.profile)); else { link.send({ t: 'password', text: may }); hello = setTimeout(() => ws.close(4000), PASSWORD_MS) }
+          if (may === 'yes') me = room.join(link, key, parseProfile(m.profile), m.watch === true); else { link.send({ t: 'password', text: may }); hello = setTimeout(() => ws.close(4000), PASSWORD_MS) }
           return
         }
         room.receive(me, m)

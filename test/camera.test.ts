@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Vector3 } from 'three'
-import { SeatCamera } from '../client/src/camera.ts'
+import { FlyCamera, SeatCamera } from '../client/src/camera.ts'
 import { CARD_H, CARD_W, handOnScreen, seats } from '../shared/layout.ts'
 
 const settle = (c: SeatCamera) => { for (let i = 0; i < 400; i++) c.update(1 / 60) }
@@ -33,6 +33,18 @@ test('zooming in goes straight ahead at every angle, without sliding sideways', 
     }
     assert.ok(at.distanceTo(new SeatCamera(mine).cam.position) > 2)
   }
+})
+
+test('who watches flies wherever they look, and stays around the table', () => {
+  const fly = new FlyCamera(), start = fly.cam.position.clone(), run = (n: number) => { for (let i = 0; i < n; i++) fly.update(1 / 60) }
+  assert.equal(fly.update(1 / 60), false, 'an idle table is not drawn')
+  fly.look(400, -300); const ahead = fly.cam.getWorldDirection(new Vector3())
+  fly.key('KeyW', true); run(20); fly.key('KeyW', false); run(300); const way = fly.cam.position.clone().sub(start); assert.ok(way.length() > 1.5); assert.ok(way.normalize().distanceTo(ahead) < 1e-6)
+  const at = fly.cam.position.clone(); fly.key('KeyE', true); run(20); fly.stop(); run(300); assert.ok(fly.cam.position.y > at.y + 1); assert.ok(Math.abs(fly.cam.position.x - at.x) < 1e-9)
+  fly.zoom(500); run(300); fly.fast = true; for (const k of ['KeyS', 'KeyA', 'KeyQ']) { fly.key(k, true); run(2000); fly.key(k, false); const p = fly.cam.position; assert.ok(Math.abs(p.x) <= 26 && Math.abs(p.z) <= 16 && p.y >= 0.5 && p.y <= 12) }
+  for (let i = 0; i < 40; i++) fly.look(900, 0); assert.ok(Math.abs(fly.gaze().yaw) <= Math.PI + 1e-9)
+  const far = seats(6)[3]; fly.visit(far); run(400); assert.ok(Math.abs(Math.cos(fly.yaw) + 1) < 1e-6); assert.ok(fly.cam.position.z < far.z)
+  fly.reset(); run(400); assert.ok(fly.cam.position.distanceTo(start) < 1e-9); assert.ok(new FlyCamera(1).cam.position.distanceTo(new FlyCamera(2).cam.position) > 1)
 })
 
 test('the raised card of your hand is all in view, and rises where you point', () => {

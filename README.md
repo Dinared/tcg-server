@@ -11,7 +11,8 @@ A 3D table for card games in the browser. The plan is in [PLAN.md](PLAN.md); pha
 
 For working on the code: `npm run dev` shows changes at once, `npm test` runs the tests, `npm run check` checks the types.
 
-Open a table on the start page, then press Invite and send the link. Up to 10 people can sit down; anyone else can watch. Your seat
+Open a table on the start page, then press Invite and send the link. Up to 10 people can sit down; anyone else can watch, as a head with
+their portrait that flies around freely: W, A, S, D or the arrows, E and Q for up and down, Shift for faster, and any mouse button to look around. Your seat
 belongs to your browser, so closing or reloading the page is fine, and tables survive a restart of the server.
 
 Others on your home network can only reach the server when it listens to them: `HOST=0.0.0.0 npm start`. Then open it by your
