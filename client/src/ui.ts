@@ -80,11 +80,12 @@ export function dialog(title: string, ...content: (Node | string)[]): HTMLDialog
 
 const menu = $('menu')
 // The browser's own menu only opens in text fields, for pasting, and on links. Windows asks for it when the button is let go,
-// and by then something else may be under the pointer: our menu, a window that just opened. So what counts is where the button went down.
+// and by then something else may be under the pointer: our menu, a window that just opened, or whatever the mouse was moved to. So both places count.
 // A chat that opens moves its field away from the pointer, and the menu would be that of a chat line. So it opens after that.
 let from: Element | null = null
+const native = (e: Element) => !!e.closest('input:not([type=checkbox], [type=range]), textarea, a')
 addEventListener('mousedown', e => { from = e.button === 2 ? e.target as Element : null; $('chat').classList.toggle('still', !!from?.matches('#say:not(:focus)')) }, true)
-addEventListener('contextmenu', e => { if (!(from ?? e.target as Element).closest('input:not([type=checkbox], [type=range]), textarea, a')) e.preventDefault(); from = null; setTimeout(() => $('chat').classList.remove('still')) }, true)
+addEventListener('contextmenu', e => { const at = e.target as Element; if (!native(at) || !native(from ?? at)) e.preventDefault(); from = null; setTimeout(() => $('chat').classList.remove('still')) }, true)
 export const closeMenu = () => { menu.hidden = true }
 export function openMenu(x: number, y: number, title: string, items: MenuItem[]) {
   const h = document.createElement('h2'); h.textContent = title
