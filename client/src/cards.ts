@@ -2,7 +2,7 @@ import {
   BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, MeshLambertMaterial, Plane, PlaneGeometry, Quaternion, Vector3, type Material, type PerspectiveCamera, type Ray, type Scene, type Texture, type WebGLRenderer,
 } from 'three'
-import { CARD_H, CARD_T, CARD_W, handOnScreen, pileAt, type Seat, toTable } from '../../shared/layout.ts'
+import { type Box, CARD_H, CARD_T, CARD_W, handOnScreen, pileAt, type Seat, toTable } from '../../shared/layout.ts'
 import type { RoomInfo } from '../../shared/messages.ts'
 import { change, type Ours, places } from '../../shared/ours.ts'
 import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
@@ -450,6 +450,14 @@ export class CardTable {
       if (t > 0 && (c.held === hand ? t < near : c.held) && Math.abs(o.x + d.x * t) < CARD_W / 2 && Math.abs(o.z + d.z * t) < CARD_H / 2) { near = t; best = c; hand = c.held }
     }
     return best
+  }
+  /** Where a card is on the screen, in pixels, or will be once it lies still. Null when part of it is behind you. */
+  onScreen(c: Card): Box | null {
+    const to = pose(); if (this.target(c, to) === 'view') this.toWorld(to)
+    const at = [-1, 1].flatMap(x => [-1, 1].map(z => new Vector3(x * CARD_W / 2, 0, z * CARD_H / 2).multiplyScalar(to.s).applyQuaternion(to.q).add(to.p).project(this.cam)))
+    if (at.some(p => p.z > 1)) return null
+    const x = at.map(p => (p.x + 1) / 2 * innerWidth), y = at.map(p => (1 - p.y) / 2 * innerHeight)
+    return { left: Math.min(...x), top: Math.min(...y), right: Math.max(...x), bottom: Math.max(...y) }
   }
   get pictures() { return this.cache.size }
 }

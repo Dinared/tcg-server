@@ -80,7 +80,7 @@ export function connect(o: Context) {
     clearTimeout(hoverTimer)
     const f = c?.view.front ?? null, v = c?.view, limit = room.ours?.limit, on = v && f ? [...cards.cards.values()].filter(q => q.view.on === v.id) : []
     const about = [...(v?.note ? [`Note: ${v.note}`] : []), ...(v && limit && f?.limit && v.zone === TABLE ? [`${limit.label} ${(v.counters[limit.counter] ?? 0) * (room.worth[limit.counter] ?? 1)} of ${f.limit}`] : []), ...(v?.tax && room.ours?.tax ? [`${room.ours.tax.label} ${v.tax}`] : []), ...(on.length ? [`With ${on.map(q => q.view.front?.name ?? 'a face-down card').join(', ')}`] : [])].join('\n')
-    if (f) hoverTimer = window.setTimeout(() => { if (!press) showPreview(f, about) }, 220); else showPreview(null)
+    if (f) hoverTimer = window.setTimeout(() => { if (!press) showPreview(f, about, cards.onScreen(c!)) }, 220); else showPreview(null)
   }
 
   function beginDrag(c: Card) {
