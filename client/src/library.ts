@@ -15,7 +15,7 @@ box.addEventListener('click', e => { if (e.target === box) box.close() })
 box.addEventListener('keydown', e => e.stopPropagation())
 
 export function cardFigure(front: CardFront, note = ''): HTMLElement {
-  const f = el('figure', { title: front.text }, el('div', { className: 'face' }, el('span', { textContent: front.name })), el('figcaption', {}, front.name, el('small', { textContent: note })))
+  const f = el('figure', { title: [front.text, ...front.explained ?? []].join('\n') }, el('div', { className: 'face' }, el('span', { textContent: front.name })), el('figcaption', {}, front.name, el('small', { textContent: note })))
   f.dataset.url = front.url; return f
 }
 /** Pictures are only asked for once their place in the list is in view. */

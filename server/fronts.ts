@@ -5,6 +5,7 @@ import { kindOf, type Ours } from '../shared/ours.ts'
 import type { CardFront } from '../shared/types.ts'
 import { field } from './cardDb.ts'
 import type { Print } from './game.ts'
+import type { Keywords } from './keywords.ts'
 import type { Plugin, Plugins } from './plugins.ts'
 
 type Known = { path: string; plugin: string; priority: number } | { file: string }
@@ -15,7 +16,10 @@ export class Fronts {
   private tokens = new Map<string, string>()
   private plugins: Plugins
   private ours: Map<string, Ours>
-  constructor(plugins: Plugins, ours = new Map<string, Ours>()) { this.plugins = plugins; this.ours = ours }
+  private keywords: Map<string, Keywords>
+  /** A table asks for the same cards again with every move. */
+  private explained = new WeakMap<Print['fields'], string[]>()
+  constructor(plugins: Plugins, ours = new Map<string, Ours>(), keywords = new Map<string, Keywords>()) { this.plugins = plugins; this.ours = ours; this.keywords = keywords }
 
   /** A better picture gets a new address, because browsers keep the old one. */
   private key(plugin: string, path: string) { return `${plugin} ${path} ${this.plugins.installed.get(plugin)?.pictures.version(path) ?? 0}` }
@@ -25,11 +29,15 @@ export class Fronts {
     if (!old || !('priority' in old) || !('priority' in k) || k.priority < old.priority) this.known.set(t, k)
     return `/img/${t}`
   }
+  private explain(c: Print): string[] {
+    let e = this.explained.get(c.fields); if (!e) this.explained.set(c.fields, e = this.keywords.get(c.plugin)?.explain(field(c, 'type'), field(c, 'text')) ?? [])
+    return e
+  }
   /** `priority` is how urgent the picture is when somebody asks for it and it still has to be downloaded. */
   front(c: Print, priority: number): CardFront {
-    const ours = this.ours.get(c.plugin), script = field(c, 'script'), sound = field(c, 'sound')
+    const ours = this.ours.get(c.plugin), script = field(c, 'script'), sound = field(c, 'sound'), explained = this.explain(c)
     const face = this.face(c), url = face ? this.token(this.key(c.plugin, face), { path: face, plugin: c.plugin, priority }) : '/img/none'
-    return { url, name: c.name, text: [field(c, 'type'), field(c, 'text').replaceAll(' | ', '\n')].filter(Boolean).join('\n'), ...(script ? { script } : {}), ...(sound ? { sound } : {}), ...(ours ? kindOf(ours, c.fields) : {}) }
+    return { url, name: c.name, text: [field(c, 'type'), field(c, 'text').replaceAll(' | ', '\n')].filter(Boolean).join('\n'), ...(explained.length ? { explained } : {}), ...(script ? { script } : {}), ...(sound ? { sound } : {}), ...(ours ? kindOf(ours, c.fields) : {}) }
   }
   /** The other side of a double-faced card. */
   other(c: Print, priority: number): string | null { const face = this.face(c, 1); return face && this.token(this.key(c.plugin, face), { path: face, plugin: c.plugin, priority }) }
