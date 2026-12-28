@@ -17,8 +17,8 @@
   "home": { "pokemon": "bench", "evolution": "bench", "trainer": "play" },
   "counters": {
     "white": { "worth": 10, "chips": [10, 5, 1], "at": [0.5, 0.45] },
-    "blue": { "marker": "poison" },
-    "red": { "marker": "burn" }
+    "blue": { "marker": "poison", "between": { "in": "active", "counter": "white", "amount": 10 } },
+    "red": { "marker": "burn", "between": { "in": "active", "counter": "white", "amount": 20 } }
   },
   "conditions": ["blue", "red"],
   "limit": { "field": "HP", "counter": "white", "label": "Damage" },

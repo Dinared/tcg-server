@@ -4,7 +4,7 @@ import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
 import { clockwise, EDGE_X, EDGE_Z, seats as allSeats } from '../shared/layout.ts'
 import type { Arrow, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
-import type { Ours } from '../shared/ours.ts'
+import { type Ours, slotOf } from '../shared/ours.ts'
 import type { CardFront } from '../shared/types.ts'
 import { HAND, parsePlace, placeId, SHARED, seatOf, sharedName, TABLE, type Zone, type ZoneSet } from '../shared/zones.ts'
 
@@ -259,6 +259,18 @@ export class Game {
     o.shuffled = `*/${this.rules.deck}`; say('A new game begins', 'shuffle'); return o
   }
 
+  /** What counters such as Poison add to the cards in their slot before the next turn. Whatever follows from it is up to the players. */
+  private between(o: Outcome) {
+    const { ours, worth, cardActions } = this.rules, all = Object.entries(ours?.counters ?? {}).flatMap(([color, { between }]) => (between ? [{ color, ...between }] : [])); if (!ours || !all.length) return
+    for (const q of this.data.table) {
+      if (!q.up || q.on) continue
+      const slot = slotOf({ ours, me: q.holder, seat: SEATS[q.holder] }, q), due = all.filter(b => b.in === slot && q.counters[b.color]); if (!due.length) continue
+      for (const b of due) q.counters[b.counter] = Math.min(9999, (q.counters[b.counter] ?? 0) + b.amount / (worth[b.counter] ?? 1))
+      const now = [...new Set(due.map(b => b.counter))].map(k => `${counterName(cardActions, k)} ${q.counters[k] * (worth[k] ?? 1)}`).join(' and ')
+      o.log.push({ text: `: between turns, ${this.names([q])} of ${seatName(q.holder)} takes ${due.map(b => `${b.amount} from ${counterName(cardActions, b.color)}`).join(' and ')} and now has ${now}`, sound: 'pop' })
+    }
+  }
+
   /** Carries out what a player asked for, or throws `Refused` without changing anything. */
   act(seat: number, c: Command): Outcome {
     const o: Outcome = { log: [], moved: [] }, s = this.seat(seat), d = this.data, say = (text: string, sound?: string) => { o.log.push({ text, ...(sound ? { sound } : {}) }) }
@@ -395,6 +407,7 @@ export class Game {
       }
       case 'turnto': {
         const ring = clockwise(this.seats), t = d.turn, n = Math.max(0, Math.min(9999, c.n ?? t.n + (c.by ?? 0)))
+        if (c.by && c.by > 0 && t.seat !== null) this.between(o)
         // The first press names who begins: whoever presses it.
         if (c.by && t.seat === null) t.seat = seat; else { if (c.by) t.seat = ring[(ring.indexOf(t.seat!) + Math.sign(c.by) + ring.length) % ring.length]; t.n = n }
         t.phase = 0; say(`: turn ${t.n}${t.seat === null ? '' : ` for ${seatName(t.seat)}`}`, 'turn')
