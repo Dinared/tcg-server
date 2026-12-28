@@ -36,7 +36,9 @@ export interface GameCode {
     /** What cards in play do between turns by themselves. */
     between?(t: PlayTable): void
     /** What a card does because it was just played from the hand: begins with that, or says that the player has to do it. */
-    arrives?(card: GameCard, how: 'bench' | 'evolve', first: number, t: PlayTable): Carried | { byHand: string } | null
+    arrives?(card: GameCard, how: 'bench' | 'evolve' | /** From the bench to the front. */ 'front', first: number, t: PlayTable): Carried | { byHand: string } | null
+    /** Why somebody cannot play a card from the hand now because of what other cards say, or null. */
+    bars?(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable): string | null
     /** The label of the zone where a card goes afterwards, if that is not the discard pile. */
     away?(fields: Record<string, string>): string | null
   }
@@ -90,11 +92,12 @@ export interface PlayTable {
   /** How many prizes a player still has, and how many they have taken. */ prizes(seat: number): { left: number; taken: number }
   /** Whoever began is in the first turn of all. */ opening(): boolean; /** Something that can be done once in a game: whether it was, and that it is now. */ done(seat: number, what: string): boolean; mean(seat: number, what: string): void; /** The same for one turn, whoever it was. */ used(what: string): boolean; use(what: string): void
   /** Whether a card of theirs was beaten in the turn before this one, or only by an attack. */ lost(seat: number, attack?: boolean): boolean; /** A card in play is beaten, however much it can still take. */ beat(c: GameCard): void; /** Moves damage. */ carry(from: GameCard, to: GameCard, n: number): void
-  /** Takes a card with all that is on it out of play. */ leave(c: GameCard, to: 'deck' | 'hand'): void
+  /** Takes a card with all that is on it out of play. */ leave(c: GameCard, to: 'deck' | 'hand', /** What is on it is discarded. */ alone?: boolean): void
   move(seat: number, ids: string[], to: 'deck' | 'bottom' | 'hand' | 'discard', reveal?: boolean): void
   hand(seat: number, to: 'deck' | 'discard'): void; draw(seat: number, n: number): void; shuffle(seat: number): void; mill(seat: number, n: number): void; show(seat: number): void
   bench(seat: number, ids: string[]): void; attach(seat: number, ids: string[], to: string): void; evolve(seat: number, id: string, on: string): void; swap(seat: number, a: GameCard, b: GameCard): void; discardStadium(): void
-  heal(c: GameCard, n: number | 'all'): void; cure(c: GameCard): void; /** One of the conditions named in `texts`. */ afflict(c: GameCard, which: string): void
+  heal(c: GameCard, n: number | 'all'): void; cure(c: GameCard): void; /** One of the conditions named in `texts`. */ afflict(c: GameCard, which: string, /** Damage between turns, if it is not as much as usual. */ n?: number): void
+  /** What happened to a card in this turn: it came from the bench to the front, or was healed. */ rose(c: GameCard): boolean; healed(c: GameCard): boolean; /** Damage from an attack in the turn before this one. */ hitBefore(c: GameCard): number; /** Whether something was played this turn that a limit counts, by its name. */ played(what: string): boolean
   /** Flips coins that everybody sees: so many, or until tails. How many were heads. */
   flip(seat: number, n: number | 'until tails', why: string): { coins: number; heads: number }
   say(seat: number, text: string): void

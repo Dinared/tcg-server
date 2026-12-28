@@ -38,7 +38,7 @@ test('kinds of cards are told from what is printed on them', () => {
 })
 test('a card is only carried out when all of it can be', () => {
   const read = (n: string) => playable(readPokemon({ name: n, text: CARDS[n].Text })); for (const n of ['Tim', 'Research', 'Net', 'Aila', 'Nadia', 'Set', 'Maris', 'Rod', 'Heal', 'Switch', 'Referee']) assert.ok(read(n), n)
-  assert.ok(read('Candy')); assert.equal(read('Nonsense'), null); assert.equal(can([{ do: 'may', steps: [{ do: 'draw', n: 1 }, { do: 'strip' } as never] }]), false)
+  assert.ok(read('Candy')); assert.equal(read('Nonsense'), null); assert.equal(can([{ do: 'may', steps: [{ do: 'draw', n: 1 }, { do: 'sing' } as never] }]), false)
 })
 test('Tim draws three cards and goes to the discard pile, wherever it was put down from', t => {
   const { a, b, data, names, play, zone, lines, last } = turn(t, ['Tim'], { Bug: 10 }); lines(b); b.got = []; play('Tim'); assert.equal(names(a).length, 4); assert.deepEqual(zone('Discard'), ['Tim']); assert.equal(data.table.length, 0); assert.ok(!last(a))
