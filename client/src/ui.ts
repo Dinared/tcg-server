@@ -1,4 +1,5 @@
 import type { CardFront } from '../../shared/types.ts'
+import { options, setOption } from './options.ts'
 import { fetchPicture } from './textures.ts'
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -17,9 +18,33 @@ export function log(text: string, who?: { name: string; color?: string }, chat =
   const list = $('log'); list.append(li)
   while (list.children.length > 80) list.firstChild!.remove()
   list.scrollTop = list.scrollHeight
-  setTimeout(() => li.classList.add('old'), chat ? 20_000 : 10_000)
+  setTimeout(() => li.classList.add('old'), chat ? 60_000 : 30_000)
 }
 export const clearLog = () => $('log').replaceChildren()
+
+/** Lets the player drag the corner of the chat, or move it with the arrow keys. A double click sets it back. */
+function resizableChat() {
+  const chat = $('chat'), list = $('log'), grip = $('grip')
+  const newest = () => { list.scrollTop = list.scrollHeight }
+  const show = () => { for (const [i, name] of ['--chat-w', '--chat-h'].entries()) { const n = options.chat?.[i]; if (n) chat.style.setProperty(name, `${n}px`); else chat.style.removeProperty(name) } }
+  const size = (w: number, h: number) => { options.chat = [Math.round(Math.max(180, Math.min(innerWidth - 48, w))), Math.round(Math.max(60, Math.min(innerHeight - 150, h)))]; show() }
+  const keep = () => setOption('chat', options.chat)
+  let from: { x: number; y: number; w: number; h: number } | null = null
+  // Without this a click would leave the keyboard on the corner, or take it from the chat field.
+  grip.onmousedown = e => e.preventDefault()
+  grip.onpointerdown = e => { if (e.button) return; grip.setPointerCapture(e.pointerId); from = { x: e.clientX, y: e.clientY, w: chat.offsetWidth, h: list.offsetHeight } }
+  grip.onpointermove = e => { if (from && (e.clientX !== from.x || e.clientY !== from.y)) size(from.w + from.x - e.clientX, from.h + e.clientY - from.y) }
+  grip.onlostpointercapture = () => { if (from) { from = null; keep() } }
+  grip.ondblclick = () => { options.chat = null; show(); keep() }
+  grip.onkeydown = e => {
+    const by = ({ ArrowLeft: [20, 0], ArrowRight: [-20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] } as Record<string, [number, number]>)[e.key]; if (!by) return
+    e.preventDefault(); e.stopPropagation(); size(chat.offsetWidth + by[0], list.offsetHeight + by[1]); keep()
+  }
+  // The newest line stays just above the field, whatever changes the height.
+  new ResizeObserver(newest).observe(list); chat.addEventListener('focusout', newest)
+  show()
+}
+resizableChat()
 export function hint(text: string | null) { const b = $('hint'); b.hidden = !text; b.textContent = text ?? '' }
 export function banner(text: string | null) { const b = $('banner'); b.hidden = !text; b.textContent = text ?? '' }
 export const picturesLeft = (n: number) => { $('left').textContent = n ? `${n} ${n === 1 ? 'picture' : 'pictures'} of your cards still to come` : '' }
@@ -53,11 +78,10 @@ addEventListener('pointerdown', e => { if (!menu.contains(e.target as Node)) clo
 
 const preview = $('preview')
 let shown: CardFront | null = null, told = ''
-export function showPreview(f: CardFront | null, mouseX = 0, more = '') {
+export function showPreview(f: CardFront | null, more = '') {
   if (f === shown && more === told) return
   shown = f; told = more; preview.hidden = !f
   if (!f) return
-  preview.className = mouseX > innerWidth / 2 ? 'left' : 'right'
   const img = preview.querySelector('img')!; img.hidden = true
   fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false } }, () => {})
   preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.textContent = more ? `${more}\n${f.text}` : f.text
