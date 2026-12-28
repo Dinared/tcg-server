@@ -275,3 +275,18 @@ test('the log names every place that cards come from', t => {
   a.do({ do: 'pile', ids: [play().id], zone: 'Discard', at: 'top', reveal: true }); assert.equal(shown(), 'the table')
   const [up, down] = [play(), play(a, false)]; a.do({ do: 'flip', ids: [up.id, down.id] }); assert.equal(said(b), 'turns 2 cards over, some of them face up'); a.do({ do: 'flip', ids: [down.id] }); a.do({ do: 'flip', ids: [up.id, down.id] }); assert.equal(said(b), 'turns 2 cards face up')
 })
+test('while a player hides their cards, the log does not tell which side of one is up', t => {
+  const { a, b, room, said } = table(t), last = () => a.view.table.at(-1)!.id, log = (does: () => void) => { b.take(); does(); return said(b) }
+  const put = (up: boolean, more = {}) => log(() => { a.do({ do: 'draw', n: 1 }); a.do({ do: 'place', moves: [{ id: a.hand()[0].id, x: 0, z: 0 }], up, ...more }) }), off = (up: boolean) => log(() => a.do({ do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', up }))
+  put(true); const [up] = a.view.table.map(c => c.id); put(false); const down = last(), flip = (...ids: string[]) => log(() => a.do({ do: 'flip', ids }))
+  a.do({ do: 'hide' }); const from = room.saved.log.length
+  for (const _ of [1, 2]) { assert.equal(flip(up), 'turns a card over'); assert.equal(flip(up, down), 'turns 2 cards over') }
+  flip(up); assert.equal(flip(up, down), 'turns 2 cards over', 'both of them the same way'); flip(up)
+  for (const side of [true, false, true]) assert.equal(log(() => a.do({ do: 'place', moves: [{ id: up, x: 1, z: 0 }], up: side })), 'turns over a card')
+  assert.equal(put(true), put(false)); assert.equal(off(true), off(false)); assert.equal(put(false), 'puts a card from their hand on the table')
+  assert.match(put(false, { reveal: true }), /^reveals and puts Acard\d+end from their hand on the table$/)
+  assert.equal(log(() => a.do({ do: 'peek', id: last() })), 'looks at one of their cards on the table')
+  assert.ok(room.saved.log.length > from); assert.ok(!/face.(up|down)/.test(JSON.stringify(room.saved.log.slice(from))))
+  // Once they are shown again, it does.
+  a.do({ do: 'hide' }); assert.match(flip(up), /^turns Acard\d+end face down$/); assert.match(put(false), / face down$/); assert.match(off(false), /, face down$/)
+})

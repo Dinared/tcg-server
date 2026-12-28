@@ -328,6 +328,8 @@ export class Game {
     const label = (key: string) => (key === HAND ? 'their hand' : this.zone(key).shared ? `the ${sharedName(this.zone(key))}` : `their ${this.zone(key).label}`), pileOf = (key: string) => { this.zone(key); return this.pile(seatOf(key, seat), key) }
     /** Every place these cards are in now. Where a card comes from is no secret: `moves` tells it to everybody. */
     const places = (cards: GameCard[]) => [...new Set(cards.map(q => (q.zone === TABLE ? 'the table' : label(q.zone))))].join(' and ')
+    /** While a player hides their cards the others see only backs, so nothing said to everybody may tell which side is up. */
+    const side = (up: boolean, down: string) => (up || s.hidden ? '' : down)
     const need = (cards: GameCard[]) => { if (!cards.length) throw new Refused('Those are not your cards'); return cards }
     const laid = (ids: string[]) => { const cards = need(this.mine(seat, ids)).filter(q => q.zone === TABLE); if (!cards.length) throw new Refused('The cards have to be on the table for that'); return cards }
     const draw = (n: number) => {
@@ -369,7 +371,7 @@ export class Game {
         const n = Math.min(c.n ?? 1, l.length), rest = [...l], cards = Array.from({ length: n }, () => rest.splice(c.pick === 'top' ? rest.length - 1 : c.pick === 'bottom' ? 0 : randomInt(rest.length), 1)[0])
         const seen = cards.map(q => this.open(q)), which = c.pick === 'top' ? (n > 1 ? 'the top of ' : '') : c.pick === 'bottom' ? 'the bottom of ' : n > 1 ? 'random places in ' : 'a random place in ', names = c.reveal && c.to !== c.from ? reveal(cards, label(c.from)) : ''
         if (c.to === TABLE) { this.move(cards, TABLE, (t, m) => t.push(...m), o, () => seat); this.put(cards, this.homes(seat, cards, c.up, c.spots ?? [], o)); for (const q of cards) q.up = c.up } else this.move(cards, c.to, (t, m) => (c.at === 'top' ? t.push(...m) : t.unshift(...[...m].reverse())), o, this.home(c.to))
-        say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`} from ${which}${label(c.from)} to ${c.to === TABLE ? `the table${c.up ? '' : ', face down'}` : `${c.to === this.rules.deck || c.to === c.from ? `the ${c.at} of ` : ''}${label(c.to)}`}`, this.sound(cards, 'pop'))
+        say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`} from ${which}${label(c.from)} to ${c.to === TABLE ? `the table${side(c.up, ', face down')}` : `${c.to === this.rules.deck || c.to === c.from ? `the ${c.at} of ` : ''}${label(c.to)}`}`, this.sound(cards, 'pop'))
         break
       }
       case 'hand': {
@@ -396,7 +398,7 @@ export class Game {
         this.move(cards, TABLE, (l, m) => l.push(...m), o, () => seat)
         const to = cards.map(q => at.get(q)); this.put(cards, c.home ? this.homes(seat, cards, c.up, to, o) : to); for (const q of cards) q.up = c.up ?? q.up
         for (const q of cards) if (!q.on) this.arrange(q)
-        if (fresh.length) say(`${names ? `reveals and puts ${names}` : `puts ${this.names(fresh, seen)}`} from ${origin} on the table${fresh[0].up ? '' : ' face down'}`, this.sound(fresh, 'pop'))
+        if (fresh.length) say(`${names ? `reveals and puts ${names}` : `puts ${this.names(fresh, seen)}`} from ${origin} on the table${side(fresh[0].up, ' face down')}`, this.sound(fresh, 'pop'))
         else if (turned.length) say(`turns over ${this.names(turned)}`, 'cardflip')
         break
       }
@@ -404,7 +406,7 @@ export class Game {
         const cards = this.mine(seat, c.ids, TABLE); if (!cards.length) break
         const seen = cards.map(q => this.open(q))
         for (const q of cards) q.up = !q.up
-        say(`turns ${this.names(cards, seen)} ${cards.some(q => q.up !== cards[0].up) ? 'over, some of them face up' : cards[0].up ? 'face up' : 'face down'}`, 'cardflip')
+        say(`turns ${this.names(cards, seen)} ${s.hidden ? 'over' : cards.some(q => q.up !== cards[0].up) ? 'over, some of them face up' : cards[0].up ? 'face up' : 'face down'}`, 'cardflip')
         break
       }
       case 'turn': { const cards = this.mine(seat, c.ids, TABLE); for (const q of cards) q.turn = c.turn === 'next' ? (q.turn ? 0 : 1) : c.turn; break }
@@ -515,7 +517,7 @@ export class Game {
       case 'peek': {
         const q = this.mine(seat, [c.id], TABLE)[0]; if (!q || q.up) break
         if (!this.rules.peek) throw new Refused('This game does not allow looking at face-down cards')
-        o.reply = { peek: q }; say('looks at one of their face-down cards', 'cardpeek')
+        o.reply = { peek: q }; say(`looks at one of their ${s.hidden ? 'cards on the table' : 'face-down cards'}`, 'cardpeek')
         break
       }
       case 'browse': {
