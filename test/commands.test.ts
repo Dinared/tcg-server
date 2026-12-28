@@ -87,6 +87,17 @@ test('counters, notes, hover, still, turning, clearing', t => {
   run('CLEARCARD'); assert.deepEqual(Object.keys(card(id)).sort(), ['front', 'holder', 'id', 'owner', 'turn', 'up', 'x', 'z']); run('TURNOVER'); assert.equal(card(id, b).front, null)
   a.do({ do: 'counter', ids: [id], color: 'red', by: 1 }); a.do({ do: 'pile', ids: [id], zone: HAND, at: 'top' }); a.do({ do: 'place', moves: [{ id: a.hand().at(-1)!.id, x: 0, z: 0 }], up: true }); assert.equal(a.view.table[0].counters, undefined, 'counters stay on the table')
 })
+test('cards that are not on the table get no counters, and the answer says why', t => {
+  const { type, play, a, b, data } = table(t), { id } = play(); a.do({ do: 'draw', n: 1 }); const hand = a.hand()[0].id, before = JSON.stringify(data)
+  const answer = (v: Viewer, m: ToServer) => { v.take(); v.do(m); return v.got.flatMap(q => (q.t === 'notice' ? [q.text] : [])).join() }
+  a.take(); type('/ccgreen+1', [hand]); assert.match(JSON.stringify(a.got), /have to be on the table/)
+  const all = (one: string): ToServer[] => [{ do: 'counter', ids: [one], color: 'green', by: 1 }, { do: 'note', ids: [one], text: 'x' }, { do: 'mark', ids: [one], what: 'hover' }, { do: 'clear', ids: [one] }, { do: 'clone', ids: [one], at: [{ x: 0, z: 0 }] }, { do: 'attach', ids: [one], to: null }, { do: 'devolve', id: one }]
+  for (const m of all(hand)) assert.match(answer(a, m), /have to be on the table/, m.do)
+  // Whether a card of somebody else lies on the table, is hidden or does not exist: the answer is the same.
+  for (const one of [id, hand, '~0.0.hand', '~0.0.Deck', 'nothing']) for (const m of all(one)) assert.equal(answer(b, m), 'Those are not your cards', `${m.do} ${one}`)
+  assert.equal(JSON.stringify(data), before)
+  a.do({ do: 'counter', ids: [hand, id], color: 'green', by: 1 }); assert.equal(a.view.table[0].counters!.green, 1, 'those on the table still get theirs')
+})
 test('clones and tokens are gone when they leave the table; other copies are not', t => {
   const { type, play, a, b, data } = table(t), c = play(); type('/c1', [c.id]); a.do({ do: 'clone', ids: [c.id], at: [{ x: 1, z: 1 }] }); assert.equal(b.view.table.length, 2); assert.ok(b.view.table.every(q => q.front!.name === c.front!.name))
   type('/spawnx2 Tok; /spawn No such card'); assert.equal(a.view.table.length, 5); assert.equal(a.view.table.at(-1)!.front!.name, 'No such card')
