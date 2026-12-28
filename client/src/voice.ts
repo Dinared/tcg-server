@@ -37,7 +37,7 @@ async function openMic(): Promise<Mic> {
 /** The direct line to one other person. */
 class Peer {
   readonly seat: number; readonly pc: RTCPeerConnection
-  readonly place: PannerNode; level = 0
+  readonly place: PannerNode; level = 0; private out: AudioNode; private heard = true
   private meter: AnalyserNode; private wave = new Float32Array(512)
   /** Chrome only passes on sound from others while an element plays it, too. This one is mute. */
   private keep = new Audio()
@@ -47,7 +47,7 @@ class Peer {
 
   /** Of each two people exactly one `calls`, so they never talk at cross purposes. */
   constructor(o: { seat: number; calls: boolean; servers: VoiceServer[]; ctx: AudioContext; out: AudioNode; /** None while you only listen. */ track: MediaStreamTrack | null; send: (n: Note) => void; lost: () => void }) {
-    this.seat = o.seat; this.track = o.track; this.calls = o.calls; this.send = o.send
+    this.seat = o.seat; this.track = o.track; this.calls = o.calls; this.send = o.send; this.out = o.out
     this.place = new PannerNode(o.ctx, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: NEAR, rolloffFactor: 1 }); this.meter = new AnalyserNode(o.ctx, { fftSize: 512 })
     this.meter.connect(this.place).connect(o.out); this.keep.muted = true
     const pc = this.pc = new RTCPeerConnection({ iceServers: o.servers })
@@ -77,6 +77,7 @@ class Peer {
     if (this.sender) return
     const [line] = this.pc.getTransceivers(); line.direction = 'sendrecv'; this.sender = line.sender; await this.sender.replaceTrack(this.track)
   }
+  hear(on: boolean) { if (on === this.heard) return; this.heard = on; if (on) this.place.connect(this.out); else this.place.disconnect() }
   async use(track: MediaStreamTrack | null) { this.track = track; await this.sender?.replaceTrack(track) }
   /** How loud they speak at the source, 0 to 1, falling off softly. */
   listen() {
@@ -99,7 +100,7 @@ export class Voice {
   all: Voices['voices'] = []
   private tail = 0; private starting = false; private waiting = false; private id: string | null = null
   private mic: Mic | null = null; private ctx: AudioContext | null = null; private out: GainNode | null = null; private peers = new Map<string, Peer>(); private at = new Vector3()
-  private o: { send: (m: ToServer) => void; changed: () => void; notice: (text: string) => void; name: (seat: number) => string }
+  private o: { send: (m: ToServer) => void; changed: () => void; notice: (text: string) => void; name: (seat: number) => string; /** You do not want to hear them. */ quiet: (seat: number) => boolean }
   constructor(o: Voice['o']) { this.o = o }
 
   /** Must come from a click: browsers neither play nor ask otherwise. */
@@ -179,9 +180,12 @@ export class Voice {
         seat: v.seat, calls: m.you > v.id, servers: m.servers, ctx: this.ctx!, out: this.out!, track: this.mic?.track ?? null, send: n => this.o.send({ do: 'signal', to: v.id, data: JSON.stringify(n) }),
         lost: () => this.o.notice(`No voice connection with ${this.o.name(v.seat)}: one of your networks does not allow it. docs/hosting.md tells what helps`),
       }))
+      this.hush()
     }
     this.o.changed()
   }
+  /** After changing whom you want to hear. */
+  hush() { for (const p of this.peers.values()) p.hear(!this.o.quiet(p.seat)) }
   signal(from: string, data: string) { this.peers.get(from)?.take(data) }
   level(seat: number) { for (const p of this.peers.values()) if (p.seat === seat) return p.level; return 0 }
 

@@ -1,4 +1,5 @@
 import { type Box, CARD_H, CARD_W, previewPlace } from '../../shared/layout.ts'
+import type { Link } from '../../shared/messages.ts'
 import type { CardFront } from '../../shared/types.ts'
 import { options, setOption } from './options.ts'
 import { fetchPicture } from './textures.ts'
@@ -11,17 +12,32 @@ export type MenuItem = [label: string, run: (() => void) | MenuItem[], key?: str
 /** A line with minus and plus, which stays open so it can be pressed several times. */
 export interface Row { label: string; minus: () => void; plus: () => void }
 
+/** What a name in the chat shows, beside the element it belongs to. It goes away with that element. */
+let shownBy: Element | null = null
+export function linkPreview(f: CardFront | null, by: Element | null = null) { if (f) { shownBy = by; showPreview(f, '', by?.getBoundingClientRect()) } else if (shownBy) { shownBy = null; showPreview(null) } }
+/** A text whose cards and mechanics show what they are when you point at them. */
+function withLinks(text: string, links: Link[]): (Node | string)[] {
+  let end = 0
+  return [...links.flatMap(l => {
+    let timer = 0; const before = text.slice(end, l.at); end = l.at + l.n
+    const a = el('span', { className: 'link', textContent: text.slice(l.at, end), onmouseenter: () => { timer = window.setTimeout(() => linkPreview(l.front, a), 120) }, onmouseleave: () => { clearTimeout(timer); if (shownBy === a) linkPreview(null) } })
+    return [before, a]
+  }), text.slice(end)]
+}
+
 /** Old lines fade away and come back while the chat field is in use. */
-export function log(text: string, who?: { name: string; color?: string }, chat = false, kind = '') {
+export function log(text: string, who?: { name: string; color?: string }, chat = false, kind = '', links: Link[] = []) {
   const li = el('li', { className: `${chat ? 'said' : ''} ${kind}` })
   if (who?.name) { const b = el('b', { textContent: who.name }); if (who.color) b.style.setProperty('--who', who.color); li.append(b, chat ? ': ' : text.startsWith(':') ? '' : ' ') }
-  li.append(text)
+  li.append(...withLinks(text, links))
   const list = $('log'); list.append(li)
   while (list.children.length > 80) list.firstChild!.remove()
   list.scrollTop = list.scrollHeight
-  setTimeout(() => li.classList.add('old'), chat ? 60_000 : 30_000)
+  if (shownBy && !shownBy.isConnected) linkPreview(null)
+  // Not while somebody reads a card in it.
+  const fade = () => { if (li.matches(':hover')) setTimeout(fade, 3000); else li.classList.add('old') }; setTimeout(fade, chat ? 60_000 : 30_000)
 }
-export const clearLog = () => $('log').replaceChildren()
+export const clearLog = () => { $('log').replaceChildren(); if (shownBy && !shownBy.isConnected) linkPreview(null) }
 
 /** Lets the player drag the corner of the chat, or move it with the arrow keys. A double click sets it back. */
 function resizableChat() {
@@ -61,9 +77,10 @@ export function dialog(title: string, ...content: (Node | string)[]): HTMLDialog
 const menu = $('menu')
 // The browser's own menu only opens in text fields, for pasting, and on links. Windows asks for it when the button is let go,
 // and by then something else may be under the pointer: our menu, a window that just opened. So what counts is where the button went down.
+// A chat that opens moves its field away from the pointer, and the menu would be that of a chat line. So it opens after that.
 let from: Element | null = null
-addEventListener('mousedown', e => { from = e.button === 2 ? e.target as Element : null }, true)
-addEventListener('contextmenu', e => { if (!(from ?? e.target as Element).closest('input, textarea, a')) e.preventDefault(); from = null }, true)
+addEventListener('mousedown', e => { from = e.button === 2 ? e.target as Element : null; $('chat').classList.toggle('still', !!from?.matches('#say:not(:focus)')) }, true)
+addEventListener('contextmenu', e => { if (!(from ?? e.target as Element).closest('input:not([type=checkbox], [type=range]), textarea, a')) e.preventDefault(); from = null; setTimeout(() => $('chat').classList.remove('still')) }, true)
 export const closeMenu = () => { menu.hidden = true }
 export function openMenu(x: number, y: number, title: string, items: MenuItem[]) {
   const h = document.createElement('h2'); h.textContent = title
@@ -88,14 +105,14 @@ export function showPreview(f: CardFront | null, more = '', card: Box | null = n
   shown = f; told = more; preview.hidden = !f
   if (!f) { aside = false; return }
   const img = preview.querySelector('img')!; img.hidden = true
-  fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false; fitPreview() } }, () => {})
+  if (f.url) fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false; fitPreview() } }, () => {})
   preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.textContent = more ? `${more}\n${f.text}` : f.text
   preview.querySelector('.explained')!.textContent = (f.explained ?? []).join('\n'); placePreview(card)
 }
 /** Counts the picture before it is there, so that the preview does not move when it arrives. */
 function placePreview(card: Box | null) {
   const text = preview.querySelector('div')!, width = preview.offsetWidth; text.style.fontSize = '13px'
-  const to = previewPlace({ window: { width: innerWidth, height: innerHeight }, width, height: text.offsetHeight + (width - 16) * CARD_H / CARD_W + 16, card, chat: $('chat').getBoundingClientRect(), aside })
+  const to = previewPlace({ window: { width: innerWidth, height: innerHeight }, width, height: text.offsetHeight + (shown?.url ? (width - 16) * CARD_H / CARD_W : 0) + 16, card, chat: $('chat').getBoundingClientRect(), aside })
   aside = to.aside; preview.style.setProperty('--x', `${to.x}px`); preview.style.setProperty('--y', `${to.y}px`); fitPreview()
 }
 /** Nobody can scroll here, so long text gets smaller until it fits. The picture has given up some of its room before. */

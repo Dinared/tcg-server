@@ -1,0 +1,164 @@
+import { Mesh, PlaneGeometry, ShaderMaterial, Vector3, Vector4, type Scene, type Texture } from 'three'
+import { CARD_H, CARD_T, CARD_W } from '../../shared/layout.ts'
+import { TABLE } from '../../shared/zones.ts'
+import type { CardView } from '../../shared/types.ts'
+import type { Card } from './cards.ts'
+import { options } from './options.ts'
+import { type Front, loadTexture } from './textures.ts'
+
+/** How long cards show their art when they are played, unless their kind keeps it. */
+export const SHOWN = 10_000
+/** Pictures of art that nothing shows any more and that are still kept, for cards that come back. */
+const SPARE = 12
+/** The largest a hologram gets, and the light below it. */
+const WIDE = 0.54, HIGH = 0.4, FOOT = 0.12
+/** It stands on the far half of the card, so that less of the card is behind it. */
+const BACK = 0.18
+/** How much is left of a hologram that is in front of the card you point at. */
+const FAINT = 0.22
+
+/** The cards that have a hologram: of a stack of equal cards only the top one, and none that is attached to another. `showing` are those that were played just now. */
+export function standing(views: CardView[], stay: string[], showing: { has(id: string): boolean }): CardView[] {
+  const could = views.filter(v => v.faceUp && !v.on && v.front?.art), over = (v: CardView, q: CardView) => q.zone === v.zone && q.holder === v.holder && q.index > v.index && (v.zone !== TABLE || (q.front!.name === v.front!.name && Math.abs(q.x - v.x) < CARD_W / 3 && Math.abs(q.z - v.z) < CARD_H / 5))
+  return could.filter(v => (stay.includes(v.front!.kind ?? '') || showing.has(v.id)) && !could.some(q => over(v, q)))
+}
+
+/** Does an upright picture at `at`, turned to the eye, cover this point? */
+export function covers(at: Vector3, wide: number, tall: number, eye: Vector3, p: Vector3): boolean {
+  const x = eye.x - at.x, z = eye.z - at.z, far = Math.hypot(x, z) || 1, along = ((eye.x - p.x) * x + (eye.z - p.z) * z) / far, t = far / along; if (!(t > 0 && t < 1)) return false
+  const h = new Vector3().lerpVectors(eye, p, t); return Math.abs((h.x - at.x) * z - (h.z - at.z) * x) / far < wide / 2 && h.y > at.y && h.y < at.y + tall
+}
+
+/** Art that is a picture of its own. Each is loaded once, however many cards show it. */
+class Arts {
+  private all = new Map<string, { users: number; picture: Texture | null; gone: boolean }>()
+  private changed: () => void
+  constructor(changed: () => void) { this.changed = changed }
+  take(url: string) {
+    let a = this.all.get(url)
+    if (!a) {
+      const made = a = { users: 0, picture: null as Texture | null, gone: false }
+      loadTexture(url, () => !made.gone, options.quality === 'high' ? 512 : 256).then(t => { if (made.gone) t.dispose(); else { made.picture = t; this.changed() } }, () => { /* No art, no hologram. */ })
+    }
+    this.all.delete(url); this.all.set(url, a); a.users++; return a
+  }
+  drop(url: string) {
+    this.all.get(url)!.users--; let spare = 0
+    for (const [k, a] of [...this.all].reverse()) if (!a.users && (++spare > SPARE || !a.picture)) { a.gone = true; a.picture?.dispose(); this.all.delete(k) }
+  }
+  get size() { return this.all.size }
+}
+
+const geometry = new PlaneGeometry(1, 1).translate(0, 0.5, 0)
+const vertexShader = 'varying vec2 at; void main() { at = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
+/** The art over a cone of light that rises from the card. `plain` leaves out everything but the art. */
+const fragmentShader = /* glsl */`
+  uniform sampler2D map; uniform vec4 box; uniform float power, light, time, foot; uniform bool plain; varying vec2 at;
+  const vec3 TINT = vec3(0.25, 0.75, 1.0);
+  void main() {
+    float y = (at.y - foot) / (1.0 - foot);
+    if (plain) { if (y < 0.0) discard; gl_FragColor = vec4(texture2D(map, mix(box.xy, box.zw, vec2(at.x, y))).rgb, power * light * 0.78); }
+    else if (y < 0.0) {
+      float up = at.y / foot, side = abs(at.x - 0.5) / mix(0.22, 0.48, up);
+      gl_FragColor = vec4(TINT, power * mix(0.5, 0.16, up) * smoothstep(1.0, 0.55, side) * light);
+    } else {
+      // It builds up from below, with a bright line where it is just being drawn.
+      float edge = power * 1.12 - y, slip = (1.0 - power) * 0.05 * sin(y * 40.0 + time * 9.0);
+      vec3 art = texture2D(map, mix(box.xy, box.zw, vec2(clamp(at.x + slip, 0.0, 1.0), y))).rgb;
+      float lines = y * 46.0, fine = clamp(1.0 - fwidth(lines) * 1.6, 0.0, 1.0), rim = min(at.x, 1.0 - at.x) * 1.4, ends = min(y, 1.0 - y);
+      art = mix(art, TINT * dot(art, vec3(0.3, 0.6, 0.1)) * 1.5, 0.16) * (1.08 - 0.2 * fine * (0.5 + 0.5 * sin(lines * 6.2832 - time * 1.5)));
+      art += TINT * (0.25 * smoothstep(0.06, 0.0, min(rim, ends)) + 0.9 * (1.0 - power) * smoothstep(0.08, 0.0, edge));
+      gl_FragColor = vec4(art, 0.78 * light * smoothstep(0.0, 0.03, edge) * smoothstep(0.0, 0.07, rim) * smoothstep(0.0, 0.07, ends));
+    }
+    #include <colorspace_fragment>
+  }`
+
+interface Hologram {
+  id: string; mesh: Mesh<PlaneGeometry, ShaderMaterial>; /** The middle of its card. */ stand: Vector3
+  /** Its picture, whichever way it comes: on its own, or as part of the front of the card. */
+  url: string | null; own: { picture: Texture | null } | null; front: Front | null; at: number[]
+  /** 0 to 1: how much of it is there. */
+  k: number; /** Less when it is in the way. */ light: number; leaving: boolean
+  /** When it goes away again. Counted anew once it can be seen. */
+  until: number; seen: boolean
+}
+
+/** Shows the art of cards in play standing over them. It only looks: nothing here can be clicked. */
+export class Holograms {
+  private all: Hologram[] = []
+  private arts: Arts
+  /** Bodies of holograms that are gone, to be used again. */
+  private spare: Hologram['mesh'][] = []
+  /** Cards that show theirs only for a moment, and until when. */
+  private showing = new Map<string, number>()
+  private time = 0; private on = options.holograms
+  private scene: Scene; private cards: Map<string, Card>; private stay: string[]; private redraw: () => void; private now: () => number
+  constructor(scene: Scene, cards: Map<string, Card>, stay: string[], redraw: () => void, now = () => performance.now()) { this.scene = scene; this.cards = cards; this.stay = stay; this.redraw = redraw; this.now = now; this.arts = new Arts(redraw) }
+
+  /** Call it after the cards have changed. `played` are those that everybody at the table has just seen come. */
+  sync(played: string[] = []) {
+    for (const id of played) this.showing.set(id, this.now() + SHOWN)
+    // Those whose art has not come by then are given up.
+    if (played.length) setTimeout(this.redraw, SHOWN + 20)
+    for (const [id, end] of this.showing) if (end <= this.now() || !this.cards.has(id)) this.showing.delete(id)
+    const want = new Map((options.holograms ? standing([...this.cards.values()].map(c => c.view), this.stay, this.showing) : []).map(v => [v.id, v]))
+    for (const h of this.all) {
+      const v = want.get(h.id), art = v?.front!.art, same = !!art && ('url' in art ? art.url === h.url : art.at.join() === h.at.join())
+      if (same) { want.delete(h.id); h.leaving = false; h.until = this.end(v!); if (played.includes(h.id)) h.seen = false } else h.leaving = true
+    }
+    for (const v of want.values()) {
+      const art = v.front!.art!, url = 'url' in art ? art.url : null
+      this.all.push({ id: v.id, mesh: this.body(), stand: new Vector3(), url, own: url === null ? null : this.arts.take(url), front: null, at: 'at' in art ? art.at : [0, 0, 1, 1], k: 0, light: 1, leaving: false, until: this.end(v), seen: false })
+    }
+    this.redraw()
+  }
+  private end(v: CardView) { return this.stay.includes(v.front!.kind ?? '') ? Infinity : this.showing.get(v.id)! }
+  private body(): Hologram['mesh'] {
+    const old = this.spare.pop(); if (old) return old
+    const m = new Mesh(geometry, new ShaderMaterial({ vertexShader, fragmentShader, transparent: true, depthWrite: false, uniforms: { map: { value: null }, box: { value: new Vector4() }, power: { value: 0 }, light: { value: 1 }, time: { value: 0 }, foot: { value: 0 }, plain: { value: false } } }))
+    m.raycast = () => {}; return m
+  }
+  private hold(h: Hologram, f: Front | null) { if (f) f.users++; if (h.front) h.front.users--; h.front = f }
+  private free(h: Hologram) {
+    h.mesh.removeFromParent(); h.mesh.material.uniforms.map.value = null; this.spare.push(h.mesh)
+    this.hold(h, null); if (h.url !== null) this.arts.drop(h.url)
+  }
+
+  /** Call it before each picture that is drawn, once the cards are in their places. Holograms in front of the card that is `pointed` at, or dragged, become faint. Returns true while one of them comes or goes; the rest stands still. */
+  update(dt: number, eye: Vector3, pointed: string | null = null): boolean {
+    if (this.on !== options.holograms) { this.on = options.holograms; this.sync() }
+    const now = this.now(), simple = options.quality === 'low', at = pointed ? this.cards.get(pointed) : undefined
+    const look = at ? [-0.4, 0, 0.4].map(z => new Vector3(0, 0, z * CARD_H).applyQuaternion(at.now.q).add(at.now.p)) : []; let moving = false
+    if (!options.calm) this.time += dt
+    this.all = this.all.filter(h => {
+      const c = this.cards.get(h.id); if (now >= h.until) h.leaving = true
+      if (!h.leaving && c) {
+        // A better picture of the card may have come.
+        if (!h.own && c.front !== h.front) this.hold(h, c.front)
+        const picture = h.own ? h.own.picture : h.front?.picture, u = h.mesh.material.uniforms
+        // It waits for its picture, and for the card to lie on the table.
+        if (!picture || (!h.k && c.t < 1)) return true
+        if (!h.seen) {
+          h.seen = true
+          if (h.until < Infinity) { h.until = now + SHOWN; this.showing.set(h.id, h.until); setTimeout(this.redraw, SHOWN + 20) }
+        }
+        const { width, height } = picture.image as { width: number; height: number }, [l, t, r, b] = h.at, shape = (r - l) * width / ((b - t) * height), w = Math.min(WIDE, HIGH * shape), tall = w / shape
+        u.map.value = picture; (u.box.value as Vector4).set(l, 1 - b, r, 1 - t); u.foot.value = FOOT / (FOOT + tall)
+        h.mesh.scale.set(w, FOOT + tall, 1); h.stand.copy(c.now.p); h.stand.y += CARD_T; if (!h.mesh.parent) this.scene.add(h.mesh)
+      }
+      const goal = h.leaving ? 0 : 1; h.k = options.calm ? goal : h.leaving ? Math.max(0, h.k - dt / 0.4) : Math.min(1, h.k + dt / 0.7)
+      if (h.leaving && !h.k) { this.free(h); return false }
+      const { material: { uniforms: u }, position: p } = h.mesh, x = eye.x - h.stand.x, z = eye.z - h.stand.z, back = BACK / Math.max(1, Math.hypot(x, z))
+      p.set(h.stand.x - x * back, h.stand.y, h.stand.z - z * back); h.mesh.rotation.y = Math.atan2(x, z)
+      const clear = look.some(q => covers(p, h.mesh.scale.x, h.mesh.scale.y, eye, q)) ? FAINT : 1, step = dt * 5
+      h.light = options.calm ? clear : clear < h.light ? Math.max(clear, h.light - step) : Math.min(clear, h.light + step)
+      if (h.k !== goal || h.light !== clear) moving = true
+      // Close to your eyes it would fill the screen.
+      u.power.value = h.k; u.light.value = h.light * Math.max(0.1, Math.min(1, (eye.distanceTo(p) - 0.5) / 0.9)); u.time.value = this.time; u.plain.value = simple; return true
+    })
+    return moving
+  }
+  /** The cards whose art can be seen now. */
+  get seen() { return this.all.filter(h => h.mesh.parent && !h.leaving).map(h => h.id) }
+  get pictures() { return this.arts.size }
+}

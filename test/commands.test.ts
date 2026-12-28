@@ -224,3 +224,21 @@ test('tokens are told apart from cards that can go back to a hand', t => {
   assert.deepEqual(a.view.table.map(c => c.token), [undefined, true])
   a.do({ do: 'pile', ids: a.view.table.map(c => c.id), zone: HAND, at: 'top' }); assert.equal(a.view.table.length, 0); assert.equal(a.hand().length, 1)
 })
+
+test('what is dropped on a hand leaves tokens and cards of others in place, and the menu still takes them', t => {
+  const { a, b, type, play, said, card } = table(t), drop = (ids: string[], v = a) => v.do({ do: 'pile', ids, zone: HAND, at: 'top', all: true, mine: true })
+  const token = () => { type('/spawn Tok'); return a.view.table.at(-1)!.id }, tok = token(), own = play().id, his = play(b).id; a.do({ do: 'control', ids: [his] }); a.do({ do: 'draw', n: 2 })
+  drop([tok]); assert.match(said(b), /leaves Tok in place/); drop([his]); assert.equal(a.view.table.length, 3); assert.equal(a.hand().length, 2); assert.equal(b.hand().length, 0)
+  // With its attachments, and together with others: only what can go to the hand goes there.
+  a.do({ do: 'attach', ids: [tok], to: own }); drop([own, his]); assert.equal(a.hand().length, 3); assert.deepEqual(a.view.table.map(c => c.id).sort(), [tok, his].sort()); assert.equal(card(tok).on, undefined)
+  // A card of somebody else that came to this hand can still change its place in it.
+  a.do({ do: 'pile', ids: [tok, his], zone: HAND, at: 'top', all: true }); assert.equal(a.view.table.length, 0); assert.equal(b.hand().length, 1); assert.equal(a.hand().length, 3)
+  a.do({ do: 'propose', what: 'swap-clockwise' }); b.do({ do: 'agree', yes: true }); assert.equal(a.hand().length, 1); assert.equal(b.hand().length, 3)
+  const first = b.hand()[0]; drop([first.id], b); assert.equal(b.hand().at(-1)!.front.name, first.front.name); assert.equal(b.hand().length, 3)
+})
+test('whose card lies in a shared zone is told only to those who see the card', t => {
+  const { a, b, play, said } = table(t), into = (zone: string) => b.do({ do: 'pile', ids: [play(b).id], zone, at: 'top' })
+  const drop = (zone: string) => { const pile = a.pile(zone, SHARED); a.do({ do: 'pile', ids: [Array.isArray(pile) ? pile[0].id : `~${SHARED}.0.${zone}`], zone: HAND, at: 'top', all: true, mine: true }) }
+  into('*Stack'); into('*Pool'); assert.equal((a.pile('*Stack', SHARED) as { owner?: number }[])[0].owner, 1); assert.equal(a.pile('*Pool', SHARED), 1)
+  drop('*Stack'); drop('*Pool'); assert.match(said(b), /leaves a card in place/); assert.equal(b.hand().length, 0); assert.equal(a.pile('*Pool', SHARED), 1); assert.equal((a.pile('*Stack', SHARED) as unknown[]).length, 1)
+})

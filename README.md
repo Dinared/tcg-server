@@ -40,11 +40,19 @@ under `piles` in the plugin. All of this is described in
 
 Magic works the same way: the mat has rows for creatures, other permanents and lands, and equal lands and tokens go on stacks.
 A card you drop in a row goes to the free place or the stack next to it, whatever kind of card it is; outside the rows it stays where you put it. "Tidy up"
-puts your rows in order when they get crowded. The commander lies open in the command zone. Whichever way you
+puts your rows in order when they get crowded. While you hide your cards on the table, buttons put them on any free place and make no stacks, so that nobody can
+guess what they are. The commander lies open in the command zone. Whichever way you
 put it on the table from there, its tax goes up by 2, for each commander apart; everybody sees it on the card in the command zone. Click the card to correct
 it, or to put it on the battlefield without tax, for example after a mistake. Below
 your life you can count commander damage for each opponent (which also goes off your life), poison, energy and experience. When a creature
 leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plugin.json](plugins/magic/plugin.json).
+
+The art of cards in play stands over them as a hologram that turns to whoever looks: creatures and Pokémon keep it, other cards show it for ten seconds when they are
+played. Cards that lie face down or are attached to another one have none, and a stack of equal cards has one. Pointing at a card makes the holograms in front of it faint. Options can switch them off.
+Which kinds keep theirs is `holograms` in each plugin.json; for Pokémon it also says where the art is on the picture of a card, by set and kind. Magic art comes from Scryfall.
+
+In the chat, `@` names a card and `#` a mechanic, such as `@Fire Lord Azula` or `#FirstStrike`. A list offers up to ten that fit what you have written so far;
+choose with the arrow keys and Tab or Enter, or with the mouse. Pointing at such a name, or at a card that the log mentions, shows the card or explains the mechanic.
 
 Pointing at a card shows its text, and below it what its keywords mean, such as flying or ward; for Pokémon cards it explains the Special
 Conditions they mention. The explanations are in `keywords.json` next to each plugin.json.
@@ -52,7 +60,13 @@ Conditions they mention. The explanations are in `keywords.json` next to each pl
 Press Voice to talk, or Talk if you only watch. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.
 Your microphone stays open and V mutes it; with push to talk, which you choose at the top or in Options, you are heard only while you hold V. Noise is taken out of your microphone in your own browser, and the sound goes straight between the players, not through the server.
 The volume of the voices and the noise removal are in Options. Messages read aloud, by `/tts` or by Claudio, have a volume of their own there; at 0 nothing is read.
+The voice for that comes from the browser or the system. Firefox on Linux needs the packages `speech-dispatcher` and `espeak-ng`; restart it after installing them. A browser without a voice says so in the chat.
 Those who watch hear everyone who talks as soon as they are there, without opening a microphone, and players see their heads and names. They can open Options too.
+Right-click a head or a player to mute their voice for yourself, also when `/tts` reads their messages, until you close the page. Options can hide all heads of those who watch.
+
+The host can send away somebody who watches, by a right click on their head or under "People watching" in the menu, or keep the table to players only, also in the menu:
+then nobody can watch, but people can still sit down. Somebody sent away cannot come back to watch until the table has been empty for ten minutes or the server restarts.
+They are known only by their browser: another browser, a private window or cleared site data gets around it, and while a seat is free they can sit down. A password, or players only, is stronger.
 
 Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of
 the deck, right-click to take one out. The filters write themselves into the search field, where you can also type them: `type:dragon`,

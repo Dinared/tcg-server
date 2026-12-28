@@ -43,8 +43,8 @@ export async function loadPicture(url: string, options?: ImageBitmapOptions, wan
   const pic = await createImageBitmap(await r.blob(), options); if (!most || pic.width <= most) return pic
   const small = await createImageBitmap(pic, { resizeWidth: most, resizeHeight: Math.round(pic.height * most / pic.width), resizeQuality: 'high' }); pic.close(); return small
 }
-export async function loadTexture(url: string, wanted?: () => boolean): Promise<Texture> {
-  const t = new Texture(await loadPicture(url, { imageOrientation: 'flipY' }, wanted, settings.quality === 'high' ? 0 : 336))
+export async function loadTexture(url: string, wanted?: () => boolean, most = settings.quality === 'high' ? 0 : 336): Promise<Texture> {
+  const t = new Texture(await loadPicture(url, { imageOrientation: 'flipY' }, wanted, most))
   t.flipY = false
   return setup(t)
 }
@@ -83,13 +83,15 @@ export class Front {
   /** For cards in your hand, which should not darken with the room. */
   readonly unlit = sharp(new MeshBasicMaterial())
   readonly ready: Promise<void>
+  /** The real picture, once it is here. */
+  picture: Texture | null = null
   users = 0
   /** Its picture is here, or will never come. */
   loaded = false
   gone = false
   constructor(f: CardFront, changed: () => void) {
     this.show(plainFront(f))
-    this.ready = loadTexture(f.url, () => !this.gone).then(t => { if (shaped(t)) { this.cut = true; this.lit.alphaTest = this.unlit.alphaTest = 0.5 } this.show(t); changed() }, e => console.warn(f.name, e)).then(() => { this.loaded = true })
+    this.ready = loadTexture(f.url, () => !this.gone).then(t => { if (shaped(t)) { this.cut = true; this.lit.alphaTest = this.unlit.alphaTest = 0.5 } this.show(this.picture = t); changed() }, e => console.warn(f.name, e)).then(() => { this.loaded = true })
   }
   private show(t: Texture) { this.lit.map?.dispose(); this.lit.map = this.unlit.map = t; this.lit.needsUpdate = this.unlit.needsUpdate = true }
   dispose() { this.lit.map?.dispose(); this.lit.dispose(); this.unlit.dispose() }

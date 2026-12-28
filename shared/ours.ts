@@ -8,6 +8,8 @@ import { HAND, seatOf, TABLE, type Zone, type ZoneSet } from './zones.ts'
 export interface Slot { key: string; label: string; at: [number, number]; /** From one place to the next. */ step?: [number, number]; max: number
   /** A strip across the mat instead of single places. */
   row?: true
+  /** A position that matters in the game, not only a row for a kind of card: buttons also use it while the player hides their cards. */
+  position?: true
   /** Equal cards of these kinds or tags lie on each other, each one a bit further. */
   stack?: { of: string[]; by: [number, number]; max: number } }
 export interface Grid { columns: number; rows: number; step: [number, number] }
@@ -40,6 +42,12 @@ export interface Button {
 }
 /** `amount` is in what the counter stands for, such as 10 damage, not in single counters. */
 export interface Between { in: string; counter: string; amount: number }
+/** Where the art is on the picture of a card: left, top, right and bottom, 0 to 1. */
+export type ArtWindow = [number, number, number, number]
+/** Cards show their art standing over them: these kinds for as long as they lie there, all others for a moment when they are played.
+ *  With `windows` the art is cut out of the picture of the card, by the first one whose patterns all fit; `Set` is the set of the card, and one without `at` has no art.
+ *  Without `windows` the art is a picture of its own, from where the large scans come from. */
+export interface HologramRules { stay: string[]; windows?: { when: Record<string, string>; at?: ArtWindow }[] }
 /** One of OUR plugins: what it adds to a plugin of Lackey. */
 export interface Ours {
   extends: string
@@ -77,6 +85,7 @@ export interface Ours {
   /** For a click on one of the player's other piles or a shared one, by its label, with `*` for the rest. The most frequent ones only: a right click has them all. */
   piles?: Record<string, Button[]>
   bar: Button[]
+  holograms?: HologramRules
   /** What dropping a card of this kind onto one of your own cards does. */
   drop: Record<string, 'attach' | 'evolve'>
   /** Dropping a card on the part of an attached card that shows is dropping it on the card that one is attached to. */
@@ -97,6 +106,18 @@ export function checkTax(o: Ours) {
   const t = o.tax; if (t === undefined) return
   if (!t || typeof t.label !== 'string' || !t.label || typeof t.zone !== 'string' || !Object.hasOwn(o.zones, t.zone) || !Number.isInteger(t.by) || t.by < 1 || t.by > 9999) throw new Error('"tax" needs a label, one of the zones, and a whole number from 1')
 }
+/** Throws when `holograms` is not what the server and the browsers can work with. */
+export function checkHolograms(o: Ours) {
+  const h = o.holograms; if (h === undefined) return
+  if (!h || !Array.isArray(h.stay) || h.stay.some(k => !o.kinds.some(q => q.key === k))) throw new Error('"holograms" needs a list "stay" of kinds')
+  if (h.windows !== undefined && !Array.isArray(h.windows)) throw new Error('"windows" of "holograms" must be a list')
+  for (const { when, at } of h.windows ?? []) {
+    for (const p of Object.values(when)) new RegExp(p)
+    if (at !== undefined && !(Array.isArray(at) && at.length === 4 && at.every(n => n >= 0 && n <= 1) && at[0] < at[2] && at[1] < at[3])) throw new Error(`"at" of a window must be left, top, right and bottom, 0 to 1: ${JSON.stringify(at)}`)
+  }
+}
+/** Where the art is on a card of a game that cuts it out, if it has any. */
+export const windowOf = (h: HologramRules, set: string, fields: Record<string, string>): ArtWindow | undefined => h.windows?.find(w => Object.entries(w.when).every(([f, p]) => new RegExp(p, 'i').test((f === 'Set' ? set : fields[f]) ?? '')))?.at
 /** Stands in for ours in games that have none, so that their piles have buttons too. */
 export const PLAIN: Ours = { extends: '', peek: 0, zones: {}, shared: [], slots: [], counters: {}, conditions: [], kinds: [], hand: {}, table: {}, attached: [], spread: {}, bar: [], drop: {} }
 const LOOK: Button = { label: 'Look through', do: { look: true } }, DECK: Button[] = [{ label: 'Draw', do: { run: '/draw' } }, { label: 'Shuffle', do: { run: '/shuffle' } }, LOOK]
@@ -115,7 +136,7 @@ export function layOut<T extends ZoneSet>(set: T, o: Ours): { set: T; missing: s
 }
 
 /** What it takes to find a place for a card. */
-export interface Mat { ours: Ours; views: CardView[]; me: number; seat: Seat }
+export interface Mat { ours: Ours; views: CardView[]; me: number; seat: Seat; /** This player hides their cards on the table from the others. */ hidden?: boolean }
 /** Everything a button needs to know. */
 export interface Field extends Mat { lines: Context }
 type Steps = (ToServer | Local)[]
@@ -137,8 +158,10 @@ export function slotOf(f: Pick<Field, 'ours' | 'me' | 'seat'>, v: Pick<CardView,
   return near && near.d < Infinity ? near.key : null
 }
 export const inSlot = (f: Mat, key: string) => hosts(f).filter(v => slotOf(f, v) === key)
+/** Others see the front of this card on the table. If not, its place must not tell what it is. */
+const open = (f: Mat, v: CardView) => v.faceUp && !f.hidden
 /** Nothing sets this card apart from others with its name. */
-const same = (f: Mat, s: Slot, v: CardView) => !!s.stack && !!v.front && [v.front.kind ?? '', ...v.front.tags ?? []].some(k => s.stack!.of.includes(k)) && !v.note && !Object.keys(v.counters).length && !f.views.some(q => q.on === v.id)
+const same = (f: Mat, s: Slot, v: CardView) => !!s.stack && !!v.front && open(f, v) && [v.front.kind ?? '', ...v.front.tags ?? []].some(k => s.stack!.of.includes(k)) && !v.note && !Object.keys(v.counters).length && !f.views.some(q => q.on === v.id)
 /** Where an equal card goes on a stack that lies there, if there is one with room. With `turn`, on stacks of cards turned like that. */
 function stackTop(f: Mat, s: Slot, v: CardView, turn = 0, fits: (stack: { x: number; z: number }[]) => boolean = () => true): { x: number; z: number } | null {
   if (!s.stack || !same(f, s, v)) return null
@@ -150,7 +173,7 @@ function stackTop(f: Mat, s: Slot, v: CardView, turn = 0, fits: (stack: { x: num
 /** Puts every row in order: equal cards on stacks, and closer together when there are many. */
 export function tidy(f: Field): { id: string; x: number; z: number }[] {
   // Tokens are made in one row, whatever they are; here they move to the row of their kind.
-  const rows = f.ours.slots.filter(s => s.row), row = (v: CardView) => { const now = slotOf(f, v), home = v.front?.tags?.includes('token') ? homeOf(f.ours, v) : undefined; return rows.some(s => s.key === now) && rows.some(s => s.key === home) ? home : now }
+  const rows = f.ours.slots.filter(s => s.row), row = (v: CardView) => { const now = slotOf(f, v), home = open(f, v) && v.front?.tags?.includes('token') ? homeOf(f.ours, v) : undefined; return rows.some(s => s.key === now) && rows.some(s => s.key === home) ? home : now }
   return rows.flatMap(s => {
     const groups: CardView[][] = [], step = s.step?.[0] ?? CARD_W, by = s.stack?.by ?? [0, 0]
     for (const v of hosts(f).filter(h => row(h) === s.key).sort((a, b) => local(f, a).x - local(f, b).x)) {
@@ -230,11 +253,16 @@ export function perform(play: Play, f: Field, id: string | null): Done {
   if ('look' in play) return done([{ do: 'browse', zone: v.zone }])
   if ('flip' in play) return done([{ do: 'flip', ids: [v.id] }])
   if ('tax' in play) return done([{ do: 'tax', ids: [v.id], by: play.tax }])
-  if ('place' in play) { const key = play.place === 'home' ? homeOf(f.ours, v) : play.place; if (!key) return done([]); const p = freePlace(f, key, play.down || play.tapped ? undefined : v); return done([{ do: 'place', moves: [{ id: v.id, x: p.x, z: p.z }], up: !play.down, ...(play.free ? { free: true } : {}) }, ...(play.tapped ? [{ do: 'turn' as const, ids: [v.id], turn: 1 }] : [])], ...(p.full ? [p.full] : [])) }
+  if ('place' in play) {
+    const key = play.place === 'home' ? homeOf(f.ours, v) : play.place; if (!key) return done([])
+    // The same free places that cards from hidden piles get, so that nobody can guess the kind.
+    const p = f.hidden && (play.place === 'home' || !f.ours.slots.find(s => s.key === key)?.position) ? { ...f.lines.spots(1)[0], full: null } : freePlace(f, key, play.down || play.tapped ? undefined : v)
+    return done([{ do: 'place', moves: [{ id: v.id, x: p.x, z: p.z }], up: !play.down, ...(play.free ? { free: true } : {}) }, ...(play.tapped ? [{ do: 'turn' as const, ids: [v.id], turn: 1 }] : [])], ...(p.full ? [p.full] : []))
+  }
   if ('to' in play) { const z = zoneKey(f, play.to); if (z) {
     // Equipment, for example, stays behind.
     const stay = f.views.filter(q => q.on === v.id && q.holder === f.me && f.ours.stays?.includes(q.front?.kind ?? '')), moves: { id: string; x: number; z: number }[] = []
-    for (const q of stay) { const p = freePlace(f, homeOf(f.ours, q)!, undefined, moves); moves.push({ id: q.id, x: p.x, z: p.z }) }
+    for (const q of stay) { const p = open(f, q) ? freePlace(f, homeOf(f.ours, q)!, undefined, moves) : f.lines.spots(1)[0]; moves.push({ id: q.id, x: p.x, z: p.z }) }
     return done([...(moves.length ? [{ do: 'place', moves } as const] : []), { do: 'pile', ids: [v.id], zone: z, at: play.at ?? 'top', all: true }])
   }
   return done([], `This game has no ${play.to}`) }

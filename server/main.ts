@@ -8,6 +8,7 @@ import { Admin } from './admin.ts'
 import { CardDb } from './cardDb.ts'
 import { Downloads, PRIORITY } from './downloads.ts'
 import { Fronts } from './fronts.ts'
+import { Mentions } from './mentions.ts'
 import { readKeywords } from './keywords.ts'
 import { isHost, Limit, whoIs } from './limits.ts'
 import { magicNews } from './magicNews.ts'
@@ -17,7 +18,7 @@ import { Editor } from './editor.ts'
 import { pokemonNews } from './pokemonNews.ts'
 import { readOurs } from './ours.ts'
 import { Rooms } from './rooms.ts'
-import { scryfall } from './scryfall.ts'
+import { type Answers, scryfall } from './scryfall.ts'
 import { Sounds } from './sounds.ts'
 import { connectSockets } from './sockets.ts'
 import { LARGEST, Uploads } from './uploads.ts'
@@ -57,8 +58,8 @@ async function file(res: ServerResponse, path: string, cache: string) {
 }
 
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
-const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: { magic: (file, card) => scryfall(downloads, file, card) }, news: { magic: magicNews(downloads), pokemon: pokemonNews(downloads) }, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours, readKeywords(join(ROOT, 'plugins')))
-const sounds = new Sounds(plugins, LACKEY), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, downloads, sounds, ours, address: ADDRESS, voice: VOICE, records: process.env.RECORD === '1' ? join(DATA, 'records') : null }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
+const answers: Answers = new Map(), plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: { magic: (file, card, art) => scryfall(downloads, file, card, undefined, art ? 'art_crop' : 'large', answers) }, news: { magic: magicNews(downloads), pokemon: pokemonNews(downloads) }, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours, readKeywords(join(ROOT, 'plugins')))
+const sounds = new Sounds(plugins, LACKEY), mentions = new Mentions(db, fronts), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, mentions, downloads, sounds, ours, address: ADDRESS, voice: VOICE, records: process.env.RECORD === '1' ? join(DATA, 'records') : null }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
 const admin = new Admin({ data: DATA, plugins, rooms, uploads, days: DAYS, log })
 /** Per address: questions to the server, and pictures sent to it. */
 const asking = new Limit(120, 20), sending = new Limit(20, 0.02)
@@ -108,6 +109,10 @@ const server = createServer(async (req, res) => {
       const format = q.get('format'), got = db.search(id, (q.get('q') ?? '').slice(0, 300), Math.max(0, Math.floor(Number(q.get('from')) || 0)), 60, { ...(format ? editor.allowed(plugins.installed.get(id)!, format) : {}), one: q.has('one') })
       return json(res, { total: got.total, cards: got.cards.map(editor.card) })
     }
+    if (url.pathname === '/api/mentions') {
+      const q = url.searchParams, id = q.get('plugin') ?? ''
+      return plugins.installed.has(id) ? json(res, mentions.suggest(id, q.get('sign') === '#' ? '#' : '@', (q.get('q') ?? '').slice(0, 150))) : json(res, { error: 'That plugin is not installed' }, 404)
+    }
     if (url.pathname.startsWith('/api/editor/')) {
       const what = url.pathname.slice(12), q = url.searchParams, p = plugins.installed.get(q.get('plugin') ?? ''); if (!p) return json(res, { error: 'That plugin is not installed' }, 404)
       if (req.method === 'GET') {
@@ -136,7 +141,7 @@ const server = createServer(async (req, res) => {
     if (inRoom) {
       const room = rooms.get(inRoom[1]), what = inRoom[2] as 'decks' | 'portrait' | 'mat' | undefined
       if (!room) return json(res, { error: 'This table does not exist' }, 404)
-      if (!what) return json(res, { plugin: room.saved.plugin, locked: !!room.saved.password, players: Object.values(room.saved.players).map(p => ({ name: room.saved.password ? '' : p.name, color: p.color })) })
+      if (!what) return json(res, { plugin: room.saved.plugin, locked: !!room.saved.password, playersOnly: !!room.saved.playersOnly, players: Object.values(room.saved.players).map(p => ({ name: room.saved.password ? '' : p.name, color: p.color })) })
       if (what === 'decks') return json(res, room.deckNames())
       const key = String(req.headers['x-key'] ?? '')
       if (!sameSite(req) || !(req.method === 'PUT' || req.method === 'DELETE')) return json(res, { error: 'Not allowed' }, 403)

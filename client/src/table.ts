@@ -10,7 +10,8 @@ import { FlyCamera, SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
 import { Dice } from './dice.ts'
 import { Figures } from './figures.ts'
-import { RemoteGame, savedKey } from './game.ts'
+import { type Change, RemoteGame, savedKey } from './game.ts'
+import { Holograms } from './holograms.ts'
 import { connect } from './input.ts'
 import { openLibrary, type Page } from './library.ts'
 import { remember } from './lobby.ts'
@@ -20,6 +21,7 @@ import { profileForm, readPicture, sharePicture } from './profile.ts'
 import { Room } from './room.ts'
 import { loadPicture, loadTexture, paint } from './textures.ts'
 import { Speech } from './speech.ts'
+import { spoken, suggestions } from './mentions.ts'
 import { ask, banner, clearLog, dialog, el, log, type MenuItem, picturesLeft, showPreview, toggleHelp, toolbar } from './ui.ts'
 import { canned, deckWindow, optionsWindow, passing, passwordWindow, pileWindow, savesWindow, shownWindow, spawnWindow } from './windows.ts'
 import { Voice } from './voice.ts'
@@ -47,14 +49,14 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
     },
     change: c => later(() => started!.change(c)),
     players: () => later(() => started!.players()),
-    log: (lines, full) => { if (full) clearLog(); for (const l of lines) { log(l.text, { name: l.name, color: game.player(l.seat ?? -1)?.color }, l.chat); if (!full) { sound(l.sound); if (l.aloud) later(() => started!.speak(l.seat ?? -1, l.text, l.lang)) } } },
+    log: (lines, full) => { if (full) clearLog(); for (const l of lines) { log(l.text, { name: l.name, color: game.player(l.seat ?? -1)?.color }, l.chat, '', l.links); if (!full) { sound(l.sound); if (l.aloud) later(() => started!.speak(l.seat ?? -1, spoken(l.text, l.links), l.lang)) } } },
     gaze: (seat, g) => later(() => started!.gaze(seat, g)),
     voice: m => later(() => started!.voice(m)),
     signal: (from, data) => later(() => started!.signal(from, data)),
     roll: (seat, text, r) => later(() => started!.roll(seat, text, r)),
     table: () => later(() => started!.table()),
     shown: m => { sound('revealingzone'); if (m.brief) passing(m.by, m.from, m.cards); else shownWindow(m.by, m.from, m.cards) },
-    whisper: m => { log(`${m.from} whispers to ${m.to}: ${m.text}`, undefined, true, 'whisper'); if (m.from !== game.player(game.me)?.name) sound('gamechat') },
+    whisper: m => { const to = `${m.from} whispers to ${m.to}: `; log(to + m.text, undefined, true, 'whisper', m.links.map(l => ({ ...l, at: l.at + to.length }))); if (m.from !== game.player(game.me)?.name) sound('gamechat') },
     saves: l => later(() => started!.saves(l)),
     password: text => { const d = ask(text, '', p => { asked = true; game.enter(p) }, { type: 'password', required: true, autocomplete: 'off' }); let asked = false; d.addEventListener('close', () => { if (!asked) location.href = '/' }) },
     vote: m => later(() => started!.vote(m)),
@@ -80,6 +82,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const look = () => { gl.setPixelRatio(options.quality === 'low' ? Math.min(devicePixelRatio, 1) * 0.75 : Math.min(devicePixelRatio, options.quality === 'medium' ? 1 : 2)); room.shadows = options.quality !== 'low'; document.body.classList.toggle('calm', options.calm); awake = true }
   look()
   const redraw = () => { awake = true }
+  const holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw)
   const dice = new Dice(room.scene, (r, seat, text) => {
     const p = game.player(seat); log(text, { name: p?.name ?? '', color: p?.color })
     if (r.dice[0].kind === 'coin' && r.dice.length === 1) sound(r.dice[0].value ? 'heads' : 'tails')
@@ -88,8 +91,17 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     const at = new Map(game.views().filter(c => c.zone === TABLE).map(c => [c.id, c])); marks.set(game.info.arrows, s => game.player(s)?.color ?? '#ffd36b', id => at.get(id) ?? null)
   }
 
+  /** Those you do not want to hear, until you close the page. A seat can go to somebody else, who is then heard. */
+  const quiet = new Set<string>(), whose = (seat: number) => game.watchers.find(w => w.seat === seat)?.id ?? `seat ${seat}`
+  /** What can be done about one person, apart from the game. */
+  const personMenu = (seat: number): MenuItem[] => {
+    const id = whose(seat), who = game.person(seat), off = quiet.has(id); if (!who || seat === me) return []
+    return [[off ? 'Hear their voice again' : 'Mute their voice for me', () => { if (off) quiet.delete(id); else quiet.add(id); voice.hush(); void players() }],
+      ...(seat >= WATCHERS && game.host === me ? [['Send away…', () => { if (confirm(`Send ${who.name} away? They cannot come back to watch until this table has been empty for a while.`)) game.send({ do: 'sendaway', id }) }] as MenuItem] : [])]
+  }
+
   // Sound comes from the heads, so it follows their necks and yours.
-  const voice = new Voice({ send: m => game.quietly(m), notice: text => log(text), name: s => game.person(s)?.name ?? 'someone', changed: () => { if (laid) void players() } })
+  const voice = new Voice({ send: m => game.quietly(m), notice: text => log(text), name: s => game.person(s)?.name ?? 'someone', quiet: s => quiet.has(whose(s)), changed: () => { if (laid) void players() } })
 
   const speech = new Speech({ distance: s => (s === me || s < 0 ? 0 : figures.mouth(s, new Vector3()).distanceTo(camera.cam.position)), notice: text => log(text) })
 
@@ -100,6 +112,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const gazes = new Map<number, Gaze>()
   async function players() {
     const mine = ++round, list = game.players, others = list.filter(p => p.seat !== me), heads = game.watchers.filter(w => w.seat !== game.head)
+    for (const id of quiet) if (id.startsWith('seat ') && !list.some(p => whose(p.seat) === id)) quiet.delete(id)
     askOut(); drawStats(); drawTools(); drawTurn()
     const [faces, mats] = await Promise.all([Promise.all([...others, ...heads].map(p => picture(p.portrait ?? '/demo/portrait.png'))), Promise.all(list.map(p => (p.mat ? picture(p.mat) : null)))])
     if (mine !== round) return
@@ -119,7 +132,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   // Older tables counted it for each player. What they have stays to be seen until it is put to 0.
   if (tax) extra.add(tax.label)
   let allStats = false
-  const mics = (seat: number) => voice.all.filter(v => v.seat === seat && !v.listens).map(v => (v.muted ? '🔇' : '🎤'))
+  const mics = (seat: number) => (quiet.has(whose(seat)) ? ['muted by you'] : voice.all.filter(v => v.seat === seat && !v.listens).map(v => (v.muted ? '🔇' : '🎤')))
   const label = (p: PlayerInfo) => [p.name, ...(game.info.out.includes(p.seat) ? ['out of the game'] : []), ...p.stats.flatMap((n, i) => (n || !extra.has(info.stats[i]) ? [`${info.stats[i]} ${n}`] : [])), ...(versus ? Object.entries(p.damage).map(([s, n]) => `${n} from ${game.player(Number(s))?.name ?? '?'}`) : []), ...(game.info.hidden.includes(p.seat) ? ['cards hidden'] : []), ...mics(p.seat), ...(p.online ? [] : ['away'])].join(' · ')
   /** When your life runs out, a button asks for a while whether you are out. Life can be typed wrong, and some cards keep you in. */
   let lifeWas: number[] | undefined, asking: number | undefined
@@ -171,14 +184,15 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }
   /** `seen` are the fronts from a pile somebody looks through, which the view of the table does not have. */
   const put = (ids: string[], up: boolean, reveal = false, seen: SeenCard[] = []) => {
-    const f = up ? field() : null, at = new Map<string, { x: number; z: number }>()
-    // Cards known to us go where cards of their kind go. Face down that would tell what they are.
+    const f = up && !game.info.hidden.includes(me) ? field() : null, at = new Map<string, { x: number; z: number }>()
+    // Cards known to us go where cards of their kind go. Where others see only the back, that would tell what they are.
     if (f) {
       const now = Date.now(), there = new Set(f.views.filter(v => v.zone === TABLE).map(v => v.id)); given = given.filter(g => g.until > now && !(g.card && there.has(g.card.id)))
       const coming = given.flatMap(g => g.card ?? []), views = [...f.views.filter(v => !coming.some(c => c.id === v.id)), ...coming], cards = ids.map(id => ({ id, front: (seen.find(c => c.id === id) ?? f.views.find(v => v.id === id))?.front ?? null }))
       const homes = homePlaces({ ...f, views }, cards, given.filter(g => !g.card)).filter(h => h !== null)
       for (const { card } of homes) { const p = { x: card.x, z: card.z }; at.set(card.id, p); given.push({ ...p, card, until: now + 1200 }) }
-      for (const n of new Set(homes.map(h => h.full))) if (n) log(n)
+      // With other cards among them, the server chooses all the places and says so itself.
+      if (homes.length === ids.length) for (const n of new Set(homes.map(h => h.full))) if (n) log(n)
     }
     const rest = ids.filter(id => !at.has(id)); if (rest.length) free(rest.length).forEach((p, i) => at.set(rest[i], p))
     // Only the server knows what a hidden card is, and so which row it goes to.
@@ -201,7 +215,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const steps = (what: (ToServer | Local)[] | string) => { if (typeof what === 'string') log(what); else for (const s of what) if ('local' in s) local[s.local](); else game.send(s) }
   const run = (line: string, ids: string[]) => { const r = parseLine(line, context(ids)); steps(r.steps); for (const e of r.errors) log(e) }
   // ---- Our plugin: its buttons, and what they do.
-  const own = (): Field | null => (watching ? null : { ours: info.ours ?? PLAIN, views: game.views(), me, seat: seats[me], lines: context([]) }), field = () => (info.ours ? own() : null)
+  const own = (): Field | null => (watching ? null : { ours: info.ours ?? PLAIN, views: game.views(), me, seat: seats[me], hidden: game.info.hidden.includes(me), lines: context([]) }), field = () => (info.ours ? own() : null)
   function finish(d: Done, f: Field) {
     for (const s of d.steps) if (!('local' in s) && s.do === 'place' && s.up && s.moves.every(m => f.views.find(v => v.id === m.id)?.zone !== TABLE)) input.play(s.moves, true, s.free); else if (!('local' in s) && s.do === 'browse' && !s.n) browse(seatOf(s.zone, me), s.zone); else steps([s])
     for (const n of d.notes) log(n)
@@ -250,13 +264,13 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     game.info.out.includes(me) ? ['Come back into the game', () => game.send({ do: 'out', on: false })] : ['I am out of the game', () => game.send({ do: 'out', on: true })],
     ...(game.info.arrows.length ? [['Wipe all arrows and marks', () => game.send({ do: 'erase' })] as MenuItem] : []), ['For everybody (all must agree)…', everybody()],
   ]
-  const input = connect({ canvas, camera, cards, game, figures, seats, marks, redraw, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, whisper, selected: drawScripts })
+  const input = connect({ canvas, camera, cards, game, figures, seats, marks, redraw, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, personMenu, whisper, selected: drawScripts })
 
   // ---- Buttons.
   const help: [string, string][] = [
     ['Hold right button', 'Look around'], ['Right click', 'Menu for a card, pile, player or the table'], ['Wheel', 'Lean straight ahead; rolling back returns to your seat'], ['Click a player', 'Look at that mat (Home goes back)'],
     ['Drag', 'Move cards; on empty table, select several'], ['Shift or Ctrl and click', 'Select several cards, on the table or in your hand. The keys, the menu and dragging then work on all of them'], ['Click a pile', 'Shows buttons for what you do most with it: draw, shuffle, look through'], ['Double click', 'Tap a card, draw from the deck, look through another pile'], ['Point at a card', `Read it. F turns it over, T taps, X discards, H takes it to your hand, N writes a note, A attaches it, + and - change counters`], ['Middle button, or Shift and drag', 'Draw an arrow; a click with the middle button draws a ring'], ['Click your card', info.ours ? 'Shows what you can do with it, on the table, in your hand or among your prizes. A double click in your hand does the first of these' : 'Shows buttons for its scripts'],
-    ['D, S, U', 'Draw, shuffle, untap all'], ['V', 'After pressing Voice: mute or unmute your open microphone, or hold it to talk if you chose push to talk. You hear the others from where their heads are, so lean over to talk to somebody'], ['6, 2, C', 'Roll a D6, roll a D20, flip a coin'], ['Enter', 'Chat, or commands such as /draw 7, /roll d20 3, /p=20, /w 2 hello (whisper to player 2), /tts hello (read aloud to everybody), /secret text, /out (no more turns for you) and /in, several joined by ;'],
+    ['D, S, U', 'Draw, shuffle, untap all'], ['V', 'After pressing Voice: mute or unmute your open microphone, or hold it to talk if you chose push to talk. You hear the others from where their heads are, so lean over to talk to somebody'], ['6, 2, C', 'Roll a D6, roll a D20, flip a coin'], ['Enter', 'Chat, or commands such as /draw 7, /roll d20 3, /p=20, /w 2 hello (whisper to player 2), /tts hello (read aloud to everybody), /secret text, /out (no more turns for you) and /in, several joined by ;'], ['@ and # in the chat', 'Name a card (@Azula) or a mechanic (#Haste): pick it from the list with the arrow keys and Tab or Enter. Point at such a name to see the card or what it means'],
   ]
   const flying: [string, string][] = [
     ['W, A, S, D or arrows', 'Fly ahead, back and to the sides'], ['E, Q', 'Fly up, down'], ['Shift', 'Hold it to fly faster'], ['Hold a mouse button', 'Look around'], ['Wheel', 'Fly straight ahead or back'], ['Click a player', 'Look at that mat (Home goes back to where you started)'],
@@ -270,7 +284,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }, page)
   let tools = ''
   function drawTools() {
-    const deck = !!game.player(me)?.deck, now = `${watching} ${deck} ${game.players.length < 2} ${game.host === me} ${game.locked} ${voice.on} ${voice.muted} ${options.mic} ${voice.talkers}`; if (now === tools) return
+    const deck = !!game.player(me)?.deck, heads = game.watchers.filter(w => w.seat !== game.head), now = `${watching} ${deck} ${game.players.length < 2} ${game.host === me} ${game.locked} ${game.playersOnly} ${JSON.stringify(heads.map(w => [w.id, w.name, quiet.has(w.id)]))} ${voice.on} ${voice.muted} ${options.mic} ${voice.talkers}`; if (now === tools) return
     tools = now
     const extra = plain.filter(a => a.button && a.kind !== 'SPAWNCARD' && !/^(ROLLD|FLIPCOIN)/.test(a.kind)).map(act)
     toolbar([
@@ -280,7 +294,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       ] as MenuItem[]),
       ...(watching && game.head === null ? [] : voice.on ? [options.mic === 'push' ? [voice.muted ? 'Hold V to talk' : 'Talking', () => voice.mute()] : [voice.muted ? 'Unmute' : 'Mute', () => voice.mute(), 'V'], [options.mic === 'push' ? 'Use open mic' : 'Use push to talk', () => { setOption('mic', options.mic === 'push' ? 'open' : 'push'); voice.mode() }], [watching ? 'Stop talking' : 'Leave voice', () => voice.stop()]] : [[`${watching ? 'Talk' : 'Voice'}${voice.talkers ? ` (${voice.talkers} talking)` : ''}`, () => void voice.start()]]) as MenuItem[],
       ...(game.players.length < 2 ? [['Invite', () => void invite()] as MenuItem] : []),
-      ['Menu', [['Cards and deck editor', () => library(), 'L'], ['Booster packs', () => library('packs')], ['Invite others', () => void invite()], ...(watching ? [] : [['Saved games', () => game.send({ do: 'saves' })]] as MenuItem[]), ...(game.host === me && !watching ? [[game.locked ? 'Change the password' : 'Set a password', () => passwordWindow(game)]] as MenuItem[] : []), ...(watching && game.head === null ? [] : [[watching ? 'You: name, portrait' : 'You: name, portrait, playmat', you]] as MenuItem[]), [watching ? 'Options' : 'Options and chat buttons', () => optionsWindow(game, drawCanned, look, voice, speech)], ['Help', () => toggleHelp(watching ? flying : help)]]],
+      ['Menu', [['Cards and deck editor', () => library(), 'L'], ['Booster packs', () => library('packs')], ['Invite others', () => void invite()], ...(watching ? [] : [['Saved games', () => game.send({ do: 'saves' })]] as MenuItem[]), ...(game.host === me && !watching ? [[game.locked ? 'Change the password' : 'Set a password', () => passwordWindow(game)], [game.playersOnly ? 'Let people watch again' : 'Players only: nobody may watch', () => game.send({ do: 'playersonly', on: !game.playersOnly })]] as MenuItem[] : []),
+        ...(heads.length ? [['People watching…', heads.map((w): MenuItem => [w.name, personMenu(w.seat)])]] as MenuItem[] : []), ...(watching && game.head === null ? [] : [[watching ? 'You: name, portrait' : 'You: name, portrait, playmat', you]] as MenuItem[]), [watching ? 'Options' : 'Options and chat buttons', () => optionsWindow(game, drawCanned, look, voice, speech)], ['Help', () => toggleHelp(watching ? flying : help)]]],
     ])
     $('bar').querySelectorAll('button').forEach(b => { if (b.textContent === 'Load a deck' || b.textContent === 'Unmute' || b.textContent === 'Talking') b.classList.add('main') })
   }
@@ -288,7 +303,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const enter = (line: string) => run(line, [...cards.selected])
   function drawCanned() { $('canned').replaceChildren(...(watching ? [] : canned(game)).map(l => el('button', { textContent: l, onmousedown: (e: Event) => e.preventDefault(), onclick: () => { enter(l); say.blur() } }))) }
   drawCanned()
-  say.onkeydown = e => { if (e.key === 'Enter') { enter(say.value); say.value = ''; say.blur() } else if (e.key === 'Escape') say.blur() }
+  const suggesting = suggestions(say, info.plugin)
+  say.onkeydown = e => { if (suggesting(e)) return; if (e.key === 'Enter') { enter(say.value); say.value = ''; say.blur() } else if (e.key === 'Escape') say.blur() }
   // Letting go counts wherever the focus is by then; in another window it would go unnoticed, so leaving counts too.
   let held = false; const release = () => { if (held) { held = false; voice.key(false) } }
   addEventListener('keyup', e => { if (e.key.toLowerCase() === 'v') release() }); addEventListener('blur', release)
@@ -328,9 +344,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       const before = performance.now()
       cards.raise = lifting ? cards.raise + (goal - cards.raise) * (1 - Math.exp(-dt * 11)) : goal
       const flying = camera.update(dt); if (flying) input.follow()
-      const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position), moving = cards.update(dt), rolling = dice.update(dt)
+      const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position), moving = cards.update(dt), shining = holograms.update(dt, camera.cam.position, cards.dragged.keys().next().value ?? cards.pointed), rolling = dice.update(dt)
       gl.render(room.scene, camera.cam); placeScripts()
-      awake = flying || posing || moving || rolling || lifting
+      awake = flying || posing || moving || shining || rolling || lifting
       if (speed) { speed.frames++; speed.work += performance.now() - before }
     }
     voice.update(camera.cam, (s, to) => figures.mouth(s, to))
@@ -340,18 +356,18 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }
   requestAnimationFrame(frame)
   if (watching && game.head !== null) voice.listen()
-  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, room, dice, voice, redraw, put, free, run, input, marks, info } })
+  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, holograms, room, dice, voice, redraw, put, free, run, input, marks, info } })
 
   return {
     players: () => void players(),
-    change(c: Parameters<CardTable['sync']>[1]) { cards.sync(game.views(), c); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
+    change(c: Change) { cards.sync(game.views(), c); holograms.sync(c.played); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
     table() { drawTurn(); drawStats(); drawMarks(); void players(); redraw() },
     vote,
     saves(l: SavedGame[]) { savesWindow(game, l) },
     gaze(seat: number, g: Gaze) { if (seat >= WATCHERS) gazes.set(seat, g); figures.look(seat, g); redraw() },
     voice(m: Parameters<Voice['list']>[0]) { voice.list(m) },
     signal(from: string, data: string) { voice.signal(from, data) },
-    speak(seat: number, text: string, lang?: string) { speech.say(seat, text, lang) },
+    speak(seat: number, text: string, lang?: string) { if (!quiet.has(whose(seat))) speech.say(seat, text, lang) },
     /** Connected again. The server forgot where you look. */
     again() { told = ''; voice.again() }, gone() { voice.gone() },
     roll(seat: number, text: string, r: Parameters<Dice['play']>[0]) { dice.play(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie'); redraw() },

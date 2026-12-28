@@ -1,6 +1,6 @@
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
 import { cardAction, COLORS, counterName, parseScripts } from '../../shared/commands.ts'
-import { CARD_H, CARD_W, onTable, tableTop, toSeat, toTable, type Seat } from '../../shared/layout.ts'
+import { allOnTable, CARD_H, CARD_W, tableTop, toSeat, toTable, type Seat } from '../../shared/layout.ts'
 import { type Button, dropped, dropPlace, type Field } from '../../shared/ours.ts'
 import type { Point } from '../../shared/messages.ts'
 import type { CardView } from '../../shared/types.ts'
@@ -28,6 +28,8 @@ export interface Context {
   field(): Field | null; buttons(id: string): Button[]; press(b: Button, id: string): void
   /** What can be done with the table as a whole. */
   tableMenu(): MenuItem[]
+  /** What can be done about somebody, a player or not. */
+  personMenu(seat: number): MenuItem[]
   whisper(seat: number): void
   selected(): void
   redraw(): void
@@ -46,8 +48,8 @@ export function connect(o: Context) {
 
   /** Once a card is lifted out of the hand, the hand gives way: it would lie over the front row and take cards meant for that. Sideways the card only changes its place in it. */
   const lifted = () => !!drag && !!press && (!press.card || !inHand(press.card) || press.y - at.y > innerHeight * 0.06)
-  /** An empty hand takes only what can go there: tokens would be gone, and cards of others would go to their owners. */
-  const takes = () => !drag || !cards.handBare || drag.ids.some(id => { const v = cards.cards.get(id)?.view; return !!v && !v.token && (v.owner === me || v.owner === SHARED) })
+  /** The hand takes only what can go there: tokens would be gone, and cards of others would go to their owners. For cards you cannot see, the server decides. */
+  const takes = () => !drag || drag.ids.some(id => { const v = cards.cards.get(id)?.view; return !!v && !v.token && (v.owner === me || v.owner === SHARED) })
   const aim = (x: number, y: number) => { at.x = x; at.y = y; ray.setFromCamera(mouse.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera.cam); handOpen = press?.button !== 2 && takes() && cards.overHand(mouse.x, mouse.y, handOpen && !lifted()) }
   const ground = (h: number) => ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -h), new Vector3())
   const mine = (c: Card) => game.mine(c.view)
@@ -66,6 +68,11 @@ export function connect(o: Context) {
     const hit = ray.intersectObjects(figures.roots, true)[0]
     return hit && (!c || hit.distance < c.now.p.distanceTo(ray.ray.origin)) ? { seat: hit.object.userData.seat as number } : null
   }
+  /** Somebody who watches, whose head is under the mouse. Cards come first, even behind it. */
+  const headAt = (c: Card | null) => {
+    const hit = c ? undefined : ray.intersectObjects(figures.heads, true)[0], face = hit && ray.intersectObjects(figures.roots, true)[0]
+    return hit && !(face && face.distance < hit.distance) ? hit.object.userData.seat as number : null
+  }
   /** What a command applies to: the selection when the card is part of it, else the card. */
   const targets = (c: Card | null) => (c && !cards.selected.has(c.view.id) ? [c.view.id] : [...cards.selected])
   const underMouse = () => { const c = pick(); return c && c.view.holder === me && c.view.zone === TABLE ? c : null }
@@ -77,6 +84,7 @@ export function connect(o: Context) {
   function hover(c: Card | null) {
     const id = c && inHand(c) ? c.view.id : null
     if (id !== cards.hovered) { const old = cards.hovered; cards.hovered = id; cards.nudge(old); cards.nudge(id) }
+    const point = c?.view.zone === TABLE ? c.view.id : null; if (point !== cards.pointed) { cards.pointed = point; redraw() }
     clearTimeout(hoverTimer)
     const f = c?.view.front ?? null, v = c?.view, limit = room.ours?.limit, on = v && f ? [...cards.cards.values()].filter(q => q.view.on === v.id) : []
     const about = [...(v?.note ? [`Note: ${v.note}`] : []), ...(v && limit && f?.limit && v.zone === TABLE ? [`${limit.label} ${(v.counters[limit.counter] ?? 0) * (room.worth[limit.counter] ?? 1)} of ${f.limit}`] : []), ...(v?.tax && room.ours?.tax ? [`${room.ours.tax.label} ${v.tax}`] : []), ...(on.length ? [`With ${on.map(q => q.view.front?.name ?? 'a face-down card').join(', ')}`] : [])].join('\n')
@@ -99,16 +107,18 @@ export function connect(o: Context) {
   }
   /** With no cards to be seen in it, the hand shows where it takes the ones you drag. */
   const handPlace = () => showHandPlace(drag && cards.handBare && takes() ? cards.handArea(handOpen && !lifted()) : null, handOpen)
+  /** Dragged cards stay on the table as a whole. The server does the same, but does not count attached cards. */
+  const edges = () => tableTop(game.players.map(q => q.seat), room.zones)
   function moveDrag() {
     handPlace()
     // Towards the sky there is no such place; the last one stays, for the picture and for the drop.
     const to = drag && cards.under(ray.ray); if (!to || !drag) return
     // A card touched at its corner does not jump, but comes to lie with its middle under the mouse as it moves on.
     const { p } = to; p.addScaledVector(drag.grab, Math.max(0, 1 - Math.hypot(p.x - drag.start.x, p.z - drag.start.z) / CARD_H))
-    // The mouse can point past the edge of the table; the server keeps cards within the same limits.
-    const top = tableTop(game.players.map(q => q.seat), room.zones), keep = (q: Vector3) => Object.assign(q, onTable(top, q))
-    keep(p); drag.goal = { p, pile: to.pile ?? cards.pileAt(p) }
-    cards.dragged = new Map(drag.ids.map((id, i) => { const q = keep(p.clone().add(drag!.offsets[i])); q.y += FLOAT; return [id, q] }))
+    const all = drag.offsets.map(q => q.clone().add(p)); allOnTable(edges(), all).forEach((q, i) => Object.assign(all[i], q))
+    // A pile takes the cards where the mouse points, also where the others hold back the one it drags, or where that one is seen.
+    drag.goal = { p: all[drag.lead].clone(), pile: to.pile ?? cards.pileAt(p) ?? cards.pileAt(all[drag.lead]) }
+    cards.dragged = new Map(drag.ids.map((id, i) => { all[i].y += FLOAT; return [id, all[i]] }))
   }
   /** Lets go of the cards. They float until the server has answered; if nothing changes they go back by themselves. */
   function release() {
@@ -124,12 +134,12 @@ export function connect(o: Context) {
       const row = [...cards.cards.values()].filter(c => inHand(c) && !ids.includes(c.view.id)).sort((a, b) => a.view.index - b.view.index)
       const i = row.findIndex(c => c.now.p.clone().project(camera.cam).x > mouse.x)
       ids.sort((a, b) => cards.cards.get(a)!.view.index - cards.cards.get(b)!.view.index)
-      return game.toPile(ids, HAND, i < 0 ? 'top' : i)
+      return game.toHand(ids, i < 0 ? 'top' : i)
     }
     if (!d.goal) return
     const { p, pile } = d.goal; if (pile) return game.toPile(ids, pile)
     const host = room.ours && options.drop && views.length === 1 ? dropped(o.field()!, from.id, p.x, p.z) : null; if (host) return o.steps(host)
-    const goal = (room.ours && dropPlace(o.field()!, ids, d.ids[d.lead], p)) || snap(p), moves = views.map(({ id, by }) => ({ id, x: goal.x + by.x, z: goal.z + by.z }))
+    const goal = (room.ours && dropPlace(o.field()!, ids, d.ids[d.lead], p)) || snap(p), moves = allOnTable(edges(), views.map(({ by }) => ({ x: goal.x + by.x, z: goal.z + by.z }))).map((q, i) => ({ id: ids[i], ...q }))
     // Cards nobody can see yet arrive face down.
     if (from.zone === TABLE) game.place(moves); else play(moves, from.faceUp)
   }
@@ -238,6 +248,7 @@ export function connect(o: Context) {
   function menuFor(c: Card | null) {
     const show = (title: string, items: MenuItem[]) => openMenu(at.x, at.y, title, items)
     const face = behind(c), other = face ? face.seat : c && !mine(c) ? c.view.holder : null
+    const head = headAt(c); if (head !== null) return show(game.person(head)?.name ?? 'Watching', o.personMenu(head))
     if (other !== null && other !== SHARED) {
       const p = game.player(other), z = c && !face && c.view.zone !== TABLE && c.view.zone !== HAND ? c.view.zone : null, card = c && !face && c.view.zone === TABLE ? c.view.id : null, own = me < 0 ? [] : [...cards.selected]
       return show(card ? c!.view.front?.name ?? 'Face-down card' : p?.name ?? 'Player', [
@@ -245,6 +256,7 @@ export function connect(o: Context) {
         ['Look at their mat', () => camera.visit(seats[other])],
         ...(z && game.open(other, z) ? [[`Look through ${game.zone(z)!.label}`, () => browse(other, z)] as MenuItem] : []),
         ...(me >= 0 ? [['Whisper…', () => o.whisper(other)] as MenuItem, ...(card ? [] : room.stats.map((label, i): MenuItem => ({ label: `Their ${label}`, minus: () => game.stat(i, -1, other), plus: () => game.stat(i, 1, other) })))] : []),
+        ...(card ? [] : o.personMenu(other)),
         ...(p && !card && game.host === me ? [game.info.out.includes(other) ? ['Bring back into the game', () => game.send({ do: 'out', on: false, seat: other })] : ['Take out of the game', () => game.send({ do: 'out', on: true, seat: other })]] as MenuItem[] : []),
         ...(p && !p.online && game.host === me ? [['Remove from the table', () => game.send({ do: 'remove', seat: other })] as MenuItem] : []),
       ])

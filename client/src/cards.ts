@@ -140,6 +140,8 @@ export class CardTable {
   readonly cards = new Map<string, Card>()
   readonly selected = new Set<string>()
   hovered: string | null = null
+  /** The card on the table that you point at. */
+  pointed: string | null = null
   /** A card in your hand, a prize or the top of a pile that you clicked, to choose what to do with it. */
   focus: string | null = null
   /** Cards under the mouse while dragging: where each one should float. */

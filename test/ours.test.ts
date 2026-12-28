@@ -26,7 +26,7 @@ function table(cards: string[], seat = 0, ours = pokemon) {
     for (const [k, l] of Object.entries(v.zones)) { const [s, z] = k.split('/'), n = typeof l === 'number' ? l : l.length; for (let index = 0; index < n; index++) out.push({ ...rest, id: typeof l === 'number' ? `~${s}.${index}.${z}` : l[index].id, owner: Number(s), holder: Number(s), zone: z, index, faceUp: typeof l !== 'number', front: typeof l === 'number' ? null : l[index].front, tax: typeof l === 'number' ? undefined : l[index].tax }) }
     v.table.forEach((c, index) => out.push({ ...rest, ...c, counters: c.counters ?? {}, note: c.note ?? '', hover: false, still: false, on: c.on ?? null, back: null, zone: TABLE, index, faceUp: c.up })); return out
   }
-  const field = (): Field => ({ ours, views: views(), me: seat, seat: SEATS[seat], lines: { room: { ...rules, stats: rules.stats.map(s => s.label) } as unknown as Field['lines']['room'], ids: [], me: seat, spots: () => [] } })
+  const field = (): Field => ({ ours, views: views(), me: seat, seat: SEATS[seat], hidden: game.data.seats[seat].hidden, lines: { room: { ...rules, stats: rules.stats.map(s => s.label) } as unknown as Field['lines']['room'], ids: [], me: seat, spots: n => (ours.tokens ? tokenPlaces(field(), n, []) : Array.from({ length: n }, () => toTable(SEATS[seat], 0.68, -0.72))) } })
   const act = (d: Done): Done => { for (const s of d.steps) if (!('local' in s)) game.act(seat, s as Parameters<Game['act']>[1]); return d }
   const all = (name: string) => views().filter(v => v.front?.name.startsWith(name)), card = (name: string) => { const v = all(name)[0]; assert.ok(v, name); return v }
   const find = (l: Button[], label: string): Button => { const b = l.flatMap(q => [q, ...q.menu ?? []]).find(q => q.label.startsWith(label)); assert.ok(b, `${label} among ${l.map(q => q.label).join(', ')}`); return b }
@@ -140,9 +140,25 @@ for (const seat of [0, 1]) test(`Pokémon: dropping on the edge of an attached c
   // An earlier stage lies exactly under the new one; what is attached belongs to that.
   t.game.act(seat, { do: 'evolve', id: t.card('Charmeleon').id, on: mander }); assert.deepEqual(on(fire[6], 0, -0.1), to(fire[6], t.card('Charmeleon').id))
 })
-test('Magic: the edge of an attached card takes nothing', () => {
-  const t = table(['Elf', 'Rancor', 'Sword'], 0, magic); t.game.act(0, { do: 'draw', n: 3 }); t.push(t.card('Elf').id, 'Cast'); t.game.act(0, { do: 'attach', ids: [t.card('Rancor').id], to: t.card('Elf').id })
-  const { x, z } = t.card('Elf'), on = (dz: number) => dropped(t.field(), t.card('Sword').id, x, z + dz); assert.equal(on(-0.55), null); assert.deepEqual(on(-0.4), [{ do: 'attach', ids: [t.card('Sword').id], to: t.card('Elf').id }])
+for (const seat of [0, 1]) test(`Magic: dropping on the edge of an attached card, from seat ${seat + 1}`, () => {
+  const t = table(['Elf', 'Rancor', 'Rancor', 'Rancor', 'Sword', 'Sword', 'Sword', 'Forest', 'Forest', 'Ring', 'Soldier', 'Bolt'], seat, magic); t.game.act(seat, { do: 'draw', n: 12 })
+  const elf = t.card('Elf').id, land = t.card('Forest').id, ring = t.card('Ring').id, [aura, aura2, aura3] = t.all('Rancor').map(v => v.id), [sword, sword2, sword3] = t.all('Sword').map(v => v.id)
+  const put = (id: string, x: number, z: number) => t.game.act(seat, { do: 'place', moves: [{ id, ...toTable(SEATS[seat], x, z) }], up: true }), attach = (id: string, to: string) => t.game.act(seat, { do: 'attach', ids: [id], to })
+  const on = (id: string, x: number, z: number) => { const p = toTable(SEATS[seat], x, z); return dropped(t.field(), id, p.x, p.z) }, to = (id: string, host: string) => [{ do: 'attach', ids: [id], to: host }]
+  put(elf, 0, -0.8); assert.equal(on(sword, 0, -1.35), null, 'only mat behind the creature')
+  // Aura or equipment, on the edge of either. Each edge shows 0.17 of a card.
+  attach(aura, elf); for (const id of [sword, aura2]) assert.deepEqual(on(id, 0, -1.35), to(id, elf))
+  attach(sword, elf); for (const id of [sword2, aura2]) assert.deepEqual(on(id, 0, -1.5), to(id, elf)); assert.equal(on(sword2, 0.4, -1.35), null, 'beside them')
+  // The creature is tapped, and what is attached to it stands out further.
+  t.game.act(seat, { do: 'turn', ids: [elf], turn: 1 }); assert.deepEqual(on(sword2, 0, -1.35), to(sword2, elf)); t.game.act(seat, { do: 'turn', ids: [elf], turn: 0 })
+  // Whatever else is dropped there is not attached.
+  for (const n of ['Soldier', 'Bolt', 'Ring']) assert.equal(on(t.card(n).id, 0, -1.35), null, n); assert.equal(on(t.all('Forest')[1].id, 0, -1.35), null)
+  // Lands and other permanents hold auras too, also where these reach into the row in front: the card on top counts.
+  put(land, 1.3, 0.74); put(ring, 1.3, -0.2); attach(aura2, land); assert.deepEqual(on(aura3, 1.3, 0.27), to(aura3, land)); assert.deepEqual(on(aura3, 1.3, 0.2), to(aura3, ring), 'the ring lies on top')
+  put(land, 1.3, 0.74); assert.deepEqual(on(aura3, 1.3, 0.2), to(aura3, land), 'now the aura does')
+  attach(aura3, ring); assert.deepEqual(on(sword2, 1.3, -0.75), to(sword2, ring))
+  // Loose equipment holds nothing by dropping, neither on itself nor on the edge of an aura it has from the menu.
+  put(sword2, -1.3, -0.2); assert.equal(on(sword3, -1.3, -0.2), null); attach(aura3, sword2); assert.equal(on(sword3, -1.3, -0.75), null)
 })
 
 test('kinds of Magic cards', () => {
@@ -271,6 +287,38 @@ test('Magic: a place somebody chose stays, and a card that others see from behin
   assert.deepEqual(t.game.data.table.map(({ x, z }) => ({ x, z })), [FREE, FREE, FREE]); assert.ok(down.every(o => !/Forest|Elf|land|creature/i.test(JSON.stringify(o.log))))
   t.game.act(0, { do: 'hide' }); t.game.act(0, { do: 'place', moves: [{ id: top(), ...FREE }], up: true, home: true }); assert.deepEqual(last(), FREE)
   t.game.act(0, { do: 'transfer', from: 'Library', to: TABLE, pick: 'top', at: 'top', up: true, spots: [FREE] }); assert.deepEqual(last(), FREE)
+})
+test('Magic: a full row is told once when the server chose the place, and only for cards that go to it', () => {
+  const t = table([...Array(16).fill('Elf'), 'Forest'], 0, magic), n = () => t.game.data.seats[0].piles.Library.length, take = (n: number, up = true) => t.game.act(0, { do: 'transfer', from: 'Library', to: TABLE, pick: 'top', at: 'top', n, up, spots: at(n) })
+  t.game.act(0, { do: 'draw', n: 1 }); const known = t.card('Elf').id; assert.deepEqual(take(6).notes, [])
+  // A card from the hand and two from the library: one row, one note.
+  const o = t.game.act(0, { do: 'place', moves: [known, `~0.${n() - 1}.Library`, `~0.${n() - 2}.Library`].map(id => ({ id, ...FREE })), up: true, home: true })
+  assert.deepEqual(o.notes, ['The row of creatures is full. "Tidy up" makes room']); assert.ok(!/full/.test(JSON.stringify(o.log)))
+  assert.deepEqual(take(2).notes, o.notes); assert.ok(!take(1, false).notes?.length)
+  t.game.act(0, { do: 'hide' }); assert.ok(!take(1).notes?.length); t.game.act(0, { do: 'hide' })
+  t.game.act(0, { do: 'pile', ids: ['~0.0.Library'], zone: 'Library', at: 'top' }); assert.deepEqual(take(1).notes, []); assert.equal(t.slot('Forest'), 'lands')
+})
+for (const seat of [0, 1]) test(`Magic: while a player hides their cards, no button tells the kind by the place, from seat ${seat + 1}`, () => {
+  const names = ['Forest', 'Island', 'Elf', 'Ring', 'Bolt', 'Jace', 'Boss'], hidden = (name: string, label: string) => {
+    const t = table(['Forest', ...names], seat, magic); t.game.act(seat, { do: 'draw', n: 30 }); t.push(t.card('Forest').id, 'Play'); t.game.act(seat, { do: 'hide' })
+    t.push(t.all(name).find(v => v.zone !== TABLE)!.id, label); const c = t.game.data.table.at(-1)!; return [c.x, c.z]
+  }
+  const to = [...names.map(n => hidden(n, n === 'Forest' || n === 'Island' ? 'Play' : 'Cast')), hidden('Bolt', 'Onto the battlefield'), hidden('Island', 'Play tapped'), hidden('Elf', 'Face down')]
+  assert.equal(new Set(to.map(p => p.join(' '))).size, 1)
+})
+test('Magic: equal cards that others see from behind make no stacks', () => {
+  const t = table(['Forest', 'Forest', 'Forest', 'Treasure', 'Sword', 'Elf'], 0, magic), hand = (n: string) => t.all(n).find(v => v.zone === HAND)!.id; t.game.act(0, { do: 'draw', n: 30 })
+  const apart = () => { const x = inSlot(t.field(), 'lands').map(v => toSeat(SEATS[0], v.x, v.z)).sort((a, b) => a.x - b.x); assert.ok(x.every((p, i) => Math.abs(p.z - 0.74) < 1e-9 && (!i || p.x - x[i - 1].x > 0.6)), JSON.stringify(x)) }
+  // Hidden: dropped by hand, tidied up, and the equipment that stays behind.
+  t.push(hand('Forest'), 'Play'); t.game.act(0, { do: 'hide' }); assert.deepEqual(byHand(t, 0, hand('Forest'), -1.9, 0.8), [-1.9, 0.74]); byHand(t, 0, hand('Forest'), 0, 0.8); byHand(t, 0, hand('Treasure'), 1.3, 0.8); t.bar('Tidy up'); apart(); assert.equal(inSlot(t.field(), 'lands').length, 4)
+  const elf = hand('Elf'), sword = hand('Sword'); t.push(elf, 'Cast'); t.game.act(0, { do: 'attach', ids: [sword], to: elf }); t.push(elf, 'Graveyard'); assert.equal(t.slot('Sword'), 'creatures', 'where any card goes')
+  // Only turned over, one by one.
+  t.game.act(0, { do: 'hide' }); t.game.act(0, { do: 'flip', ids: inSlot(t.field(), 'lands').map(v => v.id) }); t.bar('Tidy up'); apart(); assert.equal(inSlot(t.field(), 'lands').length, 4)
+  t.game.act(0, { do: 'flip', ids: inSlot(t.field(), 'lands').map(v => v.id) }); t.bar('Tidy up'); assert.equal(t.slot('Treasure'), 'others'); assert.throws(apart, 'face up they are a stack again')
+})
+test('Pokémon: hidden cards still go to the Active place and the Bench, but Trainer cards to any free place', () => {
+  const t = table(['Squirtle (BS)', 'Charmander (BS)', 'Potion']); t.game.act(0, { do: 'draw', n: 3 }); t.game.act(0, { do: 'hide' })
+  t.push(t.card('Squirtle').id, 'Active'); t.push(t.card('Charmander').id, 'Bench'); t.push(t.card('Potion').id, 'Play'); assert.deepEqual(['Squirtle', 'Charmander', 'Potion'].map(t.slot), ['active', 'bench', null])
 })
 test('hidden cards without a place for their kind go to the free places, also in games without rows', () => {
   const t = table(['Fire', 'Squirtle (BS)', 'Fire', 'Potion']); t.game.act(0, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', n: 4, up: true, spots: at(4) })

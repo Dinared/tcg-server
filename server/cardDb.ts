@@ -91,6 +91,17 @@ export class CardDb {
     return ofSet.find(c => c.faces[0]?.toLowerCase() === image || c.faces.join(',').toLowerCase() === image) ?? ofSet[0] ?? same.at(-1)
   }
 
+  /** Which of these names cards have, in any case, with the way the card writes it. */
+  named(plugin: string, names: string[]): Map<string, string> {
+    return new Map(this.db.prepare('SELECT DISTINCT name FROM card WHERE edition=? AND name IN (SELECT value FROM json_each(?))').all(this.live(plugin)?.id ?? -1, JSON.stringify(names)).map(r => [(r.name as string).toLowerCase(), r.name as string]))
+  }
+  /** One printing of each card with these words in its name. Words may be cut short. Names that begin like this come first, extras such as "[khm] Icy Manalith" last. */
+  titled(plugin: string, text: string, limit: number): Card[] {
+    const words = text.match(/[\p{L}\p{N}]+/gu), start = text.trim(); if (!words) return []
+    return this.db.prepare(`SELECT c.*, max(c.id) FROM search s JOIN card c ON c.id=s.rowid WHERE c.edition=? AND search MATCH ? GROUP BY c.name
+      ORDER BY c.name=? DESC, substr(c.name, 1, ?)=? COLLATE NOCASE DESC, c.name LIKE '[%', c.name LIMIT ?`).all(this.live(plugin)?.id ?? -1, words.map(w => `name : "${w}"*`).join(' AND '), start, [...start].length, start, limit).map(r => card({ ...r, plugin } as unknown as Row))
+  }
+
   /** Names as other programs write them: with a set and number behind them, both sides of a card, or without the set that Lackey's Pokémon names have. */
   private loose(plugin: string, name: string): Card | undefined {
     const edition = this.live(plugin)?.id ?? -1, plain = name.normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").replace(/\s*\*F\*$/, '').trim()
