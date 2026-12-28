@@ -386,6 +386,10 @@ export class CardTable {
   overHand(x: number, y: number, open: boolean): boolean { const { half, top } = this.handArea(open); return Math.abs(x) < half && y < top }
   /** Nothing in your hand can be seen, because it has no cards or you are dragging all of them. */
   get handBare() { for (const c of this.cards.values()) if (c.view.holder === this.me && c.view.zone === HAND && !this.dragged.has(c.view.id)) return false; return true }
+  /** Would a card at this place of the table lie behind the cards of your hand, with at most its upper half in view? */
+  behindHand(at: { x: number; z: number }): boolean {
+    const p = new Vector3(at.x, 0, at.z).project(this.cam); return p.z < 1 && !this.handBare && this.overHand(p.x, p.y, false)
+  }
   /** The card of your hand at this place of the screen. It goes by the strip each card shows, so the raised card does not get in the way of its neighbours. */
   handAt(x: number): Card | null {
     if (!this.handSize(this.me)) return null

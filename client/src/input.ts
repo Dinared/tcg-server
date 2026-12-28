@@ -51,7 +51,9 @@ export function connect(o: Context) {
   /** Once a card is lifted out of the hand, the hand gives way: it would lie over the front row and take cards meant for that. Sideways the card only changes its place in it. */
   const lifted = () => !!drag && !!press && (!press.card || !inHand(press.card) || press.y - at.y > innerHeight * 0.06)
   /** The hand takes only what can go there: tokens would be gone, and cards of others would go to their owners. For cards you cannot see, the server decides. */
-  const takes = () => !drag || drag.ids.some(id => { const v = cards.cards.get(id)?.view; return !!v && !v.token && (v.owner === me || v.owner === SHARED) })
+  const fits = (id: string) => { const v = cards.cards.get(id)?.view; return !!v && !v.token && (v.owner === me || v.owner === SHARED) }
+  /** Not for the sake of what is attached to a dragged card: your aura on a token goes where the token goes. */
+  const takes = () => !drag || drag.ids.some(id => fits(id) && !drag!.ids.includes(cards.cards.get(id)?.view.on ?? ''))
   const aim = (x: number, y: number) => { at.x = x; at.y = y; ray.setFromCamera(mouse.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera.cam); ray.far = o.reach(ray.ray); handOpen = press?.button !== 2 && takes() && cards.overHand(mouse.x, mouse.y, handOpen && !lifted()) }
   const ground = (h: number) => ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -h), new Vector3())
   const mine = (c: Card) => game.mine(c.view)
@@ -122,11 +124,13 @@ export function connect(o: Context) {
     drag.goal = { p: all[drag.lead].clone(), pile: to.pile ?? cards.pileAt(p) ?? cards.pileAt(all[drag.lead]) }
     cards.dragged = new Map(drag.ids.map((id, i) => { all[i].y += FLOAT; return [id, all[i]] }))
   }
+  /** The cards go back to where they were picked up. */
+  function back() { const held = cards.dragged; cards.dragged = new Map(); for (const id of held.keys()) cards.nudge(id, 0.25); redraw() }
   /** Lets go of the cards. They float until the server has answered; if nothing changes they go back by themselves. */
   function release() {
     drag = null; cards.holding = false; handPlace()
     const held = cards.dragged
-    setTimeout(() => { if (cards.dragged === held && !cards.holding && held.size) { cards.dragged = new Map(); for (const id of held.keys()) cards.nudge(id, 0.25); redraw() } }, 600)
+    setTimeout(() => { if (cards.dragged === held && !cards.holding && held.size) back() }, 600)
   }
   function drop() {
     moveDrag()
@@ -139,9 +143,13 @@ export function connect(o: Context) {
       return game.toHand(ids, i < 0 ? 'top' : i)
     }
     if (!d.goal) return
-    const { p, pile } = d.goal; if (pile) return game.toPile(ids, pile)
-    const host = room.ours && options.drop && views.length === 1 ? dropped(o.field()!, from.id, p.x, p.z) : null; if (host) return o.steps(host)
+    // Your hand does not take these cards. A pile or a card behind it is not what you point at.
+    const covered = !cards.handBare && cards.overHand(mouse.x, mouse.y, false)
+    const { p, pile } = d.goal; if (pile && covered) return back(); if (pile) return game.toPile(ids, pile)
+    const host = room.ours && options.drop && views.length === 1 && !covered ? dropped(o.field()!, from.id, p.x, p.z) : null; if (host) return o.steps(host)
     const goal = (room.ours && dropPlace(o.field()!, ids, d.ids[d.lead], p)) || snap(p), moves = allOnTable(edges(), views.map(({ by }) => ({ x: goal.x + by.x, z: goal.z + by.z }))).map((q, i) => ({ id: ids[i], ...q }))
+    // What cannot go to your hand must not get lost behind it either. Cards moved together stay together.
+    if (moves.some(m => !fits(m.id) && cards.behindHand(m))) return back()
     // Cards nobody can see yet arrive face down.
     if (from.zone === TABLE) game.place(moves); else play(moves, from.faceUp)
   }
