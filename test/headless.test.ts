@@ -11,7 +11,7 @@ import { readOurs } from '../server/ours.ts'
 import { Rooms, type Services } from '../server/rooms.ts'
 import { connectSockets } from '../server/sockets.ts'
 import { parsePluginInfo } from '../shared/lackey/plugininfo.ts'
-import { kindOf, type Ours } from '../shared/ours.ts'
+import { kindOf, type Ours, slotOf } from '../shared/ours.ts'
 import { createRoom, HeadlessClient, serverDecks } from '../tools/headless.ts'
 import { PokemonPlayer } from '../tools/pokemon.ts'
 
@@ -207,6 +207,13 @@ test('Pokémon controls: play, attach, evolve, damage, conditions, switch, stadi
   for (const name of ['Charmeleon (BS)', 'Charmander (BS)', 'Fire', 'Belt']) {
     assert.ok(me.discard.cards.some(q => q.name === name), `${name} went to the discard pile`)
   }
+})
+
+test('buttons of the headless client also keep the kind of hidden cards to themselves', async t => {
+  const s = await table(t), c = await s.connect(await createRoom(s.url, 'test'), 'Ann')
+  await c.send({ do: 'deck', name: 'small.dek', text: SMALL }); await c.send({ do: 'draw', n: 8 }); await c.send({ do: 'hide' })
+  const f = c.field()!; assert.equal(f.hidden, true); await c.pressCard('Potion', 'Play')
+  const [v] = c.table(); assert.equal(v.front?.name, 'Potion'); assert.equal(slotOf(f, v), null)
 })
 
 test('Pokémon setup lays prizes and plays Basics, and prizes can be taken', async t => {
