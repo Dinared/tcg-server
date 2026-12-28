@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { COLORS, counterName } from '../shared/commands.ts'
 import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
-import { allOnTable, clockwise, onTable, seats as allSeats, tableTop } from '../shared/layout.ts'
+import { allOnTable, clockwise, seats as allSeats, tableTop } from '../shared/layout.ts'
 import type { Arrow, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
 import { homeOf, homePlaces, kindOf, type Ours, slotOf } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
@@ -195,19 +195,26 @@ export class Game {
     if (!this.isPublic(this.zone(zone))) for (const c of l) c.id = randomUUID()
   }
   private top() { return tableTop(this.seats, this.rules.zones) }
-  /** Brings in cards that lie past the edge: from games saved when that was possible, or because the table got smaller. */
+  /** Brings in cards that lie past the edge, themselves or with what is attached to them: from games saved when that was possible, or because the table got smaller. */
   private keepOn() {
     const top = this.top()
-    for (const c of this.data.table.filter(q => !q.on)) { const p = onTable(top, c); if (p.x !== c.x || p.z !== c.z) { Object.assign(c, p); this.arrange(c) } }
+    for (const c of this.data.table.filter(q => !q.on)) { const [p] = allOnTable(top, [c, ...this.below(c, c)]); if (p.x !== c.x || p.z !== c.z) { Object.assign(c, p); this.arrange(c) } }
   }
-  /** Lays attached cards under their host, so that the top of each one shows. */
-  private arrange(host: GameCard) {
-    // The first one under the host is the last one before it in the list.
-    const t = this.data.table, all = t.filter(c => c.on === host.id).reverse(), on = [...all.filter(c => c.under), ...all.filter(c => !c.under)], k = SEATS[host.holder]?.yaw ? -1 : 1
-    if (!on.length) return
+  /** The cards attached to a host, from the one right under it to the lowest. */
+  private attached(host: GameCard) { const all = this.data.table.filter(c => c.on === host.id).reverse(); return [...all.filter(c => c.under), ...all.filter(c => !c.under)] }
+  /** Where they lie when the host lies at `p`: the top of each one shows. */
+  private below(host: GameCard, p: { x: number; z: number }) {
+    const on = this.attached(host), k = SEATS[host.holder]?.yaw ? -1 : 1
     // Many attached cards move closer together, so they do not reach the other side of the table.
     const peek = this.rules.ours?.peek ?? PEEKS, stages = on.filter(c => c.under).length, step = Math.min(peek, peek * 4 / Math.max(1, on.length - stages))
-    const top = this.top(); on.forEach((c, i) => Object.assign(c, onTable(top, { x: host.x, z: host.z - k * step * Math.max(0, i + 1 - stages) })))
+    return on.map((_, i) => ({ x: p.x, z: p.z - k * step * Math.max(0, i + 1 - stages) }))
+  }
+  /** Lays attached cards under their host. At the edge the host makes room for them. */
+  private arrange(host: GameCard) {
+    const t = this.data.table, on = this.attached(host)
+    if (!on.length) return
+    const at = allOnTable(this.top(), [host, ...this.below(host, host)]); [host, ...on].forEach((c, i) => Object.assign(c, at[i]))
+    // The first one under the host is the last one before it in the list.
     const rest = t.filter(c => c.on !== host.id); rest.splice(rest.indexOf(host), 0, ...[...on].reverse())
     this.data.table = rest
   }
@@ -223,7 +230,11 @@ export class Game {
   private told: Print[] = []
   private line(text: string, sound?: string): Outcome['log'][number] { const cards = this.told.splice(0); return { text, ...(sound ? { sound } : {}), ...(cards.length ? { cards } : {}) } }
   private sound(cards: GameCard[], otherwise: string) { const p = cards.length === 1 && this.open(cards[0]) ? field(this.data.prints[cards[0].print], 'sound') : ''; return p || otherwise }
-  private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) { const to = allOnTable(this.top(), cards.map((c, i) => at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 })); cards.forEach((c, i) => Object.assign(c, to[i])) }
+  /** Lays cards down, all of them on the table and with room for what is attached to them. */
+  private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) {
+    const spots = cards.map((c, i) => at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 }), to = allOnTable(this.top(), [...spots, ...cards.flatMap((c, i) => this.below(c, spots[i]))])
+    cards.forEach((c, i) => Object.assign(c, to[i]))
+  }
 
   /** Where cards go that were put on the table without choosing a place: to the one for their kind, if they have one, or else to `spots`.
    *  Whoever moves a hidden card does not know its kind. Where others see only the back, the place would tell them. */
