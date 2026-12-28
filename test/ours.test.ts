@@ -232,6 +232,18 @@ test('Magic: tidying takes a Treasure out of the creature row', () => {
   t.game.act(0, { do: 'place', moves: f.views.filter(v => v.zone === HAND).map((v, i) => ({ id: v.id, ...at[i] })), up: true }); assert.equal(t.slot('Treasure'), 'creatures')
   t.bar('Tidy up'); assert.deepEqual([...t.all('Treasure').map(v => slotOf(t.field(), v)), t.slot('Elf')], ['others', 'others', 'creatures'])
 })
+for (const seat of [0, 1]) test(`Magic: cards played while they were hidden are tidied into the row of their kind once they are shown, from seat ${seat + 1}`, () => {
+  const t = table(['Forest', 'Forest', 'Ring', 'Elf', 'Sword', 'Jace', 'Rancor', 'Island', 'Bolt'], seat, magic), names = ['Forest', 'Ring', 'Elf', 'Sword', 'Jace', 'Island'], slots = () => names.map(t.slot); t.game.act(seat, { do: 'draw', n: 9 }); t.game.act(seat, { do: 'hide' })
+  for (const v of t.views().filter(q => q.zone === HAND && !/Rancor|Bolt/.test(q.front!.name))) t.push(v.id, /Forest|Island/.test(v.front!.name) ? 'Play' : 'Cast')
+  const forest = t.all('Forest')[1].id; t.game.act(seat, { do: 'attach', ids: [t.card('Rancor').id], to: forest }); t.game.act(seat, { do: 'place', moves: [{ id: t.card('Bolt').id, ...toTable(SEATS[seat], 1.95, -1.14) }], up: true })
+  assert.deepEqual(new Set(slots()), new Set(['creatures'])); t.bar('Tidy up'); assert.deepEqual(new Set(slots()), new Set(['creatures']), 'hidden cards stay in their row')
+  // Shown again, but one lies face down.
+  t.game.act(seat, { do: 'hide' }); const down = t.card('Island').id, put = (id: string) => slotOf(t.field(), t.views().find(v => v.id === id)!); t.game.act(seat, { do: 'flip', ids: [down] }); t.bar('Tidy up')
+  assert.deepEqual(names.slice(0, 5).map(t.slot), ['lands', 'others', 'creatures', 'others', 'others']); assert.equal(put(down), 'creatures'); assert.equal(put(t.card('Bolt').id), 'creatures', 'no row for its kind')
+  const land = t.views().find(v => v.id === forest)!, aura = t.card('Rancor'); assert.deepEqual([put(forest), aura.on, aura.x], ['lands', forest, land.x]); assert.ok(Math.abs(Math.abs(aura.z - land.z) - 0.17) < 1e-9)
+  // Whatever lies outside the rows stays there.
+  t.game.act(seat, { do: 'place', moves: [{ id: t.card('Elf').id, ...toTable(SEATS[seat], 0, 1.6) }] }); const { x, z } = t.card('Elf'); t.bar('Tidy up'); assert.deepEqual([t.card('Elf').x, t.card('Elf').z], [x, z])
+})
 test('Magic: commander damage goes off life and is counted for each opponent', () => {
   const t = table(['Elf'], 0, magic), s = () => t.game.data.seats[0]
   t.game.act(0, { do: 'damage', from: 1, by: 7 }); t.game.act(0, { do: 'damage', from: 1, by: -2 }); assert.deepEqual([s().damage, s().stats[0]], [{ 1: 5 }, 15])

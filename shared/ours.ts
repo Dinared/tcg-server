@@ -191,10 +191,10 @@ function stackTop(f: Mat, s: Slot, v: CardView, turn = 0, fits: (stack: { x: num
   for (const p of like) { if (at(p.x + by[0], p.z + by[1])) continue; let n = 1; while (at(p.x - n * by[0], p.z - n * by[1])) n++; if (n < max && fits(Array.from({ length: n }, (_, i) => ({ x: p.x - i * by[0], z: p.z - i * by[1] })))) return { x: p.x + by[0], z: p.z + by[1] } }
   return null
 }
-/** Puts every row in order: equal cards on stacks, and closer together when there are many. */
+/** Puts every row in order: known cards in the row of their kind, equal cards on stacks, and closer together when there are many. */
 export function tidy(f: Field): { id: string; x: number; z: number }[] {
-  // Tokens are made in one row, whatever they are; here they move to the row of their kind.
-  const rows = f.ours.slots.filter(s => s.row), row = (v: CardView) => { const now = slotOf(f, v), home = open(f, v) && v.front?.tags?.includes('token') ? homeOf(f.ours, v) : undefined; return rows.some(s => s.key === now) && rows.some(s => s.key === home) ? home : now }
+  // Tokens are made in one row, and hidden cards go to any free place, whatever they are; once others see them they move to the row of their kind.
+  const rows = f.ours.slots.filter(s => s.row), row = (v: CardView) => { const now = slotOf(f, v), home = open(f, v) && v.front ? homeOf(f.ours, v) : undefined; return rows.some(s => s.key === now) && rows.some(s => s.key === home) ? home : now }
   return rows.flatMap(s => {
     const groups: CardView[][] = [], step = s.step?.[0] ?? CARD_W, by = s.stack?.by ?? [0, 0]
     for (const v of hosts(f).filter(h => row(h) === s.key).sort((a, b) => local(f, a).x - local(f, b).x)) {

@@ -43,7 +43,7 @@ Magic works the same way: the mat has rows for creatures, other permanents and l
 A card you drop in a row goes to the free place or the stack next to it, whatever kind of card it is; outside the rows it stays where you put it.
 Auras and equipment go on the creature you drop them on, auras also on one of another player.
 Any other card you drop on the edge of an attached card goes to a free place beside it. "Tidy up"
-puts your rows in order when they get crowded. While you hide your cards on the table, buttons put them on any free place and make no stacks, so that nobody can
+puts your rows in order when they get crowded, and every card that others can see in the row of its kind. While you hide your cards on the table, buttons put them on any free place and make no stacks, so that nobody can
 guess what they are. The commander lies open in the command zone. Whichever way you
 put it on the table from there, its tax goes up by 2, for each commander apart; everybody sees it on the card in the command zone. Click the card to correct
 it, or to put it on the battlefield without tax, for example after a mistake. Below
