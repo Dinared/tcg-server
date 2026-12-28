@@ -34,11 +34,34 @@ Sounds come from the plugin and from your installed LackeyCCG; without one there
 In Pokémon games the mat has places for the Active Pokémon, the bench, the prizes and a stadium for everybody. Click a card in your hand,
 on the table or among your prizes for what you can do with it: play it, attach it, evolve, damage, conditions, switch, knock out. A double
 click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. When the next turn begins,
-each face-up Active Pokémon takes 10 damage from a Poison marker and 20 from a Burn marker, and the log says so. The coin for Burn, knock-outs
-and cards that change these amounts stay with you. Nothing else happens by itself, no rule is enforced, and every card can still be dragged
+each face-up Active Pokémon takes 10 damage from a Poison marker and 20 from a Burn marker, and the log says so. Cards
+that change these amounts stay with you. Turns do their routine part, as described below, and only the limits on playing cards are enforced; every card can still be dragged
 anywhere; dropped on one of the places, it lines up with it. A click on your deck or another pile shows its most frequent actions, listed
 under `piles` in the plugin. All of this is described in
 [plugins/pokemon/plugin.json](plugins/pokemon/plugin.json), which adds to Lackey's plugin without changing it; restart the server after editing it.
+
+A new game of Pokémon ("New game" in the menu) sets itself up with questions: the coin flip and who begins, a new hand when there is no Basic Pokémon,
+the Active Pokémon and the Bench, the prizes, and extra cards for the hands others had to show. Everybody answers at their own pace, the others only see whom the game
+waits for, and the questions are still there after the server starts again. "Set up by hand instead" ends them for everybody and leaves all cards where they are.
+
+"Next phase" and "Next turn" do what needs no decision and stop where somebody has something to do. In Pokémon a turn draws its card and waits in Play; Checkup adds
+the damage of Poison and Burn, flips the coins for Burned and Asleep, ends Paralyzed after a turn of its own player, and goes on to the next player. In Magic a turn untaps, draws (whoever begins a game of two does not draw first)
+and waits in Main 1; Upkeep, Draw and End only wait if the text of a card on the table says that something happens then, and Discard with more than seven cards in hand.
+A click on a phase itself, and `‹` for the turn before, only go there, to put something right. All of it is listed under `phases` in our plugins.
+
+A Pokémon Trainer that you put from your hand in the place "Trainer" during your turn does what it says, if all of its text is understood: it draws, looks through the deck, heals, switches and so on,
+asks you where there is something to choose, and goes to the discard pile. The others see the card, its coins and whom the game waits for, but not what you choose from. "Do the rest by hand" stops in the middle, and a card that is not understood is yours to carry out as before, which only you are told. Attacks, abilities and Stadiums are not carried out yet.
+
+When a Pokémon has no HP left, its player is asked whether it is Knocked Out, and nothing goes on until then. It goes to the discard pile with all that is attached, the opponent takes as many prizes as its text says,
+and its player chooses a new Active Pokémon. After a slip, take the damage off again and the question is gone; "It has more HP than that" is for cards that raise the HP. The log says who has won.
+
+Pokémon cry when they come into play face up, evolve or fall, there lower and lower. The recordings come from [PokéAPI](https://github.com/PokeAPI/cries), those of the old games up to number 649 and newer ones after that. The server downloads each one when it
+is first heard and keeps it in `data/cries`; they belong to Nintendo and are not part of this project. Your browser gives them the rasp of a Game Boy Advance. The volume of sounds in Options counts for them too, and `cries` in the plugin switches them off.
+
+Once turns are played, the limits of Pokémon hold: cards come from your hand only in your own turn, with one Supporter (none in the very first turn), one Stadium with another name than the one in play, and one Energy each turn,
+one Tool on each Pokémon, five Pokémon on the Bench, and evolutions only on what they evolve from, not in your first turn nor on a Pokémon that came into play this turn. Whoever tries is told why, and nothing moves. Cards whose own text
+allows more in their first turn are known. For everything else that a card may allow, "Play one card more than the rules allow" under "Set up", or `/allow`, lets one card through this turn, and everybody sees that in the log.
+The limits are listed under `limits` in the plugin. Magic has none.
 
 Magic works the same way: the mat has rows for creatures, other permanents and lands, and equal lands and tokens go on stacks.
 A card you drop in a row goes to the free place or the stack next to it, whatever kind of card it is; outside the rows it stays where you put it.
@@ -56,7 +79,7 @@ The art of cards in play stands over them as a hologram that turns to whoever lo
 played. Cards that lie face down or are attached to another one have none, and a stack of equal cards has one. Pointing at a card makes the holograms in front of it faint. Options can switch them off.
 Which kinds keep theirs is `holograms` in each plugin.json; for Pokémon it also says where the art is on the picture of a card, by set and kind. Magic art comes from Scryfall.
 Below the art, on the right, stand the attack and defense of a creature, or the HP a Pokémon has left. They follow the counters on the card: click your creature for "+1 damage", or your Pokémon for "+10 damage".
-A card with nothing left darkens under a red X and loses its hologram; taking it off the table is up to you. Damage in Magic stays until you take it off. Which fields and counters count is `vitals` in each plugin.json.
+A card with nothing left darkens under a red X and loses its hologram; in Magic, taking it off the table is up to you. Damage in Magic stays until you take it off. Which fields and counters count is `vitals` in each plugin.json.
 
 Behind the players other tables stand, where matches that were really played are played again, move by move. Everybody sees the same there, also who comes later, and after about three hours it begins again.
 Nothing there can be clicked. It moves in small steps, or in every frame with very high graphics, and only while something happens in view. Medium graphics have fewer tables and low ones none, and Options can switch them off.
@@ -64,7 +87,7 @@ The twelve matches in `shared/matches` are Pokémon games between two computer p
 which Kaggle published under CC0. All moves and their order are from there. How long each one takes is made up, as the source has no times a person would need. Damage and conditions are not shown.
 To add more, put episodes in a folder and run `node tools/episodes.ts <folder> shared/matches`; each match says where it is from, its license and what was guessed.
 
-In the chat, `@` names a card and `#` a mechanic, such as `@Fire Lord Azula` or `#FirstStrike`. A list offers up to ten that fit what you have written so far;
+In the chat, `@` names a card and `#` a mechanic, such as `@Card Name` or `#FirstStrike`. A list offers up to ten that fit what you have written so far;
 choose with the arrow keys and Tab or Enter, or with the mouse. Pointing at such a name, or at a card that the log mentions, shows the card or explains the mechanic.
 
 Pointing at a card shows its text, and below it what its keywords mean, such as flying or ward; for Pokémon cards it explains the Special
@@ -132,7 +155,8 @@ have are replaced by such scans for the cards in the decks people play with; Lac
 | `PLUGINS` | Update lists installed on the first start | Magic and Pokémon |
 
 With `RECORD=1`, `data/records/<table>.jsonl` gets a line for everything players send (not where a hand reaches), every card and number that changes, and the whole log, with
-the time. It knows hidden cards and whispers, but no passwords and no sound. `node tools/claudio.ts watch` follows a table like any other
+the time. It knows hidden cards and whispers, but no passwords and no sound. It also says which rules did something by themselves, such as Poison or the commander tax, and why:
+`node tools/rulebooks.ts data/records/<table>.jsonl [words]` shows that, and without a file it writes [the list of all rules](docs/rulebooks.md). `node tools/claudio.ts watch` follows a table like any other
 viewer, so it sees no hidden cards; `next` waits for the end of a turn or for somebody to write its name, and `say` speaks at the table, or only writes with `--quiet`.
 
 `blender -b -P tools/room.py` makes the picture of the room around the table again, `client/src/surroundings.jpg`, after a change to that script (made with Blender 5.3; add `-- cpu` if the graphics card fails).
@@ -141,3 +165,6 @@ The table, the chairs and the players are models as well. Each script in `tools/
 with `-- preview chair.png` behind it, it only makes a picture. The table is put together from pieces for the number of players, so the sizes in the scripts have to stay as they are. `crowd.py` makes the simple ones for the tables in the background.
 
 `node tools/compat.ts` loads every plugin on Lackey's public list and writes [docs/compatibility.md](docs/compatibility.md).
+
+`node tools/cardrules.ts` reads the text of all Pokémon cards and writes [docs/card-rules.md](docs/card-rules.md): how many are understood and which wordings are missing. Add deck files to check those decks,
+or `--card` with a name or picture code to see what one card is read as. The wordings are in `plugins/pokemon/text.ts`.

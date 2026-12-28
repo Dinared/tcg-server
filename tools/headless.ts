@@ -1,7 +1,7 @@
 import { WebSocket } from 'ws'
 import { parseLine, parseScripts, type Local } from '../shared/commands.ts'
 import { CARD_H, CARD_W, seats as makeSeats, toSeat, toTable, type Seat } from '../shared/layout.ts'
-import { applyState, type LogLine, type PlayerInfo, type Profile, type RoomInfo, type SavedGame, type SeenCard, type TableInfo, type TableView, type ToClient, type ToServer } from '../shared/messages.ts'
+import { type Asked, applyState, type LogLine, type PlayerInfo, type Profile, type RoomInfo, type SavedGame, type SeenCard, type TableInfo, type TableView, type ToClient, type ToServer } from '../shared/messages.ts'
 import { type Button, buttonsFor, plainName, press, type Done, type Field, tokenPlaces } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
 import { HAND, SHARED, TABLE, placeId } from '../shared/zones.ts'
@@ -118,6 +118,8 @@ export class HeadlessClient {
   whispers: Extract<ToClient, { t: 'whisper' }>[] = []
   saves: SavedGame[] = []
   vote: Extract<ToClient, { t: 'vote' }> | null = null
+  /** What the server asks while a game is set up. */
+  asked: Asked | null = null
   picturesLeft = 0
   gone: string | null = null
   closed = false
@@ -211,6 +213,7 @@ export class HeadlessClient {
       case 'whisper': this.whispers.push(m); break
       case 'saves': this.saves = m.saves; break
       case 'vote': this.vote = m; break
+      case 'asked': this.asked = m.asked; break
       case 'left': this.picturesLeft = m.n; break
       case 'gone': this.gone = m.text; this.closed = true; break
       case 'password': break

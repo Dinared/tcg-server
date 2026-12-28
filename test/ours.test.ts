@@ -10,8 +10,8 @@ import { HAND, TABLE, type Zone } from '../shared/zones.ts'
 const pokemon = readOurs('plugins').get('pokemon') as Ours, magic = readOurs('plugins').get('magic') as Ours, SEATS = seats(10)
 const zone = (key: string, owner: boolean, others: boolean): Zone => ({ key, label: key === HAND ? 'Hand' : key, owner, others, shared: false, x: 0, z: 0 })
 const FIELDS: Record<string, Record<string, string>> = {
-  Forest: { Type: 'Basic Land - Forest' }, Island: { Type: 'Basic Land - Island' }, Elf: { Type: 'Creature - Elf' }, Boss: { Type: 'Legendary Creature - Elf' }, Rancor: { Type: 'Enchantment - Aura' }, Sword: { Type: 'Artifact - Equipment' }, Bolt: { Type: 'Instant' }, Soldier: { Type: 'Token Creature - Soldier' }, Jace: { Type: 'Legendary Planeswalker - Jace' }, Ring: { Type: 'Artifact' }, Treasure: { Type: 'Token Artifact - Treasure' },
-  'Charmander (BS)': { Stage: 'Basic', HP: '50' }, 'Squirtle (BS)': { Stage: 'Basic', HP: '40' }, 'Charmeleon (BS)': { Stage: 'Stage 1 - Charmander', HP: '80' }, 'Charizard (BS)': { Stage: 'Stage 2 - Charmeleon', HP: '120' },
+  Forest: { Type: 'Basic Land - Forest' }, Island: { Type: 'Basic Land - Island' }, Elf: { Type: 'Creature - Elf' }, Boss: { Type: 'Legendary Creature - Elf' }, Grudge: { Type: 'Enchantment - Aura' }, Sword: { Type: 'Artifact - Equipment' }, Bolt: { Type: 'Instant' }, Soldier: { Type: 'Token Creature - Soldier' }, Jace: { Type: 'Legendary Planeswalker - Jace' }, Ring: { Type: 'Artifact' }, Treasure: { Type: 'Token Artifact - Treasure' },
+  'Cindling (BS)': { Stage: 'Basic', HP: '50' }, 'Shellpup (BS)': { Stage: 'Basic', HP: '40' }, 'Cindrake (BS)': { Stage: 'Stage 1 - Cindling', HP: '80' }, 'Cindragon (BS)': { Stage: 'Stage 2 - Cindrake', HP: '120' },
   Fire: { Stage: 'Energy - Basic' }, Pool: { Stage: 'Trainer - Stadium' }, Lake: { Stage: 'Trainer - Stadium' }, Belt: { Stage: 'Trainer - Pokemon Tool' }, Potion: { Stage: 'Trainer - Item' }, Fossil: { Stage: 'Trainer - Item', HP: '60' },
 }
 /** A table where a player presses buttons, the way the client does. */
@@ -40,8 +40,8 @@ function table(cards: string[], seat = 0, ours = pokemon) {
 
 test('kinds of Pokémon cards and what they evolve from', () => {
   const k = (f: Record<string, string>) => kindOf(pokemon, f)
-  assert.deepEqual(k(FIELDS['Charizard (BS)']), { kind: 'evolution', from: 'Charmeleon', limit: 120, vitals: { health: '120' } })
-  assert.deepEqual(k(FIELDS['Charmander (BS)']), { kind: 'pokemon', limit: 50, vitals: { health: '50' } }); assert.deepEqual(k(FIELDS.Fossil), { kind: 'pokemon', limit: 60, vitals: { health: '60' } })
+  assert.deepEqual(k(FIELDS['Cindragon (BS)']), { kind: 'evolution', from: 'Cindrake', limit: 120, vitals: { health: '120' } })
+  assert.deepEqual(k(FIELDS['Cindling (BS)']), { kind: 'pokemon', limit: 50, vitals: { health: '50' } }); assert.deepEqual(k(FIELDS.Fossil), { kind: 'pokemon', limit: 60, vitals: { health: '60' } })
   assert.deepEqual([FIELDS.Fire, FIELDS.Pool, FIELDS.Belt, FIELDS.Potion, {}].map(f => k(f).kind), ['energy', 'stadium', 'tool', 'trainer', undefined])
 })
 test('our mat is laid over the zones, and a zone that is gone is reported', () => {
@@ -53,37 +53,37 @@ test('damage in as few counters as possible', () => {
   assert.deepEqual(change(17, [10, 5, 1]), [{ chip: 10, n: 1 }, { chip: 5, n: 1 }, { chip: 1, n: 2 }]); assert.deepEqual(change(0, [10, 5, 1]), [])
 })
 for (const seat of [0, 1]) test(`a game with only buttons, from seat ${seat + 1}`, () => {
-  const t = table(['Charizard (BS)', 'Charmeleon (BS)', 'Fire', 'Belt', 'Pool', 'Lake', 'Potion', 'Squirtle (BS)', 'Charmander (BS)', ...Array.from({ length: 12 }, (_, i) => `x${i}`)], seat)
+  const t = table(['Cindragon (BS)', 'Cindrake (BS)', 'Fire', 'Belt', 'Pool', 'Lake', 'Potion', 'Shellpup (BS)', 'Cindling (BS)', ...Array.from({ length: 12 }, (_, i) => `x${i}`)], seat)
   t.game.act(seat, { do: 'draw', n: 30 }); t.game.act(seat, { do: 'pile', ids: t.all('x').map(v => v.id), zone: 'Deck', at: 'top' })
   t.bar('Lay out 6 prizes'); assert.equal(t.count('Prizes'), 6)
-  t.push(t.card('Charmander').id, 'Active, face down'); assert.equal(t.views().filter(v => v.zone === TABLE && !v.faceUp).length, 1)
-  t.push(t.card('Squirtle').id, 'Bench, face down'); t.bar('Turn my Pokémon face up')
-  assert.equal(t.slot('Charmander'), 'active'); assert.equal(t.slot('Squirtle'), 'bench')
-  const home = toSeat(SEATS[seat], t.card('Charmander').x, t.card('Charmander').z); assert.ok(Math.abs(home.x) < 0.01 && Math.abs(home.z + 0.72) < 0.01)
+  t.push(t.card('Cindling').id, 'Active, face down'); assert.equal(t.views().filter(v => v.zone === TABLE && !v.faceUp).length, 1)
+  t.push(t.card('Shellpup').id, 'Bench, face down'); t.bar('Turn my Pokémon face up')
+  assert.equal(t.slot('Cindling'), 'active'); assert.equal(t.slot('Shellpup'), 'bench')
+  const home = toSeat(SEATS[seat], t.card('Cindling').x, t.card('Cindling').z); assert.ok(Math.abs(home.x) < 0.01 && Math.abs(home.z + 0.72) < 0.01)
 
-  t.push(t.card('Fire').id, 'Attach to the Active'); t.push(t.card('Belt').id, 'Attach to…', t.card('Charmander').id)
-  assert.equal(t.card('Fire').on, t.card('Charmander').id); assert.equal(t.card('Belt').on, t.card('Charmander').id)
-  t.push(t.card('Charmander').id, '+50'); t.push(t.card('Charmander').id, 'Poisoned'); t.push(t.card('Charmander').id, 'Asleep')
-  assert.deepEqual([t.card('Charmander').counters, t.card('Charmander').turn], [{ white: 5, blue: 1 }, 3])
+  t.push(t.card('Fire').id, 'Attach to the Active'); t.push(t.card('Belt').id, 'Attach to…', t.card('Cindling').id)
+  assert.equal(t.card('Fire').on, t.card('Cindling').id); assert.equal(t.card('Belt').on, t.card('Cindling').id)
+  t.push(t.card('Cindling').id, '+50'); t.push(t.card('Cindling').id, 'Poisoned'); t.push(t.card('Cindling').id, 'Asleep')
+  assert.deepEqual([t.card('Cindling').counters, t.card('Cindling').turn], [{ white: 5, blue: 1 }, 3])
 
   // Evolving keeps damage and cards, and cures.
-  assert.ok(!t.labels(t.card('Charizard').id).includes('Evolve Charmander')); assert.equal(matches(t.field(), t.card('Charmeleon')).length, 1)
-  t.push(t.card('Charmeleon').id, 'Evolve Charmander'); let c = t.card('Charmeleon')
-  assert.deepEqual([c.counters, c.turn, t.slot('Charmeleon')], [{ white: 5 }, 0, 'active']); assert.ok(['Fire', 'Belt', 'Charmander'].every(n => t.card(n).on === c.id))
-  t.push(t.card('Charizard').id, 'Evolve Charmeleon'); c = t.card('Charizard')
-  assert.ok(['Charmeleon', 'Charmander'].every(n => t.card(n).x === c.x && t.card(n).z === c.z && t.card(n).on === c.id)); assert.notEqual(t.card('Fire').z, c.z)
-  t.push(c.id, 'Devolve'); assert.equal(t.card('Charizard').zone, HAND); assert.equal(t.card('Charmeleon').on, null); assert.equal(t.card('Charmander').on, t.card('Charmeleon').id); assert.deepEqual(t.card('Charmeleon').counters, { white: 5 })
-  assert.ok(t.labels(t.card('Charmeleon').id).includes('Devolve')); assert.ok(!t.labels(t.card('Squirtle').id).includes('Devolve'))
+  assert.ok(!t.labels(t.card('Cindragon').id).includes('Evolve Cindling')); assert.equal(matches(t.field(), t.card('Cindrake')).length, 1)
+  t.push(t.card('Cindrake').id, 'Evolve Cindling'); let c = t.card('Cindrake')
+  assert.deepEqual([c.counters, c.turn, t.slot('Cindrake')], [{ white: 5 }, 0, 'active']); assert.ok(['Fire', 'Belt', 'Cindling'].every(n => t.card(n).on === c.id))
+  t.push(t.card('Cindragon').id, 'Evolve Cindrake'); c = t.card('Cindragon')
+  assert.ok(['Cindrake', 'Cindling'].every(n => t.card(n).x === c.x && t.card(n).z === c.z && t.card(n).on === c.id)); assert.notEqual(t.card('Fire').z, c.z)
+  t.push(c.id, 'Devolve'); assert.equal(t.card('Cindragon').zone, HAND); assert.equal(t.card('Cindrake').on, null); assert.equal(t.card('Cindling').on, t.card('Cindrake').id); assert.deepEqual(t.card('Cindrake').counters, { white: 5 })
+  assert.ok(t.labels(t.card('Cindrake').id).includes('Devolve')); assert.ok(!t.labels(t.card('Shellpup').id).includes('Devolve'))
 
   // Switching, both ways, takes the attached cards along and cures.
-  t.push(t.card('Charmeleon').id, 'Burned'); t.push(t.card('Charmeleon').id, 'Switch with', t.card('Squirtle').id)
-  assert.deepEqual([t.slot('Squirtle'), t.slot('Charmeleon'), t.card('Fire').x, t.card('Charmeleon').counters], ['active', 'bench', t.card('Charmeleon').x, { white: 5 }])
-  t.push(t.card('Charmeleon').id, 'Make Active'); assert.equal(t.slot('Charmeleon'), 'active')
+  t.push(t.card('Cindrake').id, 'Burned'); t.push(t.card('Cindrake').id, 'Switch with', t.card('Shellpup').id)
+  assert.deepEqual([t.slot('Shellpup'), t.slot('Cindrake'), t.card('Fire').x, t.card('Cindrake').counters], ['active', 'bench', t.card('Cindrake').x, { white: 5 }])
+  t.push(t.card('Cindrake').id, 'Make Active'); assert.equal(t.slot('Cindrake'), 'active')
 
   t.push(t.card('Pool').id, 'Play'); assert.equal(t.card('Pool').zone, '*Stadium'); t.push(t.card('Lake').id, 'Play'); assert.equal(t.card('Lake').zone, '*Stadium'); assert.equal(t.card('Pool').zone, 'Discard')
   t.push(t.card('Potion').id, 'Play'); assert.equal(t.slot('Potion'), 'play'); t.push(t.card('Potion').id, 'Discard'); assert.equal(t.card('Potion').zone, 'Discard')
-  t.push(t.card('Charmeleon').id, 'Knocked out'); assert.ok(['Charmeleon', 'Charmander', 'Fire', 'Belt'].every(n => t.card(n).zone === 'Discard'))
-  t.push(t.card('Squirtle').id, 'Make Active'); assert.equal(t.slot('Squirtle'), 'active')
+  t.push(t.card('Cindrake').id, 'Knocked out'); assert.ok(['Cindrake', 'Cindling', 'Fire', 'Belt'].every(n => t.card(n).zone === 'Discard'))
+  t.push(t.card('Shellpup').id, 'Make Active'); assert.equal(t.slot('Shellpup'), 'active')
   const hand = t.count(HAND); t.bar('Take a prize'); t.push(`~${seat}.2.Prizes`, 'Take this prize'); assert.deepEqual([t.count('Prizes'), t.count(HAND)], [4, hand + 2])
   t.bar('No Basic'); assert.equal(t.count(HAND), 7)
 })
@@ -115,13 +115,13 @@ test('a full bench still takes a card, with a remark', () => {
   const at = inSlot(t.field(), 'bench'); assert.equal(at.length, 7); assert.equal(notes.length, 2); assert.equal(new Set(at.map(v => `${v.x} ${v.z}`)).size, 7)
 })
 test('dropping a card onto one it belongs to', () => {
-  const t = table(['Charmander (BS)', 'Charmeleon (BS)', 'Charizard (BS)', 'Fire', 'Potion']); t.game.act(0, { do: 'draw', n: 5 }); t.push(t.card('Charmander').id, 'Active')
-  const { x, z } = t.card('Charmander'), on = (n: string, dx = 0) => dropped(t.field(), t.card(n).id, x + dx, z)
-  assert.equal((on('Fire')![0] as { do: string }).do, 'attach'); assert.equal((on('Charmeleon')![0] as { do: string }).do, 'evolve'); assert.equal(on('Charizard'), null); assert.equal(on('Potion'), null); assert.equal(on('Fire', 1), null)
+  const t = table(['Cindling (BS)', 'Cindrake (BS)', 'Cindragon (BS)', 'Fire', 'Potion']); t.game.act(0, { do: 'draw', n: 5 }); t.push(t.card('Cindling').id, 'Active')
+  const { x, z } = t.card('Cindling'), on = (n: string, dx = 0) => dropped(t.field(), t.card(n).id, x + dx, z)
+  assert.equal((on('Fire')![0] as { do: string }).do, 'attach'); assert.equal((on('Cindrake')![0] as { do: string }).do, 'evolve'); assert.equal(on('Cindragon'), null); assert.equal(on('Potion'), null); assert.equal(on('Fire', 1), null)
 })
 for (const seat of [0, 1]) test(`Pokémon: dropping on the edge of an attached card, from seat ${seat + 1}`, () => {
-  const t = table(['Charmander (BS)', 'Squirtle (BS)', 'Squirtle (BS)', 'Charmeleon (BS)', 'Belt', ...Array.from({ length: 7 }, () => 'Fire')], seat); t.game.act(seat, { do: 'draw', n: 12 })
-  const [near, active] = t.all('Squirtle').map(v => v.id), mander = t.card('Charmander').id, fire = t.all('Fire').map(v => v.id), belt = t.card('Belt').id, put = (id: string, x: number, z: number) => t.game.act(seat, { do: 'place', moves: [{ id, ...toTable(SEATS[seat], x, z) }], up: true })
+  const t = table(['Cindling (BS)', 'Shellpup (BS)', 'Shellpup (BS)', 'Cindrake (BS)', 'Belt', ...Array.from({ length: 7 }, () => 'Fire')], seat); t.game.act(seat, { do: 'draw', n: 12 })
+  const [near, active] = t.all('Shellpup').map(v => v.id), mander = t.card('Cindling').id, fire = t.all('Fire').map(v => v.id), belt = t.card('Belt').id, put = (id: string, x: number, z: number) => t.game.act(seat, { do: 'place', moves: [{ id, ...toTable(SEATS[seat], x, z) }], up: true })
   const on = (id: string, x: number, z: number) => { const p = toTable(SEATS[seat], x, z); return dropped(t.field(), id, p.x, p.z) }, to = (id: string, host: string) => [{ do: 'attach', ids: [id], to: host }]
   put(mander, 0, 0.58); put(near, 0.68, 0.58); put(active, 0, -0.72)
   // Without anything attached there is only mat behind the Pokémon.
@@ -130,7 +130,7 @@ for (const seat of [0, 1]) test(`Pokémon: dropping on the edge of an attached c
   // Four of them reach from 0.14 to -0.38, where they are nearer to the Active one than to their own.
   for (const z of [0.05, -0.1, -0.2]) for (const id of [fire[6], belt]) assert.deepEqual(on(id, 0, z), to(id, mander))
   assert.deepEqual(on(fire[6], 0.3, -0.1), to(fire[6], mander), 'at the side of its neighbour'); assert.equal(on(fire[6], 0.5, -0.1), null, 'beside them'); assert.equal(on(fire[6], 0, -0.1)!.length, 1)
-  assert.deepEqual(on(t.card('Charmeleon').id, 0, -0.1), [{ do: 'evolve', id: t.card('Charmeleon').id, on: mander }]); assert.equal(on(t.card('Charmeleon').id, 0.68, 0.05), null)
+  assert.deepEqual(on(t.card('Cindrake').id, 0, -0.1), [{ do: 'evolve', id: t.card('Cindrake').id, on: mander }]); assert.equal(on(t.card('Cindrake').id, 0.68, 0.05), null)
   // Neighbours keep their own, also where cards lie across each other: the one on top counts.
   t.game.act(seat, { do: 'attach', ids: [fire[4], belt], to: near }); assert.deepEqual(on(fire[6], 0.68, -0.05), to(fire[6], near)); assert.deepEqual(on(fire[6], 0.4, 0), to(fire[6], near))
   put(mander, 0, 0.58); assert.deepEqual(on(fire[6], 0, -0.33), to(fire[6], mander)); put(active, 0, -0.72); assert.deepEqual(on(fire[6], 0, -0.33), to(fire[6], active))
@@ -138,11 +138,11 @@ for (const seat of [0, 1]) test(`Pokémon: dropping on the edge of an attached c
   put(fire[5], 0.68, -0.1); assert.deepEqual(on(fire[5], 0.68, -0.05), to(fire[5], near)); assert.deepEqual(on(fire[0], 0, -0.1), [])
   assert.equal(on(fire[0], 0.68, -0.05), null, 'a loose card hides the edge'); put(fire[5], 2, 1.5); assert.deepEqual(on(fire[0], 0.68, -0.05), to(fire[0], near))
   // An earlier stage lies exactly under the new one; what is attached belongs to that.
-  t.game.act(seat, { do: 'evolve', id: t.card('Charmeleon').id, on: mander }); assert.deepEqual(on(fire[6], 0, -0.1), to(fire[6], t.card('Charmeleon').id))
+  t.game.act(seat, { do: 'evolve', id: t.card('Cindrake').id, on: mander }); assert.deepEqual(on(fire[6], 0, -0.1), to(fire[6], t.card('Cindrake').id))
 })
 for (const seat of [0, 1]) test(`Magic: dropping on the edge of an attached card, from seat ${seat + 1}`, () => {
-  const t = table(['Elf', 'Rancor', 'Rancor', 'Rancor', 'Sword', 'Sword', 'Sword', 'Forest', 'Forest', 'Ring', 'Soldier', 'Bolt'], seat, magic); t.game.act(seat, { do: 'draw', n: 12 })
-  const elf = t.card('Elf').id, land = t.card('Forest').id, ring = t.card('Ring').id, [aura, aura2, aura3] = t.all('Rancor').map(v => v.id), [sword, sword2, sword3] = t.all('Sword').map(v => v.id)
+  const t = table(['Elf', 'Grudge', 'Grudge', 'Grudge', 'Sword', 'Sword', 'Sword', 'Forest', 'Forest', 'Ring', 'Soldier', 'Bolt'], seat, magic); t.game.act(seat, { do: 'draw', n: 12 })
+  const elf = t.card('Elf').id, land = t.card('Forest').id, ring = t.card('Ring').id, [aura, aura2, aura3] = t.all('Grudge').map(v => v.id), [sword, sword2, sword3] = t.all('Sword').map(v => v.id)
   const put = (id: string, x: number, z: number) => t.game.act(seat, { do: 'place', moves: [{ id, ...toTable(SEATS[seat], x, z) }], up: true }), attach = (id: string, to: string) => t.game.act(seat, { do: 'attach', ids: [id], to })
   const on = (id: string, x: number, z: number) => { const p = toTable(SEATS[seat], x, z); return dropped(t.field(), id, p.x, p.z) }, to = (id: string, host: string) => [{ do: 'attach', ids: [id], to: host }]
   put(elf, 0, -0.8); assert.equal(on(sword, 0, -1.35), null, 'only mat behind the creature')
@@ -163,11 +163,11 @@ for (const seat of [0, 1]) test(`Magic: dropping on the edge of an attached card
 
 test('kinds of Magic cards', () => {
   const k = (n: string) => kindOf(magic, FIELDS[n])
-  assert.deepEqual(['Forest', 'Elf', 'Rancor', 'Sword', 'Bolt', 'Jace', 'Ring'].map(n => k(n).kind), ['land', 'creature', 'aura', 'equipment', 'spell', 'walker', 'permanent'])
+  assert.deepEqual(['Forest', 'Elf', 'Grudge', 'Sword', 'Bolt', 'Jace', 'Ring'].map(n => k(n).kind), ['land', 'creature', 'aura', 'equipment', 'spell', 'walker', 'permanent'])
   assert.deepEqual(k('Boss').tags, ['legendary']); assert.deepEqual(k('Soldier').tags, ['token'])
 })
 for (const seat of [0, 1]) test(`Magic: rows, stacks, commander and equipment, from seat ${seat + 1}`, () => {
-  const t = table(['Boss', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Island', 'Elf', 'Elf', 'Rancor', 'Sword', 'Bolt', 'Jace', 'Ring'], seat, magic), at = (v: CardView) => toSeat(SEATS[seat], v.x, v.z)
+  const t = table(['Boss', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Island', 'Elf', 'Elf', 'Grudge', 'Sword', 'Bolt', 'Jace', 'Ring'], seat, magic), at = (v: CardView) => toSeat(SEATS[seat], v.x, v.z)
   t.game.act(seat, { do: 'draw', n: 30 })
   for (let i = 0; i < 6; i++) t.push(t.all('Forest').find(v => v.zone === HAND)!.id, 'Play')
   const lands = t.all('Forest').map(at).sort((a, b) => a.x - b.x || a.z - b.z); assert.equal(t.all('Forest').filter(v => t.field() && slotOf(t.field(), v) === 'lands').length, 6)
@@ -181,8 +181,8 @@ for (const seat of [0, 1]) test(`Magic: rows, stacks, commander and equipment, f
 
   // The commander is open to all, and comes and goes.
   assert.equal(t.card('Boss').zone, 'Command'); t.push(t.card('Boss').id, 'Cast'); assert.equal(t.slot('Boss'), 'creatures'); assert.equal(t.card('Boss').tax, 2)
-  t.push(t.card('Sword').id, 'Cast'); t.push(t.card('Sword').id, 'Attach to…', t.card('Boss').id); t.push(t.card('Rancor').id, 'Cast on…', t.card('Boss').id)
-  assert.ok([t.card('Sword'), t.card('Rancor')].every(v => v.on === t.card('Boss').id)); assert.ok(!t.labels(t.card('Elf').id).includes('Command zone'))
+  t.push(t.card('Sword').id, 'Cast'); t.push(t.card('Sword').id, 'Attach to…', t.card('Boss').id); t.push(t.card('Grudge').id, 'Cast on…', t.card('Boss').id)
+  assert.ok([t.card('Sword'), t.card('Grudge')].every(v => v.on === t.card('Boss').id)); assert.ok(!t.labels(t.card('Elf').id).includes('Command zone'))
   t.push(t.card('Boss').id, 'Command zone'); assert.equal(t.card('Boss').zone, 'Command'); assert.deepEqual([t.card('Sword').zone, t.card('Sword').on, t.slot('Sword')], [TABLE, null, 'others'])
   t.bar('Untap all'); assert.equal(t.card('Island').turn, 0)
 })
@@ -214,9 +214,9 @@ test('the tax in a plugin and in messages is checked', () => {
   const place = { do: 'place', moves: [{ id: 'a', x: 0, z: 0 }] }; assert.deepEqual([parseCommand({ ...place, free: true }), parseCommand({ ...place, free: 1 })], [{ ...place, free: true }, place])
 })
 test('Magic: auras leave with their creature, equipment stays', () => {
-  const t = table(['Elf', 'Rancor', 'Sword'], 0, magic); t.game.act(0, { do: 'draw', n: 3 }); t.push(t.card('Elf').id, 'Cast')
-  for (const n of ['Rancor', 'Sword']) t.push(t.card(n).id, n === 'Sword' ? 'Cast' : 'Cast on…', n === 'Sword' ? undefined : t.card('Elf').id); t.push(t.card('Sword').id, 'Attach to…', t.card('Elf').id)
-  t.push(t.card('Elf').id, 'Graveyard'); assert.deepEqual(['Elf', 'Rancor', 'Sword'].map(n => t.card(n).zone), ['Graveyard', 'Graveyard', TABLE])
+  const t = table(['Elf', 'Grudge', 'Sword'], 0, magic); t.game.act(0, { do: 'draw', n: 3 }); t.push(t.card('Elf').id, 'Cast')
+  for (const n of ['Grudge', 'Sword']) t.push(t.card(n).id, n === 'Sword' ? 'Cast' : 'Cast on…', n === 'Sword' ? undefined : t.card('Elf').id); t.push(t.card('Sword').id, 'Attach to…', t.card('Elf').id)
+  t.push(t.card('Elf').id, 'Graveyard'); assert.deepEqual(['Elf', 'Grudge', 'Sword'].map(n => t.card(n).zone), ['Graveyard', 'Graveyard', TABLE])
 })
 test('Magic: many cards are tidied into their rows', () => {
   const t = table([...Array.from({ length: 14 }, (_, i) => (i % 2 ? 'Forest' : 'Island')), ...Array.from({ length: 12 }, () => 'Elf')], 0, magic); t.game.act(0, { do: 'draw', n: 40 })
@@ -233,14 +233,14 @@ test('Magic: tidying takes a Treasure out of the creature row', () => {
   t.bar('Tidy up'); assert.deepEqual([...t.all('Treasure').map(v => slotOf(t.field(), v)), t.slot('Elf')], ['others', 'others', 'creatures'])
 })
 for (const seat of [0, 1]) test(`Magic: cards played while they were hidden are tidied into the row of their kind once they are shown, from seat ${seat + 1}`, () => {
-  const t = table(['Forest', 'Forest', 'Ring', 'Elf', 'Sword', 'Jace', 'Rancor', 'Island', 'Bolt'], seat, magic), names = ['Forest', 'Ring', 'Elf', 'Sword', 'Jace', 'Island'], slots = () => names.map(t.slot); t.game.act(seat, { do: 'draw', n: 9 }); t.game.act(seat, { do: 'hide' })
-  for (const v of t.views().filter(q => q.zone === HAND && !/Rancor|Bolt/.test(q.front!.name))) t.push(v.id, /Forest|Island/.test(v.front!.name) ? 'Play' : 'Cast')
-  const forest = t.all('Forest')[1].id; t.game.act(seat, { do: 'attach', ids: [t.card('Rancor').id], to: forest }); t.game.act(seat, { do: 'place', moves: [{ id: t.card('Bolt').id, ...toTable(SEATS[seat], 1.95, -1.14) }], up: true })
+  const t = table(['Forest', 'Forest', 'Ring', 'Elf', 'Sword', 'Jace', 'Grudge', 'Island', 'Bolt'], seat, magic), names = ['Forest', 'Ring', 'Elf', 'Sword', 'Jace', 'Island'], slots = () => names.map(t.slot); t.game.act(seat, { do: 'draw', n: 9 }); t.game.act(seat, { do: 'hide' })
+  for (const v of t.views().filter(q => q.zone === HAND && !/Grudge|Bolt/.test(q.front!.name))) t.push(v.id, /Forest|Island/.test(v.front!.name) ? 'Play' : 'Cast')
+  const forest = t.all('Forest')[1].id; t.game.act(seat, { do: 'attach', ids: [t.card('Grudge').id], to: forest }); t.game.act(seat, { do: 'place', moves: [{ id: t.card('Bolt').id, ...toTable(SEATS[seat], 1.95, -1.14) }], up: true })
   assert.deepEqual(new Set(slots()), new Set(['creatures'])); t.bar('Tidy up'); assert.deepEqual(new Set(slots()), new Set(['creatures']), 'hidden cards stay in their row')
   // Shown again, but one lies face down.
   t.game.act(seat, { do: 'hide' }); const down = t.card('Island').id, put = (id: string) => slotOf(t.field(), t.views().find(v => v.id === id)!); t.game.act(seat, { do: 'flip', ids: [down] }); t.bar('Tidy up')
   assert.deepEqual(names.slice(0, 5).map(t.slot), ['lands', 'others', 'creatures', 'others', 'others']); assert.equal(put(down), 'creatures'); assert.equal(put(t.card('Bolt').id), 'creatures', 'no row for its kind')
-  const land = t.views().find(v => v.id === forest)!, aura = t.card('Rancor'); assert.deepEqual([put(forest), aura.on, aura.x], ['lands', forest, land.x]); assert.ok(Math.abs(Math.abs(aura.z - land.z) - 0.17) < 1e-9)
+  const land = t.views().find(v => v.id === forest)!, aura = t.card('Grudge'); assert.deepEqual([put(forest), aura.on, aura.x], ['lands', forest, land.x]); assert.ok(Math.abs(Math.abs(aura.z - land.z) - 0.17) < 1e-9)
   // Whatever lies outside the rows stays there.
   t.game.act(seat, { do: 'place', moves: [{ id: t.card('Elf').id, ...toTable(SEATS[seat], 0, 1.6) }] }); const { x, z } = t.card('Elf'); t.bar('Tidy up'); assert.deepEqual([t.card('Elf').x, t.card('Elf').z], [x, z])
 })
@@ -275,9 +275,9 @@ test('the other side of the table plays towards its own player', () => {
   assert.ok(Math.abs(near.x - far.x) < 1e-9 && Math.abs(near.z - far.z) < 1e-9)
 })
 test('Pokémon played from the deck go to the Bench, and cards without a place of their own, or not known, are left to others', () => {
-  const t = table([...Array(7).fill('Squirtle (BS)'), ...Array(7).fill('Potion'), 'Fire'])
-  const to = fromPile(t, ['Squirtle (BS)', 'Fire', 'Potion']); assert.deepEqual([t.slot('Squirtle'), to[1], t.slot('Potion')], ['bench', null, 'play'])
-  assert.match(fromPile(t, [...Array(6).fill('Squirtle (BS)'), ...Array(6).fill('Potion')])[5]!.full!, /Bench is full/); assert.equal(new Set(spots(t)).size, 14)
+  const t = table([...Array(7).fill('Shellpup (BS)'), ...Array(7).fill('Potion'), 'Fire'])
+  const to = fromPile(t, ['Shellpup (BS)', 'Fire', 'Potion']); assert.deepEqual([t.slot('Shellpup'), to[1], t.slot('Potion')], ['bench', null, 'play'])
+  assert.match(fromPile(t, [...Array(6).fill('Shellpup (BS)'), ...Array(6).fill('Potion')])[5]!.full!, /Bench is full/); assert.equal(new Set(spots(t)).size, 14)
   assert.deepEqual(homePlaces(t.field(), [{ id: 'x', front: null }]), [null])
 })
 
@@ -329,12 +329,12 @@ test('Magic: equal cards that others see from behind make no stacks', () => {
   t.game.act(0, { do: 'flip', ids: inSlot(t.field(), 'lands').map(v => v.id) }); t.bar('Tidy up'); assert.equal(t.slot('Treasure'), 'others'); assert.throws(apart, 'face up they are a stack again')
 })
 test('Pokémon: hidden cards still go to the Active place and the Bench, but Trainer cards to any free place', () => {
-  const t = table(['Squirtle (BS)', 'Charmander (BS)', 'Potion']); t.game.act(0, { do: 'draw', n: 3 }); t.game.act(0, { do: 'hide' })
-  t.push(t.card('Squirtle').id, 'Active'); t.push(t.card('Charmander').id, 'Bench'); t.push(t.card('Potion').id, 'Play'); assert.deepEqual(['Squirtle', 'Charmander', 'Potion'].map(t.slot), ['active', 'bench', null])
+  const t = table(['Shellpup (BS)', 'Cindling (BS)', 'Potion']); t.game.act(0, { do: 'draw', n: 3 }); t.game.act(0, { do: 'hide' })
+  t.push(t.card('Shellpup').id, 'Active'); t.push(t.card('Cindling').id, 'Bench'); t.push(t.card('Potion').id, 'Play'); assert.deepEqual(['Shellpup', 'Cindling', 'Potion'].map(t.slot), ['active', 'bench', null])
 })
 test('hidden cards without a place for their kind go to the free places, also in games without rows', () => {
-  const t = table(['Fire', 'Squirtle (BS)', 'Fire', 'Potion']); t.game.act(0, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', n: 4, up: true, spots: at(4) })
-  assert.deepEqual([t.slot('Squirtle'), t.slot('Potion')], ['bench', 'play']); assert.deepEqual(t.game.data.table.filter((_, i) => i % 2 === 0).map(c => c.x), [at(4)[0].x, at(4)[2].x])
+  const t = table(['Fire', 'Shellpup (BS)', 'Fire', 'Potion']); t.game.act(0, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', n: 4, up: true, spots: at(4) })
+  assert.deepEqual([t.slot('Shellpup'), t.slot('Potion')], ['bench', 'play']); assert.deepEqual(t.game.data.table.filter((_, i) => i % 2 === 0).map(c => c.x), [at(4)[0].x, at(4)[2].x])
   const plain = table(['Forest', 'Elf']); (plain.game.rules as { ours: Ours | null }).ours = null; plain.game.act(0, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', n: 2, up: true, spots: at(2) }); assert.deepEqual(plain.game.data.table.map(({ x, z }) => ({ x, z })), at(2))
   assert.deepEqual(parseCommand({ do: 'place', moves: [{ id: 'a', x: 1, z: 1 }], up: true, home: true }), { do: 'place', moves: [{ id: 'a', x: 1, z: 1 }], up: true, home: true })
 })
@@ -345,7 +345,7 @@ function byHand(t: ReturnType<typeof table>, seat: number, id: string, x: number
   t.game.act(seat, { do: 'place', moves: [{ id, ...goal ?? p }], up: true }); const v = t.views().find(q => q.id === id)!, q = toSeat(SEATS[seat], v.x, v.z); return [q.x, q.z].map(n => Math.round(n * 1000) / 1000 + 0)
 }
 for (const seat of [0, 1]) test(`Magic: a card dropped in a row lines up with those the buttons put there, from seat ${seat + 1}`, () => {
-  const t = table(['Elf', 'Elf', 'Elf', 'Jace', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Rancor'], seat, magic), put = (id: string, x: number, z: number) => byHand(t, seat, id, x, z), hand = (n: string) => t.all(n).find(v => v.zone === HAND)!.id
+  const t = table(['Elf', 'Elf', 'Elf', 'Jace', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Forest', 'Grudge'], seat, magic), put = (id: string, x: number, z: number) => byHand(t, seat, id, x, z), hand = (n: string) => t.all(n).find(v => v.zone === HAND)!.id
   t.game.act(seat, { do: 'draw', n: 30 }); t.push(hand('Elf'), 'Cast')
   // The place next to the pointer, not the next one in the row; any kind of card.
   const elf = hand('Elf'); assert.deepEqual(put(elf, -0.5, -1.3), [-0.65, -1.14]); assert.deepEqual(put(hand('Jace'), -1.5, -0.95), [-1.3, -1.14])
@@ -353,7 +353,7 @@ for (const seat of [0, 1]) test(`Magic: a card dropped in a row lines up with th
   // On top of a card on purpose it stays there, in line; outside the rows it stays anywhere.
   assert.deepEqual(put(elf, -1.8, -1.3), [-1.8, -1.14]); assert.deepEqual(put(elf, -0.3, 1.5), [-0.3, 1.5])
   // Attached cards come along.
-  const aura = hand('Rancor'); t.game.act(seat, { do: 'attach', ids: [aura], to: elf }); assert.deepEqual(put(elf, 1.2, -1.2), [1.3, -1.14]); assert.deepEqual([t.card('Rancor').on, t.card('Rancor').x], [elf, t.views().find(v => v.id === elf)!.x])
+  const aura = hand('Grudge'); t.game.act(seat, { do: 'attach', ids: [aura], to: elf }); assert.deepEqual(put(elf, 1.2, -1.2), [1.3, -1.14]); assert.deepEqual([t.card('Grudge').on, t.card('Grudge').x], [elf, t.views().find(v => v.id === elf)!.x])
   // Equal lands go on the stack they are dropped on, and the sixth beside it.
   t.push(hand('Forest'), 'Play'); assert.deepEqual(put(hand('Forest'), -1.9, 0.8), [-1.83, 0.79]); const far = hand('Forest'); assert.deepEqual(put(far, 0.7, 0.6), [0.65, 0.74]); assert.deepEqual(put(far, -1.7, 0.6), [-1.71, 0.84])
   // A tapped one does not go on a stack of untapped ones.
@@ -369,10 +369,10 @@ test('Magic: a card dropped in a crowded row does not jump away', () => {
   set(-1.95, -1.6, -1.2, -0.8, 1.6, 1.95); const [x, z] = byHand(t, 0, id(), -1.42, -1.3); assert.deepEqual([x, z], [-1.42, -1.14])
 })
 for (const seat of [0, 1]) test(`Pokémon: dropping on the bench and switching by hand, from seat ${seat + 1}`, () => {
-  const t = table(['Charmander (BS)', 'Squirtle (BS)', 'Fossil', 'Fire', 'Potion'], seat), put = (n: string, x: number, z: number) => byHand(t, seat, t.card(n).id, x, z); t.game.act(seat, { do: 'draw', n: 5 })
-  assert.deepEqual(put('Charmander', 0.2, -0.6), [0, -0.72]); assert.deepEqual(put('Squirtle', 0.1, 0.4), [0, 0.58]); assert.deepEqual(put('Fossil', 0.4, 0.7), [0.66, 0.58]); t.push(t.card('Fire').id, 'Attach to the Active')
+  const t = table(['Cindling (BS)', 'Shellpup (BS)', 'Fossil', 'Fire', 'Potion'], seat), put = (n: string, x: number, z: number) => byHand(t, seat, t.card(n).id, x, z); t.game.act(seat, { do: 'draw', n: 5 })
+  assert.deepEqual(put('Cindling', 0.2, -0.6), [0, -0.72]); assert.deepEqual(put('Shellpup', 0.1, 0.4), [0, 0.58]); assert.deepEqual(put('Fossil', 0.4, 0.7), [0.66, 0.58]); t.push(t.card('Fire').id, 'Attach to the Active')
   // The Active one goes onto the bench card, that one to the free place, and the first one where it was.
-  assert.deepEqual(put('Charmander', 0.1, 0.5), [0.1, 0.5]); assert.deepEqual(put('Squirtle', -0.1, -0.8), [0, -0.72]); assert.deepEqual(put('Charmander', 0.1, 0.5), [0, 0.58]); assert.equal(t.card('Fire').on, t.card('Charmander').id)
+  assert.deepEqual(put('Cindling', 0.1, 0.5), [0.1, 0.5]); assert.deepEqual(put('Shellpup', -0.1, -0.8), [0, -0.72]); assert.deepEqual(put('Cindling', 0.1, 0.5), [0, 0.58]); assert.equal(t.card('Fire').on, t.card('Cindling').id)
   assert.deepEqual(put('Potion', 0.15, -0.5), [0.15, -0.5], 'a card held against the Active one stays on it')
 })
 /** Drops one card the way the client does: onto another card if it belongs there, or else where there is room. */
@@ -380,7 +380,7 @@ function letGo(t: ReturnType<typeof table>, seat: number, id: string, x: number,
   const p = toTable(SEATS[seat], x, z), steps = dropped(t.field(), id, p.x, p.z); if (steps) t.act({ steps, notes: [] }); else byHand(t, seat, id, x, z)
   return t.views().find(v => v.id === id)!.on
 }
-for (const [name, ours, creature, cards] of [['Pokémon', pokemon, 'Squirtle (BS)', ['Fire', 'Belt', 'Fire', 'Potion']], ['Magic', magic, 'Elf', ['Rancor', 'Sword', 'Rancor', 'Ring']]] as const) for (const seat of [0, 1]) test(`${name}: an attached card dropped back on its own host stays, from seat ${seat + 1}`, () => {
+for (const [name, ours, creature, cards] of [['Pokémon', pokemon, 'Shellpup (BS)', ['Fire', 'Belt', 'Fire', 'Potion']], ['Magic', magic, 'Elf', ['Grudge', 'Sword', 'Grudge', 'Ring']]] as const) for (const seat of [0, 1]) test(`${name}: an attached card dropped back on its own host stays, from seat ${seat + 1}`, () => {
   const t = table([creature, creature, ...cards], seat, ours); t.game.act(seat, { do: 'draw', n: 6 }); const [host, other] = t.all(creature).map(v => v.id), ids = t.views().filter(v => v.zone === HAND && v.id !== host && v.id !== other).map(v => v.id)
   byHand(t, seat, host, 0, 0.58); byHand(t, seat, other, 1.36, 0.58); for (const id of ids) t.game.act(seat, { do: 'attach', ids: [id], to: host })
   const before = JSON.stringify(t.game.data.table)
@@ -391,9 +391,9 @@ for (const [name, ours, creature, cards] of [['Pokémon', pokemon, 'Squirtle (BS
   assert.equal(letGo(t, seat, ids[0], 1.36, 0.5), other); for (const [i, [x, z]] of [[0.65, 0.5], [-0.65, 0.5], [0, 1.4], [0, -1.3]].entries()) assert.equal(letGo(t, seat, ids[i], x, z), null)
 })
 for (const seat of [0, 1]) test(`Magic: an aura dropped on a creature of somebody else goes on it, equipment does not, from seat ${seat + 1}`, () => {
-  const t = table(['Rancor', 'Rancor', 'Sword', 'Ring', 'Elf'], seat, magic), other = seat ? seat + 1 : 1; t.game.act(seat, { do: 'draw', n: 5 })
+  const t = table(['Grudge', 'Grudge', 'Sword', 'Ring', 'Elf'], seat, magic), other = seat ? seat + 1 : 1; t.game.act(seat, { do: 'draw', n: 5 })
   t.game.load(other, ['Elf', 'Sword'].map(name => ({ print: { plugin: 'magic', name: `Their ${name}`, set: 'S', faces: [name], fields: FIELDS[name] }, zone: 'Library' }))); t.game.act(other, { do: 'transfer', from: 'Library', to: TABLE, pick: 'top', at: 'top', n: 2, up: true })
-  const elf = t.card('Their Elf'), [aura, aura2] = t.all('Rancor').map(v => v.id), at = toSeat(SEATS[seat], elf.x, elf.z), side = Math.sign(toSeat(SEATS[seat], SEATS[other].x, SEATS[other].z).z)
+  const elf = t.card('Their Elf'), [aura, aura2] = t.all('Grudge').map(v => v.id), at = toSeat(SEATS[seat], elf.x, elf.z), side = Math.sign(toSeat(SEATS[seat], SEATS[other].x, SEATS[other].z).z)
   for (const n of ['Sword', 'Ring', 'Elf']) assert.equal(dropped(t.field(), t.card(n).id, elf.x, elf.z), null, n)
   assert.equal(dropped(t.field(), aura, t.card('Their Sword').x, t.card('Their Sword').z), null, 'no aura on equipment')
   assert.equal(letGo(t, seat, aura, at.x + 0.1, at.z), elf.id); assert.equal(t.views().find(v => v.id === aura)!.holder, seat); assert.equal(t.card('Their Elf').holder, other)
@@ -404,9 +404,9 @@ for (const seat of [0, 1]) test(`Magic: an aura dropped on a creature of somebod
   t.push(t.card('Sword').id, 'Cast'); t.push(t.card('Sword').id, 'Attach to…', elf.id); assert.equal(letGo(t, seat, t.card('Sword').id, at.x, at.z), elf.id)
 })
 test('Pokémon: nothing dropped on a Pokémon of somebody else goes on it', () => {
-  const t = table(['Fire', 'Belt', 'Charmeleon (BS)']); t.game.act(0, { do: 'draw', n: 3 }); t.game.sit(1)
-  t.game.load(1, [{ print: { plugin: 'pokemon', name: 'Charmander (BS)', set: 'BS', faces: ['x'], fields: FIELDS['Charmander (BS)'] }, zone: 'Deck' }]); t.game.act(1, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', up: true })
-  const { x, z } = t.card('Charmander'); for (const n of ['Fire', 'Belt', 'Charmeleon']) assert.equal(dropped(t.field(), t.card(n).id, x, z), null, n)
+  const t = table(['Fire', 'Belt', 'Cindrake (BS)']); t.game.act(0, { do: 'draw', n: 3 }); t.game.sit(1)
+  t.game.load(1, [{ print: { plugin: 'pokemon', name: 'Cindling (BS)', set: 'BS', faces: ['x'], fields: FIELDS['Cindling (BS)'] }, zone: 'Deck' }]); t.game.act(1, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', up: true })
+  const { x, z } = t.card('Cindling'); for (const n of ['Fire', 'Belt', 'Cindrake']) assert.equal(dropped(t.field(), t.card(n).id, x, z), null, n)
 })
 /** Another player gets these cards in play, each with one attached to it. */
 function across(t: ReturnType<typeof table>, other: number, creature: string, on: string, xs: number[], z: number) {
@@ -423,8 +423,8 @@ function assertClear(t: ReturnType<typeof table>, id: string, note = '') {
 }
 for (const seat of [0, 1]) test(`Magic: a card that cannot be attached goes beside the card whose edge it is dropped on, from seat ${seat + 1}`, () => {
   const drop = (kind: string, home: string, n: number, name: string, dx: number, more: string[] = []) => {
-    const t = table([kind, ...Array(n).fill('Rancor'), name, ...more], seat, magic); t.game.act(seat, { do: 'draw', n: 40 }); const host = t.all(kind)[0].id, id = t.all(name).at(-1)!.id; t.act(press(buttonsFor(t.field(), host)[0], t.field(), host))
-    for (const q of t.all('Rancor')) t.game.act(seat, { do: 'attach', ids: [q.id], to: host }); for (const n of more) t.push(t.all(n).find(v => v.zone === HAND && v.id !== id)!.id, 'Cast')
+    const t = table([kind, ...Array(n).fill('Grudge'), name, ...more], seat, magic); t.game.act(seat, { do: 'draw', n: 40 }); const host = t.all(kind)[0].id, id = t.all(name).at(-1)!.id; t.act(press(buttonsFor(t.field(), host)[0], t.field(), host))
+    for (const q of t.all('Grudge')) t.game.act(seat, { do: 'attach', ids: [q.id], to: host }); for (const n of more) t.push(t.all(n).find(v => v.zone === HAND && v.id !== id)!.id, 'Cast')
     const h = t.views().find(v => v.id === host)!, at = toSeat(SEATS[seat], h.x, h.z); assert.equal(slotOf(t.field(), h), home)
     assert.equal(letGo(t, seat, id, at.x + dx, at.z - 0.44 - 0.17 * n + 0.08), null); assertClear(t, id, `${kind}, ${n} auras`); assert.equal(t.views().find(v => v.id === host)!.x, h.x)
     const v = t.views().find(q => q.id === id)!, to = toSeat(SEATS[seat], v.x, v.z); return [to.x - at.x, to.z - at.z].map(q => Math.round(q * 1000) / 1000 + 0)
@@ -436,14 +436,14 @@ for (const seat of [0, 1]) test(`Magic: a card that cannot be attached goes besi
   assert.equal(drop('Elf', 'creatures', 1, 'Ring', 0, Array(6).fill('Elf'))[1], 0.94)
 })
 test('Magic: a card held against the creature itself still lies across it', () => {
-  const t = table(['Elf', 'Rancor', 'Ring'], 0, magic); t.game.act(0, { do: 'draw', n: 3 }); t.push(t.card('Elf').id, 'Cast'); t.push(t.card('Rancor').id, 'Cast on…', t.card('Elf').id)
+  const t = table(['Elf', 'Grudge', 'Ring'], 0, magic); t.game.act(0, { do: 'draw', n: 3 }); t.push(t.card('Elf').id, 'Cast'); t.push(t.card('Grudge').id, 'Cast on…', t.card('Elf').id)
   assert.deepEqual(byHand(t, 0, t.card('Ring').id, -1.8, -1.3), [-1.8, -1.14])
 })
 for (const seat of [0, 1]) test(`Pokémon: a card that cannot be attached goes beside the Pokémon whose energy it is dropped on, from seat ${seat + 1}`, () => {
-  const t = table(['Squirtle (BS)', 'Squirtle (BS)', 'Charmander (BS)', 'Potion', 'Fire', 'Fire', 'Fossil', 'Fossil', 'Fossil', 'Fossil'], seat); t.game.act(seat, { do: 'draw', n: 10 })
-  const [active, bench] = t.all('Squirtle').map(v => v.id), [fire, fire2] = t.all('Fire').map(v => v.id), id = t.card('Charmander').id, potion = t.card('Potion').id, spot = (id: string) => { const v = t.views().find(q => q.id === id)!; return slotOf(t.field(), v) }
+  const t = table(['Shellpup (BS)', 'Shellpup (BS)', 'Cindling (BS)', 'Potion', 'Fire', 'Fire', 'Fossil', 'Fossil', 'Fossil', 'Fossil'], seat); t.game.act(seat, { do: 'draw', n: 10 })
+  const [active, bench] = t.all('Shellpup').map(v => v.id), [fire, fire2] = t.all('Fire').map(v => v.id), id = t.card('Cindling').id, potion = t.card('Potion').id, spot = (id: string) => { const v = t.views().find(q => q.id === id)!; return slotOf(t.field(), v) }
   t.push(active, 'Active'); t.push(bench, 'Bench'); t.game.act(seat, { do: 'attach', ids: [fire], to: active }); t.game.act(seat, { do: 'attach', ids: [fire2], to: bench })
-  assert.equal(letGo(t, seat, id, -1.3, 0.09), null); assertClear(t, id); assert.equal(spot(id), 'bench'); assert.ok(Math.abs(toSeat(SEATS[seat], t.card('Charmander').x, 0).x + 0.66) < 1e-6)
+  assert.equal(letGo(t, seat, id, -1.3, 0.09), null); assertClear(t, id); assert.equal(spot(id), 'bench'); assert.ok(Math.abs(toSeat(SEATS[seat], t.card('Cindling').x, 0).x + 0.66) < 1e-6)
   // Beside the Active one is no place that means something in the game.
   assert.equal(letGo(t, seat, potion, 0.1, -1.22), null); assertClear(t, potion); assert.equal(spot(potion), null)
   // Nor is there one beside a full bench.
@@ -458,8 +458,8 @@ function assertFree(t: ReturnType<typeof table>, id: string, note = '') {
   assert.equal(v.zone, TABLE); return v
 }
 for (const seat of [0, 1]) for (const other of [seat ? 2 : 1, seat ? 3 : 2]) test(`Magic: a card that cannot be attached covers nothing at the creature of somebody else, seat ${seat + 1} at seat ${other + 1}`, () => {
-  const t = table(['Ring', 'Bolt', 'Sword', 'Elf', 'Rancor', ...Array(7).fill('Elf')], seat, magic); t.game.act(seat, { do: 'draw', n: 12 })
-  const xs = [-1.95, -1.3, -0.65, 0, 0.65, 1.3, 1.95]; across(t, other, 'Elf', 'Rancor', xs, -1.14); const before = t.views().filter(v => v.zone === TABLE).map(v => [v.id, v.x, v.z, v.holder])
+  const t = table(['Ring', 'Bolt', 'Sword', 'Elf', 'Grudge', ...Array(7).fill('Elf')], seat, magic); t.game.act(seat, { do: 'draw', n: 12 })
+  const xs = [-1.95, -1.3, -0.65, 0, 0.65, 1.3, 1.95]; across(t, other, 'Elf', 'Grudge', xs, -1.14); const before = t.views().filter(v => v.zone === TABLE).map(v => [v.id, v.x, v.z, v.holder])
   for (const n of ['Ring', 'Bolt', 'Sword']) for (const i of [0, 3, 6]) for (const dx of [-0.2, 0.1]) {
     const id = t.card(n).id, p = toSeat(SEATS[seat], ...Object.values(toTable(SEATS[other], xs[i] + dx, -1.14 - 0.52)) as [number, number]); assert.equal(letGo(t, seat, id, p.x, p.z), null)
     const v = assertFree(t, id, `${n} at ${i}, ${dx}`); assert.equal(v.holder, seat); assert.ok(Math.hypot(v.x - toTable(SEATS[seat], p.x, p.z).x, v.z - toTable(SEATS[seat], p.x, p.z).z) < 2.5, 'not far away')
@@ -468,41 +468,42 @@ for (const seat of [0, 1]) for (const other of [seat ? 2 : 1, seat ? 3 : 2]) tes
   assert.deepEqual(t.views().filter(v => v.zone === TABLE).map(v => [v.id, v.x, v.z, v.holder]), before, 'theirs stay as they are')
   // With my own row full too, and with a card attached to the one that is dropped.
   const elves = t.views().filter(v => v.zone === HAND && v.front?.name === 'Elf').map(v => v.id); elves.slice(1).forEach((id, i) => t.game.act(seat, { do: 'place', moves: [{ id, ...toTable(SEATS[seat], xs[i], -1.14) }], up: true }))
-  t.game.act(seat, { do: 'place', moves: [{ id: elves[0], ...toTable(SEATS[seat], 0, 1) }], up: true }); t.game.act(seat, { do: 'attach', ids: [t.all('Rancor').find(v => v.zone === HAND)!.id], to: elves[0] })
+  t.game.act(seat, { do: 'place', moves: [{ id: elves[0], ...toTable(SEATS[seat], 0, 1) }], up: true }); t.game.act(seat, { do: 'attach', ids: [t.all('Grudge').find(v => v.zone === HAND)!.id], to: elves[0] })
   const p = toSeat(SEATS[seat], ...Object.values(toTable(SEATS[other], 0, -1.66)) as [number, number]); letGo(t, seat, elves[0], p.x, p.z); assertFree(t, elves[0], 'with an aura'); assert.equal(t.views().filter(v => v.on === elves[0]).length, 1)
 })
 for (const seat of [0, 1]) test(`Pokémon: a card that cannot be attached covers neither a Pokémon of somebody else nor a place of theirs, from seat ${seat + 1}`, () => {
-  const t = table(['Potion', 'Fire', 'Squirtle (BS)'], seat), other = 1 - seat; t.game.act(seat, { do: 'draw', n: 3 }); across(t, other, 'Charmander (BS)', 'Fire', [0], -0.72)
-  for (const n of ['Potion', 'Fire', 'Squirtle']) {
+  const t = table(['Potion', 'Fire', 'Shellpup (BS)'], seat), other = 1 - seat; t.game.act(seat, { do: 'draw', n: 3 }); across(t, other, 'Cindling (BS)', 'Fire', [0], -0.72)
+  for (const n of ['Potion', 'Fire', 'Shellpup']) {
     const id = t.card(n).id, p = toSeat(SEATS[seat], ...Object.values(toTable(SEATS[other], 0.1, -1.2)) as [number, number]); assert.equal(letGo(t, seat, id, p.x, p.z), null); const v = assertFree(t, id, n)
     for (const s of [seat, other]) assert.equal(slotOf({ ours: pokemon, me: s, seat: SEATS[s] }, { ...v, holder: s }), null, `${n} on a place of seat ${s + 1}`)
   }
 })
 for (const seat of [0, 1]) test(`Magic: a card that cannot be attached covers nothing when no place on your mat is free, from seat ${seat + 1}`, () => {
-  const t = table(['Elf', 'Rancor', 'Ring', ...Array(24).fill('Elf')], seat, magic); t.game.act(seat, { do: 'draw', n: 40 }); const ids = t.views().filter(v => v.zone === HAND && v.front!.name === 'Elf').map(v => v.id)
+  const t = table(['Elf', 'Grudge', 'Ring', ...Array(24).fill('Elf')], seat, magic); t.game.act(seat, { do: 'draw', n: 40 }); const ids = t.views().filter(v => v.zone === HAND && v.front!.name === 'Elf').map(v => v.id)
   ids.slice(0, 24).forEach((id, i) => t.game.act(seat, { do: 'place', moves: [{ id, ...toTable(SEATS[seat], -1.95 + i % 8 * 0.65 * (i % 8 === 7 ? 0.98 : 1), [-1.14, -0.2, 0.74][Math.floor(i / 8)]) }], up: true }))
-  t.game.act(seat, { do: 'attach', ids: [t.card('Rancor').id], to: ids[3] }); const ring = t.card('Ring').id; assert.equal(letGo(t, seat, ring, 0, -1.66), null); assertFree(t, ring)
+  t.game.act(seat, { do: 'attach', ids: [t.card('Grudge').id], to: ids[3] }); const ring = t.card('Ring').id; assert.equal(letGo(t, seat, ring, 0, -1.66), null); assertFree(t, ring)
 })
 for (const seat of [0, 1]) test(`Poison and Burn between turns, from seat ${seat + 1}`, () => {
-  const t = table(['Charmander (BS)', 'Squirtle (BS)', 'Fire', 'x'], seat), id = (n: string) => t.card(n).id, white = (n: string) => t.card(n).counters.white ?? 0
-  Object.assign(t.game.rules, { phases: ['Draw', 'Main'], cardActions: [['white', 'Damage'], ['blue', 'Poison'], ['red', 'Burn']].map(([color, name]) => ({ kind: 'ADDCOUNTER', color, label: `Add ${name}` })) })
+  const t = table(['Cindling (BS)', 'Shellpup (BS)', 'Fire', 'x'], seat), id = (n: string) => t.card(n).id, white = (n: string) => t.card(n).counters.white ?? 0
+  // Without a limit nobody is asked about knock-outs, which have tests of their own.
+  Object.assign(t.game.rules, { ours: { ...t.game.rules.ours, limit: undefined }, phases: ['First', 'Main'], cardActions: [['white', 'Damage'], ['blue', 'Poison'], ['red', 'Burn']].map(([color, name]) => ({ kind: 'ADDCOUNTER', color, label: `Add ${name}` })) })
   const other = 1 - seat; t.game.sit(other); const go = (c: Parameters<Game['act']>[1]) => t.game.act(seat, c).log.map(l => l.text), mark = (n: string, color: string, set: number) => go({ do: 'counter', ids: [id(n)], color, set })
-  go({ do: 'draw', n: 4 }); t.push(id('Charmander'), 'Active'); t.push(id('Squirtle'), 'Bench'); t.push(id('Fire'), 'Attach to the Active')
-  mark('Charmander', 'blue', 1); mark('Squirtle', 'blue', 1); mark('Fire', 'red', 1)
-  assert.equal(go({ do: 'turnto', by: 1 }).length, 1); assert.equal(white('Charmander'), 0, 'naming who begins is no turn')
+  go({ do: 'draw', n: 4 }); t.push(id('Cindling'), 'Active'); t.push(id('Shellpup'), 'Bench'); t.push(id('Fire'), 'Attach to the Active')
+  mark('Cindling', 'blue', 1); mark('Shellpup', 'blue', 1); mark('Fire', 'red', 1)
+  assert.equal(go({ do: 'turnto', by: 1 }).length, 1); assert.equal(white('Cindling'), 0, 'naming who begins is no turn')
 
-  const log = go({ do: 'turnto', by: 1 }); assert.equal(white('Charmander'), 1); assert.equal(log.length, 2)
-  assert.equal(log[0], `: between turns, Charmander (BS) of \u0001${seat}\u0001 takes 10 from Poison and now has Damage 10`)
-  assert.deepEqual([white('Squirtle'), white('Fire')], [0, 0], 'only the Active itself')
-  mark('Charmander', 'red', 1); go({ do: 'phase', by: 1 }); assert.equal(white('Charmander'), 1)
-  assert.match(go({ do: 'phase', by: 1 })[0], /takes 10 from Poison and 20 from Burn and now has Damage 40$/); assert.equal(white('Charmander'), 4)
+  const log = go({ do: 'turnto', by: 1 }); assert.equal(white('Cindling'), 1); assert.equal(log.length, 2)
+  assert.equal(log[0], `: between turns, Cindling (BS) of \u0001${seat}\u0001 takes 10 from Poison and now has Damage 10`)
+  assert.deepEqual([white('Shellpup'), white('Fire')], [0, 0], 'only the Active itself')
+  mark('Cindling', 'red', 1); go({ do: 'phase', by: 1 }); assert.equal(white('Cindling'), 1)
+  assert.match(go({ do: 'phase', by: 1 })[0], /takes 10 from Poison and 20 from Burn and now has Damage 40$/); assert.equal(white('Cindling'), 4)
 
-  go({ do: 'turnto', by: -1 }); go({ do: 'turnto', n: 9 }); go({ do: 'phase', n: 1 }); assert.equal(white('Charmander'), 4, 'not back, and not by number')
-  mark('Charmander', 'blue', 0); go({ do: 'turnto', by: 1 }); assert.equal(white('Charmander'), 6)
-  go({ do: 'flip', ids: [id('Charmander')] }); go({ do: 'turnto', by: 1 }); assert.equal(t.views().find(v => v.counters.red && !v.on)!.counters.white, 6, 'not face down')
+  go({ do: 'turnto', by: -1 }); go({ do: 'turnto', n: 9 }); go({ do: 'phase', n: 1 }); assert.equal(white('Cindling'), 4, 'not back, and not by number')
+  mark('Cindling', 'blue', 0); go({ do: 'turnto', by: 1 }); assert.equal(white('Cindling'), 6)
+  go({ do: 'flip', ids: [id('Cindling')] }); go({ do: 'turnto', by: 1 }); assert.equal(t.views().find(v => v.counters.red && !v.on)!.counters.white, 6, 'not face down')
   t.game.act(seat, { do: 'flip', ids: [t.views().find(v => v.counters.red && !v.on)!.id] }); for (let i = 0; i < 3; i++) t.game.act(other, { do: 'turnto', by: 1 })
-  assert.deepEqual([t.slot('Charmander'), white('Charmander')], ['active', 12], 'whoever ends the turn, and never knocked out')
-  go({ do: 'out', on: true }); t.game.act(other, { do: 'turnto', by: 1 }); assert.ok(white('Charmander') === 12, 'nothing more once its player is out of the game')
+  assert.deepEqual([t.slot('Cindling'), white('Cindling')], ['active', 12], 'whoever ends the turn')
+  go({ do: 'out', on: true }); t.game.act(other, { do: 'turnto', by: 1 }); assert.ok(white('Cindling') === 12, 'nothing more once its player is out of the game')
 })
 test('what a counter does between turns has to fit the rest of the plugin', () => {
   const broken = (b: object) => betweenFault({ ...pokemon, counters: { ...pokemon.counters, blue: { between: { in: 'active', counter: 'white', amount: 10, ...b } } } })

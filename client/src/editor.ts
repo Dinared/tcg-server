@@ -22,7 +22,7 @@ const nice = (file: string) => file.replace(/\.dek$/, '').split('/').map(p => p.
 /** All decks there are to choose from: kept here, with the game, from a file, or pasted. */
 export function deckChooser(plugin: string, chosen: (name: string, text: string) => void): HTMLElement {
   const search = el('input', { type: 'search', placeholder: 'Search decks', ariaLabel: 'Search decks' }), list = el('div', { className: 'decks' }), file = el('input', { type: 'file', accept: '.dek,.txt', hidden: true }), note = el('p', { className: 'bad', role: 'alert' })
-  const paste = el('textarea', { rows: 6, placeholder: '4 Lightning Bolt\n20 Mountain\nSideboard:\n2 Smash to Smithereens', ariaLabel: 'Deck list' })
+  const paste = el('textarea', { rows: 6, placeholder: '4 Card Name\n20 Another Card\nSideboard:\n2 One More Card', ariaLabel: 'Deck list' })
   file.onchange = async () => { const f = file.files?.[0]; if (!f) return; if (f.size > MOST) note.textContent = 'That file is too large for a deck'; else chosen(f.name.replace(/\.\w+$/, ''), await f.text()) }
   let from: { plugin: string[] } = { plugin: [] }
   const fetchDeck = async (f: string) => { const r = await ask<{ text: string }>(api('deck', plugin, { file: f })); if (r.error) note.textContent = r.error; else chosen(nice(f).split(' / ').at(-1)!, r.text) }

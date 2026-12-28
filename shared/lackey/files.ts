@@ -108,7 +108,7 @@ function oldPacks(text: string): Pack[] {
 
 export interface DeckCard { name: string; set?: string; image?: string; count: number }
 export interface Deck { title?: string; game?: string; /** Read from a plain list, whose headings need not be zones. */ plain?: true; zones: { name: string; cards: DeckCard[] }[] }
-/** A .dek file, or a plain list such as `4 Lightning Bolt` with zone names ending in a colon. */
+/** A .dek file, or a plain list such as `4 Card Name` with zone names ending in a colon. */
 export function parseDeck(text: string): Deck {
   const zones: Deck['zones'] = []
   const add = (zone: string, card: DeckCard) => {

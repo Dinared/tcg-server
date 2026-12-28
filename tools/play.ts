@@ -62,7 +62,8 @@ Commands:
   attach <card> [target]        Attach energy/tool (Pokémon) or aura/equipment (Magic)
   discard <card>                Discard one of your cards
   draw [n] | shuffle [zone] | flip
-  nextturn | nextphase
+  nextturn | nextphase          What a phase does by itself, such as drawing, is done by the server
+  answer [n | n,n,... | none]    Show the question of a card or the setup, or answer it: the n-th answer, or the cards with these numbers
   leave                         Permanently leave your seat
   interrupt [on|off]            Show or set the Magic watcher's Interrupt Available flag
 
@@ -582,6 +583,18 @@ const run: Runner = async (cmd, rest, client, game, sp) => {
       await game.flipCoin()
       const roll = client.rolls.at(-1)
       return { value: { roll: roll?.text }, text: roll?.text ?? 'Flipped' }
+    }
+    case 'answer': {
+      const q = client.asked?.question, cards = q?.cards; if (q && cards && rest[0] !== undefined) {
+        const ids = rest[0] === 'none' ? [] : rest[0].split(',').map(n => cards[Number(n) - 1]?.id ?? ''); if (ids.includes('')) throw new HeadlessError(`Give numbers from 1 to ${cards.length}`)
+        await client.send({ do: 'answer', step: q.step, port: q.choices[0].port, ids }); return { text: 'Chosen' }
+      }
+      const pick = rest[0] === undefined ? undefined : q?.choices[Number(rest[0]) - 1]
+      if (!q) return { value: { asked: client.asked }, text: client.asked ? `Waiting for ${client.asked.waiting.join(', ')}` : 'There is no question' }
+      if (rest[0] === undefined) return { value: { asked: client.asked }, text: `${q.title}: ${q.text}${q.hint ? `\n${q.hint}` : ''}\n${(cards ? cards.map(c => ({ label: `${c.front.name}${c.ok ? '' : ' (cannot be chosen)'}` })) : q.choices).map((c, i) => `  ${i + 1}. ${c.label}`).join('\n')}` }
+      if (!pick) throw new HeadlessError(`Give a number from 1 to ${q.choices.length}`)
+      await client.send({ do: 'answer', step: q.step, port: pick.port, value: pick.value })
+      return { text: pick.label }
     }
     case 'nextturn': {
       await game.nextTurn()
