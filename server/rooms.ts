@@ -100,7 +100,7 @@ export class Room {
   get id() { return this.saved.id }
   get here() { return this.clients.size }
   get empty() { return !this.clients.size }
-  private decks() { return deckFolders(this.saved.plugin, this.s.plugins.folder(this.saved.plugin, 'files')) }
+  private decks() { return deckFolders(this.s.plugins, this.saved.plugin) }
   deckNames() { return deckFiles(this.decks()) }
 
   // ---- Who is here.

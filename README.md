@@ -90,7 +90,7 @@ A player who is not connected can also just be removed, which frees the seat; th
 Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of
 the deck, right-click to take one out. The filters write themselves into the search field, where you can also type them: `type:dragon`,
 `power>=4`, `rarity=M`, `"draw a card"`, and a minus in front to leave cards out. Lists from other programs can be pasted. Decks are kept
-in your browser, and can be downloaded as `.dek` files for Lackey. "Booster packs" opens packs into the deck, or at a table
+in your browser, and can be downloaded as `.dek` files for Lackey. The host can offer `.dek` files to everybody in `data/decks/<plugin>`, such as `data/decks/magic`. "Booster packs" opens packs into the deck, or at a table
 into your hand or any of your piles.
 
 The first start installs the Magic and Pokémon plugins for Lackey. In the same window you can also install other plugins by the

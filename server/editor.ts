@@ -15,7 +15,7 @@ export function openPack(db: Pick<CardDb, 'matching' | 'get' | 'pictured'>, plug
   // Weights may be fractions and need not add up to 100.
   const all = pack.chances.filter(c => c.parts.length), sum = all.reduce((n, c) => n + c.weight, 0); let at = random(1_000_000) / 1_000_000 * sum, short = 0
   const chosen = all.find(c => (at -= c.weight) < 0) ?? all.at(-1), used = new Set<number>(), cards: Card[] = []
-  // The Magic plugin marks every card of its newest sets as not in packs. A mark that leaves nothing at all says nothing.
+  // Some plugins mark every card of their newest sets as not in packs. A mark that leaves nothing at all says nothing.
   const common = db.matching(plugin, pack.common).length ? pack.common : pack.common.filter(r => !/^not ?in ?packs$/i.test(r.data))
   for (const part of chosen?.parts ?? []) {
     if (part.sheet !== undefined) { const got = fromSheet(db, plugin, pack.sheets?.[part.sheet], part.count, random); cards.push(...got); short += Math.max(0, part.count - got.length); continue }
@@ -84,11 +84,11 @@ export class Editor {
   }
 
   // ---- Decks that come with the plugin, and ours.
-  private decks(p: Plugin) { return deckFolders(p.id, this.plugins.folder(p.id, 'files')) }
+  private decks(p: Plugin) { return deckFolders(this.plugins, p.id) }
   list(p: Plugin): { plugin: string[] } { return { plugin: deckFiles(this.decks(p)) } }
   file(p: Plugin, name: string): string | null { return readDeckFile(this.decks(p), name) }
 }
-/** The deck's own zone for a heading in a list: "Commander" is Lackey's "Command", for example. */
+/** The deck's own zone for a heading in a list, which may be longer than Lackey's name for the zone or the other way round. */
 export function deckZone(name: string, zones: string[]): string | undefined {
   const n = name.toLowerCase(); return zones.find(z => z.toLowerCase() === n) ?? zones.find(z => z.length > 3 && (n.startsWith(z.toLowerCase()) || (n.length > 3 && z.toLowerCase().startsWith(n))))
 }
