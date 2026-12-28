@@ -88,7 +88,7 @@ export interface SeenCard { id: string; front: CardFront; /** What `tax` of our 
 export interface TableCard {
   id: string; owner: number; holder: number; up: boolean; x: number; z: number; turn: number; front: CardFront | null
   /** Left out when there is nothing to tell. */
-  counters?: Record<string, number>; note?: string; hover?: true; still?: true; under?: boolean; on?: string; back?: string; tax?: number
+  counters?: Record<string, number>; note?: string; hover?: true; still?: true; under?: boolean; on?: string; back?: string; tax?: number; /** It is gone when it leaves the table. */ token?: true
 }
 /** Zones a player may not look into are only a number: how many cards lie there. */
 export interface TableView { zones: Record<string, number | SeenCard[]>; table: TableCard[] }

@@ -50,6 +50,8 @@ export function handOnScreen(n: number, aspect: number) {
     raised: (i: number) => ({ x: Math.max(-side, Math.min(side, (i - (n - 1) / 2) * step)), y: -1 + gap + big / 2, size: big }),
     /** The card whose strip is here. */
     at: (x: number) => Math.max(0, Math.min(n - 1, Math.floor((x + width / 2) / step + (n - 1) / 2))),
+    /** The part of the screen that is your hand, from the bottom edge up: half its width and its top, both from -1 to 1. An open hand reaches higher, so it does not flicker. */
+    area: (open: boolean) => ({ half: Math.min(1, Math.max(0.2, (step * (n - 1) + width) / 2 / aspect + 0.05)), top: open ? -0.42 : -0.66 }),
   }
 }
 

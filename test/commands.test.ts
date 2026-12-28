@@ -207,3 +207,9 @@ test('cards of others in a hand go home, and their deck is shuffled too', t => {
   const own = data.seats[0].piles.Deck.map(c => c.id); b.do({ do: 'hand', to: 'Deck', at: 'shuffle' })
   assert.equal(data.seats[0].piles.Deck.length, 30); assert.equal(data.seats[1].piles.Deck.length, 30); assert.ok(!data.seats[0].piles.Deck.some(c => own.includes(c.id)))
 })
+
+test('tokens are told apart from cards that can go back to a hand', t => {
+  const { a, type } = table(t); a.do({ do: 'draw', n: 1 }); a.do({ do: 'place', moves: [{ id: a.hand()[0].id, x: 0, z: 0 }], up: true }); type('/spawn Tok')
+  assert.deepEqual(a.view.table.map(c => c.token), [undefined, true])
+  a.do({ do: 'pile', ids: a.view.table.map(c => c.id), zone: HAND, at: 'top' }); assert.equal(a.view.table.length, 0); assert.equal(a.hand().length, 1)
+})
