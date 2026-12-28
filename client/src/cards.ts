@@ -1,10 +1,10 @@
 import {
   BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh,
-  MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry, Quaternion, Vector3, type Material, type PerspectiveCamera, type Ray, type Scene, type Texture,
+  MeshBasicMaterial, MeshLambertMaterial, Plane, PlaneGeometry, Quaternion, Vector3, type Material, type PerspectiveCamera, type Ray, type Scene, type Texture,
 } from 'three'
-import { CARD_H, CARD_T, CARD_W, type Seat, toTable } from '../../shared/layout.ts'
+import { CARD_H, CARD_T, CARD_W, pileAt, type Seat, toTable } from '../../shared/layout.ts'
 import type { RoomInfo } from '../../shared/messages.ts'
-import { change, type Ours } from '../../shared/ours.ts'
+import { change, type Ours, places } from '../../shared/ours.ts'
 import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
 import type { CardView } from '../../shared/types.ts'
 import { counterDie } from './dice.ts'
@@ -343,10 +343,19 @@ export class CardTable {
   private get myYaw() { return this.seats[this.me]?.yaw ?? 0 }
   /** Where a pile lies. Shared ones lie beside the mats. */
   spot(holder: number, zone: string): { x: number; z: number } { const z = this.zones.get(zone)!; return holder === SHARED ? { x: this.edge + z.x, z: z.z } : toTable(this.seats[holder], z.x, z.z) }
-  /** Is this point of the table on a pile, or on any place of a zone laid out in rows? */
-  over(holder: number, zone: string, p: { x: number; z: number }): boolean {
-    const z = this.zones.get(zone)!, o = this.spot(holder, zone), k = this.seats[holder]?.yaw ? -1 : 1
-    return Array.from({ length: z.grid ? z.grid.columns * z.grid.rows : 1 }, (_, i) => cell(z, i)).some(c => Math.abs(p.x - o.x - k * c.x) < CARD_W * 0.7 && Math.abs(p.z - o.z - k * c.z) < CARD_H * 0.6)
+  /** The pile of yours, or shared one, that a card put down at this point of the table goes to. */
+  pileAt(p: { x: number; z: number }): string | null {
+    const seat = this.seats[this.me]; if (!seat) return null
+    const piles = [...this.zones.values()].filter(z => z.key !== HAND).map(z => {
+      const o = this.spot(z.shared ? SHARED : this.me, z.key), k = seat.yaw && !z.shared ? -1 : 1
+      return { key: z.key, at: Array.from({ length: z.grid ? z.grid.columns * z.grid.rows : 1 }, (_, i) => cell(z, i)).map(c => ({ x: o.x + k * c.x, z: o.z + k * c.z })) }
+    })
+    return pileAt(p, piles, (this.ours?.slots ?? []).flatMap(s => places(s).map(q => toTable(seat, q.x, q.z))))
+  }
+  /** What a card held on this line comes down on: a card in play, one of your piles, or the table. A pile is as high as it looks, so the place behind it does not count. */
+  under(ray: Ray): { p: Vector3; pile: string | null } | null {
+    const c = this.pick(ray, q => this.dragged.has(q.view.id) || (q.view.zone !== TABLE && (q.view.zone === HAND || (q.view.holder !== this.me && q.view.holder !== SHARED))))
+    const p = ray.intersectPlane(new Plane(Y, -(c?.now.p.y ?? 0)), new Vector3()); return p && { p, pile: c && c.view.zone !== TABLE ? c.view.zone : null }
   }
   private shared(v: CardView, float: Vector3 | undefined, out: Pose): Space {
     const at = this.spot(SHARED, v.zone), k = v.index + at.x * 70

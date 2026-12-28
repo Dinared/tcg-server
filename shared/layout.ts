@@ -3,6 +3,8 @@ export const CARD_W = 0.63, CARD_H = 0.88
 /** Twice a real card's thickness, so stacks read well on screen. */
 export const CARD_T = 0.006
 export const MAT_W = 6.1, MAT_D = 3.56, GAP = 0.2
+/** How far from the middle of the table a card can be put down. */
+export const EDGE_X = 20, EDGE_Z = 4.4
 
 export interface Seat { index: number; x: number; z: number; yaw: number }
 
@@ -25,6 +27,13 @@ export function toTable(s: Seat, x: number, z: number): { x: number; z: number }
 export function toSeat(s: Seat, x: number, z: number): { x: number; z: number } {
   const k = s.yaw ? -1 : 1
   return { x: (x - s.x) * k, z: (z - s.z) * k }
+}
+
+/** The pile that takes a card put down here: the nearest one it reaches, unless a place for cards in play is nearer still. */
+export function pileAt(p: { x: number; z: number }, piles: { key: string; at: { x: number; z: number }[] }[], places: { x: number; z: number }[]): string | null {
+  const far = (q: { x: number; z: number }) => Math.hypot((p.x - q.x) / CARD_W, (p.z - q.z) / CARD_H)
+  const near = piles.flatMap(({ key, at }) => at.filter(q => Math.abs(p.x - q.x) < CARD_W * 0.7 && Math.abs(p.z - q.z) < CARD_H * 0.6).map(q => ({ key, d: far(q) }))).sort((a, b) => a.d - b.d)[0]
+  return near && !places.some(q => far(q) < near.d) ? near.key : null
 }
 
 /** Where a seated player's eyes start: height, distance behind the middle of their mat, and angle. */

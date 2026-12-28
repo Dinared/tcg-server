@@ -94,7 +94,7 @@ export const plainName = (n: string) => n.replace(/ \([^()]*\)$/, '').trim().toL
 const local = (f: Field, v: CardView) => toSeat(f.seat, v.x, v.z)
 /** Cards of this player that lie on their own, not attached to another. */
 export const hosts = (f: Field) => f.views.filter(v => v.zone === TABLE && v.holder === f.me && !v.on)
-const places = (s: Slot) => Array.from({ length: s.max }, (_, i) => ({ x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0) }))
+export const places = (s: Slot) => Array.from({ length: s.max }, (_, i) => ({ x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0) }))
 const covers = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(a.x - b.x) < CARD_W * 0.8 && Math.abs(a.z - b.z) < CARD_H * 0.6
 /** The slot a card lies in: the nearest one it covers. */
 export function slotOf(f: Field, v: CardView): string | null {
