@@ -24,7 +24,8 @@
   "counters": {
     "green": { "name": "+1/+1 counters", "die": ["#2c8a3f", "#ffffff"], "at": [0.8, 0.66] },
     "blue": { "name": "Loyalty", "die": ["#2b5fb8", "#ffffff"], "at": [0.8, 0.86] },
-    "red": { "die": ["#b3352a", "#ffffff"], "at": [0.5, 0.66] }
+    "red": { "name": "−1/−1 counters", "die": ["#b3352a", "#ffffff"], "at": [0.5, 0.66] },
+    "orange": { "name": "Damage", "die": ["#e07b1a", "#ffffff"], "at": [0.5, 0.86] }
   },
   "conditions": [],
   "tags": { "token": ["Type", "\\bToken\\b"], "legendary": ["Type", "Legendary"] },
@@ -47,7 +48,7 @@
   },
   "table": {
     "land": [{ "label": "Tapped", "do": { "turn": 1 } }],
-    "creature": [{ "label": "Tapped", "do": { "turn": 1 } }, { "label": "+1/+1 counter", "do": { "counter": "green", "by": 1 } }, { "label": "−1", "do": { "counter": "green", "by": -1 } }],
+    "creature": [{ "label": "Tapped", "do": { "turn": 1 } }, { "label": "+1/+1 counter", "do": { "counter": "green", "by": 1 } }, { "label": "−1", "do": { "counter": "green", "by": -1 } }, { "label": "+1 damage", "do": { "counter": "orange", "by": 1 } }, { "label": "−1 damage", "do": { "counter": "orange", "by": -1 } }],
     "walker": [
       { "label": "Loyalty +1", "do": { "counter": "blue", "by": 1 } }, { "label": "+2", "do": { "counter": "blue", "by": 2 } }, { "label": "−1", "do": { "counter": "blue", "by": -1 } }, { "label": "−2", "do": { "counter": "blue", "by": -2 } }, { "label": "−3", "do": { "counter": "blue", "by": -3 } }
     ],
@@ -76,6 +77,7 @@
     "Graveyard": [{ "label": "Look through", "do": { "look": true } }, { "label": "Top card to hand", "do": { "move": { "from": "Graveyard", "to": "Hand", "n": 1 } } }, { "label": "Exile the top card", "do": { "move": { "from": "Graveyard", "to": "Exiled", "n": 1 } } }]
   },
   "holograms": { "stay": ["creature"] },
+  "vitals": { "kinds": ["creature"], "power": "Power", "health": "Toughness", "changes": { "green": [1, 1], "red": [-1, -1], "orange": [0, -1] } },
   "drop": { "aura": "attach", "equipment": "attach" },
   "edges": true,
   "bar": [

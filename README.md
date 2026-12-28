@@ -50,6 +50,8 @@ leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plu
 The art of cards in play stands over them as a hologram that turns to whoever looks: creatures and Pokémon keep it, other cards show it for ten seconds when they are
 played. Cards that lie face down or are attached to another one have none, and a stack of equal cards has one. Pointing at a card makes the holograms in front of it faint. Options can switch them off.
 Which kinds keep theirs is `holograms` in each plugin.json; for Pokémon it also says where the art is on the picture of a card, by set and kind. Magic art comes from Scryfall.
+Below the art, on the right, stand the attack and defense of a creature, or the HP a Pokémon has left. They follow the counters on the card: click your creature for "+1 damage", or your Pokémon for "+10 damage".
+A card with nothing left darkens under a red X and loses its hologram; taking it off the table is up to you. Damage in Magic stays until you take it off. Which fields and counters count is `vitals` in each plugin.json.
 
 In the chat, `@` names a card and `#` a mechanic, such as `@Fire Lord Azula` or `#FirstStrike`. A list offers up to ten that fit what you have written so far;
 choose with the arrow keys and Tab or Enter, or with the mouse. Pointing at such a name, or at a card that the log mentions, shows the card or explains the mechanic.

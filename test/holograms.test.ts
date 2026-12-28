@@ -14,7 +14,8 @@ import { readOurs } from '../server/ours.ts'
 import { Pictures } from '../server/pictures.ts'
 import type { Plugins } from '../server/plugins.ts'
 import { type Answers, scryfall } from '../server/scryfall.ts'
-import { checkHolograms, windowOf } from '../shared/ours.ts'
+import { buttonsFor, checkHolograms, checkVitals, type Field, kindOf, type Ours, press, vitalsOf, windowOf } from '../shared/ours.ts'
+import { seats } from '../shared/layout.ts'
 import type { CardView } from '../shared/types.ts'
 import { TABLE } from '../shared/zones.ts'
 import { deck, setup, Viewer } from './room.ts'
@@ -88,8 +89,28 @@ test('our plugins say which kinds keep their hologram, and where the art of PokÃ
   assert.doesNotThrow(() => checkHolograms({ ...pokemon, holograms: undefined }))
 })
 
-// ---- What the browser shows.
+// ---- What is left of a card, and what the browser shows.
 const view = (id: string, more: Partial<CardView> & { kind?: string; name?: string } = {}): CardView => { const { kind = 'creature', name = id, ...rest } = more; return { id, owner: 0, holder: 0, zone: TABLE, index: 0, faceUp: true, x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, back: null, front: { url: `/img/${name}`, name, text: '', kind, art: { at: [0.1, 0.1, 0.9, 0.5] } }, ...rest } }
+const printed = (o: Ours, fields: Record<string, string>, more: Partial<CardView> = {}): CardView => ({ ...view('c'), front: { url: '', name: 'c', text: '', ...kindOf(o, fields) }, ...more })
+const bear = { Type: 'Creature - Bear', Power: '2', Toughness: '3' }
+test('attack and defense follow the counters of a creature, and with no defense left it is beaten', () => {
+  const now = (counters: Record<string, number>, fields: Record<string, string> = bear) => { const v = vitalsOf(magic, printed(magic, fields, { counters })); return v && [`${v.power}/${v.health}`, v.hurt, v.beaten] }
+  assert.deepEqual(now({}), ['2/3', false, false]); assert.deepEqual(now({ orange: 1 }), ['2/2', true, false]); assert.deepEqual(now({ green: 2, orange: 1 }), ['4/4', false, false]); assert.deepEqual(now({ red: 1 }), ['1/2', true, false])
+  assert.deepEqual(now({ orange: 3 }), ['2/0', true, true]); assert.deepEqual(now({ orange: 3, green: 1 }), ['3/1', true, false]); assert.deepEqual(now({ blue: 5 }), ['2/3', false, false])
+  assert.deepEqual(now({ orange: 9 }, { ...bear, Power: '*', Toughness: '1+*' }), ['*/1+*âˆ’9', true, false], 'nobody can tell'); assert.equal(now({}, { Type: 'Artifact - Vehicle', Power: '3', Toughness: '3' }), null)
+  for (const more of [{ faceUp: false }, { on: 'x' }, { zone: 'Graveyard' }]) assert.equal(vitalsOf(magic, printed(magic, bear, more)), null)
+})
+test('HP go down by what each damage counter stands for', () => {
+  const now = (white: number) => vitalsOf(pokemon, printed(pokemon, { Stage: 'Basic', HP: '50' }, { counters: { white } }))!
+  assert.deepEqual(now(1), { power: null, health: '40', hurt: true, beaten: false }); assert.ok(now(5).beaten); assert.ok(now(9).beaten)
+})
+test('both games have a button for damage', () => {
+  for (const [o, fields, label, color] of [[magic, bear, '+1 damage', 'orange'], [pokemon, { Stage: 'Basic', HP: '50' }, '+10 damage', 'white'], [pokemon, { Stage: 'Stage 1 - Elf', HP: '50' }, '+10 damage', 'white']] as const) {
+    const f = { ours: o, views: [printed(o, fields)], me: 0, seat: seats(2)[0], lines: {} } as unknown as Field, b = buttonsFor(f, 'c').find(q => q.label === label)!
+    assert.deepEqual(press(b, f, 'c').steps, [{ do: 'counter', ids: ['c'], color, by: 1 }])
+  }
+  for (const bad of [{ kinds: ['dragon'], health: 'HP', changes: {} }, { kinds: [], changes: {} }, { kinds: [], health: 'HP', changes: { pink: [0, 1] } }, { kinds: [], health: 'HP', changes: { green: [1] } }]) assert.throws(() => checkVitals({ ...magic, vitals: bad as never }), JSON.stringify(bad))
+})
 const ids = (views: CardView[], showing: string[] = []) => standing(views, ['creature'], new Set(showing)).map(v => v.id)
 test('one hologram for a stack of equal cards, and none for cards that are attached or face down', () => {
   assert.deepEqual(ids([view('a'), view('land', { kind: 'land', x: 3 })]), ['a']); assert.deepEqual(ids([view('a'), view('land', { kind: 'land', x: 3 })], ['land']), ['a', 'land'])
@@ -111,6 +132,19 @@ test('creatures keep theirs and then stand still, other cards show it for 10 sec
   assert.equal(run(1), false, 'nothing has to be drawn again and again'); h.sync(['ring']); assert.equal(run(0.2), true); run(1); assert.deepEqual(h.seen, ['elf', 'ring'])
   run(SHOWN / 1000 / 2); h.sync(); run(SHOWN / 1000 / 2 - 2); assert.deepEqual(h.seen, ['elf', 'ring'], 'other moves do not change the time'); run(2); assert.deepEqual(h.seen, ['elf']); h.sync(); run(1); assert.equal(scene.children.length, 1)
   set(view('elf', { faceUp: false, front: null })); h.sync(); run(1); assert.equal(scene.children.length, 0); set(view('elf')); h.sync(['elf']); run(1); assert.deepEqual(h.seen, ['elf'])
+})
+test('those that stay are half as big again, those shown for a moment twice as big', t => {
+  const { h, run, scene } = shown(t, view('elf'), view('ring', { kind: 'artifact', x: 2 })); h.sync(['ring']); run(1)
+  const [elf, ring] = scene.children.map(m => m.scale); assert.ok(Math.abs(elf.x - 0.54 * 1.5) < 1e-9); assert.ok(Math.abs(ring.x - 0.54 * 2) < 1e-9); assert.ok(Math.abs(ring.y / elf.y - 2 / 1.5) < 1e-9)
+})
+test('numbers stand at the right below the art, change with damage, and go away with the hologram of a beaten card', t => {
+  const real = globalThis.document, said: string[] = [], g = new Proxy({}, { get: (_, k) => (k === 'measureText' ? (s: string) => ({ width: s.length * 40 }) : k === 'fillText' ? (s: string) => said.push(s) : () => {}), set: () => true })
+  globalThis.document = { createElement: () => ({ getContext: () => g }) } as unknown as Document; t.after(() => { globalThis.document = real })
+  const { scene, cards, set, eye } = shown(t), elf = (orange: number) => { const v = view('elf', { counters: { orange } }); v.front!.vitals = { power: '2', health: '3' }; return v }
+  const h = new Holograms(scene, cards, ['creature'], () => {}, () => 0, v => vitalsOf(magic, v)), go = (n: number) => { said.length = 0; set(elf(n)); h.sync(); for (let i = 0; i < 30; i++) h.update(0.05, eye) }
+  go(0); assert.deepEqual(said, ['2/', '3']); const [art, text] = scene.children; assert.equal(scene.children.length, 2)
+  assert.ok(Math.abs(text.position.x + text.scale.x / 2 - art.position.x - art.scale.x / 2) < 1e-9, 'their right edges meet'); assert.ok(text.scale.y < 0.12 * 1.5, 'it ends below the art')
+  go(1); assert.deepEqual(said, ['2/', '2']); assert.equal(scene.children.length, 2); go(3); assert.equal(scene.children.length, 0); go(2); assert.deepEqual(h.seen, ['elf']); assert.equal(scene.children.length, 2)
 })
 test('they catch no clicks, turn to whoever looks, and let the card you point at be seen', t => {
   const { h, run, scene, eye } = shown(t, view('elf')); h.sync(); run(1); const [m] = scene.children, ray = new Raycaster(eye, new Vector3(0, 0.3, 0).sub(eye).normalize())
