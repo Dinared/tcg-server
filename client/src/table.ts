@@ -1,10 +1,10 @@
 import { PCFShadowMap, Vector3, WebGLRenderer } from 'three'
 import { action, parseLine, parseScripts, type Context as Lines, type Local } from '../../shared/commands.ts'
 import { CARD_H, CARD_W, GAP, MAT_D, seats as makeSeats, toSeat, toTable, type Seat } from '../../shared/layout.ts'
-import { type Button, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, press } from '../../shared/ours.ts'
+import { type Button, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, PLAIN, pileButtons, press } from '../../shared/ours.ts'
 import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToClient, ToServer } from '../../shared/messages.ts'
 import type { CardView, Gaze } from '../../shared/types.ts'
-import { HAND, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
+import { HAND, seatOf, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
 import { SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
 import { Dice } from './dice.ts'
@@ -181,14 +181,14 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const steps = (what: (ToServer | Local)[] | string) => { if (typeof what === 'string') log(what); else for (const s of what) if ('local' in s) local[s.local](); else game.send(s) }
   const run = (line: string, ids: string[]) => { const r = parseLine(line, context(ids)); steps(r.steps); for (const e of r.errors) log(e) }
   // ---- Our plugin: its buttons, and what they do.
-  const field = (): Field | null => (info.ours && !watching ? { ours: info.ours, views: game.views(), me, seat: seats[me], lines: context([]) } : null)
+  const own = (): Field | null => (watching ? null : { ours: info.ours ?? PLAIN, views: game.views(), me, seat: seats[me], lines: context([]) }), field = () => (info.ours ? own() : null)
   function finish(d: Done, f: Field) {
-    for (const s of d.steps) if (!('local' in s) && s.do === 'place' && s.up && s.moves.every(m => f.views.find(v => v.id === m.id)?.zone !== TABLE)) input.play(s.moves, true); else steps([s])
+    for (const s of d.steps) if (!('local' in s) && s.do === 'place' && s.up && s.moves.every(m => f.views.find(v => v.id === m.id)?.zone !== TABLE)) input.play(s.moves, true); else if (!('local' in s) && s.do === 'browse' && !s.n) browse(seatOf(s.zone, me), s.zone); else steps([s])
     for (const n of d.notes) log(n)
-    if (d.pick) { const { hint, then } = d.pick; input.pickCard(hint, id => { const now = field()!; finish(then(id, now), now) }) }
+    if (d.pick) { const { hint, then } = d.pick; input.pickCard(hint, id => { const now = own()!; finish(then(id, now), now) }) }
   }
-  const buttons = (id: string) => { const f = field(); return f ? buttonsFor(f, id) : [] }
-  const pushed = (b: Button, id: string | null) => { const f = field(); if (f) finish(press(b, f, id), f) }
+  const buttons = (id: string) => { const f = own(); return f ? [...buttonsFor(f, id), ...pileButtons(f, id)] : [] }
+  const pushed = (b: Button, id: string | null) => { const f = own(); if (f) finish(press(b, f, id), f) }
   const barItem = (b: Button): MenuItem => [b.label, b.menu ? b.menu.map(barItem) : () => pushed(b, null), ...(b.do && 'run' in b.do ? ({ '/draw': ['D'], '/flip': ['C'] }[b.do.run] ?? []) : [])] as MenuItem
 
   /** Buttons for the selected card: those of our plugin, and its scripts. */
@@ -204,6 +204,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   function placeScripts() {
     const box = $('scripts'), c = box.hidden ? undefined : cards.cards.get(cards.focus ?? [...cards.selected][0]); if (!c) return
     const p = c.now.p.clone(), k = seats[me].yaw ? 1 : -1; if (c.view.zone === HAND) p.add(new Vector3(0, 0, -CARD_H / 2 * c.now.s).applyQuaternion(c.now.q)); else {
+      // Over the pile, also while its cards are being shuffled.
+      if (c.view.zone !== TABLE && !game.zone(c.view.zone)?.grid) { const at = cards.spot(c.view.holder, c.view.zone); p.x = at.x; p.z = at.z }
       // Above the cards attached to it, so those can still be seen and clicked.
       for (const q of cards.cards.values()) if (q.view.on === c.view.id && (q.now.p.z - p.z) * k > 0) p.z = q.now.p.z
       p.z += k * CARD_H / 2
@@ -232,7 +234,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   // ---- Buttons.
   const help: [string, string][] = [
     ['Hold right button', 'Look around'], ['Right click', 'Menu for a card, pile, player or the table'], ['Wheel', 'Lean straight ahead; rolling back returns to your seat'], ['Click a player', 'Look at that mat (Home goes back)'],
-    ['Drag', 'Move cards; on empty table, select several'], ['Double click', 'Tap a card, draw from the deck, look through another pile'], ['Point at a card', `Read it. F turns it over, T taps, X discards, H takes it to your hand, N writes a note, A attaches it, + and - change counters`], ['Middle button, or Shift and drag', 'Draw an arrow; a click with the middle button draws a ring'], ['Click your card', info.ours ? 'Shows what you can do with it, on the table, in your hand or among your prizes. A double click in your hand does the first of these' : 'Shows buttons for its scripts'],
+    ['Drag', 'Move cards; on empty table, select several'], ['Click a pile', 'Shows buttons for what you do most with it: draw, shuffle, look through'], ['Double click', 'Tap a card, draw from the deck, look through another pile'], ['Point at a card', `Read it. F turns it over, T taps, X discards, H takes it to your hand, N writes a note, A attaches it, + and - change counters`], ['Middle button, or Shift and drag', 'Draw an arrow; a click with the middle button draws a ring'], ['Click your card', info.ours ? 'Shows what you can do with it, on the table, in your hand or among your prizes. A double click in your hand does the first of these' : 'Shows buttons for its scripts'],
     ['D, S, U', 'Draw, shuffle, untap all'], ['V', 'After pressing Voice: mute or unmute your open microphone, or hold it to talk if you chose push to talk. You hear the others from where their heads are, so lean over to talk to somebody'], ['6, 2, C', 'Roll a D6, roll a D20, flip a coin'], ['Enter', 'Chat, or commands such as /draw 7, /roll d20 3, /p=20, /w 2 hello (whisper to player 2), /tts hello (read aloud to everybody), /secret text, several joined by ;'],
   ]
   const invite = async () => { const only = !info.address && /^(localhost|127\.|\[::1)/.test(location.hostname), url = `${info.address ?? location.origin}/t/${game.id}`; if (only) log('This link only works on this computer. README.md and docs/hosting.md tell how friends can reach you'); try { await navigator.clipboard.writeText(url); log(`Link copied. Send it to the people you want to play with${game.locked ? ', and tell them the password' : ''}`) } catch { dialog('Invite', el('p', { textContent: 'Send this link to the people you want to play with:' }), el('input', { value: url, readOnly: true })) } }

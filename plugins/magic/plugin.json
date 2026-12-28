@@ -66,6 +66,13 @@
       { "label": "Cast, then tax +2", "do": [{ "place": "home" }, { "stat": "Commander tax", "by": 2 }] }, { "label": "Cast", "do": { "place": "home" } }, { "label": "To hand", "do": { "to": "Hand" } }
     ]
   },
+  "piles": {
+    "Library": [
+      { "label": "Draw", "do": { "run": "/draw" } }, { "label": "Shuffle", "do": { "run": "/shuffle" } }, { "label": "Look through", "do": { "look": true } },
+      { "label": "Look at the top card", "do": { "run": "/vp1pt1" }, "row": 1 }, { "label": "Mill a card", "do": { "move": { "from": "Library", "to": "Graveyard", "n": 1 } }, "row": 1 }
+    ],
+    "Graveyard": [{ "label": "Look through", "do": { "look": true } }, { "label": "Top card to hand", "do": { "move": { "from": "Graveyard", "to": "Hand", "n": 1 } } }, { "label": "Exile the top card", "do": { "move": { "from": "Graveyard", "to": "Exiled", "n": 1 } } }]
+  },
   "drop": { "aura": "attach", "equipment": "attach" },
   "bar": [
     { "label": "Draw", "do": { "run": "/draw" } },

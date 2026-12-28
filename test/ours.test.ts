@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { Game, type Print, type Rules } from '../server/game.ts'
 import { readOurs } from '../server/ours.ts'
 import { seats, toSeat, toTable } from '../shared/layout.ts'
-import { homePlaces, tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, dropPlace, type Field, inSlot, kindOf, layOut, matches, type Ours, press, slotOf } from '../shared/ours.ts'
+import { homePlaces, tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, dropPlace, type Field, inSlot, kindOf, layOut, matches, type Ours, pileButtons, PLAIN, press, slotOf } from '../shared/ours.ts'
 import type { CardView } from '../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../shared/zones.ts'
 
@@ -86,6 +86,27 @@ for (const seat of [0, 1]) test(`a game with only buttons, from seat ${seat + 1}
   t.push(t.card('Squirtle').id, 'Make Active'); assert.equal(t.slot('Squirtle'), 'active')
   const hand = t.count(HAND); t.bar('Take a prize'); t.push(`~${seat}.2.Prizes`, 'Take this prize'); assert.deepEqual([t.count('Prizes'), t.count(HAND)], [4, hand + 2])
   t.bar('No Basic'); assert.equal(t.count(HAND), 7)
+})
+for (const [name, ours, deck, discard] of [['Pokémon', pokemon, 'Deck', 'Discard'], ['Magic', magic, 'Library', 'Graveyard']] as const) for (const seat of [0, 1]) test(`${name}: buttons for piles, from seat ${seat + 1}`, () => {
+  const t = table(['Forest', 'Fire', ...Array.from({ length: 8 }, (_, i) => `x${i}`)], seat, ours), top = (z: string) => t.views().filter(v => v.zone === z && v.holder === seat).at(-1)!.id, push = (z: string, label: string) => { const f = t.field(), id = top(z); return t.act(press(pileButtons(f, id).find(b => b.label === label)!, f, id)) }
+  push(deck, 'Draw'); push(deck, 'Draw'); assert.equal(t.count(HAND), 2); assert.deepEqual(push(deck, 'Shuffle').steps, [{ do: 'shuffle', zone: deck }]); assert.deepEqual(push(deck, 'Look through').steps, [{ do: 'browse', zone: deck }])
+  push(deck, ours === magic ? 'Mill a card' : 'Discard the top card'); assert.equal(t.count(discard), 1); assert.deepEqual(push(discard, 'Look through').steps, [{ do: 'browse', zone: discard }]); push(discard, 'Top card to hand'); assert.deepEqual([t.count(discard), t.count(HAND), t.count(deck)], [0, 3, 7])
+  // Every button works on a zone the game has, and none is about a single card.
+  t.act({ steps: [{ do: 'transfer', from: deck, to: discard, pick: 'top', n: 5, at: 'top', up: true }], notes: [] })
+  for (const [z, list] of Object.entries(ours.piles!)) { assert.ok(list.length <= 5); if (z !== 'Stadium') for (const b of list) { const d = press(b, t.field(), top(z)); assert.deepEqual([d.notes, d.steps.length, d.pick], [[], 1, undefined], `${z}: ${b.label}`) } }
+  // Not for cards in the hand, nor for the piles of others.
+  assert.deepEqual(pileButtons(t.field(), top(HAND)), []); assert.deepEqual(pileButtons({ ...t.field(), me: 5 }, top(deck)), [])
+})
+test('buttons for piles that no plugin of ours describes, and where each card has its own', () => {
+  const t = table(Array.from({ length: 9 }, (_, i) => `x${i}`)), top = (z: string) => t.views().filter(v => v.zone === z).at(-1)!.id, labels = (z: string, ours = pokemon) => pileButtons({ ...t.field(), ours }, top(z)).map(b => b.label)
+  t.bar('Lay out 6 prizes'); t.game.act(0, { do: 'transfer', from: 'Deck', to: 'Lost Zone', pick: 'top', at: 'top', up: true })
+  assert.deepEqual([labels('Prizes'), labels('Lost Zone')], [[], ['Look through']]); assert.deepEqual([labels('Deck', PLAIN), labels('Prizes', PLAIN)], [['Draw', 'Shuffle', 'Look through'], ['Look through']])
+  // Tables from before there were such buttons keep our plugin as it was.
+  const { piles: _, ...old } = pokemon; assert.deepEqual(labels('Deck', old), ['Draw', 'Shuffle', 'Look through'])
+})
+test('Pokémon: the stadium is discarded with a button', () => {
+  const t = table(['Pool'], 1); t.game.act(1, { do: 'draw', n: 1 }); t.push(t.card('Pool').id, 'Play'); const f = t.field(), id = t.card('Pool').id
+  t.act(press(pileButtons(f, id)[0], f, id)); assert.equal(t.card('Pool').zone, 'Discard')
 })
 test('a full bench still takes a card, with a remark', () => {
   const t = table(Array.from({ length: 7 }, (_, i) => `Fossil${i}`));
