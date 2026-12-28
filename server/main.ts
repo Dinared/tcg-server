@@ -18,7 +18,7 @@ import { Editor } from './editor.ts'
 import { pokemonNews } from './pokemonNews.ts'
 import { readOurs } from './ours.ts'
 import { Rooms } from './rooms.ts'
-import { scryfall } from './scryfall.ts'
+import { type Answers, scryfall } from './scryfall.ts'
 import { Sounds } from './sounds.ts'
 import { connectSockets } from './sockets.ts'
 import { LARGEST, Uploads } from './uploads.ts'
@@ -58,7 +58,7 @@ async function file(res: ServerResponse, path: string, cache: string) {
 }
 
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
-const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: { magic: (file, card) => scryfall(downloads, file, card) }, news: { magic: magicNews(downloads), pokemon: pokemonNews(downloads) }, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours, readKeywords(join(ROOT, 'plugins')))
+const answers: Answers = new Map(), plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: { magic: (file, card, art) => scryfall(downloads, file, card, undefined, art ? 'art_crop' : 'large', answers) }, news: { magic: magicNews(downloads), pokemon: pokemonNews(downloads) }, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours, readKeywords(join(ROOT, 'plugins')))
 const sounds = new Sounds(plugins, LACKEY), mentions = new Mentions(db, fronts), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, mentions, downloads, sounds, ours, address: ADDRESS, voice: VOICE, records: process.env.RECORD === '1' ? join(DATA, 'records') : null }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
 const admin = new Admin({ data: DATA, plugins, rooms, uploads, days: DAYS, log })
 /** Per address: questions to the server, and pictures sent to it. */

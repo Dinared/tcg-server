@@ -36,6 +36,7 @@ test('no message ever tells a viewer about a card they may not see', t => {
       for (const v of all) {
         read(v); const now = new Set(cards().filter(c => sees(v, c)).map(nameOf))
         for (const msg of v.take()) {
+          if (msg.t === 'state') assert.ok((msg.played ?? []).every(id => v.view.table.some(c => c.id === id && c.front)), `${kind}: viewer ${v.seat} was told that a hidden card was played`)
           if (v === p && (msg.t === 'peek' || msg.t === 'browse')) continue
           assert.ok(msg.t !== 'peek' && msg.t !== 'browse', 'looking at cards is private')
           if ('reveal' in m && m.reveal) {
@@ -52,7 +53,7 @@ test('no message ever tells a viewer about a card they may not see', t => {
         // A face-down card may only carry a name-tag the viewer could have followed with their own eyes.
         for (const c of cards()) if (!sees(v, c) && c.zone === TABLE && !(v === p && c.holder === v.seat)) { const name = idNames.get(v)!.get(c.id); if (name) assert.ok(known.get(v)!.has(c), `${kind}: viewer ${v.seat} can recognise ${name}`) }
         // Changes add up to exactly what a newcomer would be sent.
-        assert.deepEqual(v.view, JSON.parse(JSON.stringify(g.view(v.seat, q => ({ url: `/img/${q.name}`, name: q.name, text: q.fields.Text }), () => '/img/other'))))
+        assert.deepEqual(v.view, JSON.parse(JSON.stringify(g.view(v.seat, (q, inPlay) => ({ url: `/img/${q.name}`, name: q.name, text: q.fields.Text, ...(inPlay ? { art: { url: `/art/${q.name}` } } : {}) }), () => '/img/other'))))
         assert.ok(all.every(w => w.view.table.every(c => c.up === !!c.front)))
         assert.ok(g.data.table.every(c => !c.on || g.data.table.some(h => h.id === c.on && !h.on)), 'attached to nothing')
         for (const [seat, s] of Object.entries(g.data.seats)) for (const [z, l] of Object.entries(s.piles)) assert.ok(l.every(c => c.zone === z && c.holder === Number(seat) && !c.on))

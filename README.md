@@ -47,6 +47,10 @@ it, or to put it on the battlefield without tax, for example after a mistake. Be
 your life you can count commander damage for each opponent (which also goes off your life), poison, energy and experience. When a creature
 leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plugin.json](plugins/magic/plugin.json).
 
+The art of cards in play stands over them as a hologram that turns to whoever looks: creatures and Pokémon keep it, other cards show it for ten seconds when they are
+played. Cards that lie face down or are attached to another one have none, and a stack of equal cards has one. Pointing at a card makes the holograms in front of it faint. Options can switch them off.
+Which kinds keep theirs is `holograms` in each plugin.json; for Pokémon it also says where the art is on the picture of a card, by set and kind. Magic art comes from Scryfall.
+
 In the chat, `@` names a card and `#` a mechanic, such as `@Fire Lord Azula` or `#FirstStrike`. A list offers up to ten that fit what you have written so far;
 choose with the arrow keys and Tab or Enter, or with the mouse. Pointing at such a name, or at a card that the log mentions, shows the card or explains the mechanic.
 

@@ -116,13 +116,19 @@ export class Game {
   /** Everyone sees this card right now. */
   private open(c: GameCard) { return c.zone === TABLE ? this.sees(null, c) : this.isPublic(this.zone(c.zone)) }
 
-  view(viewer: number | null, front: (p: Print) => CardFront, back: (p: Print) => string | null = () => null): TableView {
+  /** Piles that our plugin adds for cards in play, such as a stadium. */
+  private inPlay = (z: Zone) => z.shared && this.isPublic(z) && !!this.rules.ours?.shared.some(s => z.key === `*${s.label}`)
+  /** Every card that lies face up in play, by its name. */
+  faceUp(): Map<string, GameCard> { return new Map([...this.data.table.filter(c => c.up), ...this.piles().flatMap(([, z, l]) => (this.inPlay(z) ? l : []))].map(c => [c.id, c])) }
+
+  /** `front` is told which cards lie face up in play. */
+  view(viewer: number | null, front: (p: Print, inPlay: boolean) => CardFront, back: (p: Print) => string | null = () => null): TableView {
     const zones: TableView['zones'] = {}
-    for (const [seat, z, pile] of this.piles()) zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map((c): SeenCard => ({ id: c.id, front: front(this.data.prints[c.print]), ...(z.shared ? { owner: c.owner } : {}), ...(c.tax === undefined ? {} : { tax: c.tax }) })) : pile.length
+    for (const [seat, z, pile] of this.piles()) zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map((c): SeenCard => ({ id: c.id, front: front(this.data.prints[c.print], this.inPlay(z)), ...(z.shared ? { owner: c.owner } : {}), ...(c.tax === undefined ? {} : { tax: c.tax }) })) : pile.length
     const table = this.data.table.map((c): TableCard => {
       const up = this.sees(viewer, c), print = this.data.prints[c.print], own = !up && this.rules.backs && print.faces.length > 1 ? back(print) : null
       return {
-        id: c.id, owner: c.owner, holder: c.holder, up, x: c.x, z: c.z, turn: c.turn, front: up ? front(print) : null,
+        id: c.id, owner: c.owner, holder: c.holder, up, x: c.x, z: c.z, turn: c.turn, front: up ? front(print, true) : null,
         ...(Object.keys(c.counters).length ? { counters: { ...c.counters } } : {}), ...(c.note ? { note: c.note } : {}), ...(c.hover ? { hover: true } : {}), ...(c.still ? { still: true } : {}), ...(c.on ? { on: c.on } : {}), ...(c.under ? { under: true } : {}), ...(up && this.isToken(c) ? { token: true } : {}), ...(own ? { back: own } : {}), ...(up && c.tax !== undefined ? { tax: c.tax } : {}),
       }
     })

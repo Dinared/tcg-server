@@ -84,6 +84,7 @@ export function connect(o: Context) {
   function hover(c: Card | null) {
     const id = c && inHand(c) ? c.view.id : null
     if (id !== cards.hovered) { const old = cards.hovered; cards.hovered = id; cards.nudge(old); cards.nudge(id) }
+    const point = c?.view.zone === TABLE ? c.view.id : null; if (point !== cards.pointed) { cards.pointed = point; redraw() }
     clearTimeout(hoverTimer)
     const f = c?.view.front ?? null, v = c?.view, limit = room.ours?.limit, on = v && f ? [...cards.cards.values()].filter(q => q.view.on === v.id) : []
     const about = [...(v?.note ? [`Note: ${v.note}`] : []), ...(v && limit && f?.limit && v.zone === TABLE ? [`${limit.label} ${(v.counters[limit.counter] ?? 0) * (room.worth[limit.counter] ?? 1)} of ${f.limit}`] : []), ...(v?.tax && room.ours?.tax ? [`${room.ours.tax.label} ${v.tax}`] : []), ...(on.length ? [`With ${on.map(q => q.view.front?.name ?? 'a face-down card').join(', ')}`] : [])].join('\n')

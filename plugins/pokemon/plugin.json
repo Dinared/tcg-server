@@ -73,6 +73,25 @@
     "Discard": [{ "label": "Look through", "do": { "look": true } }, { "label": "Top card to hand", "do": { "move": { "from": "Discard", "to": "Hand", "n": 1 } } }],
     "Stadium": [{ "label": "Discard", "do": { "move": { "from": "Stadium", "to": "Discard", "n": 1 } } }, { "label": "Look through", "do": { "look": true } }]
   },
+  "holograms": {
+    "stay": ["pokemon", "evolution"],
+    "windows": [
+      { "when": { "Stage": "V-UNION|^$" } },
+      { "when": { "Stage": "^Energy" }, "at": [0.1, 0.15, 0.9, 0.56] },
+      { "when": { "Set": "^(BS|B2|JU|FO|RO|G1|G2|N[1-4]|LC|SI|WP|VM|EVO)$", "Stage": "^(Trainer|Supporter|Stadium)" }, "at": [0.11, 0.24, 0.89, 0.54] },
+      { "when": { "Set": "^(BS|B2|JU|FO|RO|G1|G2|N[1-4]|LC|SI|WP|VM)$" }, "at": [0.13, 0.12, 0.87, 0.51] },
+      { "when": { "Set": "^(EX|AQ|SK)$", "Stage": "^(Trainer|Supporter|Stadium)" }, "at": [0.19, 0.17, 0.9, 0.48] },
+      { "when": { "Set": "^(EX|AQ|SK)$" }, "at": [0.13, 0.12, 0.89, 0.46] },
+      { "when": { "Set": "^(RS|SS|DR|MA|HL|TR|RG|DX|EM|UF|DS|LM|HP|CG|DF|PK|NP)$", "HP": "\\d" }, "at": [0.09, 0.12, 0.92, 0.46] },
+      { "when": { "Stage": "\\(GX\\)" }, "at": [0.06, 0.13, 0.94, 0.45] },
+      { "when": { "Stage": "\\((EX|ex|V)\\)|VMAX|VSTAR|^Mega|^Break|^Level-Up|^Legend" }, "at": [0.06, 0.12, 0.94, 0.5] },
+      { "when": { "Rarity": "Ultra|Super Rare|Secret", "Stage": "^(Trainer|Supporter|Stadium)" }, "at": [0.07, 0.17, 0.93, 0.62] },
+      { "when": { "Rarity": "Ultra|Super Rare|Rare Secret" }, "at": [0.06, 0.12, 0.94, 0.5] },
+      { "when": { "Stage": "^(Trainer|Supporter|Stadium)" }, "at": [0.09, 0.165, 0.91, 0.49] },
+      { "when": { "Set": "^EVO$" }, "at": [0.11, 0.13, 0.89, 0.45] },
+      { "when": {}, "at": [0.09, 0.115, 0.91, 0.47] }
+    ]
+  },
   "drop": { "energy": "attach", "tool": "attach", "evolution": "evolve" },
   "edges": true,
   "bar": [

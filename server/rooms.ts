@@ -5,7 +5,7 @@ import { parseScripts } from '../shared/commands.ts'
 import { decode, yes } from '../shared/lackey/text.ts'
 import { type LogLine, type PlayerInfo, type Profile, type Proposal, type RoomInfo, type TableView, type ToClient, type VoiceServer, WATCHERS } from '../shared/messages.ts'
 import { CARD_T, seats, toTable } from '../shared/layout.ts'
-import { layOut, type Ours } from '../shared/ours.ts'
+import { kindOf, layOut, type Ours } from '../shared/ours.ts'
 import type { FoundCard, Gaze, TableInfoLine } from '../shared/types.ts'
 import { HAND, zonesOf } from '../shared/zones.ts'
 import { type Card, type CardDb, field } from './cardDb.ts'
@@ -70,10 +70,12 @@ export class Room {
   /** Those the host sent away, by `idOf`. Forgotten when the table is closed, like everything about those who watch. */
   private away = new Set<string>()
   private gone = false
+  /** What lay face up when the players were last told. */
+  private lying: Set<string>
   private record: Recorder | null = null
   idleSince = Date.now()
 
-  constructor(saved: Saved, s: Services) { this.saved = saved; this.s = s; this.game = new Game(saved.rules, saved.game)
+  constructor(saved: Saved, s: Services) { this.saved = saved; this.s = s; this.game = new Game(saved.rules, saved.game); this.lying = new Set(this.game.faceUp().keys())
     if (s.records) {
       this.record = new Recorder(s.records, saved.id); const { zones, stats, globals, phases } = saved.rules
       this.record.write('open', { plugin: saved.plugin, zones: zones.map(z => z.key), stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, players: Object.entries(saved.players).map(([seat, p]) => ({ seat: Number(seat), name: p.name, deck: p.deck })) }); this.record.state(this.game.data)
@@ -164,14 +166,16 @@ export class Room {
     this.log(null, what, { name: who, chat: true, ...(aloud ? { aloud } : {}), ...(aloud && lang && /^[a-z]{2,3}(-[a-z\d]{2,8})*$/i.test(lang) ? { lang } : {}) }); this.changed()
   }
   /** The only place where the state of the game leaves the server. Each viewer gets their own version. */
-  private tellState(o: Outcome | null) {
+  private tellState(o: Outcome | null, playing = false) {
     this.record?.state(this.game.data)
-    const front = (p: Print) => this.s.fronts.front(p, PRIORITY.table), back = (p: Print) => this.s.fronts.other(p, PRIORITY.table), views = new Map<number | null, TableView>()
+    // Cards that came with a saved game or were hidden for a while are not played now.
+    const lying = this.game.faceUp(), played = playing ? [...lying.values()].filter(q => !this.lying.has(q.id) && !q.on) : []; this.lying = new Set(lying.keys())
+    const front = (p: Print, inPlay: boolean) => this.s.fronts.front(p, PRIORITY.table, inPlay), back = (p: Print) => this.s.fronts.other(p, PRIORITY.table), views = new Map<number | null, TableView>()
     for (const c of this.clients) {
       let now = views.get(c.seat); if (!now) views.set(c.seat, now = this.game.view(c.seat, front, back))
-      const d = diff(c.seen, now)
+      const d = diff(c.seen, now), seen = played.filter(q => this.game.sees(c.seat, q)).map(q => q.id)
       if (!d.full && !Object.keys(d.zones).length && !d.table.set.length && !d.table.order && !o?.shuffled) continue
-      c.link.send({ t: 'state', ...d, moves: o && !d.full ? this.game.moves(c.seat, o) : [], ...(o?.shuffled ? { shuffled: o.shuffled } : {}) })
+      c.link.send({ t: 'state', ...d, moves: o && !d.full ? this.game.moves(c.seat, o) : [], ...(o?.shuffled ? { shuffled: o.shuffled } : {}), ...(seen.length ? { played: seen } : {}) })
       c.seen = now
     }
     const info = this.game.info(), text = JSON.stringify(info); if (text !== this.told) { this.told = text; this.all({ t: 'table', info }) }
@@ -310,7 +314,7 @@ export class Room {
     } catch (e) { if (!(e instanceof Refused)) throw e; this.record?.write('refused', { seat, text: e.message }); c.link.send({ t: 'notice', text: e.message }) }
   }
   private front(print: number) { return this.s.fronts.front(this.game.data.prints[print], PRIORITY.table) }
-  private after(seat: number, o: Outcome) { this.tellState(o); for (const l of o.log) this.log(seat, l.text, l.sound ? { sound: l.sound } : {}, l.cards); this.changed() }
+  private after(seat: number, o: Outcome) { this.tellState(o, true); for (const l of o.log) this.log(seat, l.text, l.sound ? { sound: l.sound } : {}, l.cards); this.changed() }
   private roll(seat: number, sides: unknown, n: unknown) {
     if (!Number.isInteger(sides) || (sides as number) < 2 || (sides as number) > 1e6 || !Number.isInteger(n) || (n as number) < 1 || (n as number) > 200) return
     const s = sides as number, k = n as number, { values, dice } = draw(s, k), heads = values.filter(Boolean).length
@@ -383,7 +387,10 @@ export class Room {
     const p = this.s.plugins.installed.get(this.saved.plugin); if (!p) return
     for (const seat of this.game.seats) {
       const want: { path: string; priority: number }[] = [], add = (print: number, priority: number) => { const path = this.s.fronts.face(this.game.data.prints[print]); if (path) want.push({ path, priority }) }
-      for (const c of this.game.data.table) if (c.owner === seat) add(c.print, PRIORITY.table)
+      // After the cards themselves: the art of those that keep their hologram, and of those that may be played next.
+      const stay = this.saved.rules.ours?.holograms?.stay ?? [], art = (print: number, after: number, all = false) => { const p = this.game.data.prints[print], path = this.s.fronts.artFile(p); if (path && (all || stay.includes(kindOf(this.saved.rules.ours!, p.fields).kind ?? ''))) want.push({ path, priority: after + 0.5 }) }
+      for (const c of this.game.data.table) if (c.owner === seat) { add(c.print, PRIORITY.table); if (!c.on) art(c.print, PRIORITY.table) }
+      for (const c of this.game.data.seats[seat].piles[HAND]) art(c.print, PRIORITY.hand, true)
       for (const [zone, pile] of Object.entries(this.game.data.seats[seat].piles)) [...pile].reverse().forEach((c, i) => add(c.print, zone === HAND ? PRIORITY.hand : i < 10 ? PRIORITY.top : PRIORITY.deck))
       for (const pile of Object.values(this.game.data.shared)) for (const c of pile) if (c.owner === seat) add(c.print, PRIORITY.top)
       p.pictures.wantOnly(this.wanter(seat), want)
