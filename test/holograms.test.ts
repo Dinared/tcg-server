@@ -80,11 +80,11 @@ test('art waits in the same queue as all pictures, is asked for once with the sc
 test('our plugins say which kinds keep their hologram, and where the art of Pokémon cards is', () => {
   assert.deepEqual([magic.holograms!.stay, pokemon.holograms!.stay], [['creature'], ['pokemon', 'evolution']]); assert.equal(magic.holograms!.windows, undefined)
   const at = (set: string, Stage: string, Rarity = 'Common', HP = '60') => windowOf(pokemon.holograms!, set, { Stage, Rarity, HP })!
-  const furret = at('DAA', 'Stage 1 - Sentret'), old = at('BS', 'Basic'), full = at('BRS', 'Basic (V)', 'Rare Ultra'), item = at('DAA', 'Trainer - Item'), person = at('PAR', 'Trainer - Supporter', 'Rare Ultra')
-  assert.ok(Math.abs(furret[0] - 0.08) < 0.03 && Math.abs(furret[2] - 0.92) < 0.03 && Math.abs(furret[1] - 0.1) < 0.03 && Math.abs(furret[3] - 0.47) < 0.03)
-  assert.ok(old[0] > furret[0] && full[2] > furret[2] && item[1] > furret[1] && person[3] > item[3]); assert.equal(at('SWP', 'V-UNION'), undefined, 'a quarter of a picture'); assert.equal(at('Tokens', ''), undefined)
-  const fronts = new Fronts({ installed: new Map() } as unknown as Plugins, new Map([['pokemon', pokemon]])), print = { plugin: 'pokemon', name: 'Furret', set: 'DAA', faces: ['DAA_136'], fields: { Stage: 'Stage 1 - Sentret', HP: '110' } }
-  assert.deepEqual(fronts.front(print, 1, true).art, { at: furret }); assert.equal(fronts.front(print, 1).art, undefined); assert.equal(fronts.artFile(print), null, 'nothing is downloaded for it')
+  const longret = at('DAA', 'Stage 1 - Stripet'), old = at('BS', 'Basic'), full = at('BRS', 'Basic (V)', 'Rare Ultra'), item = at('DAA', 'Trainer - Item'), person = at('PAR', 'Trainer - Supporter', 'Rare Ultra')
+  assert.ok(Math.abs(longret[0] - 0.08) < 0.03 && Math.abs(longret[2] - 0.92) < 0.03 && Math.abs(longret[1] - 0.1) < 0.03 && Math.abs(longret[3] - 0.47) < 0.03)
+  assert.ok(old[0] > longret[0] && full[2] > longret[2] && item[1] > longret[1] && person[3] > item[3]); assert.equal(at('SWP', 'V-UNION'), undefined, 'a quarter of a picture'); assert.equal(at('Tokens', ''), undefined)
+  const fronts = new Fronts({ installed: new Map() } as unknown as Plugins, new Map([['pokemon', pokemon]])), print = { plugin: 'pokemon', name: 'Longret', set: 'DAA', faces: ['DAA_136'], fields: { Stage: 'Stage 1 - Stripet', HP: '110' } }
+  assert.deepEqual(fronts.front(print, 1, true).art, { at: longret }); assert.equal(fronts.front(print, 1).art, undefined); assert.equal(fronts.artFile(print), null, 'nothing is downloaded for it')
   for (const bad of [{ stay: ['dragon'] }, {}, { stay: [], windows: [{ when: {}, at: [0.5, 0, 0.4, 1] }] }, { stay: [], windows: [{ when: { Stage: '(' } }] }, { stay: [], windows: [{ when: {}, at: [0, 0, 2, 1] }] }]) assert.throws(() => checkHolograms({ ...pokemon, holograms: bad as never }), JSON.stringify(bad))
   assert.doesNotThrow(() => checkHolograms({ ...pokemon, holograms: undefined }))
 })
