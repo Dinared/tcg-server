@@ -13,7 +13,7 @@ export type Command =
   | { do: 'draw'; n: number }
   | { do: 'fill'; n: number }
   | { do: 'shuffle'; zone: string }
-  | { do: 'pile'; ids: string[]; zone: string; at: 'top' | 'bottom' | number; /** Takes along everything attached. */ all?: boolean; /** Shows everybody what moves, for a moment and in the log. */ reveal?: boolean }
+  | { do: 'pile'; ids: string[]; zone: string; at: 'top' | 'bottom' | number; /** Takes along everything attached. */ all?: boolean; /** Shows everybody what moves, for a moment and in the log. */ reveal?: boolean; /** Tokens and cards that would go to somebody else stay where they are. */ mine?: boolean }
   | { do: 'transfer'; from: string; pick: 'top' | 'bottom' | 'random'; to: string; at: 'top' | 'bottom'; up: boolean; /** One card if left out. */ n?: number; /** For cards that arrive face down or have no place for their kind; the server knows which. */ spots?: Spot[]; reveal?: boolean }
   /** The whole hand at once. */
   | { do: 'hand'; to: string; at: 'top' | 'bottom' | 'shuffle' }
@@ -87,7 +87,7 @@ export interface PlayerInfo extends Profile { seat: number; portrait: string | n
 export interface WatcherInfo extends Profile { seat: number; portrait: string | null }
 export const WATCHERS = 100
 export interface SavedGame { name: string; at: number; by: string; players: string[] }
-export interface SeenCard { id: string; front: CardFront; /** What `tax` of our plugin counts, once it was used. */ tax?: number }
+export interface SeenCard { id: string; front: CardFront; /** Whose card it is, in a shared zone. */ owner?: number; /** What `tax` of our plugin counts, once it was used. */ tax?: number }
 export interface TableCard {
   id: string; owner: number; holder: number; up: boolean; x: number; z: number; turn: number; front: CardFront | null
   /** Left out when there is nothing to tell. */

@@ -116,7 +116,7 @@ export class Game {
 
   view(viewer: number | null, front: (p: Print) => CardFront, back: (p: Print) => string | null = () => null): TableView {
     const zones: TableView['zones'] = {}
-    for (const [seat, z, pile] of this.piles()) zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map((c): SeenCard => ({ id: c.id, front: front(this.data.prints[c.print]), ...(c.tax === undefined ? {} : { tax: c.tax }) })) : pile.length
+    for (const [seat, z, pile] of this.piles()) zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map((c): SeenCard => ({ id: c.id, front: front(this.data.prints[c.print]), ...(z.shared ? { owner: c.owner } : {}), ...(c.tax === undefined ? {} : { tax: c.tax }) })) : pile.length
     const table = this.data.table.map((c): TableCard => {
       const up = this.sees(viewer, c), print = this.data.prints[c.print], own = !up && this.rules.backs && print.faces.length > 1 ? back(print) : null
       return {
@@ -320,6 +320,12 @@ export class Game {
       case 'pile': {
         this.zone(c.zone); let cards = this.mine(seat, c.ids); if (!cards.length) break
         if (c.all) cards = [...new Set(cards.flatMap(q => [q, ...(q.zone === TABLE ? d.table.filter(a => a.on === q.id) : [])]))]
+        if (c.mine) {
+          const stay = cards.filter(q => (q.zone === TABLE && this.isToken(q)) || ![seat, SHARED].includes(this.home(c.zone)(q)))
+          // Said to everybody: whoever tries this with a hidden card learns something about it.
+          if (stay.length) say(`leaves ${this.names(stay)} in place, because tokens and cards of others do not go to ${label(c.zone)}`)
+          cards = cards.filter(q => !stay.includes(q)); if (!cards.length) break
+        }
         const seen = cards.map(q => this.open(q)), from = new Set(cards.map(q => q.zone)), names = c.reveal && !from.has(c.zone) ? reveal(cards, label([...from].find(z => z !== TABLE) ?? c.zone)) : ''
         this.move(cards, c.zone, (l, m) => l.splice(c.at === 'top' ? l.length : c.at === 'bottom' ? 0 : Math.min(c.at, l.length), 0, ...m), o, this.home(c.zone))
         if (from.size > 1 || !from.has(c.zone)) {
@@ -550,7 +556,7 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     case 'draw': case 'fill': return whole(m.n, 1000, 1) ? { do: m.do, n: m.n } : null
     case 'shuffle': return str(m.zone) ? { do: 'shuffle', zone: m.zone } : null
     case 'browse': return str(m.zone) && (m.n === undefined || whole(m.n, 1000, 1)) ? { do: 'browse', zone: m.zone, ...(m.n === undefined ? {} : { n: m.n }) } : null
-    case 'pile': return ids && str(m.zone) && (m.at === 'top' || m.at === 'bottom' || whole(m.at, 1000, 0)) ? { do: 'pile', ids, zone: m.zone, at: m.at, ...(m.all === true ? { all: true } : {}), ...shows } : null
+    case 'pile': return ids && str(m.zone) && (m.at === 'top' || m.at === 'bottom' || whole(m.at, 1000, 0)) ? { do: 'pile', ids, zone: m.zone, at: m.at, ...(m.all === true ? { all: true } : {}), ...(m.mine === true ? { mine: true } : {}), ...shows } : null
     case 'transfer': {
       const spots = m.spots === undefined ? undefined : parseSpots(m.spots, 1000)
       return str(m.from) && str(m.to) && ['top', 'bottom', 'random'].includes(m.pick as string) && (m.at === 'top' || m.at === 'bottom') && spots !== null && (m.n === undefined || whole(m.n, 1000, 1)) ? { do: 'transfer', from: m.from, to: m.to, pick: m.pick as 'top', at: m.at, up: m.up !== false, ...(m.n === undefined ? {} : { n: m.n }), ...(spots ? { spots } : {}), ...shows } : null

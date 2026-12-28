@@ -46,8 +46,8 @@ export function connect(o: Context) {
 
   /** Once a card is lifted out of the hand, the hand gives way: it would lie over the front row and take cards meant for that. Sideways the card only changes its place in it. */
   const lifted = () => !!drag && !!press && (!press.card || !inHand(press.card) || press.y - at.y > innerHeight * 0.06)
-  /** An empty hand takes only what can go there: tokens would be gone, and cards of others would go to their owners. */
-  const takes = () => !drag || !cards.handBare || drag.ids.some(id => { const v = cards.cards.get(id)?.view; return !!v && !v.token && (v.owner === me || v.owner === SHARED) })
+  /** The hand takes only what can go there: tokens would be gone, and cards of others would go to their owners. For cards you cannot see, the server decides. */
+  const takes = () => !drag || drag.ids.some(id => { const v = cards.cards.get(id)?.view; return !!v && !v.token && (v.owner === me || v.owner === SHARED) })
   const aim = (x: number, y: number) => { at.x = x; at.y = y; ray.setFromCamera(mouse.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera.cam); handOpen = press?.button !== 2 && takes() && cards.overHand(mouse.x, mouse.y, handOpen && !lifted()) }
   const ground = (h: number) => ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -h), new Vector3())
   const mine = (c: Card) => game.mine(c.view)
@@ -124,7 +124,7 @@ export function connect(o: Context) {
       const row = [...cards.cards.values()].filter(c => inHand(c) && !ids.includes(c.view.id)).sort((a, b) => a.view.index - b.view.index)
       const i = row.findIndex(c => c.now.p.clone().project(camera.cam).x > mouse.x)
       ids.sort((a, b) => cards.cards.get(a)!.view.index - cards.cards.get(b)!.view.index)
-      return game.toPile(ids, HAND, i < 0 ? 'top' : i)
+      return game.toHand(ids, i < 0 ? 'top' : i)
     }
     if (!d.goal) return
     const { p, pile } = d.goal; if (pile) return game.toPile(ids, pile)
