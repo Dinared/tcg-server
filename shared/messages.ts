@@ -78,13 +78,17 @@ export type ToServer =
   | { do: 'save'; name: string } | { do: 'saves' } | { do: 'unsave'; name: string }
   /** For the host: a password for everyone who does not sit here yet, or none. */
   | { do: 'password'; password: string }
+  /** For the host: only players may be here. Those who watch are sent away. */
+  | { do: 'playersonly'; on: boolean }
+  /** For the host: sends away somebody who watches, by the `id` they have in the list. */
+  | { do: 'sendaway'; id: string }
   | { do: 'leave' }
   | { do: 'remove'; seat: number }
 
 export interface Profile { name: string; color: string }
 export interface PlayerInfo extends Profile { seat: number; portrait: string | null; mat: string | null; online: boolean; stats: number[]; /** Such as commander damage, by the seat it came from. */ damage: Record<number, number>; deck: string | null }
 /** Somebody who watches, as a head that flies around. `seat` tells them apart from players wherever a message has a seat; it starts at `WATCHERS`. */
-export interface WatcherInfo extends Profile { seat: number; portrait: string | null }
+export interface WatcherInfo extends Profile { seat: number; /** Stays the same when the same browser comes back. */ id: string; portrait: string | null }
 export const WATCHERS = 100
 export interface SavedGame { name: string; at: number; by: string; players: string[] }
 export interface SeenCard { id: string; front: CardFront; /** Whose card it is, in a shared zone. */ owner?: number; /** What `tax` of our plugin counts, once it was used. */ tax?: number }
@@ -116,7 +120,7 @@ export interface VoiceServer { urls: string; username?: string; credential?: str
 export type ToClient =
   | { t: 'welcome'; room: RoomInfo; you: number | null; /** Your number among those who watch, if you have a name. */ head: number | null; /** Proves who you are when you come back. */ key: string | null }
   | StateMessage
-  | { t: 'players'; players: PlayerInfo[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; host: number | null; /** New people need a password. */ locked: boolean }
+  | { t: 'players'; players: PlayerInfo[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; host: number | null; /** New people need a password. */ locked: boolean; /** Nobody may watch. */ playersOnly: boolean }
   | { t: 'log'; lines: LogLine[]; full?: boolean }
   | { t: 'gaze'; seat: number; gaze: Gaze }
   /** Everyone in the voice chat. `id` is new each time somebody begins; `you` is null while you are not in it. */

@@ -58,6 +58,11 @@ Your microphone stays open and V mutes it; with push to talk, which you choose a
 The volume of the voices and the noise removal are in Options. Messages read aloud, by `/tts` or by Claudio, have a volume of their own there; at 0 nothing is read.
 The voice for that comes from the browser or the system. Firefox on Linux needs the packages `speech-dispatcher` and `espeak-ng`; restart it after installing them. A browser without a voice says so in the chat.
 Those who watch hear everyone who talks as soon as they are there, without opening a microphone, and players see their heads and names. They can open Options too.
+Right-click a head or a player to mute their voice for yourself, also when `/tts` reads their messages, until you close the page. Options can hide all heads of those who watch.
+
+The host can send away somebody who watches, by a right click on their head or under "People watching" in the menu, or keep the table to players only, also in the menu:
+then nobody can watch, but people can still sit down. Somebody sent away cannot come back to watch until the table has been empty for ten minutes or the server restarts.
+They are known only by their browser: another browser, a private window or cleared site data gets around it, and while a seat is free they can sit down. A password, or players only, is stronger.
 
 Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of
 the deck, right-click to take one out. The filters write themselves into the search field, where you can also type them: `type:dragon`,

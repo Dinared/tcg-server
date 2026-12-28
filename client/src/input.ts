@@ -28,6 +28,8 @@ export interface Context {
   field(): Field | null; buttons(id: string): Button[]; press(b: Button, id: string): void
   /** What can be done with the table as a whole. */
   tableMenu(): MenuItem[]
+  /** What can be done about somebody, a player or not. */
+  personMenu(seat: number): MenuItem[]
   whisper(seat: number): void
   selected(): void
   redraw(): void
@@ -65,6 +67,11 @@ export function connect(o: Context) {
     if (c && inHand(c)) return null
     const hit = ray.intersectObjects(figures.roots, true)[0]
     return hit && (!c || hit.distance < c.now.p.distanceTo(ray.ray.origin)) ? { seat: hit.object.userData.seat as number } : null
+  }
+  /** Somebody who watches, whose head is under the mouse. Cards come first, even behind it. */
+  const headAt = (c: Card | null) => {
+    const hit = c ? undefined : ray.intersectObjects(figures.heads, true)[0], face = hit && ray.intersectObjects(figures.roots, true)[0]
+    return hit && !(face && face.distance < hit.distance) ? hit.object.userData.seat as number : null
   }
   /** What a command applies to: the selection when the card is part of it, else the card. */
   const targets = (c: Card | null) => (c && !cards.selected.has(c.view.id) ? [c.view.id] : [...cards.selected])
@@ -240,6 +247,7 @@ export function connect(o: Context) {
   function menuFor(c: Card | null) {
     const show = (title: string, items: MenuItem[]) => openMenu(at.x, at.y, title, items)
     const face = behind(c), other = face ? face.seat : c && !mine(c) ? c.view.holder : null
+    const head = headAt(c); if (head !== null) return show(game.person(head)?.name ?? 'Watching', o.personMenu(head))
     if (other !== null && other !== SHARED) {
       const p = game.player(other), z = c && !face && c.view.zone !== TABLE && c.view.zone !== HAND ? c.view.zone : null, card = c && !face && c.view.zone === TABLE ? c.view.id : null, own = me < 0 ? [] : [...cards.selected]
       return show(card ? c!.view.front?.name ?? 'Face-down card' : p?.name ?? 'Player', [
@@ -247,6 +255,7 @@ export function connect(o: Context) {
         ['Look at their mat', () => camera.visit(seats[other])],
         ...(z && game.open(other, z) ? [[`Look through ${game.zone(z)!.label}`, () => browse(other, z)] as MenuItem] : []),
         ...(me >= 0 ? [['Whisper…', () => o.whisper(other)] as MenuItem, ...(card ? [] : room.stats.map((label, i): MenuItem => ({ label: `Their ${label}`, minus: () => game.stat(i, -1, other), plus: () => game.stat(i, 1, other) })))] : []),
+        ...(card ? [] : o.personMenu(other)),
         ...(p && !card && game.host === me ? [game.info.out.includes(other) ? ['Bring back into the game', () => game.send({ do: 'out', on: false, seat: other })] : ['Take out of the game', () => game.send({ do: 'out', on: true, seat: other })]] as MenuItem[] : []),
         ...(p && !p.online && game.host === me ? [['Remove from the table', () => game.send({ do: 'remove', seat: other })] as MenuItem] : []),
       ])

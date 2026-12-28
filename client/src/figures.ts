@@ -92,7 +92,7 @@ class Head {
   goal: Gaze | null = null
   private head = new Group(); private name = new Sprite(new SpriteMaterial()); private yaw = 0; private pitch = 0; private settled = false
   constructor(seat: number, label: string, color: string, pic: ImageBitmap | null) {
-    wear(this.head, pic, seat); this.head.traverse(o => { o.castShadow = false }); this.name.position.y = 0.66; this.root.add(this.head, this.name); this.root.visible = false; this.label(label, color)
+    wear(this.head, pic, seat); this.head.traverse(o => { o.castShadow = false }); this.name.position.y = 0.66; this.root.add(this.head, this.name); this.root.visible = false; this.label(label, color); this.root.traverse(o => { o.userData.seat = seat })
   }
   label(text: string, color: string) { write(this.name, text, color) }
   dispose() { discard(this.root) }
@@ -103,7 +103,7 @@ class Head {
     const p = this.root.position, goal = new Vector3().fromArray(g.eye), k = this.settled && !options.calm ? 1 - Math.exp(-dt * 9) : 1, turn = Math.atan2(Math.sin(g.yaw - this.yaw), Math.cos(g.yaw - this.yaw))
     const off = p.distanceTo(goal) + Math.abs(turn) + Math.abs(g.pitch - this.pitch), last = off < 0.003 ? 1 : k
     p.lerp(goal, last); this.yaw += turn * last; this.pitch += (g.pitch - this.pitch) * last; this.settled = true
-    this.head.quaternion.copy(facing(this.yaw, this.pitch)); this.root.visible = p.distanceTo(eye) > CLOSE
+    this.head.quaternion.copy(facing(this.yaw, this.pitch)); this.root.visible = !options.hideHeads && p.distanceTo(eye) > CLOSE
     return off > 0.003
   }
 }
@@ -234,6 +234,8 @@ export class Figures {
   talk(level: (seat: number) => number): boolean { let changed = false; for (const [seat, f] of this.all) changed = f.talk(level(seat)) || changed; return changed }
   /** What can be clicked. Heads of those who watch can not, so they are never in the way of a card. */
   get roots(): Object3D[] { return [...this.all.values()].flatMap(f => (f instanceof Figure ? [f.root] : [])) }
+  /** The heads that can be seen, for their menu. */
+  get heads(): Object3D[] { return [...this.all.values()].flatMap(f => (f instanceof Head && f.root.visible ? [f.root] : [])) }
   /** `eye` is where you look from. */
   update(dt: number, cards: (seat: number) => number, eye: Vector3): boolean {
     let moving = false
