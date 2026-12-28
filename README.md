@@ -70,6 +70,9 @@ choose with the arrow keys and Tab or Enter, or with the mouse. Pointing at such
 Pointing at a card shows its text, and below it what its keywords mean, such as flying or ward; for Pokémon cards it explains the Special
 Conditions they mention. The explanations are in `keywords.json` next to each plugin.json.
 
+Players hold their cards with both hands. While somebody drags a card, everybody sees their right hand let go and follow it, and go back when it is dropped; for a card moved without dragging it reaches there for a moment.
+An arm that has to stretch turns green, the more the farther it goes. Which card of a hand is dragged stays hidden: the others are only told a place on the table, and for cards from a hand not before the mouse has stopped somewhere away from it.
+
 Faces cannot go through each other. When two touch slowly, everybody hears a kiss; when they touch fast, a bang, and both heads bounce back to their seats. The volume of the sounds in Options counts for these too.
 
 Press Voice to talk, or Talk if you only watch. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.

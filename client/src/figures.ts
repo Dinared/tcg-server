@@ -1,7 +1,7 @@
 import {
   CubicBezierCurve3, Group, MathUtils, Matrix4, Mesh, MeshLambertMaterial, Quaternion, RepeatWrapping, Sprite, SpriteMaterial, TubeGeometry, Vector3, type BufferGeometry, type Object3D, type Scene, type Texture,
 } from 'three'
-import { FLOOR, HOME, type Seat } from '../../shared/layout.ts'
+import { FLOOR, HOME, type Seat, toSeat } from '../../shared/layout.ts'
 import type { Gaze } from '../../shared/types.ts'
 import { TOUCH } from './bumps.ts'
 import { options } from './options.ts'
@@ -44,9 +44,40 @@ function maskPicture(pic: ImageBitmap | null, seat: number): Texture {
   })
 }
 
-const piece = (g: BufferGeometry, parent: Object3D) => { const m = new Mesh(g, painted); m.castShadow = true; parent.add(m); return m }
-/** Puts a bone, which points up in its model, between two joints. */
-function between(m: Mesh, a: Vector3, b: Vector3) { const d = b.clone().sub(a), l = d.length() || 1e-4; m.position.copy(a); m.quaternion.setFromUnitVectors(UP, d.divideScalar(l)); m.scale.y = l / BONE }
+/** How far an arm is stretched, 0 to 1: it is as long as it can be without that at `long` 1. */
+const strain = (long: number) => MathUtils.smoothstep(long, 1.1, 3.2)
+/** What an arm is made of. The farther it stretches the greener it gets; its `bones` also get pink muscles with dark edges, as long as the bone allows. */
+function limb(green: { value: number }, bones: boolean): MeshLambertMaterial {
+  const m = new MeshLambertMaterial({ vertexColors: true })
+  m.onBeforeCompile = o => {
+    o.uniforms.green = green
+    o.vertexShader = o.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying float vLong;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vLong = length(modelMatrix[1].xyz);')
+    o.fragmentShader = o.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; varying float vLong; uniform float green;').replace('#include <color_fragment>', /* glsl */`
+      #include <color_fragment>
+      {
+        vec3 skin = vec3(0.09, 0.42, 0.07) * (0.35 + 0.75 * dot(diffuseColor.rgb, vec3(0.333)));
+        ${bones ? /* glsl */`
+        // Two muscles across from each other on every piece of ${BONE / 2} that the bone is long.
+        float k = vAt.y / ${BONE / 2} * vLong, y = (fract(k) - 0.5) * 2.0;
+        float x = abs(mod(atan(vAt.z, vAt.x) + mod(floor(k), 2.0) * 1.5708, 3.14159) - 1.5708) / 1.05, r = length(vec2(x, y / 0.8));
+        float soft = fwidth(k) * 2.0 + 0.03, muscle = 1.0 - smoothstep(0.86 - soft, 0.86, r), edge = 1.0 - smoothstep(1.0, 1.0 + soft, r);
+        float crease = 1.0 - smoothstep(0.05, 0.05 + soft, abs(abs(y) - 0.27 - 0.1 * x * x));
+        vec3 pink = mix(vec3(0.86, 0.3, 0.33), vec3(0.45, 0.1, 0.13), crease * 0.8);
+        skin = mix(skin, mix(vec3(0.02, 0.09, 0.02), pink, muscle), edge * smoothstep(0.35, 0.9, green));` : ''}
+        diffuseColor.rgb = mix(diffuseColor.rgb, skin, green);
+      }`)
+  }
+  m.customProgramCacheKey = () => `limb ${bones}`
+  return m
+}
+
+const piece = (g: BufferGeometry, parent: Object3D, of = painted) => { const m = new Mesh(g, of); m.castShadow = true; parent.add(m); return m }
+/** Puts a bone, which points up in its model, between two joints. Its ends stay as near to them as in the model, however long it gets. */
+function between(m: Mesh, a: Vector3, b: Vector3) {
+  if (!m.geometry.boundingBox) m.geometry.computeBoundingBox()
+  const d = b.clone().sub(a), l = d.length() || 1e-4, { min, max } = m.geometry.boundingBox!, k = Math.max(0.1, (l - min.y - BONE + max.y) / (max.y - min.y))
+  m.quaternion.setFromUnitVectors(UP, d.divideScalar(l)); m.position.copy(a).addScaledVector(d, min.y * (1 - k)); m.scale.y = k
+}
 
 /** Puts a face with a portrait on a head. */
 function wear(head: Group, pic: ImageBitmap | null, seat: number) {
@@ -126,6 +157,17 @@ const INSIDE = 0.6
 const NAPE = v(0, -0.7, 0.2)
 /** Where it ends while you face your body: at the back of your head. */
 const CROWN = v(0, 0.15, 0.35)
+/** Where the right wrist is above a card it reaches for, how far back, and how steeply the fingers point down at it. Your own stays behind the card and a little `BESIDE` it, so you see what you drag. */
+const ABOVE = 0.34, BEHIND = { others: 0.25, own: 0.72 }, STEEP = 0.5, BESIDE = 0.18
+/** Where the elbow is while the hand reaches past the cards it held, from the chest. */
+const OVER = v(0.66, 0.28, -1)
+/** How fast the hand sets out and comes back, how fast it follows, and how many seconds it stays at a card it only touches. */
+const SET_OUT = 9, FOLLOW = 14, TOUCHING = 0.5
+/** Moves on towards a goal, and comes to rest there without going past it. */
+function glide(p: Vector3, speed: Vector3, goal: Vector3, w: number, dt: number) {
+  const off = p.clone().sub(goal), t = off.clone().multiplyScalar(w).add(speed).multiplyScalar(dt), k = Math.exp(-w * dt)
+  p.copy(goal).addScaledVector(off.add(t), k); speed.addScaledVector(t, -w).multiplyScalar(k)
+}
 /** Where the right wrist is, from the middle of the last card it holds, and when it lies on the table. */
 const GRIP = v(0.295, -0.54, 0), REST = v(0.42, 0.117, 2.42)
 /** A stick figure that wears its player's portrait, holds their cards and looks where they look. */
@@ -135,6 +177,13 @@ class Figure {
   readonly hold = { p: new Vector3(), q: new Quaternion() }
   goal: Gaze = { eye: HOME_EYE.toArray(), yaw: 0, pitch: HOME.pitch }
   cards = -1
+  /** What the right hand reaches for, if anything: a place on the table. */
+  reach: Vector3 | null = null
+  private touching: { p: Vector3; left: number } | null = null
+  /** Where the hand is on its way: `out` goes from 0 at the cards to 1 at `tip`. So it can turn back at any point. */
+  private out = new Vector3(); private outSpeed = new Vector3(); private tip = new Vector3(); private tipSpeed = new Vector3()
+  /** How green each arm is. */
+  private green = [0, 1].map(() => ({ value: 0 }))
   private eye = HOME_EYE.clone(); private speed = new Vector3(); private yaw = 0; private pitch = HOME.pitch
   private head = new Group()
   private name: Sprite
@@ -156,7 +205,10 @@ class Figure {
     this.spots = new Mesh(undefined, new MeshLambertMaterial({ map: tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }))
     this.neck.frustumCulled = this.spots.frustumCulled = false; r.add(this.neck, this.spots)
     const all = shapes(); piece(all.body, r); this.chest = piece(all.chest, r); this.chest.position.copy(CHEST)
-    this.arms = [all.upper, all.fore, all.upper, all.fore].map(g => piece(g, r)); this.elbows = [0, 1].map(() => piece(all.elbow, r)); this.hands = [0, 1].map(() => piece(all.resting, r))
+    const bones = this.green.map(g => limb(g, true)), joints = this.green.map(g => limb(g, false))
+    this.arms = [all.upper, all.fore, all.upper, all.fore].map((g, i) => piece(g, r, bones[i >> 1])); this.elbows = joints.map(m => piece(all.elbow, r, m)); this.hands = joints.map(m => piece(all.resting, r, m))
+    // A hand over the table is not in the way of a click on what lies there.
+    for (const m of [this.arms[2], this.arms[3], this.elbows[1], this.hands[1]]) m.raycast = (ray, hits) => { if (!this.out.x) Mesh.prototype.raycast.call(m, ray, hits) }
     // The model is a right hand.
     this.hands[0].scale.x = -1
     this.name = new Sprite(new SpriteMaterial()); r.add(this.name); if (own) this.name.visible = false; else this.label(label, color)
@@ -191,8 +243,22 @@ class Figure {
     // The spring does not go on pushing into the other face.
     this.speed.addScaledVector(n, Math.max(0, -this.speed.dot(n)))
   }
+  /** Reaches for a card for a moment. */
+  touch(p: Vector3) { if (!options.calm) this.touching = { p, left: TOUCHING } }
+  /** Moves the right hand. Returns true while it is on its way. */
+  private grasp(dt: number): boolean {
+    const goal = this.reach ?? this.touching?.p, to = v(goal ? 1 : 0, 0, 0); if (this.touching && (this.touching.left -= dt) <= 0) this.touching = null
+    if (goal && !this.out.x) { this.tip.copy(goal); this.tipSpeed.set(0, 0, 0) }
+    const off = this.out.distanceTo(to) + this.outSpeed.length() * 0.1 + (goal ? this.tip.distanceTo(goal) + this.tipSpeed.length() * 0.1 : 0); if (!off) return !!this.touching
+    if (off < 0.003 || options.calm) { this.out.copy(to); this.outSpeed.set(0, 0, 0); this.tipSpeed.set(0, 0, 0); if (goal) this.tip.copy(goal) } else {
+      glide(this.out, this.outSpeed, to, SET_OUT, dt); this.out.x = MathUtils.clamp(this.out.x, 1e-6, 1); if (goal) glide(this.tip, this.tipSpeed, goal, FOLLOW, dt)
+    }
+    this.still = false; return true
+  }
+  /** Moves the eyes towards where they should be, and the hand. Returns true while moving. */
+  step(dt: number, cards: number): boolean { const looking = this.turn(dt, cards); return this.grasp(dt) || looking }
   /** Moves the eyes towards where they should be. Returns true while moving. */
-  step(dt: number, cards: number): boolean {
+  private turn(dt: number, cards: number): boolean {
     const g = this.goal, goal = new Vector3().fromArray(g.eye), k = 1 - Math.exp(-dt * 7)
     const off = this.eye.distanceTo(goal) + this.speed.length() * 0.1 + Math.abs(g.yaw - this.yaw) + Math.abs(g.pitch - this.pitch)
     if (this.settled && off < 1e-6 && cards === this.cards) { this.still = true; return false }
@@ -237,9 +303,20 @@ class Figure {
         // By the outer edge of the last card on this side, turned like it, near its lower corner.
         hand.quaternion.copy(q).multiply(tilt(-s * last * bend)); hand.position.copy(GRIP).setX(s * GRIP.x).applyQuaternion(hand.quaternion).add(v(s * last * step, -last * last * step * bend * 0.5, s * last * 0.01).applyQuaternion(q)).add(p)
       } else { hand.quaternion.identity(); hand.position.copy(REST).setX(s * REST.x) }
-      hand.geometry = cards ? shapes().holding : shapes().resting
-      const d = hand.position.clone().sub(from), slack = Math.sqrt(Math.max(0.01, BONE ** 2 - (d.length() / 2) ** 2))
-      const elbow = from.clone().addScaledVector(d, 0.5).add(v(s * 0.75, -0.65, 0.2).applyQuaternion(turn).normalize().multiplyScalar(slack))
+      let bow = 0; const out = i ? this.out.x : 0, crook = v(s * 0.75, -0.65, 0.2).applyQuaternion(turn).normalize()
+      if (out) {
+        const { tip } = this, way = tip.clone().sub(from).setY(0).normalize(), k = this.own ? BEHIND.own : BEHIND.others
+        hand.position.lerp(tip.clone().addScaledVector(way, -k).add(v(this.own ? BESIDE : 0, ABOVE, 0)), out).y += Math.sin(out * Math.PI) * 0.15
+        hand.quaternion.slerp(about(UP, Math.atan2(-way.x, -way.z)).multiply(about(X, -STEEP)), out)
+        // The elbow comes up beside them, clear of the table. Your own arm goes round in a bow, not across what you look at.
+        crook.lerp(v(0.8, this.own ? 0.1 : 0.45, 0.25).applyQuaternion(turn), out).normalize(); if (this.own) bow = 0.16 * out
+      }
+      hand.geometry = cards && out < 0.3 ? shapes().holding : shapes().resting
+      const d = hand.position.clone().sub(from), slack = Math.max(bow * d.length(), Math.sqrt(Math.max(0.01, BONE ** 2 - (d.length() / 2) ** 2)))
+      const elbow = from.clone().addScaledVector(d, 0.5).addScaledVector(crook, slack)
+      // Over the top of the cards, not through them.
+      if (out && cards) elbow.lerp(OVER.clone().applyQuaternion(turn).add(CHEST), out)
+      this.green[i].value = strain((from.distanceTo(elbow) + elbow.distanceTo(hand.position)) / (2 * BONE))
       between(this.arms[i * 2], from, elbow); between(this.arms[i * 2 + 1], elbow, hand.position); this.elbows[i].position.copy(elbow); this.elbows[i].quaternion.copy(this.arms[i * 2].quaternion)
     })
     this.hold.p.copy(p).applyMatrix4(this.root.matrixWorld); this.hold.q.copy(this.root.quaternion).multiply(q)
@@ -276,6 +353,15 @@ export class Figures {
     }
   }
   look(seat: number, g: Gaze | null) { const f = this.all.get(seat); if (f) f.goal = g ?? { eye: HOME_EYE.toArray(), yaw: 0, pitch: HOME.pitch } }
+  private reaches = new Map<number, Vector3>()
+  /** Where a player's right hand is, seen from their seat. Kept for those whose figure is not here yet. */
+  reach(seat: number, at: [x: number, z: number] | null) { if (at) this.reaches.set(seat, v(at[0], 0, at[1])); else this.reaches.delete(seat) }
+  /** Nobody reaches for anything any more. */
+  letGo() { this.reaches.clear() }
+  /** What your own hand reaches for, on the table. */
+  reachFor(p: { x: number; z: number } | null) { if (this.mine) { const q = p && toSeat(this.home!, p.x, p.z); this.mine.reach = q && v(q.x, 0, q.z) } }
+  /** A player's hand goes to a card at this place of the table and back. */
+  touch(seat: number, p: Vector3) { const f = this.all.get(seat); if (f instanceof Figure) { const q = toSeat(this.seats[seat], p.x, p.z); f.touch(v(q.x, p.y, q.z)) } }
   hold(seat: number): Pick<Pose, 'p' | 'q'> { const f = this.all.get(seat); return f instanceof Figure ? f.hold : this.rest[seat] }
   mouth(seat: number, to: Vector3): Vector3 { const f = this.all.get(seat), s = this.seats[seat]; return f ? f.mouth(to) : !s ? to.set(0, 3, 0) : to.copy(HEAD).applyAxisAngle(UP, s.yaw).add(v(s.x, 0, s.z)) }
   /** Shows who speaks, and how loud. */
@@ -303,7 +389,8 @@ export class Figures {
   /** `eye` is where you look from, `gaze` the same from your seat, if you have one. */
   update(dt: number, cards: (seat: number) => number, eye: Vector3, gaze?: Gaze): boolean {
     let moving = false
-    if (this.mine && gaze) { this.mine.goal = gaze; this.mine.step(dt, 0); this.mine.pose() }
+    if (this.mine && gaze) { this.mine.goal = gaze; moving = this.mine.step(dt, 0); this.mine.pose() }
+    for (const [seat, f] of this.all) if (f instanceof Figure) f.reach = this.reaches.get(seat) ?? null
     for (const [seat, f] of this.all) moving = f.step(dt, cards(seat)) || moving
     moving = this.part(this.mineAt) || moving
     for (const f of this.all.values()) f.pose(eye)
