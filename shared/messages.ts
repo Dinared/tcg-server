@@ -15,11 +15,15 @@ export type Command =
   | { do: 'shuffle'; zone: string }
   | { do: 'pile'; ids: string[]; zone: string; at: 'top' | 'bottom' | number; /** Takes along everything attached. */ all?: boolean; /** Shows everybody what moves, for a moment and in the log. */ reveal?: boolean }
   | { do: 'transfer'; from: string; pick: 'top' | 'bottom' | 'random'; to: string; at: 'top' | 'bottom'; up: boolean; /** One card if left out. */ n?: number; spots?: Spot[]; reveal?: boolean }
-  | { do: 'place'; moves: (Spot & { id: string })[]; up?: boolean; reveal?: boolean }
+  /** The whole hand at once. */
+  | { do: 'hand'; to: string; at: 'top' | 'bottom' | 'shuffle' }
+  | { do: 'place'; moves: (Spot & { id: string })[]; up?: boolean; reveal?: boolean; /** Without raising the tax. */ free?: boolean }
   | { do: 'flip'; ids: string[] }
   | { do: 'turn'; ids: string[]; turn: number | 'next' }
   | { do: 'all'; turn: number }
   | { do: 'counter'; ids: string[]; color: string; by?: number; set?: number }
+  /** Corrects what `tax` of our plugin counts for a card. */
+  | { do: 'tax'; ids: string[]; by: number }
   | { do: 'note'; ids: string[]; text: string }
   /** `hover` lifts a card; `still` keeps it from turning when all are turned. Without `on` it switches. */
   | { do: 'mark'; ids: string[]; what: 'hover' | 'still'; on?: boolean }
@@ -38,6 +42,8 @@ export type Command =
   | ({ do: 'stat'; seat?: number } & Sum)
   | ({ do: 'global' } & Sum)
   | { do: 'turnto'; n?: number; by?: number }
+  /** Turns skip a player who is out. Only the host can do it for another `seat`. */
+  | { do: 'out'; on: boolean; seat?: number }
   | { do: 'phase'; n?: number; by?: number }
   | { do: 'peek'; id: string }
   | { do: 'browse'; zone: string; /** Only the top cards. */ n?: number }
@@ -78,11 +84,11 @@ export type ToServer =
 export interface Profile { name: string; color: string }
 export interface PlayerInfo extends Profile { seat: number; portrait: string | null; mat: string | null; online: boolean; stats: number[]; /** Such as commander damage, by the seat it came from. */ damage: Record<number, number>; deck: string | null }
 export interface SavedGame { name: string; at: number; by: string; players: string[] }
-export interface SeenCard { id: string; front: CardFront }
+export interface SeenCard { id: string; front: CardFront; /** What `tax` of our plugin counts, once it was used. */ tax?: number }
 export interface TableCard {
   id: string; owner: number; holder: number; up: boolean; x: number; z: number; turn: number; front: CardFront | null
   /** Left out when there is nothing to tell. */
-  counters?: Record<string, number>; note?: string; hover?: true; still?: true; under?: boolean; on?: string; back?: string
+  counters?: Record<string, number>; note?: string; hover?: true; still?: true; under?: boolean; on?: string; back?: string; tax?: number
 }
 /** Zones a player may not look into are only a number: how many cards lie there. */
 export interface TableView { zones: Record<string, number | SeenCard[]>; table: TableCard[] }
@@ -99,7 +105,7 @@ export interface StateMessage {
 export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string; aloud?: boolean; /** The language it is read in, when that is known. */ lang?: string }
 export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null; /** Where friends can reach this server, when it knows. */ address: string | null }
 export interface Arrow { seat: number; from: Point; to: Point }
-export interface TableInfo { turn: { n: number; phase: number; seat: number | null }; globals: number[]; arrows: Arrow[]; hidden: number[] }
+export interface TableInfo { turn: { n: number; phase: number; seat: number | null }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[] }
 /** As browsers want it for RTCPeerConnection. */
 export interface VoiceServer { urls: string; username?: string; credential?: string }
 export type ToClient =
@@ -126,6 +132,11 @@ export type ToClient =
   /** This table has a password. Say hello again with the right one. */
   | { t: 'password'; text: string }
   | { t: 'gone'; text: string }
+
+/** The counter a player loses by, if the game has one. */
+export function lifeStat({ stats, ours }: Pick<RoomInfo, 'stats' | 'ours'>) { const name = (ours?.versus?.stat ?? 'Life').toLowerCase(); return stats.findIndex(s => s.toLowerCase() === name) }
+/** Whether a player's life just ran out. */
+export function lostLife(room: Pick<RoomInfo, 'stats' | 'ours'>, old: number[] | undefined, now: number[]) { const i = lifeStat(room); return i >= 0 && !!old && old[i] > 0 && now[i] <= 0 }
 
 /** Joins the changes in a message to what was known before. */
 export function applyState(old: TableView, m: StateMessage): TableView {

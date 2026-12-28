@@ -4,7 +4,7 @@ import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
 import { clockwise, EDGE_X, EDGE_Z, seats as allSeats } from '../shared/layout.ts'
 import type { Arrow, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
-import type { Ours } from '../shared/ours.ts'
+import { type Ours, slotOf } from '../shared/ours.ts'
 import type { CardFront } from '../shared/types.ts'
 import { HAND, parsePlace, placeId, SHARED, seatOf, sharedName, TABLE, type Zone, type ZoneSet } from '../shared/zones.ts'
 
@@ -24,8 +24,10 @@ export interface GameCard {
   under?: boolean
   /** Made during the game. Tokens are gone once they leave the table. */
   made: boolean
+  /** What `tax` of our plugin counts. It stays with the card wherever that goes. */
+  tax?: number
 }
-export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
+export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** Gets no more turns, but stays at the table. */ out?: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
 export interface GameData { prints: Print[]; seats: Record<number, SeatState>; shared: Record<string, GameCard[]>; table: GameCard[]; globals: number[]; turn: TableInfo['turn']; arrows: Arrow[] }
 export interface Rules extends ZoneSet {
   version: 2
@@ -113,17 +115,17 @@ export class Game {
 
   view(viewer: number | null, front: (p: Print) => CardFront, back: (p: Print) => string | null = () => null): TableView {
     const zones: TableView['zones'] = {}
-    for (const [seat, z, pile] of this.piles()) zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map((c): SeenCard => ({ id: c.id, front: front(this.data.prints[c.print]) })) : pile.length
+    for (const [seat, z, pile] of this.piles()) zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map((c): SeenCard => ({ id: c.id, front: front(this.data.prints[c.print]), ...(c.tax === undefined ? {} : { tax: c.tax }) })) : pile.length
     const table = this.data.table.map((c): TableCard => {
       const up = this.sees(viewer, c), print = this.data.prints[c.print], own = !up && this.rules.backs && print.faces.length > 1 ? back(print) : null
       return {
         id: c.id, owner: c.owner, holder: c.holder, up, x: c.x, z: c.z, turn: c.turn, front: up ? front(print) : null,
-        ...(Object.keys(c.counters).length ? { counters: { ...c.counters } } : {}), ...(c.note ? { note: c.note } : {}), ...(c.hover ? { hover: true } : {}), ...(c.still ? { still: true } : {}), ...(c.on ? { on: c.on } : {}), ...(c.under ? { under: true } : {}), ...(own ? { back: own } : {}),
+        ...(Object.keys(c.counters).length ? { counters: { ...c.counters } } : {}), ...(c.note ? { note: c.note } : {}), ...(c.hover ? { hover: true } : {}), ...(c.still ? { still: true } : {}), ...(c.on ? { on: c.on } : {}), ...(c.under ? { under: true } : {}), ...(own ? { back: own } : {}), ...(up && c.tax !== undefined ? { tax: c.tax } : {}),
       }
     })
     return { zones, table }
   }
-  info(): TableInfo { return { turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden) } }
+  info(): TableInfo { return { turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out) } }
   /** Tells a viewer which card went where, in the names that viewer knows the cards by. */
   moves(viewer: number | null, o: Outcome): StateMessage['moves'] {
     return o.moved.map(({ card, from, order }) => {
@@ -254,9 +256,27 @@ export class Game {
     }
     if (what === 'shuffle-all') { for (const s of this.seats) this.mix(s, this.rules.deck); o.shuffled = `*/${this.rules.deck}`; say('All decks are shuffled', 'shuffle'); return o }
     if (what === 'clear-table') { this.data.table = []; this.data.arrows = []; say('The table is cleared', 'cardclear'); return o }
-    for (const s of this.seats) if (this.data.seats[s].list.length) this.restart(s)
+    for (const s of this.seats) { delete this.data.seats[s].out; if (this.data.seats[s].list.length) this.restart(s) }
     Object.assign(this.data, { turn: { n: 1, phase: 0, seat: null }, globals: this.rules.globals.map(g => g.initial), arrows: [] })
     o.shuffled = `*/${this.rules.deck}`; say('A new game begins', 'shuffle'); return o
+  }
+
+  /** What counters such as Poison add to the cards in their slot before the next turn. Whatever follows from it is up to the players. */
+  private between(o: Outcome) {
+    const { ours, worth, cardActions } = this.rules, all = Object.entries(ours?.counters ?? {}).flatMap(([color, { between }]) => (between ? [{ color, ...between }] : [])); if (!ours || !all.length) return
+    for (const q of this.data.table) {
+      if (!q.up || q.on || this.data.seats[q.holder]?.out) continue
+      const slot = slotOf({ ours, me: q.holder, seat: SEATS[q.holder] }, q), due = all.filter(b => b.in === slot && q.counters[b.color]); if (!due.length) continue
+      for (const b of due) q.counters[b.counter] = Math.min(9999, (q.counters[b.counter] ?? 0) + b.amount / (worth[b.counter] ?? 1))
+      const now = [...new Set(due.map(b => b.counter))].map(k => `${counterName(cardActions, k)} ${q.counters[k] * (worth[k] ?? 1)}`).join(' and ')
+      o.log.push({ text: `: between turns, ${this.names([q])} of ${seatName(q.holder)} takes ${due.map(b => `${b.amount} from ${counterName(cardActions, b.color)}`).join(' and ')} and now has ${now}`, sound: 'pop' })
+    }
+  }
+
+  /** Whose turn comes after (1) or before (-1) that of a seat, among the players still in. Null when everybody is out. */
+  private nextSeat(from: number, step: number): number | null {
+    const ring = clockwise(this.seats), at = ring.indexOf(from), n = ring.length
+    return ring.map((_, i) => ring[(at + step * (i + 1) + n * 2) % n]).find(s => !this.data.seats[s].out) ?? null
   }
 
   /** Carries out what a player asked for, or throws `Refused` without changing anything. */
@@ -300,6 +320,20 @@ export class Game {
         say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`} from ${which}${label(c.from)} to ${c.to === TABLE ? `the table${c.up ? '' : ', face down'}` : `${c.to === this.rules.deck || c.to === c.from ? `the ${c.at} of ` : ''}${label(c.to)}`}`, this.sound(cards, 'pop'))
         break
       }
+      case 'hand': {
+        const z = this.zone(c.to), cards = [...s.piles[HAND]], n = cards.length === 1 ? '1 card' : `${cards.length} cards`; if (!cards.length) throw new Refused('There are no cards in your hand')
+        // Where others see the cards, their order would tell which ones were drawn last.
+        if (z.others) for (let i = cards.length - 1; i > 0; i--) { const j = randomInt(i + 1); [cards[i], cards[j]] = [cards[j], cards[i]] }
+        this.move(cards, z.key, (l, m) => l.splice(c.at === 'bottom' ? 0 : l.length, 0, ...m), o, this.home(z.key))
+        if (c.at !== 'shuffle') { say(`moves their whole hand (${n}) to ${z.key === this.rules.deck ? `the ${c.at} of ` : ''}${label(z.key)}`, 'pop'); break }
+        for (const to of new Set([seatOf(z.key, seat), ...o.moved.map(m => m.card.holder)])) {
+          this.mix(to, z.key); if (this.isPublic(z)) continue
+          // Nobody may learn where the cards ended up, so they are said to be the ones now on top.
+          const l = this.pile(to, z.key); o.moved.filter(m => m.card.holder === to).forEach((m, i) => { m.card = l[l.length - 1 - i] })
+        }
+        o.shuffled = `${seatOf(z.key, seat)}/${z.key}`; say(`shuffles their whole hand (${n}) into ${label(z.key)}`, 'shuffle')
+        break
+      }
       case 'place': {
         const at = new Map(c.moves.map(m => [this.find(seat, m.id), m])); at.delete(undefined)
         let cards = [...at.keys()] as GameCard[]; if (!cards.length) break
@@ -327,6 +361,13 @@ export class Game {
         const cards = need(this.mine(seat, c.ids, TABLE)), worth = this.rules.worth[c.color] ?? 1
         for (const q of cards) { const n = Math.max(0, Math.min(9999, c.set ?? (q.counters[c.color] ?? 0) + (c.by ?? 0))); if (n) q.counters[c.color] = n; else delete q.counters[c.color] }
         if (cards.length === 1) say(`: ${this.names(cards)} now has ${counterName(this.rules.cardActions, c.color)} ${(cards[0].counters[c.color] ?? 0) * worth}`, 'pop')
+        break
+      }
+      case 'tax': {
+        const t = this.rules.ours?.tax; if (!t) throw new Refused('There is no such counter')
+        // Elsewhere the log would tell which card it is.
+        const cards = need(this.mine(seat, c.ids)).filter(q => this.open(q)); if (!cards.length) throw new Refused('Everybody has to see the card for that')
+        for (const q of cards) { const old = q.tax ?? 0; q.tax = Math.max(0, Math.min(9999, old + c.by)); if (q.tax !== old) say(`: ${t.label} of ${this.names([q])} is now ${q.tax}`, 'pop') }
         break
       }
       case 'note': { const cards = need(this.mine(seat, c.ids, TABLE)); for (const q of cards) q.note = c.text; say(c.text ? `writes "${c.text}" on ${this.names(cards)}` : `removes the note from ${this.names(cards)}`, 'cardedit'); break }
@@ -394,10 +435,21 @@ export class Game {
         break
       }
       case 'turnto': {
-        const ring = clockwise(this.seats), t = d.turn, n = Math.max(0, Math.min(9999, c.n ?? t.n + (c.by ?? 0)))
-        // The first press names who begins: whoever presses it.
-        if (c.by && t.seat === null) t.seat = seat; else { if (c.by) t.seat = ring[(ring.indexOf(t.seat!) + Math.sign(c.by) + ring.length) % ring.length]; t.n = n }
+        const t = d.turn, n = Math.max(0, Math.min(9999, c.n ?? t.n + (c.by ?? 0)))
+        // The first press names who begins: whoever presses it, if they are in the game.
+        const next = !c.by ? t.seat : t.seat === null && !s.out ? seat : this.nextSeat(t.seat ?? seat, Math.sign(c.by)); if (c.by && next === null) throw new Refused('Everybody is out of the game')
+        if (c.by && c.by > 0 && t.seat !== null) this.between(o)
+        if (!c.by || t.seat !== null) t.n = n
+        t.seat = next
         t.phase = 0; say(`: turn ${t.n}${t.seat === null ? '' : ` for ${seatName(t.seat)}`}`, 'turn')
+        break
+      }
+      case 'out': {
+        const who = c.seat ?? seat, t = d.seats[who]; if (!t) throw new Refused('That player is not here'); if (!!t.out === c.on) break
+        if (c.on) t.out = true; else delete t.out
+        say(who === seat ? (c.on ? 'is out of the game' : 'is back in the game') : c.on ? `takes ${seatName(who)} out of the game` : `brings ${seatName(who)} back into the game`)
+        if (!c.on || d.turn.seat !== who) break
+        if (this.nextSeat(who, 1) === null) Object.assign(d.turn, { phase: 0, seat: null }); else o.log.push(...this.act(seat, { do: 'turnto', by: 1 }).log)
         break
       }
       case 'phase': {
@@ -435,6 +487,9 @@ export class Game {
       case 'hide': s.hidden = !s.hidden; say(s.hidden ? 'hides their cards on the table' : 'shows their cards on the table again', s.hidden ? 'concealingzone' : 'revealingzone'); break
       case 'restart': { const r = this.restart(seat); r.log.push({ text: 'starts again with the same deck', sound: 'shuffle' }); return r }
     }
+    // Whichever way it went: a button, by hand or from the pile.
+    const t = this.rules.ours?.tax, taxed = t && this.rules.zones.find(z => !z.shared && z.label === t.zone)
+    if (t && taxed && !(c.do === 'place' && c.free)) for (const { card, from } of o.moved) if (from.zone === taxed.key && card.zone === TABLE) { card.tax = Math.min(9999, (card.tax ?? 0) + t.by); say(`: ${t.label} of ${this.names([card], [this.isPublic(taxed)])} is now ${card.tax}`) }
     return o
   }
   get full() { return this.cards().length > MOST_CARDS }
@@ -482,14 +537,16 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
       const spots = m.spots === undefined ? undefined : parseSpots(m.spots, 1000)
       return str(m.from) && str(m.to) && ['top', 'bottom', 'random'].includes(m.pick as string) && (m.at === 'top' || m.at === 'bottom') && spots !== null && (m.n === undefined || whole(m.n, 1000, 1)) ? { do: 'transfer', from: m.from, to: m.to, pick: m.pick as 'top', at: m.at, up: m.up !== false, ...(m.n === undefined ? {} : { n: m.n }), ...(spots ? { spots } : {}), ...shows } : null
     }
+    case 'hand': return str(m.to) && m.to !== HAND && (m.at === 'top' || m.at === 'bottom' || m.at === 'shuffle') ? { do: 'hand', to: m.to, at: m.at } : null
     case 'place': {
       const at = parseSpots(m.moves, 1000), list = m.moves as { id: unknown }[]
-      return at && list.every(q => str(q.id)) && flag(m.up) ? { do: 'place', moves: at.map((p, i) => ({ id: list[i].id as string, ...p })), ...(m.up === undefined ? {} : { up: m.up as boolean }), ...shows } : null
+      return at && list.every(q => str(q.id)) && flag(m.up) ? { do: 'place', moves: at.map((p, i) => ({ id: list[i].id as string, ...p })), ...(m.up === undefined ? {} : { up: m.up as boolean }), ...shows, ...(m.free === true ? { free: true } : {}) } : null
     }
     case 'flip': case 'clear': case 'control': return ids && { do: m.do, ids }
     case 'turn': return ids && (m.turn === 'next' || whole(m.turn, 3, 0)) ? { do: 'turn', ids, turn: m.turn } : null
     case 'all': return whole(m.turn, 3, 0) ? { do: 'all', turn: m.turn } : null
     case 'counter': return ids && COLORS.includes(m.color as string) && (whole(m.set, 9999, 0) || whole(m.by, 9999)) ? { do: 'counter', ids, color: m.color as string, ...(m.set === undefined ? { by: m.by as number } : { set: m.set as number }) } : null
+    case 'tax': return ids && whole(m.by, 9999) && m.by ? { do: 'tax', ids, by: m.by } : null
     case 'note': return ids && text(m.text, 500) ? { do: 'note', ids, text: clean(m.text, 120) } : null
     case 'mark': return ids && (m.what === 'hover' || m.what === 'still') && flag(m.on) ? { do: 'mark', ids, what: m.what, ...(m.on === undefined ? {} : { on: m.on as boolean }) } : null
     case 'clone': { const at = parseSpots(m.at, 200); return ids && at && ids.length <= 200 ? { do: 'clone', ids, at } : null }
@@ -500,6 +557,7 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     case 'damage': return whole(m.from, 9, 0) && whole(m.by, 9999) && (m.seat === undefined || whole(m.seat, 9, 0)) ? { do: 'damage', from: m.from, by: m.by, ...(m.seat === undefined ? {} : { seat: m.seat }) } : null
     case 'global': { const q = sumOf(); return q && { do: 'global', ...q } }
     case 'turnto': case 'phase': return whole(m.n, 9999, 0) ? { do: m.do, n: m.n } : m.by === 1 || m.by === -1 ? { do: m.do, by: m.by } : null
+    case 'out': return typeof m.on === 'boolean' && (m.seat === undefined || whole(m.seat, 9, 0)) ? { do: 'out', on: m.on, ...(m.seat === undefined ? {} : { seat: m.seat }) } : null
     case 'peek': return str(m.id) ? { do: 'peek', id: m.id } : null
     case 'show': {
       if (m.to !== null && !whole(m.to, 9, 0)) return null

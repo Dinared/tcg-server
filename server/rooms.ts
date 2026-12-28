@@ -205,7 +205,7 @@ export class Room {
           const { low, high, n } = m as Record<string, number>; if (![low, high].every(q => Number.isInteger(q) && Math.abs(q) <= 1e9) || low > high || !Number.isInteger(n) || n < 1 || n > 100) throw new Refused('Give a smaller and a larger number, like /random 1,100')
           this.log(seat, `: random ${n > 1 ? 'numbers' : 'number'} from ${low} to ${high}: ${Array.from({ length: n }, () => randomInt(low, high + 1)).join(', ')}`, { sound: 'rolldie' }); this.changed(); return
         }
-        case 'pick': { const all = this.game.seats; this.log(seat, `lets chance pick a player: ${this.name(all[randomInt(all.length)])}`, { sound: 'alert' }); this.changed(); return }
+        case 'pick': { const still = this.game.seats.filter(q => !this.game.data.seats[q].out), all = still.length ? still : this.game.seats; this.log(seat, `lets chance pick a player: ${this.name(all[randomInt(all.length)])}`, { sound: 'alert' }); this.changed(); return }
         case 'spawn': return this.spawn(seat, m)
         case 'tokens': return c.link.send({ t: 'tokens', cards: this.tokens(seat) })
         case 'propose': {
@@ -251,6 +251,7 @@ export class Room {
         }
       }
       const command = parseCommand(m); if (!command) return
+      if (command.do === 'out' && (command.seat ?? seat) !== seat && seat !== this.saved.host) throw new Refused('Only the host of the table can do that for another player')
       const o = this.game.act(seat, command)
       if (o.reply && 'peek' in o.reply) c.link.send({ t: 'peek', front: this.front(o.reply.peek.print) })
       if (o.reply && 'browse' in o.reply) c.link.send({ t: 'browse', zone: o.reply.browse, cards: o.reply.cards.map(q => ({ id: q.id, front: this.front(q.print) })), part: o.reply.part })

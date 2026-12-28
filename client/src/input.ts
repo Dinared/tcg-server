@@ -52,7 +52,11 @@ export function connect(o: Context) {
   const inHand = (c: Card) => c.view.holder === me && c.view.zone === HAND
   /** A prize, for example: each one lies in its own place. */
   const spread = (c: Card) => c.view.holder === me && !!room.ours?.spread[game.zone(c.view.zone)?.label ?? '']
-  const focus = (id: string | null) => { if (id === cards.focus) return; const old = cards.focus; cards.focus = id; cards.nudge(old); cards.nudge(id); redraw() }
+  /** The zone of a card on a pile of yours, or a shared one, that has buttons as a whole. */
+  const pileOf = (c: Card) => (mine(c) && !inHand(c) && c.view.zone !== TABLE && !spread(c) ? c.view.zone : null)
+  /** With a pile, the focus stays on whatever card is its top one. */
+  let pile: string | null = null
+  const focus = (id: string | null, of: string | null = null) => { pile = of; if (id === cards.focus) return; const old = cards.focus; cards.focus = id; cards.nudge(old); cards.nudge(id); redraw() }
   const pick = () => (handOpen && !drag && cards.handAt(mouse.x)) || cards.pick(ray.ray, c => cards.dragged.has(c.view.id))
   /** The player whose figure is under the mouse, unless a card is in front of it. Your hand always is. */
   const behind = (c: Card | null) => {
@@ -73,21 +77,22 @@ export function connect(o: Context) {
     if (id !== cards.hovered) { const old = cards.hovered; cards.hovered = id; cards.nudge(old); cards.nudge(id) }
     clearTimeout(hoverTimer)
     const f = c?.view.front ?? null, v = c?.view, limit = room.ours?.limit, on = v && f ? [...cards.cards.values()].filter(q => q.view.on === v.id) : []
-    const about = [...(v?.note ? [`Note: ${v.note}`] : []), ...(v && limit && f?.limit && v.zone === TABLE ? [`${limit.label} ${(v.counters[limit.counter] ?? 0) * (room.worth[limit.counter] ?? 1)} of ${f.limit}`] : []), ...(on.length ? [`With ${on.map(q => q.view.front?.name ?? 'a face-down card').join(', ')}`] : [])].join('\n')
+    const about = [...(v?.note ? [`Note: ${v.note}`] : []), ...(v && limit && f?.limit && v.zone === TABLE ? [`${limit.label} ${(v.counters[limit.counter] ?? 0) * (room.worth[limit.counter] ?? 1)} of ${f.limit}`] : []), ...(v?.tax && room.ours?.tax ? [`${room.ours.tax.label} ${v.tax}`] : []), ...(on.length ? [`With ${on.map(q => q.view.front?.name ?? 'a face-down card').join(', ')}`] : [])].join('\n')
     if (f) hoverTimer = window.setTimeout(() => { if (!press) showPreview(f, about) }, 220); else showPreview(null)
   }
 
   function beginDrag(c: Card) {
     const v = c.view
-    let ids = v.zone === TABLE && cards.selected.has(v.id) ? [...cards.selected] : [v.id]
+    let ids = (v.zone === TABLE || v.zone === HAND) && cards.selected.has(v.id) ? [...cards.selected] : [v.id]
     focus(null)
     if (v.zone !== TABLE && v.zone !== HAND && !spread(c)) ids = [game.top(v.zone) ?? v.id]
     if (!cards.selected.has(ids[0])) { cards.selected.clear(); o.selected() }
     // Keep their stacking order, and their distances to the card being held. Attached cards come along.
     const all = [...cards.cards.values()].filter(q => ids.includes(q.view.id) || (q.view.on && ids.includes(q.view.on))); if (!all.length) return
-    all.sort((a, b) => a.view.index - b.view.index)
-    const lead = cards.cards.get(v.zone === TABLE ? v.id : ids[0])!; cards.holding = true
-    drag = { ids: all.map(q => q.view.id), offsets: all.map((q, i) => (v.zone === TABLE ? new Vector3(q.now.p.x - lead.now.p.x, i * 0.008, q.now.p.z - lead.now.p.z) : new Vector3())), lead: all.indexOf(lead), grab: v.zone === TABLE && press?.hit ? lead.now.p.clone().sub(press.hit).setY(0) : new Vector3(), start: press?.hit ?? new Vector3(), goal: null }
+    // Hand cards go in the order they were selected: others must not learn how they lay in the hand.
+    all.sort((a, b) => (v.zone === HAND ? ids.indexOf(a.view.id) - ids.indexOf(b.view.id) : a.view.index - b.view.index))
+    const lead = cards.cards.get(ids.includes(v.id) ? v.id : ids[0])!, first = all.indexOf(lead), side = seat.yaw ? -1 : 1; cards.holding = true
+    drag = { ids: all.map(q => q.view.id), offsets: all.map((q, i) => (v.zone === TABLE ? new Vector3(q.now.p.x - lead.now.p.x, i * 0.008, q.now.p.z - lead.now.p.z) : new Vector3((i - first) * 2 * GRID_X * side, i * 0.008, 0))), lead: first, grab: v.zone === TABLE && press?.hit ? lead.now.p.clone().sub(press.hit).setY(0) : new Vector3(), start: press?.hit ?? new Vector3(), goal: null }
     hover(null); showPreview(null); moveDrag()
   }
   function moveDrag() {
@@ -113,6 +118,7 @@ export function connect(o: Context) {
     if (handOpen) {
       const row = [...cards.cards.values()].filter(c => inHand(c) && !ids.includes(c.view.id)).sort((a, b) => a.view.index - b.view.index)
       const i = row.findIndex(c => c.now.p.clone().project(camera.cam).x > mouse.x)
+      ids.sort((a, b) => cards.cards.get(a)!.view.index - cards.cards.get(b)!.view.index)
       return game.toPile(ids, HAND, i < 0 ? 'top' : i)
     }
     if (!d.goal) return
@@ -123,14 +129,15 @@ export function connect(o: Context) {
     if (from.zone === TABLE) game.place(moves); else play(moves, from.faceUp)
   }
   /** Puts new cards on the table and runs what their scripts say about being played. */
-  function play(moves: { id: string; x: number; z: number }[], up: boolean) {
+  function play(moves: { id: string; x: number; z: number }[], up: boolean, free = false) {
     // Only once they lie there: a script may need to know what is on the table.
     if (up && options.auto) for (const m of moves) for (const s of parseScripts(cards.cards.get(m.id)?.view.front?.script)) if (s.auto) waiting.push({ id: m.id, line: s.line, until: Date.now() + 5000 })
-    game.place(moves, up)
+    game.place(moves, up, false, free)
   }
   let waiting: { id: string; line: string; until: number }[] = []
   function arrived() {
-    const c = cards.focus && cards.cards.get(cards.focus); if (cards.focus && (!c || !(inHand(c) || spread(c)))) cards.focus = null
+    if (pile) { cards.focus = game.top(pile) ?? null; if (!cards.focus) pile = null }
+    const c = cards.focus && cards.cards.get(cards.focus); if (cards.focus && (!c || !(inHand(c) || spread(c) || pileOf(c)))) cards.focus = null
     const ready = waiting.filter(w => cards.cards.get(w.id)?.view.zone === TABLE); waiting = waiting.filter(w => !ready.includes(w) && w.until > Date.now())
     for (const w of ready) run(w.line, [w.id])
   }
@@ -181,8 +188,8 @@ export function connect(o: Context) {
   })
   canvas.addEventListener('pointercancel', () => { press = null; boxing = drawing = false; marks.sketch(null); hideBox(); if (drag) release(); redraw() })
   canvas.addEventListener('pointerleave', () => { if (!press) { handOpen = false; hover(null); redraw() } })
-  canvas.addEventListener('dblclick', () => {
-    const c = pick(); if (!c || picking) return
+  canvas.addEventListener('dblclick', e => {
+    const c = pick(); if (!c || picking || (inHand(c) && (e.shiftKey || e.ctrlKey))) return
     if (spread(c)) { const b = o.buttons(c.view.id)[0]; if (b) return o.press(b, c.view.id) }
     if (c.view.zone !== TABLE && c.view.zone !== HAND && (!mine(c) || c.view.zone !== room.deck)) return browse(c.view.holder, c.view.zone)
     if (!mine(c)) return
@@ -201,11 +208,17 @@ export function connect(o: Context) {
   const stopPicking = () => { picking = null; hint(null) }
   function click(c: Card | null, add: boolean) {
     if (picking) { const then = picking; stopPicking(); if (c?.view.zone === TABLE) then(c.view.id); return }
-    const face = behind(c)
-    focus(c && !face && room.ours && (inHand(c) || spread(c)) ? c.view.id : null)
+    const face = behind(c), held = !!c && inHand(c), old = cards.focus && cards.cards.get(cards.focus)
+    const of = c && !face ? pileOf(c) : null
+    if (of) focus(game.top(of) ?? null, of); else focus(c && !face && !(add && held) && room.ours && (inHand(c) || spread(c)) ? c.view.id : null)
     if (face) { cards.selected.clear(); o.selected(); return camera.visit(seats[face.seat]) }
     if (!add) cards.selected.clear()
-    if (c && mine(c) && c.view.zone === TABLE) { if (add && cards.selected.has(c.view.id)) cards.selected.delete(c.view.id); else cards.selected.add(c.view.id) }
+    if (c && mine(c) && (c.view.zone === TABLE || (held && add))) {
+      for (const id of cards.selected) if (cards.cards.get(id)?.view.zone !== c.view.zone) cards.selected.delete(id)
+      // The hand card clicked before counts as the first one.
+      if (held && old && old !== c && inHand(old) && !cards.selected.size) cards.selected.add(old.view.id)
+      if (add && cards.selected.has(c.view.id)) cards.selected.delete(c.view.id); else cards.selected.add(c.view.id)
+    }
     o.selected()
   }
 
@@ -226,21 +239,27 @@ export function connect(o: Context) {
         ['Look at their mat', () => camera.visit(seats[other])],
         ...(z && game.open(other, z) ? [[`Look through ${game.zone(z)!.label}`, () => browse(other, z)] as MenuItem] : []),
         ...(me >= 0 ? [['Whisper…', () => o.whisper(other)] as MenuItem, ...(card ? [] : room.stats.map((label, i): MenuItem => ({ label: `Their ${label}`, minus: () => game.stat(i, -1, other), plus: () => game.stat(i, 1, other) })))] : []),
+        ...(p && !card && game.host === me ? [game.info.out.includes(other) ? ['Bring back into the game', () => game.send({ do: 'out', on: false, seat: other })] : ['Take out of the game', () => game.send({ do: 'out', on: true, seat: other })]] as MenuItem[] : []),
         ...(p && !p.online && game.host === me ? [['Remove from the table', () => game.send({ do: 'remove', seat: other })] as MenuItem] : []),
       ])
     }
     if (me < 0) return c && c.view.holder === SHARED && game.open(SHARED, c.view.zone) ? browse(SHARED, c.view.zone) : undefined
     if (!c) { const p = flat(), pile = p && cards.pileAt(p); return pile ? pileMenu(pile) : show('Table', [...o.tableMenu(), ...(p ? [['Mark this place', () => ring(null)] as MenuItem] : []), ['Back to my mat', () => camera.reset(), 'Home']]) }
     if (c.view.zone !== TABLE && c.view.zone !== HAND) return pileMenu(c.view.zone)
-    const ids = c.view.zone === HAND ? [c.view.id] : targets(c)
+    const ids = targets(c)
     if (c.view.zone === HAND) {
-      return show(c.view.front?.name ?? 'Card', [
-        ...o.buttons(ids[0]).map((b): MenuItem => [b.label, () => o.press(b, ids[0])]),
-        ...(room.ours ? [] : [['Play', () => play([{ id: ids[0], ...o.free(1)[0] }], true)] as MenuItem]), [room.ours ? 'Face down on a free place' : 'Play face down', () => put(ids, false)], ...moveTo(ids, HAND), ['Show this card to…', showTo(to => game.send({ do: 'show', ids, to }))],
-        ['Whole hand…', [['Show it to…', showTo(to => game.send({ do: 'show', zone: HAND, to }))], ['Shuffle it', () => game.shuffle(HAND)], ...(discard ? [[`Random card to ${game.zone(discard)!.label}`, () => game.send({ do: 'transfer', from: HAND, to: discard, pick: 'random', at: 'top', up: true })] as MenuItem] : []), ['Random card to the table', () => game.send({ do: 'transfer', from: HAND, to: TABLE, pick: 'random', at: 'top', up: true, spots: o.free(1) })]]],
+      const one = ids.length === 1
+      return show(one ? c.view.front?.name ?? 'Card' : `${ids.length} cards`, [
+        ...(one ? o.buttons(ids[0]) : []).map((b): MenuItem => [b.label, () => o.press(b, ids[0])]),
+        ...(room.ours ? [] : [['Play', () => play(o.free(ids.length).map((p, i) => ({ id: ids[i], ...p })), true)] as MenuItem]), [room.ours ? `Face down on ${one ? 'a free place' : 'free places'}` : 'Play face down', () => put(ids, false)], ...moveTo(ids, HAND), [one ? 'Show this card to…' : 'Show these cards to…', showTo(to => game.send({ do: 'show', ids, to }))],
+        ['Whole hand…', [...wholeHand(), ['Show it to…', showTo(to => game.send({ do: 'show', zone: HAND, to }))], ['Shuffle it', () => game.shuffle(HAND)], ...(discard ? [[`Random card to ${game.zone(discard)!.label}`, () => game.send({ do: 'transfer', from: HAND, to: discard, pick: 'random', at: 'top', up: true })] as MenuItem] : []), ['Random card to the table', () => game.send({ do: 'transfer', from: HAND, to: TABLE, pick: 'random', at: 'top', up: true, spots: o.free(1) })]]],
       ])
     }
     show(ids.length > 1 ? `${ids.length} cards` : c.view.front?.name ?? 'Face-down card', cardMenu(c.view, ids))
+  }
+  const wholeHand = (): MenuItem[] => {
+    const go = (to: string, at: 'top' | 'bottom' | 'shuffle') => () => game.send({ do: 'hand', to, at }), deck = game.zone(room.deck)!.label
+    return [...(discard ? [[`Move it to ${game.zone(discard)!.label}`, go(discard, 'top')] as MenuItem] : []), [`Shuffle it into ${deck}`, go(room.deck, 'shuffle')], [`Put it on the bottom of ${deck}`, go(room.deck, 'bottom')]]
   }
   const showTo = (f: (to: number | null) => void): MenuItem[] => [['Everybody', () => f(null)], ...others().map((p): MenuItem => [p.name, () => f(p.seat)])]
   /** Ways to other zones. Hand and discard come first, because they are used most. */
@@ -263,6 +282,7 @@ export function connect(o: Context) {
       if (a.kind === 'ADDCOUNTER' || a.kind === 'REMOVECOUNTER') items.push(row(a.color ?? 'white', counterName(acts, a.color ?? 'white')))
       else items.push([a.label, a.kind === 'EDITNOTE' ? () => note(ids) : () => o.steps(cardAction(a, context(ids))), keys[a.kind]])
     }
+    const tax = room.ours?.tax; if (tax && v.tax !== undefined) items.push({ label: tax.label, minus: () => game.send({ do: 'tax', ids: [v.id], by: -tax.by }), plus: () => game.send({ do: 'tax', ids: [v.id], by: tax.by }) })
     const more: MenuItem[] = [], add = (kind: string, label: string, f: () => void = () => doTo(kind, ids), key?: string) => { if (!seen.has(kind)) more.push([label, f, key]) }
     if (!seen.has('TURNOVER')) items.push(['Turn over', () => game.flip(ids), 'F'])
     if (!seen.has('MAKERIGHT90DEGREES')) items.push(['Tap / untap', () => game.turn(ids, 'next'), 'T'])
@@ -290,12 +310,12 @@ export function connect(o: Context) {
 
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).matches('select, input, textarea') || document.querySelector('dialog[open]')) return
-    const ids = targets(underMouse()), on = (f: (i: string[]) => void) => { if (ids.length) f(ids) }
+    const ids = targets(underMouse()), on = (f: (i: string[]) => void) => { if (ids.length) f(ids) }, lying = (f: (i: string[]) => void) => on(i => { if (cards.cards.get(i[0])?.view.zone === TABLE) f(i) })
     const keys: Record<string, () => void> = {
       d: () => game.draw(), s: () => game.shuffle(), u: () => game.untapAll(), 6: () => game.roll(6), 2: () => game.roll(20), c: () => game.roll(2),
       home: () => camera.reset(), escape: () => { cards.selected.clear(); focus(null); o.selected(); stopPicking(); closeMenu(); showPreview(null) },
-      f: () => on(i => game.flip(i)), t: () => on(i => game.turn(i, 'next')), x: () => on(i => { if (discard) game.toPile(i, discard) }), h: () => on(i => game.toPile(i, HAND)), n: () => on(note), a: () => on(attachTo),
-      '+': () => on(i => game.counter(i, mainColor, 1)), '=': () => on(i => game.counter(i, mainColor, 1)), '-': () => on(i => game.counter(i, mainColor, -1)),
+      f: () => on(i => game.flip(i)), t: () => on(i => game.turn(i, 'next')), x: () => on(i => { if (discard) game.toPile(i, discard) }), h: () => on(i => game.toPile(i, HAND)), n: () => lying(note), a: () => on(attachTo),
+      '+': () => lying(i => game.counter(i, mainColor, 1)), '=': () => lying(i => game.counter(i, mainColor, 1)), '-': () => lying(i => game.counter(i, mainColor, -1)),
     }
     if (drag || e.repeat) return
     const key = e.key.toLowerCase(), go = Object.hasOwn(keys, key) && (me >= 0 || key === 'home' || key === 'escape') ? keys[key] : null; if (go) { if (key === 'n') e.preventDefault(); go(); redraw() }

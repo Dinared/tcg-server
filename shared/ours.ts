@@ -14,7 +14,9 @@ export interface Grid { columns: number; rows: number; step: [number, number] }
 /** What a button does. Zones go by their Lackey label. */
 export type Play =
   /** `home` is the slot for the kind of the card. */
-  | { place: string; down?: boolean; tapped?: boolean }
+  | { place: string; down?: boolean; tapped?: boolean; /** Leaves the tax as it is. */ free?: true }
+  /** Corrects the tax of the card by this much. */
+  | { tax: number }
   /** To the card in a slot, or to one the player clicks. */
   | { attach: string }
   | { evolve: 'match' | 'pick' } | { devolve: true }
@@ -25,6 +27,8 @@ export type Play =
   | { move: { from: string; to: string; n: number; reveal?: true } } | { run: string }
   /** Turns all cards, adds to a player's counter, puts the rows in order, turns this card over. */
   | { all: number } | { stat: string; by: number } | { tidy: true } | { flip: true }
+  /** Opens the pile that was clicked to look through it. */
+  | { look: true }
 export interface Button {
   label: string; do?: Play | Play[]; menu?: Button[]
   /** Only for cards in this slot, or not in it. */
@@ -34,6 +38,8 @@ export interface Button {
   /** Buttons with another number stand on a line of their own. */
   row?: number
 }
+/** `amount` is in what the counter stands for, such as 10 damage, not in single counters. */
+export interface Between { in: string; counter: string; amount: number }
 /** One of OUR plugins: what it adds to a plugin of Lackey. */
 export interface Ours {
   extends: string
@@ -42,7 +48,7 @@ export interface Ours {
   zones: Record<string, { at: [number, number]; grid?: Grid; /** Everybody may see these cards, whatever Lackey's plugin says. */ open?: true }>
   shared: { label: string; at: [number, number] }[]
   slots: Slot[]
-  counters: Record<string, { worth?: number; /** Physical counters, from large to small, in single counters. */ chips?: number[]; marker?: 'poison' | 'burn'; /** Shown as a die of this colour: ground and ink. */ die?: [string, string]; /** What it is called, when Lackey's plugin only names the colour. */ name?: string; /** Middle of the counters on the card, 0 to 1. */ at?: [number, number] }>
+  counters: Record<string, { worth?: number; /** Physical counters, from large to small, in single counters. */ chips?: number[]; marker?: 'poison' | 'burn'; /** Shown as a die of this colour: ground and ink. */ die?: [string, string]; /** What it is called, when Lackey's plugin only names the colour. */ name?: string; /** Middle of the counters on the card, 0 to 1. */ at?: [number, number]; /** What a face-up card in this slot gets when the next turn begins. */ between?: Between }>
   /** Counters that go away, together with the turn of the card, when it leaves its slot or evolves. */
   conditions: string[]
   /** The first one whose patterns all fit. `from` finds what a card evolves from. */
@@ -59,6 +65,8 @@ export interface Ours {
   stats?: { label: string; initial: number }[]
   /** Damage counted for each opponent. It also goes off `stat`. */
   versus?: { label: string; limit: number; stat: string }
+  /** What a card costs more for each time its player put it from this zone on the table. Every card keeps its own. */
+  tax?: { label: string; zone: string; by: number }
   /** A number printed on the card that a counter is compared with. */
   limit?: { field: string; counter: string; label: string }
   /** Size of a coin, 1 being the ordinary one. */
@@ -66,10 +74,30 @@ export interface Ours {
   hand: Record<string, Button[]>; table: Record<string, Button[]>; attached: Button[]
   /** For cards in zones that are laid out as a grid. */
   spread: Record<string, Button[]>
+  /** For a click on one of the player's other piles or a shared one, by its label, with `*` for the rest. The most frequent ones only: a right click has them all. */
+  piles?: Record<string, Button[]>
   bar: Button[]
   /** What dropping a card of this kind onto one of your own cards does. */
   drop: Record<string, 'attach' | 'evolve'>
 }
+/** What is wrong with what counters do between turns, if anything. */
+export function betweenFault(o: Ours): string | null {
+  for (const [key, { between: b }] of Object.entries(o.counters)) {
+    if (!b) continue
+    if (!o.slots.some(s => s.key === b.in)) return `counter "${key}" names a slot "${b.in}" that does not exist`
+    if (!Object.hasOwn(o.counters, b.counter)) return `counter "${key}" adds to a counter "${b.counter}" that does not exist`
+    const n = b.amount / (o.counters[b.counter].worth ?? 1); if (!Number.isInteger(n) || n < 1) return `counter "${key}" adds ${b.amount}, which is no whole number of "${b.counter}" counters`
+  }
+  return null
+}
+/** Throws when `tax` is not what the game can work with. */
+export function checkTax(o: Ours) {
+  const t = o.tax; if (t === undefined) return
+  if (!t || typeof t.label !== 'string' || !t.label || typeof t.zone !== 'string' || !Object.hasOwn(o.zones, t.zone) || !Number.isInteger(t.by) || t.by < 1 || t.by > 9999) throw new Error('"tax" needs a label, one of the zones, and a whole number from 1')
+}
+/** Stands in for ours in games that have none, so that their piles have buttons too. */
+export const PLAIN: Ours = { extends: '', peek: 0, zones: {}, shared: [], slots: [], counters: {}, conditions: [], kinds: [], hand: {}, table: {}, attached: [], spread: {}, bar: [], drop: {} }
+const LOOK: Button = { label: 'Look through', do: { look: true } }, DECK: Button[] = [{ label: 'Draw', do: { run: '/draw' } }, { label: 'Shuffle', do: { run: '/shuffle' } }, LOOK]
 /** Fields go by any spelling of capitals. */
 export function kindOf(o: Ours, fields: Record<string, string>): { kind?: string; from?: string; limit?: number; tags?: string[] } {
   const get = (name: string) => { for (const k in fields) if (k.toLowerCase() === name.toLowerCase()) return fields[k]; return '' }
@@ -91,13 +119,13 @@ export interface Done { steps: Steps; notes: string[]; /** Asks the player to cl
 const done = (steps: Steps, ...notes: string[]): Done => ({ steps, notes })
 /** "Charmander (BS)" and "Charmander (B2-1)" are both a Charmander. */
 export const plainName = (n: string) => n.replace(/ \([^()]*\)$/, '').trim().toLowerCase()
-const local = (f: Field, v: CardView) => toSeat(f.seat, v.x, v.z)
+const local = (f: Pick<Field, 'seat'>, v: { x: number; z: number }) => toSeat(f.seat, v.x, v.z)
 /** Cards of this player that lie on their own, not attached to another. */
 export const hosts = (f: Field) => f.views.filter(v => v.zone === TABLE && v.holder === f.me && !v.on)
 export const places = (s: Slot) => Array.from({ length: s.max }, (_, i) => ({ x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0) }))
 const covers = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(a.x - b.x) < CARD_W * 0.8 && Math.abs(a.z - b.z) < CARD_H * 0.6
 /** The slot a card lies in: the nearest one it covers. */
-export function slotOf(f: Field, v: CardView): string | null {
+export function slotOf(f: Pick<Field, 'ours' | 'me' | 'seat'>, v: Pick<CardView, 'zone' | 'holder' | 'x' | 'z'>): string | null {
   if (v.zone !== TABLE || v.holder !== f.me) return null
   const p = local(f, v), band = f.ours.slots.filter(s => s.row).map(s => ({ s, d: Math.abs(p.z - s.at[1]) })).sort((a, b) => a.d - b.d)[0]
   if (band) { const { s, d } = band; if (d < CARD_H * 0.52 && p.x > s.at[0] - 0.45 && p.x < s.at[0] + (s.max - 1) * (s.step?.[0] ?? 0) + 0.75) return s.key }
@@ -195,8 +223,10 @@ export function perform(play: Play, f: Field, id: string | null): Done {
   if ('stat' in play) { const i = room.stats.indexOf(play.stat); return i < 0 ? done([]) : done([{ do: 'stat', index: i, op: '+', n: play.by }]) }
   if ('tidy' in play) { const moves = tidy(f); return moves.length ? done([{ do: 'place', moves }]) : done([], 'There is nothing to tidy up') }
   if (!v) return done([])
+  if ('look' in play) return done([{ do: 'browse', zone: v.zone }])
   if ('flip' in play) return done([{ do: 'flip', ids: [v.id] }])
-  if ('place' in play) { const key = play.place === 'home' ? homeOf(f.ours, v) : play.place; if (!key) return done([]); const p = freePlace(f, key, play.down || play.tapped ? undefined : v); return done([{ do: 'place', moves: [{ id: v.id, x: p.x, z: p.z }], up: !play.down }, ...(play.tapped ? [{ do: 'turn' as const, ids: [v.id], turn: 1 }] : [])], ...(p.full ? [p.full] : [])) }
+  if ('tax' in play) return done([{ do: 'tax', ids: [v.id], by: play.tax }])
+  if ('place' in play) { const key = play.place === 'home' ? homeOf(f.ours, v) : play.place; if (!key) return done([]); const p = freePlace(f, key, play.down || play.tapped ? undefined : v); return done([{ do: 'place', moves: [{ id: v.id, x: p.x, z: p.z }], up: !play.down, ...(play.free ? { free: true } : {}) }, ...(play.tapped ? [{ do: 'turn' as const, ids: [v.id], turn: 1 }] : [])], ...(p.full ? [p.full] : [])) }
   if ('to' in play) { const z = zoneKey(f, play.to); if (z) {
     // Equipment, for example, stays behind.
     const stay = f.views.filter(q => q.on === v.id && q.holder === f.me && f.ours.stays?.includes(q.front?.kind ?? '')), moves: { id: string; x: number; z: number }[] = []
@@ -242,6 +272,11 @@ export function buttonsFor(f: Field, id: string): Button[] {
   if (v.zone !== TABLE) return o.spread[room(f, v.zone)] ?? []
   if (v.holder !== f.me) return []
   return v.on ? fits(o.attached) : fits([...(v.front ? o.table[v.front.kind ?? ''] ?? o.table.other : o.table.hidden) ?? [], ...always])
+}
+/** The buttons for the pile a card lies on. None where each card has its own, and none for piles of other players. */
+export function pileButtons(f: Field, id: string): Button[] {
+  const v = f.views.find(q => q.id === id), { piles, spread } = f.ours; if (!v || v.zone === TABLE || v.zone === HAND || v.holder !== seatOf(v.zone, f.me)) return []
+  const label = room(f, v.zone); return spread[label] ? [] : piles?.[label] ?? (v.zone === f.lines.room.deck ? DECK : piles?.['*'] ?? [LOOK])
 }
 const room = (f: Field, key: string) => f.lines.room.zones.find(z => z.key === key)?.label ?? ''
 /** Runs all parts of a button. */

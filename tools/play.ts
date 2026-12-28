@@ -83,7 +83,7 @@ Pokémon:
 Magic:
   land <card> [tapped]          Play a land from hand
   cast <card> [target] [down]   Cast a spell (or play a card) from hand / command zone
-  commander <card> [tax]        Cast your commander from the command zone
+  commander <card> [free]       Cast your commander from the command zone; free leaves the tax as it is
   tap <card> | untap <card> | untapall
   counter <card> [color] [n]    Add counters (default green +1/+1, 1)
   life <n> | life +<n> | life -<n>
@@ -186,7 +186,7 @@ function formatBoard(b: Board): string {
   out.push(`Room ${b.room} · seat ${b.me} ${b.name} · turn ${b.turn.n}${b.turn.seat !== null ? ` (seat ${b.turn.seat})` : ''}`)
   if (b.stadium.count) out.push(`Stadium: ${b.stadium.cards.map(cardLine).join('; ') || b.stadium.count}`)
   for (const p of b.players) {
-    out.push(`Seat ${p.seat} ${p.name}${p.online ? '' : ' (away)'} · prizes ${p.prizes.count} · deck ${p.deck.count} · hand ${p.hand}`)
+    out.push(`Seat ${p.seat} ${p.name}${p.online ? '' : ' (away)'}${p.out ? ' (out of the game)' : ''} · prizes ${p.prizes.count} · deck ${p.deck.count} · hand ${p.hand}`)
     if (p.prizes.cards.length) out.push(`  Prizes: ${p.prizes.cards.map(cardLine).join('; ')}`)
     for (const [label, list] of [['Active', p.active], ['Bench', p.bench], ['Trainer', p.play], ['Other', p.other]] as const) {
       if (list.length) out.push(`  ${label}: ${list.map(cardLine).join('; ')}`)
@@ -208,6 +208,7 @@ function magicCardLine(c: MagicCardSummary): string {
   if (c.tapped) bits.push('tapped')
   const cs = Object.entries(c.counters)
   if (cs.length) bits.push(cs.map(([k, v]) => `${k}:${v}`).join(','))
+  if (c.tax) bits.push(`tax ${c.tax}`)
   if (!c.faceUp) bits.push('face down')
   if (c.attached?.length) bits.push(`+ ${c.attached.map(a => `${a.name ?? '?'}${a.tapped ? ' (tapped)' : ''}`).join(', ')}`)
   bits.push(`[${c.id}]`)
@@ -225,7 +226,7 @@ function formatMagicBoard(b: MagicBoard): string {
   if (b.stack.length) out.push(`Stack: ${b.stack.map(c => `${c.name ?? '?'} (seat ${c.holder})${c.tapped ? ' tapped' : ''}`).join('; ')}`)
   for (const p of b.players) {
     const stats = p.stats.map(s => `${s.label} ${s.value}`).join(' · ')
-    out.push(`Seat ${p.seat} ${p.name}${p.online ? '' : ' (away)'} · ${stats} · hand ${p.handCount} · library ${p.library.count}`)
+    out.push(`Seat ${p.seat} ${p.name}${p.online ? '' : ' (away)'}${p.out ? ' (out of the game)' : ''} · ${stats} · hand ${p.handCount} · library ${p.library.count}`)
     for (const [label, list] of [['Creatures', p.creatures], ['Other permanents', p.others], ['Lands', p.lands], ['Spell', p.spell], ['Other', p.other]] as const) {
       if (list.length) out.push(`  ${label}: ${list.map(magicCardLine).join('; ')}`)
     }
@@ -466,8 +467,8 @@ const run: Runner = async (cmd, rest, client, game, sp) => {
       return { value: { notes }, text: notes.join('\n') || 'Cast' }
     }
     case 'commander': {
-      if (!rest[0]) throw new HeadlessError('Usage: commander <card> [tax]')
-      const notes = await mag().castCommander(rest[0], rest.slice(1).some(x => x.toLowerCase() === 'tax'))
+      if (!rest[0]) throw new HeadlessError('Usage: commander <card> [free]')
+      const notes = await mag().castCommander(rest[0], rest.slice(1).some(x => x.toLowerCase() === 'free'))
       return { value: { notes }, text: notes.join('\n') || 'Cast commander' }
     }
     case 'tap': {

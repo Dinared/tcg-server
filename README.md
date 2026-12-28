@@ -18,27 +18,39 @@ Others on your home network can only reach the server when it listens to them: `
 computer's own network address before pressing Invite, so that the link works for them too.
 
 Right-click a card, a pile, a player or the table for everything you can do there; the buttons at the top come from the plugin. Drag with
-the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts. The chat field also takes Lackey's
+the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts, or one of your piles to draw, shuffle or look through it.
+Shift- or Ctrl-click selects several cards, on the table or in your hand, to drag them or use the menu and keys on all of them.
+The menu of a hand card can also discard the whole hand or put it back into the deck. The chat field also takes Lackey's
 commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/tts hello` (read aloud by everybody's browser), `/spawn Name`, `/nt`, several
 joined by `;`. Whatever changes the game for everybody, such as swapping hands or clearing the table, happens once all who are there agree.
+Players who have lost can stay and watch: "I am out of the game" in the menu of the table, or `/out`, makes turns skip them until they come back with
+`/in` or a new game begins. The host can do it for others in their menu, or with `/out 2`. When life runs out you are asked, but nothing happens by itself.
 Drag the corner of the chat to resize it; your browser remembers the size, and a double click on the corner sets it back.
 Sounds come from the plugin and from your installed LackeyCCG; without one there are only the plugin's.
 
 In Pokémon games the mat has places for the Active Pokémon, the bench, the prizes and a stadium for everybody. Click a card in your hand,
 on the table or among your prizes for what you can do with it: play it, attach it, evolve, damage, conditions, switch, knock out. A double
-click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. Nothing happens by itself,
-no rule is enforced, and every card can still be dragged anywhere; dropped on one of the places, it lines up with it. All of this is described in
+click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. When the next turn begins,
+each face-up Active Pokémon takes 10 damage from a Poison marker and 20 from a Burn marker, and the log says so. The coin for Burn, knock-outs
+and cards that change these amounts stay with you. Nothing else happens by itself, no rule is enforced, and every card can still be dragged
+anywhere; dropped on one of the places, it lines up with it. A click on your deck or another pile shows its most frequent actions, listed
+under `piles` in the plugin. All of this is described in
 [plugins/pokemon/plugin.json](plugins/pokemon/plugin.json), which adds to Lackey's plugin without changing it; restart the server after editing it.
 
 Magic works the same way: the mat has rows for creatures, other permanents and lands, and equal lands and tokens go on stacks.
 A card you drop in a row goes to the free place or the stack next to it, whatever kind of card it is; outside the rows it stays where you put it. "Tidy up"
-puts your rows in order when they get crowded. The commander lies open in the command zone; casting it from there can add to the tax. Below
+puts your rows in order when they get crowded. The commander lies open in the command zone. Whichever way you
+put it on the table from there, its tax goes up by 2, for each commander apart; everybody sees it on the card in the command zone. Click the card to correct
+it, or to put it on the battlefield without tax, for example after a mistake. Below
 your life you can count commander damage for each opponent (which also goes off your life), poison, energy and experience. When a creature
 leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plugin.json](plugins/magic/plugin.json).
 
+Pointing at a card shows its text, and below it what its keywords mean, such as flying or ward; for Pokémon cards it explains the Special
+Conditions they mention. The explanations are in `keywords.json` next to each plugin.json.
+
 Press Voice to talk. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.
 Your microphone stays open and V mutes it; with push to talk, which you choose at the top or in Options, you are heard only while you hold V. Noise is taken out of your microphone in your own browser, and the sound goes straight between the players, not through the server.
-The volume of the voices and the noise removal are in Options. Only players can talk and listen, not those who watch.
+The volume of the voices and the noise removal are in Options. Messages read aloud, by `/tts` or by Claudio, have a volume of their own there; at 0 nothing is read. Only players can talk and listen, not those who watch.
 
 Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of
 the deck, right-click to take one out. The filters write themselves into the search field, where you can also type them: `type:dragon`,

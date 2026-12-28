@@ -87,9 +87,12 @@ export function showPreview(f: CardFront | null, more = '') {
   shown = f; told = more; preview.hidden = !f
   if (!f) return
   const img = preview.querySelector('img')!; img.hidden = true
-  fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false } }, () => {})
+  fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false; fitPreview() } }, () => {})
   preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.textContent = more ? `${more}\n${f.text}` : f.text
+  preview.querySelector('.explained')!.textContent = (f.explained ?? []).join('\n'); fitPreview()
 }
+/** Nobody can scroll here, so long text gets smaller until it fits. The picture has given up some of its room before. */
+function fitPreview() { const text = preview.querySelector('div')!; for (let size = 13; size >= 8; size -= 0.5) { text.style.fontSize = `${size}px`; if (preview.scrollHeight <= preview.clientHeight) break } }
 
 export function selectionBox(x0: number, y0: number, x1: number, y1: number) {
   const b = $('box'); b.hidden = false

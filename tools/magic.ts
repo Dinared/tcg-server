@@ -29,6 +29,8 @@ export interface MagicCardSummary {
   turn: number
   counters: Record<string, number>
   note?: string
+  /** Commander tax. */
+  tax?: number
   attached?: MagicAttached[]
 }
 
@@ -38,6 +40,8 @@ export interface MagicPlayerBoard {
   seat: number
   name: string
   online: boolean
+  /** Gets no more turns. */
+  out: boolean
   stats: { label: string; value: number }[]
   life: number | null
   damage: Record<number, number>
@@ -115,7 +119,7 @@ export class MagicPlayer {
     return {
       id: v.id, name: f?.name ?? null, ...(f?.kind ? { kind: f.kind } : {}), ...(f?.tags?.length ? { tags: f.tags } : {}),
       ...(f?.text ? { text: f.text } : {}), faceUp: v.faceUp, zone: v.zone, owner: v.owner, holder: v.holder,
-      tapped: v.turn === 1, turn: v.turn, counters: { ...v.counters }, ...(v.note ? { note: v.note } : {}),
+      tapped: v.turn === 1, turn: v.turn, counters: { ...v.counters }, ...(v.note ? { note: v.note } : {}), ...(v.tax ? { tax: v.tax } : {}),
       ...(attached?.length ? { attached } : {}),
     }
   }
@@ -153,7 +157,7 @@ export class MagicPlayer {
         list.push(this.summary(h, views, true))
       }
       return {
-        seat, name: p.name, online: p.online,
+        seat, name: p.name, online: p.online, out: this.client.info.out.includes(seat),
         stats: this.room.stats.map((label, i) => ({ label, value: p.stats[i] ?? 0 })),
         life: this.statOf(p, 'life'),
         damage: p.damage,
@@ -273,10 +277,11 @@ export class MagicPlayer {
     throw new MagicError(`"${v.front?.name ?? selector}" is not in your hand`)
   }
 
-  async castCommander(selector: string, tax = false): Promise<string[]> {
+  /** The server raises the tax, except when the card is only put there, `free`. */
+  async castCommander(selector: string, free = false): Promise<string[]> {
     const v = this.resolveOwnAny(selector)
     if (this.keyFor('Command') !== v.zone) throw new MagicError(`"${v.front?.name ?? selector}" is not in your command zone`)
-    return this.pressNotes(v.id, tax ? 'Cast, then tax +2' : 'Cast')
+    return this.pressNotes(v.id, free ? 'Onto the battlefield, no tax' : 'Cast')
   }
 
   async play(selector: string, mode?: string): Promise<string[]> {

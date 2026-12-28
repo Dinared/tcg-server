@@ -25,7 +25,7 @@ export class Recorder {
   state(d: GameData) {
     const now = new Map<string, unknown>(), name = (c: GameCard) => d.prints[c.print].name
     const pile = (key: string, l: GameCard[]) => now.set(`pile ${key}`, l.map(c => [c.id, name(c)]))
-    for (const [s, q] of Object.entries(d.seats)) { for (const [z, l] of Object.entries(q.piles)) pile(`${s}/${z}`, l); now.set(`stats ${s}`, q.stats); now.set(`damage ${s}`, q.damage ?? {}) }
+    for (const [s, q] of Object.entries(d.seats)) { for (const [z, l] of Object.entries(q.piles)) pile(`${s}/${z}`, l); now.set(`stats ${s}`, q.stats); now.set(`damage ${s}`, q.damage ?? {}); now.set(`out ${s}`, !!q.out) }
     for (const [z, l] of Object.entries(d.shared)) pile(`shared/${z}`, l)
     for (const { print, ...c } of d.table) now.set(`card ${c.id}`, { name: d.prints[print].name, set: d.prints[print].set, ...c })
     now.set('turn', d.turn); now.set('globals', d.globals); now.set('arrows', d.arrows)
