@@ -181,7 +181,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       for (const n of new Set(homes.map(h => h.full))) if (n) log(n)
     }
     const rest = ids.filter(id => !at.has(id)); if (rest.length) free(rest.length).forEach((p, i) => at.set(rest[i], p))
-    game.place(ids.map(id => ({ id, ...at.get(id)! })), up, reveal)
+    // Only the server knows what a hidden card is, and so which row it goes to.
+    game.place(ids.map(id => ({ id, ...at.get(id)! })), up, reveal, false, up && rest.length > 0)
   }
   const browse = (seat: number, zone: string) => {
     const z = game.zone(zone)!, seen = game.open(seat, zone)

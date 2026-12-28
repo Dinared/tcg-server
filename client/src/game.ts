@@ -126,8 +126,8 @@ export class RemoteGame {
   tokens() { return new Promise<FoundCard[]>(ok => { this.tokensFor.push(ok); this.send({ do: 'tokens' }) }) }
   shuffle(zone = this.room.deck) { this.do({ do: 'shuffle', zone }) }
   toPile(ids: string[], zone: string, at: 'top' | 'bottom' | number = 'top', reveal = false) { this.do({ do: 'pile', ids, zone, at, all: true, reveal }) }
-  /** Puts cards on the table. `up` leaves the side as it is when omitted. */
-  place(moves: { id: string; x: number; z: number }[], up?: boolean, reveal = false, free = false) { this.do({ do: 'place', moves, reveal, free, ...(up === undefined ? {} : { up }) }) }
+  /** Puts cards on the table. `up` leaves the side as it is when omitted. With `home` the server may choose better places. */
+  place(moves: { id: string; x: number; z: number }[], up?: boolean, reveal = false, free = false, home = false) { this.do({ do: 'place', moves, reveal, free, home, ...(up === undefined ? {} : { up }) }) }
   flip(ids: string[]) { this.do({ do: 'flip', ids }) }
   turn(ids: string[], turn: number | 'next') { this.do({ do: 'turn', ids, turn }) }
   counter(ids: string[], color: string, by: number) { this.do({ do: 'counter', ids, color, by }) }

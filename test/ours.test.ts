@@ -253,6 +253,32 @@ test('Pokémon played from the deck go to the Bench, and cards without a place o
   assert.deepEqual(homePlaces(t.field(), [{ id: 'x', front: null }]), [null])
 })
 
+/** The places of all cards on the table, by name, as slots. */
+const lie = (t: ReturnType<typeof table>, me = 0) => t.game.data.table.map(c => `${t.game.data.prints[c.print].name}: ${slotOf({ ours: t.game.rules.ours!, me, seat: SEATS[me] }, c)}`).sort()
+const FREE = { x: 0.3, z: 0.4 }, at = (n: number) => Array.from({ length: n }, (_, i) => ({ x: FREE.x + i * 0.1, z: FREE.z }))
+for (const seat of [0, 1]) test(`Magic: cards nobody looked at go to the row of their kind when they arrive face up, from seat ${seat + 1}`, () => {
+  const t = table(['Forest', 'Elf', 'Ring', 'Forest', 'Island', 'Elf'], seat, magic), top = () => `~${seat}.${t.game.data.seats[seat].piles.Library.length - 1}.Library`
+  // "Top card to the table", then "Move cards", with places that are only a suggestion.
+  t.game.act(seat, { do: 'place', moves: [{ id: top(), ...FREE }], up: true, home: true }); assert.deepEqual(lie(t, seat), ['Forest: lands'])
+  t.game.act(seat, { do: 'transfer', from: 'Library', to: TABLE, pick: 'top', at: 'top', n: 5, up: true, spots: at(5) })
+  assert.deepEqual(lie(t, seat), ['Elf: creatures', 'Elf: creatures', 'Forest: lands', 'Forest: lands', 'Island: lands', 'Ring: others']); assert.equal(new Set(spots(t)).size, 6)
+  const [a, b] = t.all('Forest'), [p, q] = [a, b].map(v => toSeat(SEATS[seat], v.x, v.z)); assert.ok(Math.abs(Math.abs(p.x - q.x) - 0.12) < 1e-9, 'equal lands are a stack'); assert.ok(Math.abs(toSeat(SEATS[seat], t.card('Island').x, 0).x - p.x) > 0.5)
+})
+test('Magic: a place somebody chose stays, and a card that others see from behind keeps its kind to itself', () => {
+  const t = table(['Forest', 'Forest', 'Elf', 'Elf', 'Forest', 'Elf'], 0, magic), top = () => `~0.${t.game.data.seats[0].piles.Library.length - 1}.Library`, last = () => { const { x, z } = t.game.data.table.at(-1)!; return { x, z } }
+  t.game.act(0, { do: 'place', moves: [{ id: top(), ...FREE }], up: true }); assert.deepEqual(last(), FREE)
+  const down = [t.game.act(0, { do: 'place', moves: [{ id: top(), ...FREE }], up: false, home: true }), t.game.act(0, { do: 'transfer', from: 'Library', to: TABLE, pick: 'top', at: 'top', up: false, spots: [FREE] })]
+  assert.deepEqual(t.game.data.table.map(({ x, z }) => ({ x, z })), [FREE, FREE, FREE]); assert.ok(down.every(o => !/Forest|Elf|land|creature/i.test(JSON.stringify(o.log))))
+  t.game.act(0, { do: 'hide' }); t.game.act(0, { do: 'place', moves: [{ id: top(), ...FREE }], up: true, home: true }); assert.deepEqual(last(), FREE)
+  t.game.act(0, { do: 'transfer', from: 'Library', to: TABLE, pick: 'top', at: 'top', up: true, spots: [FREE] }); assert.deepEqual(last(), FREE)
+})
+test('hidden cards without a place for their kind go to the free places, also in games without rows', () => {
+  const t = table(['Fire', 'Squirtle (BS)', 'Fire', 'Potion']); t.game.act(0, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', n: 4, up: true, spots: at(4) })
+  assert.deepEqual([t.slot('Squirtle'), t.slot('Potion')], ['bench', 'play']); assert.deepEqual(t.game.data.table.filter((_, i) => i % 2 === 0).map(c => c.x), [at(4)[0].x, at(4)[2].x])
+  const plain = table(['Forest', 'Elf']); (plain.game.rules as { ours: Ours | null }).ours = null; plain.game.act(0, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', n: 2, up: true, spots: at(2) }); assert.deepEqual(plain.game.data.table.map(({ x, z }) => ({ x, z })), at(2))
+  assert.deepEqual(parseCommand({ do: 'place', moves: [{ id: 'a', x: 1, z: 1 }], up: true, home: true }), { do: 'place', moves: [{ id: 'a', x: 1, z: 1 }], up: true, home: true })
+})
+
 /** Drops a card the way the client does, at a spot of the player's own mat, and tells where it lies then. */
 function byHand(t: ReturnType<typeof table>, seat: number, id: string, x: number, z: number) {
   const p = toTable(SEATS[seat], x, z), goal = dropPlace(t.field(), t.views().filter(v => v.id === id || v.on === id).map(v => v.id), id, p)

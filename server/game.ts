@@ -4,8 +4,8 @@ import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
 import { clockwise, EDGE_X, EDGE_Z, seats as allSeats } from '../shared/layout.ts'
 import type { Arrow, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
-import { type Ours, slotOf } from '../shared/ours.ts'
-import type { CardFront } from '../shared/types.ts'
+import { homeOf, homePlaces, kindOf, type Ours, slotOf } from '../shared/ours.ts'
+import type { CardFront, CardView } from '../shared/types.ts'
 import { HAND, parsePlace, placeId, SHARED, seatOf, sharedName, TABLE, type Zone, type ZoneSet } from '../shared/zones.ts'
 
 /** A card as printed. Copied into the game, so an update of the plugin does not change a game that is going on. */
@@ -206,6 +206,16 @@ export class Game {
   private sound(cards: GameCard[], otherwise: string) { const p = cards.length === 1 && this.open(cards[0]) ? field(this.data.prints[cards[0].print], 'sound') : ''; return p || otherwise }
   private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) { cards.forEach((c, i) => { const p = at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 }; c.x = clamp(p.x, EDGE_X); c.z = clamp(p.z, EDGE_Z) }) }
 
+  /** Where cards go that were put on the table without choosing a place: to the one for their kind, if they have one, or else to `spots`.
+   *  Whoever moves a hidden card does not know its kind. Where others see only the back, the place would tell them. */
+  private homes(seat: number, cards: GameCard[], up: boolean | undefined, spots: ({ x: number; z: number } | undefined)[]) {
+    const { ours } = this.rules, rest = cards.map((_, i) => spots[i] ?? spots[0]); if (!ours || !up || this.seat(seat).hidden) return rest
+    const front = (c: GameCard): CardFront => { const p = this.data.prints[c.print]; return { url: '', name: p.name, text: '', ...kindOf(ours, p.fields) } }
+    const views = this.data.table.filter(c => !cards.includes(c)).map((c, index): CardView => ({ ...c, index, faceUp: c.up, front: c.up ? front(c) : null, back: null }))
+    const known = cards.map(c => ({ id: c.id, front: front(c) })), avoid = rest.filter((p, i) => p && !homeOf(ours, known[i])) as { x: number; z: number }[]
+    return homePlaces({ ours, views, me: seat, seat: SEATS[seat] }, known, avoid).map((h, i) => h?.card ?? rest[i])
+  }
+
   /** Forgets printings no card uses any more. */
   private tidy() {
     const used = new Map<number, number>(), prints: Print[] = [], keep = (n: number) => { let k = used.get(n); if (k === undefined) { used.set(n, k = prints.length); prints.push(this.data.prints[n]) } return k }
@@ -317,7 +327,7 @@ export class Game {
         // One after the other, as by hand: of three cards moved to the discard pile, the first one ends lowest.
         const n = Math.min(c.n ?? 1, l.length), rest = [...l], cards = Array.from({ length: n }, () => rest.splice(c.pick === 'top' ? rest.length - 1 : c.pick === 'bottom' ? 0 : randomInt(rest.length), 1)[0])
         const seen = cards.map(q => this.open(q)), which = c.pick === 'top' ? (n > 1 ? 'the top of ' : '') : c.pick === 'bottom' ? 'the bottom of ' : n > 1 ? 'random places in ' : 'a random place in ', names = c.reveal && c.to !== c.from ? reveal(cards, label(c.from)) : ''
-        if (c.to === TABLE) { this.move(cards, TABLE, (t, m) => t.push(...m), o, () => seat); this.put(cards, c.spots ?? []); for (const q of cards) q.up = c.up } else this.move(cards, c.to, (t, m) => (c.at === 'top' ? t.push(...m) : t.unshift(...[...m].reverse())), o, this.home(c.to))
+        if (c.to === TABLE) { this.move(cards, TABLE, (t, m) => t.push(...m), o, () => seat); this.put(cards, this.homes(seat, cards, c.up, c.spots ?? [])); for (const q of cards) q.up = c.up } else this.move(cards, c.to, (t, m) => (c.at === 'top' ? t.push(...m) : t.unshift(...[...m].reverse())), o, this.home(c.to))
         say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`} from ${which}${label(c.from)} to ${c.to === TABLE ? `the table${c.up ? '' : ', face down'}` : `${c.to === this.rules.deck || c.to === c.from ? `the ${c.at} of ` : ''}${label(c.to)}`}`, this.sound(cards, 'pop'))
         break
       }
@@ -343,7 +353,7 @@ export class Game {
         for (const q of cards) if (q.on && !cards.some(h => h.id === q.on)) { q.on = null; q.under = false }
         cards = cards.filter(q => !q.on)
         this.move(cards, TABLE, (l, m) => l.push(...m), o, () => seat)
-        this.put(cards, cards.map(q => at.get(q))); for (const q of cards) q.up = c.up ?? q.up
+        const to = cards.map(q => at.get(q)); this.put(cards, c.home ? this.homes(seat, cards, c.up, to) : to); for (const q of cards) q.up = c.up ?? q.up
         for (const q of cards) if (!q.on) this.arrange(q)
         if (fresh.length) say(`${names ? `reveals and puts ${names}` : `puts ${this.names(fresh, seen)}`} from ${label(origin)} on the table${fresh[0].up ? '' : ' face down'}`, this.sound(fresh, 'pop'))
         else if (turned.length) say(`turns over ${this.names(turned)}`, 'cardflip')
@@ -541,7 +551,7 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     case 'hand': return str(m.to) && m.to !== HAND && (m.at === 'top' || m.at === 'bottom' || m.at === 'shuffle') ? { do: 'hand', to: m.to, at: m.at } : null
     case 'place': {
       const at = parseSpots(m.moves, 1000), list = m.moves as { id: unknown }[]
-      return at && list.every(q => str(q.id)) && flag(m.up) ? { do: 'place', moves: at.map((p, i) => ({ id: list[i].id as string, ...p })), ...(m.up === undefined ? {} : { up: m.up as boolean }), ...shows, ...(m.free === true ? { free: true } : {}) } : null
+      return at && list.every(q => str(q.id)) && flag(m.up) ? { do: 'place', moves: at.map((p, i) => ({ id: list[i].id as string, ...p })), ...(m.up === undefined ? {} : { up: m.up as boolean }), ...shows, ...(m.free === true ? { free: true } : {}), ...(m.home === true ? { home: true } : {}) } : null
     }
     case 'flip': case 'clear': case 'control': return ids && { do: m.do, ids }
     case 'turn': return ids && (m.turn === 'next' || whole(m.turn, 3, 0)) ? { do: 'turn', ids, turn: m.turn } : null
