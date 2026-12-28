@@ -112,8 +112,10 @@ export function layOut<T extends ZoneSet>(set: T, o: Ours): { set: T; missing: s
   return { set: { ...set, zones }, missing: Object.keys(o.zones).filter(l => !set.zones.some(z => z.label === l && !z.shared)) }
 }
 
+/** What it takes to find a place for a card. */
+export interface Mat { ours: Ours; views: CardView[]; me: number; seat: Seat }
 /** Everything a button needs to know. */
-export interface Field { ours: Ours; views: CardView[]; me: number; seat: Seat; lines: Context }
+export interface Field extends Mat { lines: Context }
 type Steps = (ToServer | Local)[]
 export interface Done { steps: Steps; notes: string[]; /** Asks the player to click a card first. */ pick?: { hint: string; then: (id: string, now: Field) => Done } }
 const done = (steps: Steps, ...notes: string[]): Done => ({ steps, notes })
@@ -121,7 +123,7 @@ const done = (steps: Steps, ...notes: string[]): Done => ({ steps, notes })
 export const plainName = (n: string) => n.replace(/ \([^()]*\)$/, '').trim().toLowerCase()
 const local = (f: Pick<Field, 'seat'>, v: { x: number; z: number }) => toSeat(f.seat, v.x, v.z)
 /** Cards of this player that lie on their own, not attached to another. */
-export const hosts = (f: Field) => f.views.filter(v => v.zone === TABLE && v.holder === f.me && !v.on)
+export const hosts = (f: Mat) => f.views.filter(v => v.zone === TABLE && v.holder === f.me && !v.on)
 export const places = (s: Slot) => Array.from({ length: s.max }, (_, i) => ({ x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0) }))
 const covers = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(a.x - b.x) < CARD_W * 0.8 && Math.abs(a.z - b.z) < CARD_H * 0.6
 /** The slot a card lies in: the nearest one it covers. */
@@ -132,11 +134,11 @@ export function slotOf(f: Pick<Field, 'ours' | 'me' | 'seat'>, v: Pick<CardView,
   const near = f.ours.slots.flatMap(s => places(s).map(q => ({ key: s.key, d: covers(p, q) ? Math.hypot(p.x - q.x, p.z - q.z) : Infinity }))).sort((a, b) => a.d - b.d)[0]
   return near && near.d < Infinity ? near.key : null
 }
-export const inSlot = (f: Field, key: string) => hosts(f).filter(v => slotOf(f, v) === key)
+export const inSlot = (f: Mat, key: string) => hosts(f).filter(v => slotOf(f, v) === key)
 /** Nothing sets this card apart from others with its name. */
-const same = (f: Field, s: Slot, v: CardView) => !!s.stack && !!v.front && [v.front.kind ?? '', ...v.front.tags ?? []].some(k => s.stack!.of.includes(k)) && !v.note && !Object.keys(v.counters).length && !f.views.some(q => q.on === v.id)
+const same = (f: Mat, s: Slot, v: CardView) => !!s.stack && !!v.front && [v.front.kind ?? '', ...v.front.tags ?? []].some(k => s.stack!.of.includes(k)) && !v.note && !Object.keys(v.counters).length && !f.views.some(q => q.on === v.id)
 /** Where an equal card goes on a stack that lies there, if there is one with room. With `turn`, on stacks of cards turned like that. */
-function stackTop(f: Field, s: Slot, v: CardView, turn = 0, fits: (stack: { x: number; z: number }[]) => boolean = () => true): { x: number; z: number } | null {
+function stackTop(f: Mat, s: Slot, v: CardView, turn = 0, fits: (stack: { x: number; z: number }[]) => boolean = () => true): { x: number; z: number } | null {
   if (!s.stack || !same(f, s, v)) return null
   const { by, max } = s.stack, like = inSlot(f, s.key).filter(h => h.id !== v.id && h.faceUp && h.turn === turn && h.front?.name === v.front!.name && same(f, s, h)).map(h => local(f, h))
   const at = (x: number, z: number) => like.some(p => Math.abs(p.x - x) < 0.02 && Math.abs(p.z - z) < 0.02)
@@ -164,9 +166,9 @@ export function tokenPlaces(f: Field, n: number, avoid: { x: number; z: number }
   while (out.length < n) { const p = freePlace(f, s.key, undefined, [...avoid, ...out]), q = toSeat(f.seat, p.x, p.z); for (let j = 0; j < max && out.length < n; j++) out.push(toTable(f.seat, q.x + j * by[0], q.z + j * by[1])) }
   return out
 }
-export const homeOf = (o: Ours, v: CardView) => o.home?.[v.front?.kind ?? ''] ?? o.home?.other
+export const homeOf = (o: Ours, v: Pick<CardView, 'front'>) => o.home?.[v.front?.kind ?? ''] ?? o.home?.other
 /** The next free place of a slot. When all are taken the card lies across them: rules may allow more than usual. */
-export function freePlace(f: Field, key: string, v?: CardView, avoid: { x: number; z: number }[] = []): { x: number; z: number; full: string | null } {
+export function freePlace(f: Mat, key: string, v?: CardView, avoid: { x: number; z: number }[] = []): { x: number; z: number; full: string | null } {
   const s = f.ours.slots.find(q => q.key === key)!, onto = v && stackTop(f, s, v); if (onto) return { ...toTable(f.seat, onto.x, onto.z), full: null }
   const taken = [...hosts(f).filter(h => h.id !== v?.id).map(h => local(f, h)), ...avoid.map(p => toSeat(f.seat, p.x, p.z))], all = places(s), free = all.find(p => !taken.some(t => covers(t, p)))
   if (!free && s.row) {
@@ -177,7 +179,7 @@ export function freePlace(f: Field, key: string, v?: CardView, avoid: { x: numbe
   return { ...toTable(f.seat, p.x, p.z), full: free ? null : `${s.label} is full already, so the card lies across` }
 }
 /** Where known cards go that are played face up together: each one as if those before it lay there already, equal ones on a stack. Null for a card without a place for its kind. */
-export function homePlaces(f: Field, cards: { id: string; front: CardFront | null }[], avoid: { x: number; z: number }[] = []): ({ card: CardView; full: string | null } | null)[] {
+export function homePlaces(f: Mat, cards: { id: string; front: CardFront | null }[], avoid: { x: number; z: number }[] = []): ({ card: CardView; full: string | null } | null)[] {
   let views = f.views.filter(v => !cards.some(c => c.id === v.id))
   return cards.map(({ id, front }) => {
     const card: CardView = { id, owner: f.me, holder: f.me, zone: TABLE, index: 0, faceUp: true, x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, front, back: null }, key = front && homeOf(f.ours, card); if (!key) return null

@@ -14,10 +14,10 @@ export type Command =
   | { do: 'fill'; n: number }
   | { do: 'shuffle'; zone: string }
   | { do: 'pile'; ids: string[]; zone: string; at: 'top' | 'bottom' | number; /** Takes along everything attached. */ all?: boolean; /** Shows everybody what moves, for a moment and in the log. */ reveal?: boolean }
-  | { do: 'transfer'; from: string; pick: 'top' | 'bottom' | 'random'; to: string; at: 'top' | 'bottom'; up: boolean; /** One card if left out. */ n?: number; spots?: Spot[]; reveal?: boolean }
+  | { do: 'transfer'; from: string; pick: 'top' | 'bottom' | 'random'; to: string; at: 'top' | 'bottom'; up: boolean; /** One card if left out. */ n?: number; /** For cards that arrive face down or have no place for their kind; the server knows which. */ spots?: Spot[]; reveal?: boolean }
   /** The whole hand at once. */
   | { do: 'hand'; to: string; at: 'top' | 'bottom' | 'shuffle' }
-  | { do: 'place'; moves: (Spot & { id: string })[]; up?: boolean; reveal?: boolean; /** Without raising the tax. */ free?: boolean }
+  | { do: 'place'; moves: (Spot & { id: string })[]; up?: boolean; reveal?: boolean; /** Without raising the tax. */ free?: boolean; /** Nobody chose these places: face up, a card goes where its kind goes, if there is such a place. */ home?: boolean }
   | { do: 'flip'; ids: string[] }
   | { do: 'turn'; ids: string[]; turn: number | 'next' }
   | { do: 'all'; turn: number }
