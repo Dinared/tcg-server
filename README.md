@@ -53,7 +53,7 @@ Press Voice to talk, or Talk if you only watch. You hear everyone from where the
 Your microphone stays open and V mutes it; with push to talk, which you choose at the top or in Options, you are heard only while you hold V. Noise is taken out of your microphone in your own browser, and the sound goes straight between the players, not through the server.
 The volume of the voices and the noise removal are in Options. Messages read aloud, by `/tts` or by Claudio, have a volume of their own there; at 0 nothing is read.
 Those who watch hear everyone who talks as soon as they are there, without opening a microphone, and players see their heads and names. They can open Options too.
-Right-click a head or a player to mute their voice for yourself, also when `/tts` reads their messages, until you close the page.
+Right-click a head or a player to mute their voice for yourself, also when `/tts` reads their messages, until you close the page. Options can hide all heads of those who watch.
 
 The host can keep the table to players only, in the menu:
 then nobody can watch, but people can still sit down.

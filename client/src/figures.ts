@@ -103,7 +103,7 @@ class Head {
     const p = this.root.position, goal = new Vector3().fromArray(g.eye), k = this.settled && !options.calm ? 1 - Math.exp(-dt * 9) : 1, turn = Math.atan2(Math.sin(g.yaw - this.yaw), Math.cos(g.yaw - this.yaw))
     const off = p.distanceTo(goal) + Math.abs(turn) + Math.abs(g.pitch - this.pitch), last = off < 0.003 ? 1 : k
     p.lerp(goal, last); this.yaw += turn * last; this.pitch += (g.pitch - this.pitch) * last; this.settled = true
-    this.head.quaternion.copy(facing(this.yaw, this.pitch)); this.root.visible = p.distanceTo(eye) > CLOSE
+    this.head.quaternion.copy(facing(this.yaw, this.pitch)); this.root.visible = !options.hideHeads && p.distanceTo(eye) > CLOSE
     return off > 0.003
   }
 }
