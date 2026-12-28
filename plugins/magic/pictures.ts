@@ -1,4 +1,4 @@
-import { type Downloads, HttpError } from './downloads.ts'
+import { type Downloads, HttpError } from '../../server/downloads.ts'
 
 /** What Scryfall has of a card: the whole card, and only its art. */
 export type Shot = 'large' | 'art_crop'

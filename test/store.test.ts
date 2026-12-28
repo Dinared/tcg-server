@@ -9,7 +9,7 @@ import { CardDb } from '../server/cardDb.ts'
 import { Downloads, HttpError, PRIORITY } from '../server/downloads.ts'
 import { checksum } from '../server/lackeyFiles.ts'
 import { Plugins } from '../server/plugins.ts'
-import { scryfall } from '../server/scryfall.ts'
+import { scryfall } from '../plugins/magic/pictures.ts'
 
 const picture = (tag: string) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(tag.padEnd(80, '.'))])
 /** A pretend plugin site that writes down what is asked for. */

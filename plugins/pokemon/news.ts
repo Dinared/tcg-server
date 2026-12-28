@@ -1,7 +1,6 @@
-import type { CardRow, Pack } from '../shared/lackey/files.ts'
-import type { Downloads } from './downloads.ts'
-import { plain } from './magicCard.ts'
-import { type NewCard, type News, type NewsSource, stampOf, today } from './news.ts'
+import type { CardRow, Pack } from '../../shared/lackey/files.ts'
+import type { Downloads } from '../../server/downloads.ts'
+import { type NewCard, type News, type NewsSource, plain, stampOf, today } from '../../server/news.ts'
 
 /** Older sets are complete in the plugin. */
 const SINCE = '2023-01-01', DAYS = 7, DAY = 86_400_000

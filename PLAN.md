@@ -291,4 +291,4 @@ cards. 7 can move earlier: until then decks come from Lackey's `.dek` files.
 
 ### After phase 8: always up to date
 `server/news.ts` lays newer cards, formats and boosters over a plugin without touching its files; they are kept in `news.json` beside it.
-`server/magicNews.ts` (Scryfall, MTGJSON) and `server/pokemonNews.ts` (TCGdex) are the two sources. If one fails, everything stays as it was.
+`plugins/magic/news.ts` (Scryfall, MTGJSON) and `plugins/pokemon/news.ts` (TCGdex) are the two sources. If one fails, everything stays as it was.

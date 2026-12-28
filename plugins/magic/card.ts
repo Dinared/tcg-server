@@ -1,4 +1,5 @@
-import type { CardRow } from '../shared/lackey/files.ts'
+import { plain } from '../../server/news.ts'
+import type { CardRow } from '../../shared/lackey/files.ts'
 
 /** A card as Scryfall describes it, as far as it matters here. */
 export interface ScryfallSide { name: string; mana_cost?: string; type_line?: string; oracle_text?: string; power?: string; toughness?: string; loyalty?: string; defense?: string; colors?: string[]; image_uris?: Record<string, string> }
@@ -11,8 +12,6 @@ export interface ScryfallCard extends ScryfallSide {
 const ORDER = new Map(['W', 'U', 'B', 'R', 'G', 'WU', 'UB', 'BR', 'RG', 'GW', 'WB', 'UR', 'BG', 'RW', 'GU', 'WUB', 'UBR', 'BRG', 'RGW', 'GWU', 'RWB', 'GUR', 'WBG', 'URW', 'BGU', 'WUBR', 'UBRG', 'BRGW', 'RGWU', 'GWUB', 'WUBRG'].map(c => [[...c].sort().join(''), c]))
 export const colours = (c: string[] = []) => ORDER.get([...c].sort().join('')) ?? ''
 const RARITY: Record<string, string> = { common: 'C', uncommon: 'U', rare: 'R', mythic: 'M', special: 'S', bonus: 'B' }
-/** Names without accents, as Lackey needs them. */
-export const plain = (s: string) => s.replaceAll('Æ', 'Ae').replaceAll('æ', 'ae').normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").replace(/[“”]/g, '"')
 const dash = (s: string) => plain(s).replace(/[—–−]/g, '-')
 /** Rules text in one line. Explanations in brackets are left out, as in the plugin. */
 const rules = (s = '') => dash(s.replace(/ ?\([^()]*\)/g, '')).replaceAll('•', '-').split('\n').map(l => l.trim()).filter(Boolean).join(' | ')

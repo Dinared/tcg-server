@@ -27,6 +27,8 @@ export interface News {
 /** Looks for news. Returns null when there are none. `say` tells people what is going on. */
 export type NewsSource = (own: PluginData, before: News | null, say: (text: string) => void) => Promise<News | null>
 
+/** Names without accents, as Lackey needs them. */
+export const plain = (s: string) => s.replaceAll('Æ', 'Ae').replaceAll('æ', 'ae').normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").replace(/[“”]/g, '"')
 export const pictureKey = (face: string) => face.toLowerCase().replace(/temp_(?=[^/]*$)/, '').replace(/\.(jpe?g|png)$/, '')
 /** The pictures a plugin has, also without the letter for the side. */
 export function pictureKeys(cards: CardRow[]): Set<string> {
@@ -36,7 +38,7 @@ export function pictureKeys(cards: CardRow[]): Set<string> {
 }
 export const today = (now = Date.now()) => new Date(now).toISOString().slice(0, 10)
 export const stampOf = (n: Pick<News, 'cards' | 'packs' | 'legal'>) => createHash('sha1').update(JSON.stringify([n.cards, n.packs, n.legal])).digest('hex').slice(0, 16)
-/** "Sol Ring (2467)" is a Sol Ring, and "[hob] Dwarf (R 2/2)" is a token. */
+/** "Name (2467)" is a card called Name, and "[set] Name (R 2/2)" is a token. */
 const bare = (name: string) => name.toLowerCase().replace(/ \(\d+\)$/, '')
 
 /** Changes on the day a set comes out, even when nothing else does. */

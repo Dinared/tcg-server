@@ -11,15 +11,13 @@ import { Fronts } from './fronts.ts'
 import { Mentions } from './mentions.ts'
 import { readKeywords } from './keywords.ts'
 import { isHost, Limit, whoIs } from './limits.ts'
-import { magicNews } from './magicNews.ts'
 import { Plugins } from './plugins.ts'
 import { Refused } from './game.ts'
 import { Editor } from './editor.ts'
-import { pokemonNews } from './pokemonNews.ts'
 import { readOurs } from './ours.ts'
 import { Rooms } from './rooms.ts'
-import { type Answers, scryfall } from './scryfall.ts'
 import { Sounds } from './sounds.ts'
+import { type GameSources, sources } from './sources.ts'
 import { connectSockets } from './sockets.ts'
 import { LARGEST, Uploads } from './uploads.ts'
 import { voiceServers } from './voice.ts'
@@ -58,7 +56,9 @@ async function file(res: ServerResponse, path: string, cache: string) {
 }
 
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
-const answers: Answers = new Map(), plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: { magic: (file, card, art) => scryfall(downloads, file, card, undefined, art ? 'art_crop' : 'large', answers) }, news: { magic: magicNews(downloads), pokemon: pokemonNews(downloads) }, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours, readKeywords(join(ROOT, 'plugins')))
+/** What our plugins offer of one kind, by the plugin they add to. */
+const from = <T>(make: (s: GameSources) => T | undefined): Record<string, T> => Object.fromEntries([...sources].flatMap(([id, s]) => { const got = make(s); return got ? [[id, got]] : [] }))
+const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: from(s => s.pictures?.(downloads)), news: from(s => s.news?.(downloads)), log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours, readKeywords(join(ROOT, 'plugins')))
 const sounds = new Sounds(plugins, LACKEY), mentions = new Mentions(db, fronts), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, mentions, downloads, sounds, ours, address: ADDRESS, voice: VOICE, records: process.env.RECORD === '1' ? join(DATA, 'records') : null }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
 const admin = new Admin({ data: DATA, plugins, rooms, uploads, days: DAYS, log })
 /** Per address: questions to the server, and pictures sent to it. */
