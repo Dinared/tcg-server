@@ -332,7 +332,7 @@ export class HeadlessClient {
 
   field(): Field | null {
     if (!this.room || this.me < 0 || !this.room.ours) return null
-    return { ours: this.room.ours, views: this.views(), me: this.me, seat: SEATS[this.me], lines: this.context([]) }
+    return { ours: this.room.ours, views: this.views(), me: this.me, seat: SEATS[this.me], hidden: this.info.hidden.includes(this.me), lines: this.context([]) }
   }
 
   freeSpots(n: number): { x: number; z: number }[] {
