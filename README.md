@@ -36,6 +36,9 @@ puts your rows in order when they get crowded. The commander lies open in the co
 your life you can count commander damage for each opponent (which also goes off your life), poison, energy and experience. When a creature
 leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plugin.json](plugins/magic/plugin.json).
 
+Pointing at a card shows its text, and below it what its keywords mean, such as flying or ward; for Pokémon cards it explains the Special
+Conditions they mention. The explanations are in `keywords.json` next to each plugin.json.
+
 Press Voice to talk. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.
 Your microphone stays open and V mutes it; with push to talk, which you choose at the top or in Options, you are heard only while you hold V. Noise is taken out of your microphone in your own browser, and the sound goes straight between the players, not through the server.
 The volume of the voices and the noise removal are in Options. Only players can talk and listen, not those who watch.

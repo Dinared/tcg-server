@@ -21,7 +21,7 @@ export interface CardView {
   back: string | null
 }
 /** `url` answers 202 while the picture is still on its way. */
-export interface CardFront { url: string; name: string; text: string; /** Lackey's script: buttons on the card. */ script?: string; sound?: string; /** For our plugins: what kind of card it is, what it evolves from, and how much damage it takes. */ kind?: string; from?: string; limit?: number; tags?: string[] }
+export interface CardFront { url: string; name: string; text: string; /** What the keywords in the text mean, one line for each. */ explained?: string[]; /** Lackey's script: buttons on the card. */ script?: string; sound?: string; /** For our plugins: what kind of card it is, what it evolves from, and how much damage it takes. */ kind?: string; from?: string; limit?: number; tags?: string[] }
 
 /** Where a player's camera is and looks, seen from their own seat. Shared so others can see them lean in. */
 export interface Gaze { eye: number[]; yaw: number; pitch: number }

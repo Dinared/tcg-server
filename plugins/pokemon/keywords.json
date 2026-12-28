@@ -1,0 +1,11 @@
+{
+  "anywhere": true,
+  "skip": "(^|\\|)( *\\[[^\\]]*\\])+ [^:|]*:|\\b(Ability|Pok[eé]mon Power|Pok[eé]-(Body|Power)): [^.:|]*[.:]",
+  "words": {
+    "Asleep": "If a Pokémon is Asleep, it cannot attack or retreat. During Pokémon Checkup, flip a coin. If you flip heads, the Pokémon recovers, but if you flip tails, it stays Asleep.",
+    "Burned": "During Pokémon Checkup, put 2 damage counters on your Burned Pokémon, then flip a coin. If heads, the Pokémon recovers.",
+    "Confused": "If your Pokémon is Confused, you must flip a coin before attacking with it. If heads, the attack works normally. If tails, the attack doesn't happen, and you put 3 damage counters on your Confused Pokémon.",
+    "Paralyzed": "If a Pokémon is Paralyzed, it cannot attack or retreat. After its owner's next turn, it recovers during Pokémon Checkup.",
+    "Poisoned": "During Pokémon Checkup, put a damage counter on your Poisoned Pokémon."
+  }
+}
