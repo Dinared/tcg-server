@@ -70,7 +70,11 @@ export const picturesLeft = (n: number) => { $('left').textContent = n ? `${n} $
 export function dialog(title: string, ...content: (Node | string)[]): HTMLDialogElement {
   const d = el('dialog', { ariaLabel: title }, el('header', { className: 'row' }, el('h2', { textContent: title }), el('button', { type: 'button', textContent: 'Close', onclick: () => d.close() })), ...content)
   d.addEventListener('keydown', e => e.stopPropagation()); d.addEventListener('close', () => d.remove())
-  d.addEventListener('pointerdown', e => { if (e.target === d) d.close() })
+  // A press on the padding, the scroll bar or the space around the window all have the window as their target, so the place decides.
+  // Both ends of the click have to be outside, as selecting text may end there.
+  const outside = (e: MouseEvent) => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) }
+  let began = false
+  d.addEventListener('pointerdown', e => { began = outside(e) }); d.addEventListener('click', e => { if (began && outside(e)) d.close() })
   document.body.append(d); d.showModal(); return d
 }
 

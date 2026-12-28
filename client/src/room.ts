@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, Color, DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshLambertMaterial, PlaneGeometry, Scene,
+  Box3, BoxGeometry, Color, DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshLambertMaterial, PlaneGeometry, type Ray, Scene, Vector3,
 } from 'three'
 import { CARD_H, CARD_W, MAT_D, MAT_W, type Seat, tableTop } from '../../shared/layout.ts'
 import type { Slot } from '../../shared/ours.ts'
@@ -43,6 +43,7 @@ export class Room {
   private zones: Zone[]; private shared: Zone[]; private slots: Slot[]
   /** The right edge of the mats; shared zones lie beyond it. */
   edge = 0
+  private wood: Box3 | null = null
   constructor(zones: Zone[], slots: Slot[] = []) {
     this.slots = slots
     this.zones = zones.filter(z => !z.shared); this.shared = zones.filter(z => z.shared)
@@ -51,6 +52,8 @@ export class Room {
     s.add(new HemisphereLight('#ffffff', '#b9b4c8', 2.0), this.sun, this.sun.target, this.top)
     this.sun.castShadow = true
   }
+  /** How far you can see along this line before the table is in the way. */
+  reach(ray: Ray): number { const p = this.wood && ray.intersectBox(this.wood, new Vector3()); return p ? p.distanceTo(ray.origin) : Infinity }
   set shadows(on: boolean) { this.sun.castShadow = on }
   /** Lays the table for the players who are here now. */
   lay(seats: Seat[], mats: (MatInfo | null)[]) {
@@ -67,7 +70,7 @@ export class Room {
       for (let y = 0; y < 512; y += 3) { g.fillStyle = `rgba(${y % 128 < 3 ? '20,12,8,.55' : `255,220,180,${0.03 + 0.03 * Math.sin(y * 1.7)}`})`; g.fillRect(0, y, 1024, 2) }
     })
     const table = new Mesh(new BoxGeometry(right - left, 0.35, depth), new MeshLambertMaterial({ map: wood }))
-    table.position.set(mid, -0.205, 0); table.receiveShadow = true; s.add(table)
+    table.position.set(mid, -0.205, 0); table.receiveShadow = true; s.add(table); this.wood = new Box3().setFromObject(table)
     for (const z of this.shared) {
       const m = new Mesh(new PlaneGeometry(CARD_W + 0.06, CARD_H + 0.06), new MeshLambertMaterial({ transparent: true, map: paint(138, 188, g => {
         g.beginPath(); g.roundRect(2, 2, 134, 184, 10); g.fillStyle = '#00000059'; g.fill(); g.strokeStyle = '#ffffff90'; g.lineWidth = 3; g.stroke()

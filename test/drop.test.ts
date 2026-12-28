@@ -33,3 +33,10 @@ for (const mine of seats(2)) test(`seat ${mine.index}: a pile does not take card
   assert.equal(at(-1.6, 0.58), null, 'nearer to the bench'); assert.equal(at(-1.8, 0.7), 'Prizes'); assert.equal(at(-2.7, -1.22), 'Prizes')
   assert.equal(at(2.65, -0.74), 'Lost', 'the nearest pile, not the first'); assert.equal(at(2.65, -0.7), 'Deck'); assert.equal(at(1.9, -0.24), null)
 })
+test('only the cards of your hand hide what lies on the table', () => {
+  const { table } = deckTable(seats(2)[0]), low = toTable(seats(2)[0], 0, 1.7), row = toTable(seats(2)[0], 0, 0.74), card = (index: number) => ({ id: `h${index}`, owner: 0, holder: 0, zone: HAND, index, faceUp: true, front: null, x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, back: null })
+  assert.ok(!table.behindHand(low), 'a hand without cards')
+  table.sync([0, 1, 2].map(card), { instant: true }); assert.ok(table.behindHand(low)); assert.ok(!table.behindHand(row), 'the row nearest to you')
+  assert.ok(!table.behindHand({ x: low.x + 2.5, z: low.z }), 'beside the hand')
+  table.dragged = new Map([0, 1, 2].map(i => [`h${i}`, new Vector3()])); assert.ok(!table.behindHand(low), 'all of them are being dragged')
+})
