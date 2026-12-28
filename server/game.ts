@@ -87,7 +87,7 @@ export class Game {
   leave(seat: number) {
     this.remove(seat); delete this.data.seats[seat]; for (const s of Object.values(this.data.seats)) delete s.damage?.[seat]
     // Cards of others that this player held go back to their owners.
-    for (const c of this.data.table) if (c.holder === seat) c.holder = c.owner
+    const back = this.data.table.filter(c => c.holder === seat); for (const c of back) c.holder = c.owner; for (const c of back) this.arrange(c)
     if (this.data.turn.seat === seat) this.data.turn.seat = null
     this.data.arrows = this.data.arrows.filter(a => a.seat !== seat); this.tidy(); this.keepOn()
   }
@@ -436,6 +436,8 @@ export class Game {
         const cards = this.lying(c.ids).filter(q => q.holder !== seat); if (!cards.length) break
         const from = [...new Set(cards.map(q => q.holder))].map(seatName).join(' and '), name = this.names(cards)
         for (const q of cards) q.holder = seat
+        // What is attached to them now lies towards the new side of the table.
+        for (const q of cards) this.arrange(q)
         say(`takes control of ${name} from ${from}`)
         break
       }

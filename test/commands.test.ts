@@ -119,6 +119,15 @@ test('attached cards lie under their host, move with it and come off again', t =
   a.do({ do: 'attach', ids: [x.id, y.id], to: h.id }); a.do({ do: 'pile', ids: [h.id], zone: 'Discard', at: 'top' }); assert.ok(!card(x.id).on && !card(y.id).on)
   a.do({ do: 'attach', ids: [x.id], to: y.id }); a.do({ do: 'pile', ids: [y.id], zone: 'Discard', at: 'top', all: true }); assert.equal(data.table.length, 0)
 })
+test('attached cards are laid out for the side of whoever has the host now', t => {
+  const { play, a, b, card, said, data } = table(t, 3), [h, x, y] = [play(), play(), play()]; a.do({ do: 'place', moves: [{ id: h.id, x: 0.5, z: 1 }] }); a.do({ do: 'attach', ids: [x.id, y.id], to: h.id })
+  /** Which way they show from under the host: towards the other side of the table. */
+  const laid = (k: 1 | -1, note: string) => { for (const [i, q] of [y, x].entries()) { assert.ok(Math.abs(card(h.id).z - card(q.id).z - k * 0.21 * (i + 1)) < 1e-9 && card(q.id).x === card(h.id).x, `${note}: ${card(q.id).z} under ${card(h.id).z}`); assert.equal(card(q.id).on, h.id) } }
+  const at = { x: card(h.id).x, z: card(h.id).z }; laid(1, 'attached'); b.do({ do: 'control', ids: [h.id] }); assert.match(said(), /takes control/); laid(-1, 'taken'); assert.deepEqual({ x: card(h.id).x, z: card(h.id).z }, at, 'the host does not move')
+  assert.equal(card(x.id).holder, 0, 'only the host changes hands'); a.do({ do: 'control', ids: [h.id] }); laid(1, 'taken back'); b.do({ do: 'control', ids: [h.id] })
+  // Whoever had it leaves, and it goes back to its owner.
+  b.do({ do: 'leave' }); assert.equal(card(h.id).holder, 0); laid(1, 'given back'); assert.equal(data.table.length, 3)
+})
 test('looking at the top, putting back in order, showing, random cards', t => {
   const { type, a, b, all, said, info, context } = table(t, 3); for (const v of all) v.take()
   type('/vp1pt3'); const m = a.got.find(q => q.t === 'browse')!; assert.ok(m.t === 'browse' && m.cards.length === 3 && m.part); assert.ok(!b.got.some(q => q.t === 'browse')); assert.match(said(b), /looks at the top 3 cards of their Deck/)
