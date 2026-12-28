@@ -19,6 +19,8 @@ export interface View {
 const DAZED = 0.6
 /** What is left of the way from `at` to `to` when it may not go against `n`. */
 const turnAway = (at: Vector3, to: Vector3, n: Vector3) => { const into = to.clone().sub(at).dot(n); if (into < 0) to.addScaledVector(n, -into) }
+/** How far you can turn your head: at the seat, and with your neck stretched, when you can look back at yourself. */
+const TURN = 2.1, stretched = (lean: number) => MathUtils.lerp(TURN, Math.PI, MathUtils.smoothstep(lean, 0.5, 2))
 /** Where you look at the mat of a neighbour from: over their head and past it, as your eyes would otherwise be inside. */
 const OVER = { up: 1.2, ahead: 0.9, pitch: -0.85 }
 const LENS = [56, 1, 0.3, 90] as const
@@ -64,7 +66,7 @@ export class SeatCamera implements View {
 
   look(dx: number, dy: number) {
     this.turnTo = null
-    this.yaw = MathUtils.clamp(this.yaw - dx * 0.0028, this.home.yaw - 2.1, this.home.yaw + 2.1)
+    this.yaw -= dx * 0.0028; this.hold()
     this.pitch = MathUtils.clamp(this.pitch - dy * 0.0028, -1.5, 0.45)
     this.apply()
   }
@@ -81,6 +83,8 @@ export class SeatCamera implements View {
     next.y = MathUtils.clamp(next.y, LOWEST - this.seat.y, HIGHEST - this.seat.y)
     if (next.length() <= FARTHEST) to.copy(next)
   }
+  /** Keeps the head from turning further than the neck lets it. */
+  private hold() { const most = stretched(this.lean.length()); this.yaw = MathUtils.clamp(this.yaw, this.home.yaw - most, this.home.yaw + most) }
   private apply() {
     this.cam.quaternion.copy(turned(this.yaw, this.pitch))
     this.cam.position.copy(this.seat).add(this.lean)
@@ -98,6 +102,7 @@ export class SeatCamera implements View {
     if (!off && !t) { this.gliding = false; return this.dazed > 0 }
     const k = options.calm ? 1 : 1 - Math.exp(-dt * 10)
     if (off < 0.002) this.lean.copy(this.leanTo); else this.lean.lerp(this.leanTo, k)
+    if (!t) this.hold()
     if (t) {
       if (turn < 0.001) { this.yaw = t.yaw; this.pitch = t.pitch; this.turnTo = null } else { this.yaw += (t.yaw - this.yaw) * k; this.pitch += (t.pitch - this.pitch) * k }
     }

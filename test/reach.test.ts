@@ -25,3 +25,11 @@ test('of a player only what the table does not hide can be clicked', () => {
   assert.ok(seen([0, 1.62, 3]), 'the head'); assert.ok(seen([0.42, 0.115, 2.25]), 'a hand on the table')
   const back = toTable(other, 0, 8); assert.ok(seen(foot, new Vector3(back.x, 3, back.z)), 'the foot from behind them, past the edge of the table')
 })
+
+test('you see your own body, but not from inside it, and it is never in the way of a click', () => {
+  const scene = new Scene(), figures = new Figures(scene, seats(2), 0), body = scene.children[0], look = (eye: number[], yaw = 0) => figures.update(1, () => 0, new Vector3(), { eye, yaw, pitch: -0.4 })
+  look([0, HOME.y, HOME.back]); assert.equal(body.visible, true)
+  look([0, 1.5, -1], Math.PI); assert.equal(body.visible, true); assert.equal(figures.roots.length, 0); assert.equal(figures.heads.length, 0)
+  look([0, 0.9, HOME.back]); assert.equal(body.visible, false)
+  const watching = new Scene(); new Figures(watching, seats(2), -1); assert.equal(watching.children.length, 0)
+})

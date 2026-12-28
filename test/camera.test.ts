@@ -20,6 +20,20 @@ for (const mine of seats(6)) test(`seat ${mine.index}: rolling back always retur
   settle(c); assert.ok(c.cam.position.distanceTo(start) < 1e-9)
 })
 
+test('you can look straight back at yourself with a stretched neck, but not from your seat', () => {
+  for (const mine of seats(4)) {
+    const c = new SeatCamera(mine), home = c.cam.position.clone(), turn = () => Math.abs(c.gaze().yaw)
+    for (let i = 0; i < 9; i++) c.look(-900, 0)
+    assert.ok(Math.abs(turn() - 2.1) < 1e-9)
+    c.reset(); settle(c); for (let i = 0; i < 10; i++) c.zoom(-100)
+    settle(c); for (let i = 0; i < 9; i++) c.look(-900, 0)
+    assert.ok(Math.abs(turn() - Math.PI) < 1e-9)
+    const back = home.clone().sub(c.cam.position).setY(0).normalize(); assert.ok(c.cam.getWorldDirection(new Vector3()).setY(0).normalize().dot(back) > 0.999)
+    for (let i = 0; i < 40; i++) c.zoom(100)
+    settle(c); assert.ok(c.cam.position.distanceTo(home) < 1e-9); assert.ok(turn() <= 2.1 + 1e-9)
+  }
+})
+
 test('zooming in goes straight ahead at every angle, without sliding sideways', () => {
   for (const mine of seats(6)) for (let turn = -700; turn <= 700; turn += 70) for (const tip of [-150, 0, 200]) {
     const c = new SeatCamera(mine); c.look(turn, tip)
