@@ -6,6 +6,7 @@ import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToCl
 import { lifeStat, lostLife, WATCHERS } from '../../shared/messages.ts'
 import type { CardView, Gaze } from '../../shared/types.ts'
 import { HAND, seatOf, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
+import { Bumps, bumpSound, readyKiss } from './bumps.ts'
 import { FlyCamera, SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
 import { Dice } from './dice.ts'
@@ -51,6 +52,7 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
     players: () => later(() => started!.players()),
     log: (lines, full) => { if (full) clearLog(); for (const l of lines) { log(l.text, { name: l.name, color: game.player(l.seat ?? -1)?.color }, l.chat, '', l.links); if (!full) { sound(l.sound); if (l.aloud) later(() => started!.speak(l.seat ?? -1, spoken(l.text, l.links), l.lang)) } } },
     gaze: (seat, g) => later(() => started!.gaze(seat, g)),
+    bump: (seats, hard) => later(() => started!.bump(seats, hard)),
     voice: m => later(() => started!.voice(m)),
     signal: (from, data) => later(() => started!.signal(from, data)),
     roll: (seat, text, r) => later(() => started!.roll(seat, text, r)),
@@ -75,7 +77,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   gl.shadowMap.enabled = true; gl.shadowMap.type = PCFShadowMap; 
   // Seats keep their place however many players there are, so the table can grow while playing.
   const seats = makeSeats(10), fly = watching ? new FlyCamera(Math.max(0, (game.head ?? 0) - WATCHERS)) : null
-  const camera = fly ?? new SeatCamera(seats[me]), room = new Room(info.zones, info.ours?.slots), figures = new Figures(room.scene, seats)
+  const camera = fly ?? new SeatCamera(seats[me]), room = new Room(info.zones, info.ours?.slots), figures = new Figures(room.scene, seats, me)
   const cards = new CardTable(room.scene, seats, me, camera.cam, back, 6000, info, s => figures.hold(s))
   let awake = true
   /** Quality and motion can be changed while playing. */
@@ -333,6 +335,15 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const resize = () => { gl.setSize(innerWidth, innerHeight, false); camera.cam.aspect = innerWidth / innerHeight; camera.cam.updateProjectionMatrix(); redraw() }
   addEventListener('resize', resize); resize()
 
+  /** Tells the others where you look, if that changed. */
+  function tellGaze(t: number) {
+    const g = camera.gaze(), round3 = (n: number) => Math.round(n * 1000) / 1000, now = { eye: g.eye.map(round3), yaw: round3(g.yaw), pitch: round3(g.pitch) }, text = JSON.stringify(now)
+    if (text !== told) { told = text; toldAt = t; game.gaze(now) }
+  }
+  // The server tells everybody, you too: so all hear the same, once, and both heads bounce or neither. It has to know first that you are there.
+  const bumps = new Bumps((seat, hard) => { tellGaze(performance.now()); game.bump(seat, hard) }), faced = !watching || game.head !== null
+  void readyKiss()
+
   /** Draws only while something changes, so an idle table costs nothing. */
   let last = performance.now(), told = '', toldAt = 0
   const speed = new URLSearchParams(location.search).has('fps') ? { frames: 0, work: 0, since: last } : null
@@ -343,14 +354,16 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     if (awake || cards.dirty || lifting || speed) {
       const before = performance.now()
       cards.raise = lifting ? cards.raise + (goal - cards.raise) * (1 - Math.exp(-dt * 11)) : goal
-      const flying = camera.update(dt); if (flying) input.follow()
+      const flying = camera.update(dt), face = faced ? figures.myFace(camera.gaze()) : null; figures.mineAt = face
+      if (face) bumps.update(t, face, figures.faces(), camera)
+      if (flying) input.follow()
       const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position), moving = cards.update(dt), shining = holograms.update(dt, camera.cam.position, cards.dragged.keys().next().value ?? cards.pointed), rolling = dice.update(dt)
       gl.render(room.scene, camera.cam); placeScripts()
       awake = flying || posing || moving || shining || rolling || lifting
       if (speed) { speed.frames++; speed.work += performance.now() - before }
     }
     voice.update(camera.cam, (s, to) => figures.mouth(s, to))
-    if (t - toldAt > GAZE_MS && (!watching || game.head !== null)) { const g = camera.gaze(), round3 = (n: number) => Math.round(n * 1000) / 1000, now = { eye: g.eye.map(round3), yaw: round3(g.yaw), pitch: round3(g.pitch) }, text = JSON.stringify(now); if (text !== told) { told = text; toldAt = t; game.gaze(now) } }
+    if (t - toldAt > GAZE_MS && faced) tellGaze(t)
     if (speed && t - speed.since > 1000) { $('fps').textContent = `${Math.round(speed.frames * 1000 / (t - speed.since))} fps · ${(speed.work / speed.frames).toFixed(1)} ms per frame · ${gl.info.render.calls} draws · ${cards.cards.size} cards`; Object.assign(speed, { frames: 0, work: 0, since: t }) }
     requestAnimationFrame(frame)
   }
@@ -365,6 +378,12 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     vote,
     saves(l: SavedGame[]) { savesWindow(game, l) },
     gaze(seat: number, g: Gaze) { if (seat >= WATCHERS) gazes.set(seat, g); figures.look(seat, g); redraw() },
+    bump(seats: [number, number], hard: boolean) {
+      const own = watching ? game.head : me
+      // Heads you do not want to see are not there for you.
+      if (options.hideHeads && seats.some(s => s !== own && s >= WATCHERS)) return
+      void bumpSound(hard); if (hard && own !== null && seats.includes(own)) { camera.bounce(); redraw() }
+    },
     voice(m: Parameters<Voice['list']>[0]) { voice.list(m) },
     signal(from: string, data: string) { voice.signal(from, data) },
     speak(seat: number, text: string, lang?: string) { if (!quiet.has(whose(seat))) speech.say(seat, text, lang) },

@@ -69,6 +69,8 @@ export type ToServer =
   | { do: 'tokens' }
   | { do: 'propose'; what: Proposal; /** Which saved game to load. */ name?: string } | { do: 'agree'; yes: boolean }
   | { do: 'gaze'; gaze: Gaze }
+  /** Your face touched that of somebody else. `hard` when you were fast. */
+  | { do: 'bump'; seat: number; hard: boolean }
   /** Whether you take part in the voice chat. The sound itself never comes to the server. */
   | { do: 'voice'; on: boolean; muted?: boolean; /** Only hears the others: no microphone is open. */ listens?: boolean }
   /** Something one browser has to tell another to connect their voices. */
@@ -126,6 +128,8 @@ export type ToClient =
   | { t: 'players'; players: PlayerInfo[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; host: number | null; /** New people need a password. */ locked: boolean; /** Nobody may watch. */ playersOnly: boolean }
   | { t: 'log'; lines: LogLine[]; full?: boolean }
   | { t: 'gaze'; seat: number; gaze: Gaze }
+  /** Two faces touched. After a hard one both go back to where they started. */
+  | { t: 'bump'; seats: [number, number]; hard: boolean }
   /** Everyone in the voice chat. `id` is new each time somebody begins; `you` is null while you are not in it. */
   | { t: 'voice'; voices: { id: string; seat: number; muted: boolean; listens?: true }[]; you: string | null; servers: VoiceServer[] }
   | { t: 'signal'; from: string; data: string }
