@@ -84,6 +84,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const look = () => { gl.setPixelRatio(options.quality === 'low' ? Math.min(devicePixelRatio, 1) * 0.75 : Math.min(devicePixelRatio, options.quality === 'medium' ? 1 : 2)); room.shadows = options.quality !== 'low'; document.body.classList.toggle('calm', options.calm); awake = true }
   look()
   const redraw = () => { awake = true }
+  loadTexture(new URL('./wood.jpg', import.meta.url).href, undefined, options.quality === 'high' ? 0 : 512).then(t => { room.grain = t; redraw() }, e => console.warn('wood', e))
   const holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw, undefined, v => vitalsOf(info.ours, v), info.ours?.vitals?.unit)
   const dice = new Dice(room.scene, (r, seat, text) => {
     const p = game.player(seat); log(text, { name: p?.name ?? '', color: p?.color })
