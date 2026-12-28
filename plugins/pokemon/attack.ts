@@ -34,6 +34,8 @@ export const countUnits = (l: string[], type?: string) => l.filter(u => !type ||
 export const spare = (l: string[], cost: string[], type?: string) => Math.max(0, Math.min(l.length - cost.length, countUnits(l, type) - (type ? cost.filter(c => c === type).length : 0)))
 
 const types = (p: Card) => field(p, 'type').split('/').filter(Boolean)
+/** What texts say it is, or what is printed. */
+const weakness = (h: Hit) => { const e = h.theirs.find(q => q.effect.rule === 'weakness is')?.effect; return e?.rule === 'weakness is' ? `${TYPES[e.types[0]]} x${e.x ?? 2}` : field(h.to, 'weakness') }
 const against = (says: string, of: string[]) => { const m = /^([A-Za-z/]+) ?([x×+-]) ?(\d+)/.exec(says.trim()); return m && m[1].split('/').some(t => of.includes(t)) ? { sign: m[2], n: Number(m[3]) } : null }
 
 export interface Hit { by: Card; to: Card; n: number; /** Weakness and Resistance only count there. */ active: boolean; ignore: readonly string[]; /** What else changes it: for the one who attacks, and for the one that is hit. */ mine: { effect: Lasting; why: string }[]; theirs: { effect: Lasting; why: string }[] }
@@ -45,7 +47,7 @@ export function damage(h: Hit): { n: number; how: string[] } {
   const change = (by: number, why: string) => { n = Math.max(0, n + by); how.push(`${by < 0 ? '−' : '+'}${Math.abs(by)} ${why}`) }, theirs = h.ignore.includes('effects') ? [] : h.theirs
   for (const { effect: e, why } of h.mine) if (e.rule === 'deals more') change(sure(e.n), why); else if (e.rule === 'deals less') change(-sure(e.n), why)
   if (h.active && n) {
-    const of = types(h.by), weak = h.ignore.includes('weakness') || theirs.some(q => q.effect.rule === 'no weakness') ? null : against(field(h.to, 'weakness'), of), strong = h.ignore.includes('resistance') ? null : against(field(h.to, 'resistance'), of)
+    const of = types(h.by), weak = h.ignore.includes('weakness') || theirs.some(q => q.effect.rule === 'no weakness') ? null : against(weakness(h), of), strong = h.ignore.includes('resistance') ? null : against(field(h.to, 'resistance'), of)
     if (weak) if (weak.sign === '+') change(weak.n, 'Weakness'); else { n *= weak.n; how.push(`×${weak.n} Weakness`) }
     if (strong) change(-strong.n, 'Resistance')
   }

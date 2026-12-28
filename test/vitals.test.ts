@@ -50,3 +50,6 @@ test('Poison can do more than usual, and Checkup waits for whoever falls', t => 
 test('the hit is remembered when the server starts again, and forgotten when the card leaves', t => {
   const g = match(t, ['Greed'], ['Small', 'Next']); g.hit(); const id = g.card('Small', 1).id, { data } = g.again().game; assert.equal(data.table.find(c => c.id === id)!.struck!.damage, 50); g.answer(g.b); assert.equal(g.data.seats[1].piles.Discard.find(c => c.id === id)!.struck, undefined)
 })
+test('a new game forgets who lost a card in the last one', t => {
+  const g = match(t, ['Greed'], ['Small', 'Next']); g.hit(); g.answer(g.b); assert.ok(g.data.lost); g.room.game.carryOut('new-game'); assert.equal(g.data.lost, undefined)
+})
