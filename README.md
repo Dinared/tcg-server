@@ -31,7 +31,8 @@ Sounds come from the plugin and from your installed LackeyCCG; without one there
 
 In Pokémon games the mat has places for the Active Pokémon, the bench, the prizes and a stadium for everybody. Click a card in your hand,
 on the table or among your prizes for what you can do with it: play it, attach it, evolve, damage, conditions, switch, knock out. A double
-click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. When the next turn begins,
+click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. An attached card stays when you
+drop it back there, and comes off when you drag it at least half a card away. When the next turn begins,
 each face-up Active Pokémon takes 10 damage from a Poison marker and 20 from a Burn marker, and the log says so. The coin for Burn, knock-outs
 and cards that change these amounts stay with you. Nothing else happens by itself, no rule is enforced, and every card can still be dragged
 anywhere; dropped on one of the places, it lines up with it. A click on your deck or another pile shows its most frequent actions, listed

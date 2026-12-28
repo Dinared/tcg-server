@@ -135,7 +135,7 @@ for (const seat of [0, 1]) test(`Pokémon: dropping on the edge of an attached c
   t.game.act(seat, { do: 'attach', ids: [fire[4], belt], to: near }); assert.deepEqual(on(fire[6], 0.68, -0.05), to(fire[6], near)); assert.deepEqual(on(fire[6], 0.4, 0), to(fire[6], near))
   put(mander, 0, 0.58); assert.deepEqual(on(fire[6], 0, -0.33), to(fire[6], mander)); put(active, 0, -0.72); assert.deepEqual(on(fire[6], 0, -0.33), to(fire[6], active))
   // A card does not count as lying under itself, and one that is attached there already is not attached again.
-  put(fire[5], 0.68, -0.1); assert.deepEqual(on(fire[5], 0.68, -0.05), to(fire[5], near)); assert.equal(on(fire[0], 0, -0.1), null)
+  put(fire[5], 0.68, -0.1); assert.deepEqual(on(fire[5], 0.68, -0.05), to(fire[5], near)); assert.deepEqual(on(fire[0], 0, -0.1), [])
   assert.equal(on(fire[0], 0.68, -0.05), null, 'a loose card hides the edge'); put(fire[5], 2, 1.5); assert.deepEqual(on(fire[0], 0.68, -0.05), to(fire[0], near))
   // An earlier stage lies exactly under the new one; what is attached belongs to that.
   t.game.act(seat, { do: 'evolve', id: t.card('Charmeleon').id, on: mander }); assert.deepEqual(on(fire[6], 0, -0.1), to(fire[6], t.card('Charmeleon').id))
@@ -362,6 +362,21 @@ for (const seat of [0, 1]) test(`Pokémon: dropping on the bench and switching b
   // The Active one goes onto the bench card, that one to the free place, and the first one where it was.
   assert.deepEqual(put('Charmander', 0.1, 0.5), [0.1, 0.5]); assert.deepEqual(put('Squirtle', -0.1, -0.8), [0, -0.72]); assert.deepEqual(put('Charmander', 0.1, 0.5), [0, 0.58]); assert.equal(t.card('Fire').on, t.card('Charmander').id)
   assert.deepEqual(put('Potion', 0.15, -0.5), [0.15, -0.5], 'a card held against the Active one stays on it')
+})
+/** Drops one card the way the client does: onto another card if it belongs there, or else where there is room. */
+function letGo(t: ReturnType<typeof table>, seat: number, id: string, x: number, z: number) {
+  const p = toTable(SEATS[seat], x, z), steps = dropped(t.field(), id, p.x, p.z); if (steps) t.act({ steps, notes: [] }); else byHand(t, seat, id, x, z)
+  return t.views().find(v => v.id === id)!.on
+}
+for (const [name, ours, creature, cards] of [['Pokémon', pokemon, 'Squirtle (BS)', ['Fire', 'Belt', 'Fire', 'Potion']], ['Magic', magic, 'Elf', ['Rancor', 'Sword', 'Rancor', 'Ring']]] as const) for (const seat of [0, 1]) test(`${name}: an attached card dropped back on its own host stays, from seat ${seat + 1}`, () => {
+  const t = table([creature, creature, ...cards], seat, ours); t.game.act(seat, { do: 'draw', n: 6 }); const [host, other] = t.all(creature).map(v => v.id), ids = t.views().filter(v => v.zone === HAND && v.id !== host && v.id !== other).map(v => v.id)
+  byHand(t, seat, host, 0, 0.58); byHand(t, seat, other, 1.36, 0.58); for (const id of ids) t.game.act(seat, { do: 'attach', ids: [id], to: host })
+  const before = JSON.stringify(t.game.data.table)
+  // A little to every side, the last one too, which lies far behind its host, and whatever kind of card it is.
+  for (const id of ids) { const v = t.views().find(q => q.id === id)!, at = toSeat(SEATS[seat], v.x, v.z); for (const [dx, dz] of [[0, 0], [0.1, 0], [-0.2, 0.1], [0, -0.3], [0.1, 0.2]]) assert.equal(letGo(t, seat, id, at.x + dx, at.z + dz), host) }
+  assert.equal(JSON.stringify(t.game.data.table), before, 'nothing moved')
+  // Another one takes it, and clearly away from both it comes off.
+  assert.equal(letGo(t, seat, ids[0], 1.36, 0.5), other); for (const [i, [x, z]] of [[0.65, 0.5], [-0.65, 0.5], [0, 1.4], [0, -1.3]].entries()) assert.equal(letGo(t, seat, ids[i], x, z), null)
 })
 for (const seat of [0, 1]) test(`Poison and Burn between turns, from seat ${seat + 1}`, () => {
   const t = table(['Charmander (BS)', 'Squirtle (BS)', 'Fire', 'x'], seat), id = (n: string) => t.card(n).id, white = (n: string) => t.card(n).counters.white ?? 0
