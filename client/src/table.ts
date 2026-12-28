@@ -359,6 +359,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     const at = shy.at(t, held && { ...held, p: toSeat(seats[me], held.p.x, held.p.z) }), text = JSON.stringify(at)
     if (text !== reached && (!at || t - reachedAt > REACH_MS)) { reached = text; reachedAt = t; game.reach(at) }
   }
+  // Nothing is drawn in a hidden tab, so nothing would tell that the hand is back. Whoever still drags when they return, reaches again.
+  if (!watching) document.addEventListener('visibilitychange', () => { if (document.hidden && reached !== 'null') { reached = 'null'; game.reach(null) } })
   // The server tells everybody, you too: so all hear the same, once, and both heads bounce or neither. It has to know first that you are there.
   const bumps = new Bumps((seat, hard) => { tellGaze(performance.now()); game.bump(seat, hard) }), faced = !watching || game.head !== null
   void readyKiss()
