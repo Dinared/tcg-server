@@ -2,7 +2,7 @@
  * Claudio's seat beside the table. He watches like any other viewer, so he sees no hidden cards, and speaks through the server on this computer.
  *   node tools/claudio.ts watch [table]    follows that table, or whichever one has players
  *   node tools/claudio.ts next             waits for the end of a turn, or for his name in the chat
- *   node tools/claudio.ts say [--lang=pt-BR] text
+ *   node tools/claudio.ts say [--quiet] [--lang=pt-BR] text    --quiet only writes it, without reading it aloud
  * SERVER is the address if it is not http://localhost:3000, PASSWORD that of the table.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -102,8 +102,8 @@ async function next() {
   }
 }
 async function say(words: string[]) {
-  const lang = words[0]?.startsWith('--lang=') ? words.shift()!.slice(7) : 'en-US', text = words.join(' ').trim(); if (!text || text.length > 500) throw new Error('Give a text of at most 500 letters')
-  const r = await fetch(`${SERVER}/api/say`, { method: 'POST', headers: { 'content-type': 'application/json', origin: SERVER }, body: JSON.stringify({ table: read(TABLE), name: NAME, text, lang }) }); if (!r.ok) throw new Error(await r.text())
+  const quiet = words[0] === '--quiet' && !!words.shift(), lang = words[0]?.startsWith('--lang=') ? words.shift()!.slice(7) : 'en-US', text = words.join(' ').trim(); if (!text || text.length > 500) throw new Error('Give a text of at most 500 letters')
+  const r = await fetch(`${SERVER}/api/say`, { method: 'POST', headers: { 'content-type': 'application/json', origin: SERVER }, body: JSON.stringify({ table: read(TABLE), name: NAME, text, lang, aloud: !quiet }) }); if (!r.ok) throw new Error(await r.text())
 }
 const [what, ...rest] = process.argv.slice(2)
-if (what === 'watch') await watch(rest[0]); else if (what === 'next') await next(); else if (what === 'say') await say(rest); else { console.log('watch [table] | next | say [--lang=pt-BR] text'); process.exitCode = 1 }
+if (what === 'watch') await watch(rest[0]); else if (what === 'next') await next(); else if (what === 'say') await say(rest); else { console.log('watch [table] | next | say [--quiet] [--lang=pt-BR] text'); process.exitCode = 1 }

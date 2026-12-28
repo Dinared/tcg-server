@@ -138,11 +138,11 @@ export class Room {
     return line
   }
   private log(seat: number | null, text: string, more: Partial<LogLine> = {}) { this.all({ t: 'log', lines: [this.keep(seat, text, more)] }) }
-  /** Somebody without a seat says something, which everybody's browser reads out. Only the host can let them. */
-  speak(name: string, text: string, lang?: string) {
+  /** Somebody without a seat says something, which everybody's browser reads out if it is `aloud`. Only the host can let them. */
+  speak(name: string, text: string, lang?: string, aloud = true) {
     const who = clean(name, 24), what = said(text); if (!who || !what) throw new Refused('Give a name and a text')
     if (Object.values(this.saved.players).some(p => p.name.toLowerCase() === who.toLowerCase())) throw new Refused('A player has that name')
-    this.log(null, what, { name: who, chat: true, aloud: true, ...(lang && /^[a-z]{2,3}(-[a-z\d]{2,8})*$/i.test(lang) ? { lang } : {}) }); this.changed()
+    this.log(null, what, { name: who, chat: true, ...(aloud ? { aloud } : {}), ...(aloud && lang && /^[a-z]{2,3}(-[a-z\d]{2,8})*$/i.test(lang) ? { lang } : {}) }); this.changed()
   }
   /** The only place where the state of the game leaves the server. Each viewer gets their own version. */
   private tellState(o: Outcome | null) {
