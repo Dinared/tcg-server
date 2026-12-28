@@ -6,6 +6,7 @@ import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToCl
 import { lifeStat, lostLife, WATCHERS } from '../../shared/messages.ts'
 import type { CardView, Gaze } from '../../shared/types.ts'
 import { HAND, seatOf, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
+import { Background, loadMatches } from './background.ts'
 import { Bumps, bumpSound, readyKiss } from './bumps.ts'
 import { FlyCamera, SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
@@ -90,6 +91,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const [around] = Object.values(import.meta.glob<string>('./surroundings.{png,jpg}', { eager: true, query: '?url', import: 'default' }))
   if (around) loadTexture(around, undefined, 0).then(t => { room.surround(t, rest); redraw() }, e => console.warn('surroundings', e))
   const holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw, undefined, v => vitalsOf(info.ours, v), info.ours?.vitals?.unit)
+  const others = new Background(room.scene, loadMatches)
   const dice = new Dice(room.scene, (r, seat, text) => {
     const p = game.player(seat); log(text, { name: p?.name ?? '', color: p?.color })
     if (r.dice[0].kind === 'coin' && r.dice.length === 1) sound(r.dice[0].value ? 'heads' : 'tails')
@@ -349,13 +351,15 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const bumps = new Bumps((seat, hard) => { tellGaze(performance.now()); game.bump(seat, hard) }), faced = !watching || game.head !== null
   void readyKiss()
 
-  /** Draws only while something changes, so an idle table costs nothing. */
+  /** Draws only while something changes, so an idle table costs next to nothing. */
   let last = performance.now(), told = '', toldAt = 0
   const speed = new URLSearchParams(location.search).has('fps') ? { frames: 0, work: 0, since: last } : null
   function frame(t: number) {
     const dt = Math.min(0.05, (t - last) / 1000); last = t
     if (figures.talk(s => Math.max(voice.level(s), speech.level(s)))) awake = true
     const goal = input.raiseGoal(), lifting = Math.abs(goal - cards.raise) > 0.002
+    // Of the other tables only a few steps are drawn each second. Nothing at ours changed then, so its shadows stay as they are.
+    const elsewhere = others.update(game.clock.now, camera.cam)
     if (awake || cards.dirty || lifting || speed) {
       const before = performance.now()
       cards.raise = lifting ? cards.raise + (goal - cards.raise) * (1 - Math.exp(-dt * 11)) : goal
@@ -366,7 +370,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       gl.render(room.scene, camera.cam); placeScripts()
       awake = flying || posing || moving || shining || rolling || lifting
       if (speed) { speed.frames++; speed.work += performance.now() - before }
-    }
+    } else if (elsewhere) { gl.shadowMap.autoUpdate = false; gl.render(room.scene, camera.cam); gl.shadowMap.autoUpdate = true }
     voice.update(camera.cam, (s, to) => figures.mouth(s, to))
     if (t - toldAt > GAZE_MS && faced) tellGaze(t)
     if (speed && t - speed.since > 1000) { $('fps').textContent = `${Math.round(speed.frames * 1000 / (t - speed.since))} fps · ${(speed.work / speed.frames).toFixed(1)} ms per frame · ${gl.info.render.calls} draws · ${cards.cards.size} cards`; Object.assign(speed, { frames: 0, work: 0, since: t }) }
@@ -374,7 +378,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }
   requestAnimationFrame(frame)
   if (watching && game.head !== null) voice.listen()
-  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, holograms, room, dice, voice, redraw, put, free, run, input, marks, info } })
+  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, holograms, room, others, dice, voice, redraw, put, free, run, input, marks, info } })
 
   return {
     players: () => void players(),
