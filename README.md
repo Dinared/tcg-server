@@ -70,6 +70,8 @@ The server also remembers what happened in a turn, as some texts ask for it: whi
 
 Some cards bend these rules, and the server follows them: a Trainer card that is played as if it were a Pokémon, an attack that also works from the Bench, or an attack that may be used twice. After the first of the two, the turn stays yours: attack again, or go on with the next phase. Pokémon can also evolve straight from the deck, if a card says so.
 
+Abilities can also react to what happens: when Energy is attached from the hand, or when an attack of the opponent knocks their Pokémon out. In the second case the turn waits until its player has done what it says. A Pokémon can keep the attacks and abilities of its earlier stage, use the attacks of others, carry more than one Tool, or be safe from the Items and Supporters of the opponent, if a card says so.
+
 When a Pokémon has no HP left, its player is asked whether it is Knocked Out, and nothing goes on until then. It goes to the discard pile with all that is attached, the opponent takes as many prizes as its text says,
 and its player chooses a new Active Pokémon. After a slip, take the damage off again and the question is gone; "It has more HP than that" is for cards that raise the HP. The log says who has won.
 
