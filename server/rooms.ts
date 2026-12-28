@@ -1,4 +1,4 @@
-import { randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseScripts } from '../shared/commands.ts'
@@ -36,6 +36,8 @@ export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: F
 const PROPOSALS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'clear the whole table', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game', load: 'go back to a saved game' }
 const random = (bytes: number) => randomBytes(bytes).toString('base64url')
 const sameKey = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y) }
+/** Tells those who watch apart for everybody, without giving their key away. */
+const idOf = (key: string) => createHash('sha256').update(key).digest('base64url').slice(0, 12)
 const hashed = (password: string, salt: string) => scryptSync(password.normalize(), salt, 32).toString('base64url')
 export function parseProfile(v: unknown): Profile | null {
   const p = v as Profile | null
@@ -107,7 +109,7 @@ export class Room {
       if (sits) link.send({ t: 'notice', text: 'All seats are taken, so you are watching' })
     }
     let n = WATCHERS; while ([...this.clients].some(q => q.watcher?.n === n)) n++
-    const watcher = seat === null && profile ? { ...profile, n, key: random(24), portrait: null } : null
+    const watcher = seat === null && profile ? { ...profile, n, key: key && /^[\w-]{32}$/.test(key) ? key : random(24), portrait: null } : null
     const c: Client = { link, seat, watcher, seen: null }; this.clients.add(c); this.record?.write('comes', { seat, name: seat === null ? null : this.name(seat) })
     const { zones, deck, discard, loads, stats, globals, phases, actions, cardActions, chat, worth, peek, ours } = this.saved.rules, p = this.s.plugins.installed.get(this.saved.plugin)
     const room: RoomInfo = { id: this.id, plugin: this.saved.plugin, zones, deck, discard, loads, stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours, back: p ? this.s.fronts.back(p) : '/img/none', address: this.s.address ?? null }
@@ -138,7 +140,7 @@ export class Room {
     const players = Object.entries(this.saved.players).map(([s, p]): PlayerInfo => ({
       seat: Number(s), name: p.name, color: p.color, portrait: p.portrait && `/up/${p.portrait}`, mat: p.mat && `/up/${p.mat}`, online: this.online(Number(s)), stats: this.game.data.seats[Number(s)].stats, damage: this.game.data.seats[Number(s)].damage ?? {}, deck: p.deck,
     }))
-    this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, watchers: [...this.clients].flatMap(({ watcher: w }) => (w ? [{ seat: w.n, name: w.name, color: w.color, portrait: w.portrait && `/up/${w.portrait}` }] : [])), host: this.saved.host, locked: !!this.saved.password, playersOnly: !!this.saved.playersOnly })
+    this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, watchers: [...this.clients].flatMap(({ watcher: w }) => (w ? [{ seat: w.n, id: idOf(w.key), name: w.name, color: w.color, portrait: w.portrait && `/up/${w.portrait}` }] : [])), host: this.saved.host, locked: !!this.saved.password, playersOnly: !!this.saved.playersOnly })
   }
   private name = (seat: number) => this.saved.players[seat]?.name ?? 'someone'
   private keep(seat: number | null, text: string, more: Partial<LogLine> = {}): LogLine {
@@ -177,15 +179,15 @@ export class Room {
   /** Sends away those who watch. */
   private sendAway(text: string) { for (const c of [...this.clients]) if (c.seat === null) { c.link.send({ t: 'gone', text }); c.link.close(); this.leave(c) } }
   has(key: string) { return Object.values(this.saved.players).some(p => sameKey(p.key, key)) }
-  /** Those who watch, by the key they got. It does not let them in again. */
-  private watcher(key: string) { for (const { watcher: w } of this.clients) if (w && sameKey(w.key, key)) return w; return null }
+  /** Those who watch, by the key they got; several when one browser has several windows. It only tells who they are and opens nothing. */
+  private watchers(key: string) { return [...this.clients].flatMap(({ watcher: w }) => (w && sameKey(w.key, key) ? [w] : [])) }
   /** Whether somebody with this key may share pictures here. */
-  knows(key: string) { return this.has(key) || !!this.watcher(key) }
+  knows(key: string) { return this.has(key) || !!this.watchers(key).length }
   /** Pictures that are not in the saved table. */
   get passing() { return [...this.clients].flatMap(c => c.watcher?.portrait ?? []) }
   setPicture(key: string, kind: 'portrait' | 'mat', file: string | null): boolean {
     const p = Object.values(this.saved.players).find(q => sameKey(q.key, key))
-    if (!p) { const w = kind === 'portrait' ? this.watcher(key) : null; if (!w) return false; w.portrait = file; this.tellPlayers(); return true }
+    if (!p) { const all = kind === 'portrait' ? this.watchers(key) : []; if (!all.length) return false; for (const w of all) w.portrait = file; this.tellPlayers(); return true }
     p[kind] = file; this.tellPlayers(); this.changed(); return true
   }
 

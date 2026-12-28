@@ -31,6 +31,8 @@ export interface Events {
 }
 const seatKey = (room: string) => `seat ${room}`
 export const savedKey = (room: string) => localStorage.getItem(seatKey(room))
+/** What the server knows you by while you watch. */
+const watchKey = (room: string) => `watch ${room}`
 const passKey = (room: string) => `password ${room}`
 export const setPassword = (room: string, password: string) => { if (password) sessionStorage.setItem(passKey(room), password) }
 export const forget = (room: string) => localStorage.removeItem(seatKey(room))
@@ -59,7 +61,7 @@ export class RemoteGame {
       setTimeout(() => this.connect(), Math.min(8000, 400 * 2 ** this.tries++) * (0.8 + Math.random() * 0.4))
     }
   }
-  private hello() { this.ws!.send(JSON.stringify({ do: 'hello', key: this.tried = savedKey(this.id), profile: this.profile, watch: this.watch, password: this.pass })) }
+  private hello() { this.ws!.send(JSON.stringify({ do: 'hello', key: this.tried = savedKey(this.id) ?? localStorage.getItem(watchKey(this.id)), profile: this.profile, watch: this.watch, password: this.pass })) }
   /** Tries a password. It is kept until this tab is closed, for when the connection breaks. */
   enter(password: string) { this.pass = password; setPassword(this.id, password); if (this.ws?.readyState === WebSocket.OPEN) this.hello() }
   private receive(m: ToClient) {
@@ -67,7 +69,7 @@ export class RemoteGame {
       case 'welcome':
         this.tries = 0; this.room = m.room; this.fresh = true
         this.head = m.head; this.key = m.key
-        if (m.key && m.you !== null) localStorage.setItem(seatKey(this.id), m.key)
+        if (m.key) localStorage.setItem((m.you === null ? watchKey : seatKey)(this.id), m.key)
         // A seat we lost while away: start over instead of showing someone else's table.
         if (this.me >= 0 && m.you !== this.me) return location.reload()
         this.me = m.you ?? -1; this.on.online(); return this.on.welcome(m.room, m.you)
