@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { slotOf } from '../shared/ours.ts'
-import { seats } from '../shared/layout.ts'
-import { ACTIVE, BENCH, plugins, table } from './course.ts'
-import type { Viewer } from './room.ts'
+import { match as duel } from './duel.ts'
 
 const mon = (Text = '', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text: [...(Text ? [Text] : []), '[C] Tap: 50 damage.'].join(' | '), ...more }), able = (text: string, more = {}) => mon(`Ability: Gift. ${text}`, more)
 const tool = (Text: string) => ({ Stage: 'Trainer - Pokemon Tool', Text }), stadium = (Text: string) => ({ Stage: 'Trainer - Stadium', Text })
@@ -16,18 +13,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Pads: tool(`The Pokemon this card is attached to takes 20 less damage from your opponent's attacks ${AFTER}.`), Wheels: tool('The Retreat Cost of the Pokemon this card is attached to is [C][C] less.'), Spikes: tool("If the Pokemon this card is attached to is in the Active Spot and is damaged by an attack from your opponent's Pokemon (even if it is Knocked Out), put 2 damage counters on the Attacking Pokemon."), Badge: tool("If the [G] Pokemon this card is attached to is in the Active Spot and is damaged by an attack from your opponent's Pokemon (even if it is Knocked Out), put 2 damage counters on the Attacking Pokemon."),
   Mud: stadium(`The Retreat Cost of each Basic Pokemon in play ${BOTH} is [C] more.`), 'Fire Energy': { Stage: 'Energy' }, 'Twin Energy': { Stage: 'Energy - Special', Text: 'This card provides [C][C] Energy.' },
 }
-/** Ann's third turn. The first Pokémon of each is Active; `on` says what is attached to those of Ann and of Bob. */
-function match(t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) {
-  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game, name = (c: { print: number }) => data.prints[c.print].name
-  const card = (n: string, seat = 0) => data.table.filter(c => name(c) === n && c.holder === seat)[0]
-  const lay = (v: Viewer, names: string[], tied: string[], more: string[]) => {
-    const n: Record<string, number> = {}; for (const c of [...names, ...tied, ...more]) n[c] = (n[c] ?? 0) + 1; load(v, n); v.do({ do: 'draw', n: 60 }); names.forEach((c, i) => put(v, c, i ? BENCH[0] + (i - 1) * 0.66 : ACTIVE[0], i ? BENCH[1] : ACTIVE[1], true))
-    for (const c of tied) v.do({ do: 'attach', ids: [v.hand().find(h => h.front.name === c)!.id], to: data.table.find(q => q.holder === (v === a ? 0 : 1) && !q.on)!.id })
-  }
-  lay(a, anns, on.a ?? [], hand); lay(b, bobs, on.b ?? [], []); a.do({ do: 'turnto', by: 1 }); data.turn.n = 3; g.lines(a); g.lines(b)
-  const q = (v = a) => g.last(v)?.question, harm = (n: string, seat = 1) => (card(n, seat)?.counters.white ?? 0) * 10, pick = (...want: string[]) => { const ids: string[] = []; for (const n of want) ids.push(q()!.cards!.find(c => c.ok && c.front.name === n && !ids.includes(c.id))!.id); a.do({ do: 'answer', step: q()!.step, port: 'pick', ids }) }
-  return { ...g, a, b, data, card, q, pick, harm, said: () => g.notices(a).at(-1), hit: () => { a.do({ do: 'allow' }); a.do({ do: 'attack' }); if (q()) g.answer(a) }, away: () => a.do({ do: 'retreat' }), slot: (n: string, seat = 0) => slotOf({ ours: plugins.get('pokemon')!, me: seat, seat: seats(2)[seat] }, card(n, seat)), lay: (n: string) => a.do({ do: 'pile', ids: [a.hand().find(c => c.front.name === n)!.id], zone: room.game.rules.zones.find(z => z.label === 'Stadium')!.key, at: 'top' }) }
-}
+const match = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => duel(t, CARDS, anns, bobs, on, hand)
 const dealt = (t: TestContext, anns: string[], bobs: string[], on = {}) => { const g = match(t, anns, bobs, on); g.hit(); return g.harm(bobs[0]) }
 
 test('abilities change the damage by themselves', t => {

@@ -62,7 +62,8 @@ What a Pokémon does when you play it from your hand or evolve it is offered at 
 A Stadium that lets each player do something in their turn works in the same way, whoever played it: "Use…" on it, or choose it among your abilities.
 
 "Retreat…" on your Active Pokémon or `/retreat` takes it back once in your turn: you are told what it costs, choose the Energy, and then who takes its place. Asleep and Paralyzed Pokémon stay where they are.
-Abilities, Tools and Stadiums that always count do so by themselves if they are understood: those that change the damage or the Retreat Cost, prevent damage (also on a coin), rule out Special Conditions, or hurt whoever attacks. Others that may matter are named in the log. Changes to HP and to Prize cards are still up to you.
+Abilities, Tools and Stadiums that always count do so by themselves if they are understood: those that change the damage or the Retreat Cost, prevent damage (also on a coin), rule out Special Conditions, or hurt whoever attacks. Others that may matter are named in the log.
+HP that a card in play changes are counted as well, and shown on the card. A Pokémon whose text keeps it from being Knocked Out stays with the HP it says, and texts that give more or fewer Prize cards are followed, with coins where they ask for one. Between turns the server heals, does damage and adds to Poison and Burns by itself.
 
 When a Pokémon has no HP left, its player is asked whether it is Knocked Out, and nothing goes on until then. It goes to the discard pile with all that is attached, the opponent takes as many prizes as its text says,
 and its player chooses a new Active Pokémon. After a slip, take the damage off again and the question is gone; "It has more HP than that" is for cards that raise the HP. The log says who has won.
