@@ -22,9 +22,17 @@ export function tableTop(taken: number[], zones: { shared: boolean; x: number }[
   return { left: Math.min(...xs) - MAT_W / 2 - 0.55, right: mats + Math.max(0.55, ...zones.filter(z => z.shared).map(z => z.x + 0.7)), mats, depth: 2 * MAT_D + GAP + 0.9 }
 }
 /** The nearest place where all of a card is on the table, however it is turned there later. */
-export function onTable(t: TableTop, p: { x: number; z: number }): { x: number; z: number } {
+export const onTable = (t: TableTop, p: { x: number; z: number }) => allOnTable(t, [p])[0]
+/** The same for cards that move together: they stop as a whole and keep their distances. Only where they need more room than there is do they
+ *  move closer together, evenly. Places that are all on the table stay as they are. */
+export function allOnTable(t: TableTop, at: { x: number; z: number }[]): { x: number; z: number }[] {
   const half = CARD_H / 2, far = t.depth / 2 - half
-  return { x: Math.max(t.left + half, Math.min(t.right - half, p.x)), z: Math.max(-far, Math.min(far, p.z)) }
+  const fit = (all: number[], min: number, max: number) => {
+    const from = Math.min(...all), to = Math.max(...all), by = Math.max(0, min - from) + Math.min(0, max - to), squeeze = (max - min) / (to - from)
+    return (v: number) => Math.max(min, Math.min(max, squeeze < 1 ? min + (v - from) * squeeze : v + by))
+  }
+  const x = fit(at.map(p => p.x), t.left + half, t.right - half), z = fit(at.map(p => p.z), -far, far)
+  return at.map(p => ({ x: x(p.x), z: z(p.z) }))
 }
 
 /** Seat-local position to table position. Local +z points at the player, +x to their right. */
