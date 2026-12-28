@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { test } from 'node:test'
 import { apply, begin, boardAfter, GATHER, lengthOf, type Match, movesBy, period, ServerClock, SHUFFLE, showing } from '../shared/replay.ts'
 import { convert, type Episode, write } from '../tools/episodes.ts'
+import { setup, Viewer } from './room.ts'
 
 const DIR = new URL('../shared/matches/', import.meta.url), files = readdirSync(DIR).sort(), real = files.map(f => JSON.parse(readFileSync(new URL(f, DIR), 'utf8')) as Match)
 /** Made up for these tests. It is not a match anybody played. */
@@ -56,6 +57,11 @@ test('every match says where it is from, and can be played from the first move t
     assert.equal(m.moves.at(-1)!.action, 'win', m.id)
   }
   const hours = period(real) / 3600; assert.ok(hours > 2 && hours < 6, `${hours} hours until they repeat`)
+})
+
+test('everybody who comes to a table is told the time of the server, those who only watch too', t => {
+  const room = setup(t).rooms.create('test'), before = Date.now()
+  for (const v of [new Viewer(room, 'Ann'), new Viewer(room, null)]) { const w = v.got.find(m => m.t === 'welcome'); assert.ok(w?.t === 'welcome' && w.now >= before && w.now <= Date.now()) }
 })
 
 // ---- The converter, with a tiny episode made up for this test in the shape Kaggle uses.
