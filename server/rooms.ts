@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { parseScripts } from '../shared/commands.ts'
 import { decode, yes } from '../shared/lackey/text.ts'
 import { type LogLine, type PlayerInfo, type Profile, type Proposal, type RoomInfo, type TableView, type ToClient, type VoiceServer, WATCHERS } from '../shared/messages.ts'
-import { CARD_T, seats, toTable } from '../shared/layout.ts'
+import { CARD_T, HOME, seats, toTable } from '../shared/layout.ts'
 import { kindOf, layOut, type Ours } from '../shared/ours.ts'
 import type { FoundCard, Gaze, TableInfoLine } from '../shared/types.ts'
 import { HAND, zonesOf } from '../shared/zones.ts'
@@ -23,6 +23,10 @@ import type { Sounds } from './sounds.ts'
 
 export const MOST_SEATS = 10
 const SEATS = seats(MOST_SEATS), LOG = 300, IDLE = 10 * 60_000, MOST_HERE = 40, MOST_SAVES = 20, LONGEST_SIGNAL = 20_000
+/** Faces touch at less than 1. Heads move on while messages travel, so eyes may be this far apart when a touch is told. */
+const BUMP_REACH = 3
+/** Both sides may notice the same touch, one a little later. */
+const BUMP_MS = 500
 interface Player extends Profile { key: string; portrait: string | null; mat: string | null; deck: string | null; /** Written down, not shown to anyone yet. */ secret?: string }
 /** A line of the log as it is kept: what it names is looked up again for whoever reads it. */
 type Line = Omit<LogLine, 'links'> & { links?: Mention[] }
@@ -61,6 +65,8 @@ export class Room {
   private s: Services
   private clients = new Set<Client>()
   private gazes = new Map<number, Gaze>()
+  /** When two faces touched last, by their seats. */
+  private bumps = new Map<string, { at: number; hard: boolean }>()
   private voices = new Map<Client, { id: string; muted: boolean; listens: boolean }>()
   private left = new Map<number, number>()
   private vote: { what: Proposal; by: number; yes: Set<number>; name?: string } | null = null
@@ -206,6 +212,19 @@ export class Room {
 
   // ---- What players and those who watch do.
   private gaze(c: Client, seat: number, m: Record<string, unknown>) { const gaze = parseGaze(m.gaze); if (gaze) { this.gazes.set(seat, gaze); this.all({ t: 'gaze', seat, gaze }, c) } }
+  /** Where somebody's eyes are on the table, or null if they are not here or never said so. */
+  private eyes(seat: number): [number, number, number] | null {
+    const at = this.gazes.get(seat)?.eye; if (!Object.hasOwn(this.saved.players, seat)) return at ? [at[0], at[1], at[2]] : null
+    const [x, y, z] = at ?? [0, HOME.y, HOME.back], p = toTable(SEATS[seat], x, z); return [p.x, y, p.z]
+  }
+  private bump(seat: number, m: Record<string, unknown>) {
+    const other = m.seat, hard = m.hard === true; if (typeof other !== 'number' || other === seat) return
+    const a = this.eyes(seat), b = this.eyes(other); if (!a || !b || Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > BUMP_REACH) return
+    const pair: [number, number] = seat < other ? [seat, other] : [other, seat], key = pair.join(), last = this.bumps.get(key), now = Date.now()
+    // A bang still counts when the other side took it for a kiss.
+    if (last && now - last.at < BUMP_MS && (last.hard || !hard)) return
+    this.bumps.set(key, { at: now, hard }); this.all({ t: 'bump', seats: pair, hard })
+  }
   private voice(c: Client, m: Record<string, unknown>) {
     if (m.on === true) {
       // One voice for each player, from the window where they began last.
@@ -221,7 +240,7 @@ export class Room {
   /** They fly around, talk and change how they look. The game itself is only for players. */
   private fromWatcher(c: Client, m: Record<string, unknown>) {
     const w = c.watcher; if (!w) return
-    if (m.do === 'gaze') this.gaze(c, w.n, m); else if (m.do === 'voice') this.voice(c, m); else if (m.do === 'signal') this.signal(c, m)
+    if (m.do === 'gaze') this.gaze(c, w.n, m); else if (m.do === 'bump') this.bump(w.n, m); else if (m.do === 'voice') this.voice(c, m); else if (m.do === 'signal') this.signal(c, m)
     else if (m.do === 'profile') { const p = parseProfile(m.profile); if (p) { Object.assign(w, p); this.tellPlayers() } }
   }
   receive(c: Client, m: Record<string, unknown>) {
@@ -230,6 +249,7 @@ export class Room {
     try {
       switch (m.do) {
         case 'gaze': return this.gaze(c, seat, m)
+        case 'bump': return this.bump(seat, m)
         case 'voice': return this.voice(c, m)
         case 'signal': return this.signal(c, m)
         case 'say': { const text = said(m.text); if (text) { this.log(seat, text, m.aloud === true ? { chat: true, aloud: true } : { chat: true, sound: this.s.sounds.said(text) }); this.changed() } return }

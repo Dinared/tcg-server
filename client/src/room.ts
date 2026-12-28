@@ -1,7 +1,7 @@
 import {
-  Box3, BoxGeometry, Color, DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshLambertMaterial, PlaneGeometry, type Ray, Scene, Vector3,
+  BackSide, Box3, BoxGeometry, BufferGeometry, CircleGeometry, Color, DirectionalLight, EquirectangularReflectionMapping, Float32BufferAttribute, Fog, Group, HemisphereLight, LinearFilter, Mesh, MeshLambertMaterial, PlaneGeometry, type Ray, RepeatWrapping, Scene, ShaderMaterial, ShadowMaterial, type Texture, Vector3,
 } from 'three'
-import { CARD_H, CARD_W, MAT_D, MAT_W, type Seat, tableTop } from '../../shared/layout.ts'
+import { CARD_H, CARD_W, FLOOR, GAP, MAT_D, MAT_W, type Seat, tableTop } from '../../shared/layout.ts'
 import type { Slot } from '../../shared/ours.ts'
 import { cell, HAND, type Zone } from '../../shared/zones.ts'
 import { paint } from './textures.ts'
@@ -35,6 +35,47 @@ const drawMat = (i: number, info: MatInfo | null, zones: Zone[], slots: Slot[]) 
   }
 })
 
+/** How far one copy of the wood picture reaches on the table. A card is 0.63 wide. */
+const WOOD = 4
+/** How round the table is at its corners seen from above, and along its edges. A dropped card may reach the edge, so big corners would leave it in the air. */
+const CORNER = 0.3, BEVEL = 0.07
+/** A table top with round corners and edges. The picture keeps its size however big the table is, with the grain along its length, and folds over the edge without a seam. */
+export function plank(w: number, h: number, d: number, corner = CORNER): BufferGeometry {
+  const at: number[] = [], normal: number[] = [], uv: number[] = [], index: number[] = []
+  // Around the table: where each corner is round, and which way is out.
+  const around: { x: number; z: number; nx: number; nz: number }[] = []
+  for (let c = 0; c < 4; c++) for (let i = 0; i <= 12; i++) {
+    const a = (c + i / 12) * Math.PI / 2, nx = Math.cos(a), nz = Math.sin(a), sx = c === 0 || c === 3 ? 1 : -1, sz = c < 2 ? 1 : -1
+    around.push({ x: sx * (w / 2 - corner), z: sz * (d / 2 - corner), nx, nz })
+  }
+  // Down the edge: a quarter circle, the straight side, and a quarter circle.
+  const profile: { out: number; y: number; flat: number; up: number; down: number }[] = []
+  for (const end of [0, 1]) for (let i = 0; i <= 6; i++) {
+    const a = (end + i / 6) * Math.PI / 2, arc = BEVEL * Math.PI / 2
+    profile.push({ out: corner - BEVEL + BEVEL * Math.sin(a), y: (end ? -1 : 1) * (h / 2 - BEVEL) + BEVEL * Math.cos(a), flat: Math.sin(a), up: Math.cos(a), down: end * (arc + h - 2 * BEVEL) + arc * i / 6 })
+  }
+  const n = around.length
+  for (const p of profile) for (const o of around) {
+    at.push(o.x + o.nx * p.out, p.y, o.z + o.nz * p.out); normal.push(o.nx * p.flat, p.up, o.nz * p.flat)
+    const r = corner - BEVEL + p.down; uv.push((o.z + o.nz * r) / WOOD, (o.x + o.nx * r) / WOOD)
+  }
+  for (let j = 0; j + 1 < profile.length; j++) for (let i = 0; i < n; i++) {
+    const a = j * n + i, b = j * n + (i + 1) % n; index.push(a, b, a + n, b, b + n, a + n)
+  }
+  const last = (profile.length - 1) * n
+  for (let i = 1; i + 1 < n; i++) index.push(0, i + 1, i, last, last + i, last + i + 1)
+  return new BufferGeometry().setAttribute('position', new Float32BufferAttribute(at, 3)).setAttribute('normal', new Float32BufferAttribute(normal, 3)).setAttribute('uv', new Float32BufferAttribute(uv, 2)).setIndex(index)
+}
+
+/** How thick the table and its legs are, and how far the legs stand from its edges. */
+const THICK = 0.35, LEG = 0.4, INSET = 0.5
+
+/**
+ * Where the walls and the ceiling of the room in the picture are, seen from its camera, as a multiple of how high that camera was. A wall that meets
+ * its floor at an angle `a` below the horizon is 1 / tan(a) away. From your seat this makes no difference; it is what moves when you do.
+ */
+const WALLS = { left: 2.6, right: 3.55, ahead: 4, behind: 4.2, up: 1.3 }
+
 /** The table and its mats. */
 export class Room {
   readonly scene = new Scene()
@@ -44,6 +85,10 @@ export class Room {
   /** The right edge of the mats; shared zones lie beyond it. */
   edge = 0
   private wood: Box3 | null = null
+  /** Dark brown until the surroundings are here. */
+  private floor = new Mesh<CircleGeometry, MeshLambertMaterial | ShadowMaterial>(new CircleGeometry(80, 48), new MeshLambertMaterial({ color: '#3b2619' }))
+  /** Plain brown until the picture of the wood is here. */
+  private planks = new MeshLambertMaterial({ color: '#7d4e2e' })
   constructor(zones: Zone[], slots: Slot[] = []) {
     this.slots = slots
     this.zones = zones.filter(z => !z.shared); this.shared = zones.filter(z => z.shared)
@@ -51,9 +96,33 @@ export class Room {
     s.background = sky; s.fog = new Fog(sky, 18, 45)
     s.add(new HemisphereLight('#ffffff', '#b9b4c8', 2.0), this.sun, this.sun.target, this.top)
     this.sun.castShadow = true
+    // It goes on until the fog hides it.
+    const floor = this.floor; floor.position.y = FLOOR; floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor)
   }
   /** How far you can see along this line before the table is in the way. */
   reach(ray: Ray): number { const p = this.wood && ray.intersectBox(this.wood, new Vector3()); return p ? p.distanceTo(ray.origin) : Infinity }
+  set grain(t: Texture) { t.wrapS = t.wrapT = RepeatWrapping; t.needsUpdate = true; this.planks.map = t; this.planks.color.set('#fff'); this.planks.needsUpdate = true }
+  /**
+   * Puts a room around the table: a picture of all directions, twice as wide as high, thrown from `eye` onto walls and a floor. From there it looks
+   * exactly like the picture; from elsewhere the room moves and stays where it is. On the floor our shadows are drawn.
+   */
+  surround(t: Texture, eye: Vector3) {
+    t.mapping = EquirectangularReflectionMapping; t.wrapS = RepeatWrapping; t.generateMipmaps = false; t.minFilter = LinearFilter; t.needsUpdate = true
+    const h = eye.y - FLOOR, w = WALLS, walls = new Mesh(new BoxGeometry((w.left + w.right) * h, (1 + w.up) * h, (w.ahead + w.behind) * h), new ShaderMaterial({
+      side: BackSide, depthWrite: false, uniforms: { map: { value: t }, eye: { value: eye.clone() } },
+      vertexShader: 'varying vec3 at; void main() { vec4 p = modelMatrix * vec4(position, 1.0); at = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+      fragmentShader: /* glsl */`
+        uniform sampler2D map; uniform vec3 eye; varying vec3 at;
+        void main() {
+          vec3 d = normalize(at - eye);
+          gl_FragColor = vec4(texture2D(map, vec2(atan(d.z, d.x) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.1415927 + 0.5)).rgb, 1.0);
+          #include <colorspace_fragment>
+        }`,
+    }))
+    walls.position.set(eye.x + (w.right - w.left) * h / 2, FLOOR + (1 + w.up) * h / 2, eye.z + (w.behind - w.ahead) * h / 2); walls.renderOrder = -1; this.scene.add(walls)
+    // Seen past the walls, by those who fly out of the room.
+    this.scene.background = t; this.scene.fog = null; this.floor.material.dispose(); this.floor.material = new ShadowMaterial({ opacity: 0.4 })
+  }
   set shadows(on: boolean) { this.sun.castShadow = on }
   /** Lays the table for the players who are here now. */
   lay(seats: Seat[], mats: (MatInfo | null)[]) {
@@ -65,12 +134,13 @@ export class Room {
     sun.shadow.mapSize.set(right - left > 9 ? 4096 : 2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.012; sun.shadow.radius = 2.5
     Object.assign(sun.shadow.camera, { left: (left - right) / 2 - 1, right: (right - left) / 2 + 1, top: depth / 2 + 2, bottom: -depth / 2 - 2, near: 4, far: 22 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.map?.dispose(); sun.shadow.map = null
 
-    const wood = paint(1024, 512, g => {
-      g.fillStyle = '#5e4433'; g.fillRect(0, 0, 1024, 512)
-      for (let y = 0; y < 512; y += 3) { g.fillStyle = `rgba(${y % 128 < 3 ? '20,12,8,.55' : `255,220,180,${0.03 + 0.03 * Math.sin(y * 1.7)}`})`; g.fillRect(0, y, 1024, 2) }
-    })
-    const table = new Mesh(new BoxGeometry(right - left, 0.35, depth), new MeshLambertMaterial({ map: wood }))
-    table.position.set(mid, -0.205, 0); table.receiveShadow = true; s.add(table); this.wood = new Box3().setFromObject(table)
+    const table = new Mesh(plank(right - left, THICK, depth), this.planks)
+    table.position.set(mid, -0.205, 0); table.castShadow = table.receiveShadow = true; s.add(table); this.wood = new Box3().setFromObject(table)
+    // A pair at each end, and on longer tables one between every two players. They reach a little into the table, so no gap shows.
+    const under = table.position.y - THICK / 2 + BEVEL, tall = under - FLOOR, leg = plank(tall, LEG, LEG, BEVEL), long = right - left - 2 * INSET, spans = Math.max(1, Math.round(long / (MAT_W + GAP)))
+    for (let i = 0; i <= spans; i++) for (const side of [-1, 1]) {
+      const m = new Mesh(leg, this.planks); m.position.set(left + INSET + long * i / spans, FLOOR + tall / 2, side * (depth / 2 - INSET)); m.rotation.z = Math.PI / 2; m.castShadow = m.receiveShadow = true; s.add(m)
+    }
     for (const z of this.shared) {
       const m = new Mesh(new PlaneGeometry(CARD_W + 0.06, CARD_H + 0.06), new MeshLambertMaterial({ transparent: true, map: paint(138, 188, g => {
         g.beginPath(); g.roundRect(2, 2, 134, 184, 10); g.fillStyle = '#00000059'; g.fill(); g.strokeStyle = '#ffffff90'; g.lineWidth = 3; g.stroke()
