@@ -355,12 +355,19 @@ export function press(b: Button, f: Field, id: string | null): Done {
   const target = (b as { target?: string }).target; if (target && id) return done([{ do: 'evolve', id, on: target }])
   const all = [b.do ?? []].flat().map(p => perform(p, f, id)); return { steps: all.flatMap(d => d.steps), notes: all.flatMap(d => d.notes), pick: all.find(d => d.pick)?.pick }
 }
+/** Less than about half a card away from here. */
+const close = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(a.x - b.x) < CARD_W * 0.55 && Math.abs(a.z - b.z) < CARD_H * 0.55
+/** Of the cards put down at these places, the attached ones that stay where they are: they did not get half a card away from their host, or from their own place. Those of one host stay or come off together. */
+export function staying(views: CardView[], moves: { id: string; x: number; z: number }[]): string[] {
+  const by = new Map(views.map(v => [v.id, v])), groups = Map.groupBy(moves, m => by.get(m.id)?.on ?? null)
+  return [...groups].flatMap(([on, all]) => { const host = on && !moves.some(m => m.id === on) && by.get(on); return host && (all.every(m => close(m, by.get(m.id)!)) || all.every(m => close(m, host))) ? all.map(m => m.id) : [] })
+}
 /** What happens when a card is dropped on one of the player's own, or for some kinds on anybody's: attaching or evolving, if it is that kind of card. No steps at all when it is
  *  attached there already: half a card away from its host and from its own place it comes off. Null when it is only put down. */
 export function dropped(f: Field, id: string, x: number, z: number): Steps | null {
   const v = f.views.find(q => q.id === id), what = v?.front && f.ours.drop[v.front.kind ?? '']; if (!v || !(what || v.on) || f.views.some(q => q.on === id)) return null
   const all = what === 'evolve' ? matches(f, v) : what ? f.views.filter(h => h.zone === TABLE && !h.on && (h.holder === f.me || f.ours.across?.includes(v.front!.kind!)) && h.id !== id && f.ours.drop[h.front?.kind ?? ''] !== 'attach') : [], own = f.views.find(q => q.id === v.on); if (own && !all.includes(own)) all.push(own)
-  const close = (h: { x: number; z: number }) => Math.abs(h.x - x) < CARD_W * 0.55 && Math.abs(h.z - z) < CARD_H * 0.55, near = all.filter(close).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
-  const edge = f.ours.edges && topAt(f, id, x, z)?.on, host = all.find(h => h.id === edge) ?? near[0] ?? (close(v) ? own : undefined); if (!host) return null
+  const at = { x, z }, near = all.filter(h => close(h, at)).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+  const edge = f.ours.edges && topAt(f, id, x, z)?.on, host = all.find(h => h.id === edge) ?? near[0] ?? (close(v, at) ? own : undefined); if (!host) return null
   return host === own ? [] : [what === 'evolve' ? { do: 'evolve', id, on: host.id } : { do: 'attach', ids: [id], to: host.id }]
 }

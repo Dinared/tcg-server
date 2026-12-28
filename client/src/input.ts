@@ -1,7 +1,7 @@
 import { Plane, type Ray, Raycaster, Vector2, Vector3 } from 'three'
 import { cardAction, COLORS, counterName, parseScripts } from '../../shared/commands.ts'
 import { allOnTable, CARD_H, CARD_W, tableTop, toSeat, toTable, type Seat } from '../../shared/layout.ts'
-import { type Button, dropped, dropPlace, type Field } from '../../shared/ours.ts'
+import { type Button, dropped, dropPlace, type Field, staying } from '../../shared/ours.ts'
 import type { Point } from '../../shared/messages.ts'
 import type { CardView } from '../../shared/types.ts'
 import { HAND, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
@@ -134,7 +134,7 @@ export function connect(o: Context) {
   }
   function drop() {
     moveDrag()
-    const d = drag!, views = d.ids.flatMap((id, i) => { const v = cards.cards.get(id)?.view; return v ? [{ id, v, by: d.offsets[i] }] : [] }), ids = views.map(q => q.id), from = views[0]?.v
+    const d = drag!; let views = d.ids.flatMap((id, i) => { const v = cards.cards.get(id)?.view; return v ? [{ id, v, by: d.offsets[i] }] : [] }), ids = views.map(q => q.id); const from = views[0]?.v
     release(); if (!from) return
     if (handOpen) {
       const row = [...cards.cards.values()].filter(c => inHand(c) && !ids.includes(c.view.id)).sort((a, b) => a.view.index - b.view.index)
@@ -147,6 +147,8 @@ export function connect(o: Context) {
     const covered = !cards.handBare && cards.overHand(mouse.x, mouse.y, false)
     const { p, pile } = d.goal; if (pile && covered) return back(); if (pile) return game.toPile(ids, pile)
     const host = room.ours && options.drop && views.length === 1 && !covered ? dropped(o.field()!, from.id, p.x, p.z) : null; if (host) return o.steps(host)
+    // A small drag takes no attached card off, whatever the game and the options. The others still go where they were dropped.
+    const stay = staying(game.views(), views.map(({ id, by }) => ({ id, x: p.x + by.x, z: p.z + by.z }))); views = views.filter(q => !stay.includes(q.id)); ids = views.map(q => q.id); if (!ids.length) return back()
     const goal = (room.ours && dropPlace(o.field()!, ids, d.ids[d.lead], p)) || snap(p), moves = allOnTable(edges(), views.map(({ by }) => ({ x: goal.x + by.x, z: goal.z + by.z }))).map((q, i) => ({ id: ids[i], ...q }))
     // What cannot go to your hand must not get lost behind it either. Cards moved together stay together.
     if (moves.some(m => !fits(m.id) && cards.behindHand(m))) return back()

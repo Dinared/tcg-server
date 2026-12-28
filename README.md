@@ -21,6 +21,7 @@ computer's own network address before pressing Invite, so that the link works fo
 Right-click a card, a pile, a player or the table for everything you can do there; the buttons at the top come from the plugin. Drag with
 the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts, or one of your piles to draw, shuffle or look through it.
 Shift- or Ctrl-click selects several cards, on the table or in your hand, to drag them or use the menu and keys on all of them.
+Attached cards, one or several, stay when you drop them back on their host or close to where they lay, and come off when you drag them at least half a card away.
 Tokens and cards of others do not go to your hand: dropped where your hand cards would hide them, they go back to where you picked them up.
 The menu of a hand card can also discard the whole hand or put it back into the deck. The chat field also takes Lackey's
 commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/tts hello` (read aloud by everybody's browser), `/spawn Name`, `/nt`, several
@@ -32,8 +33,7 @@ Sounds come from the plugin and from your installed LackeyCCG; without one there
 
 In Pokémon games the mat has places for the Active Pokémon, the bench, the prizes and a stadium for everybody. Click a card in your hand,
 on the table or among your prizes for what you can do with it: play it, attach it, evolve, damage, conditions, switch, knock out. A double
-click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. An attached card stays when you
-drop it back there, and comes off when you drag it at least half a card away. When the next turn begins,
+click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. When the next turn begins,
 each face-up Active Pokémon takes 10 damage from a Poison marker and 20 from a Burn marker, and the log says so. The coin for Burn, knock-outs
 and cards that change these amounts stay with you. Nothing else happens by itself, no rule is enforced, and every card can still be dragged
 anywhere; dropped on one of the places, it lines up with it. A click on your deck or another pile shows its most frequent actions, listed
