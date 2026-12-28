@@ -1,40 +1,11 @@
 import {
   BackSide, Box3, BoxGeometry, BufferGeometry, CircleGeometry, Color, DirectionalLight, EquirectangularReflectionMapping, Float32BufferAttribute, Fog, Group, HemisphereLight, LinearFilter, Mesh, MeshLambertMaterial, PlaneGeometry, type Ray, RepeatWrapping, Scene, ShaderMaterial, ShadowMaterial, type Texture, Vector3,
 } from 'three'
-import { CARD_H, CARD_W, FLOOR, GAP, MAT_D, MAT_W, type Seat, tableTop } from '../../shared/layout.ts'
+import { FLOOR, GAP, MAT_D, MAT_W, type Seat, tableTop } from '../../shared/layout.ts'
 import type { Slot } from '../../shared/ours.ts'
-import { cell, HAND, type Zone } from '../../shared/zones.ts'
+import type { Zone } from '../../shared/zones.ts'
+import { type MatInfo, matTop, SHARED_SIZE, sharedTop } from './mat.ts'
 import { COLORS, table, TOP, UNDER } from './models.ts'
-import { paint } from './textures.ts'
-
-export interface MatInfo { color: string; picture: ImageBitmap | null }
-const shade = (hex: string, by: number) => `#${new Color(hex).offsetHSL(0, 0, by).getHexString()}`
-/** A mat in the player's colour or with their own picture, with the plugin's zones marked on it. */
-const drawMat = (i: number, info: MatInfo | null, zones: Zone[], slots: Slot[]) => paint(1220, 712, g => {
-  const c = g.createLinearGradient(0, 0, 1220, 712), base = info?.color ?? '#4a5063'
-  c.addColorStop(0, shade(base, -0.1)); c.addColorStop(1, shade(base, 0.12)); g.fillStyle = c; g.fillRect(0, 0, 1220, 712)
-  if (info?.picture) {
-    const p = info.picture, k = Math.max(1220 / p.width, 712 / p.height); g.drawImage(p, 610 - p.width * k / 2, 356 - p.height * k / 2, p.width * k, p.height * k)
-  } else {
-    g.globalAlpha = 0.13; g.fillStyle = '#fff'
-    for (let k = 0; k < 16; k++) { g.beginPath(); g.arc((k * 263 + i * 90) % 1220, (k * 181 + i * 50) % 712, 30 + (k * 37) % 110, 0, 7); g.fill() }
-    g.globalAlpha = 0.6; g.strokeStyle = '#fff'; g.lineWidth = 6; g.strokeRect(12, 12, 1196, 688)
-  }
-  g.globalAlpha = 1; g.textAlign = 'center'; g.textBaseline = 'middle'
-  const places = [
-    ...zones.filter(z => z.key !== HAND).flatMap(z => Array.from({ length: z.grid && z.grid.step[0] > CARD_W / 2 ? z.grid.columns * z.grid.rows : 1 }, (_, i) => { const c = cell(z, i); return { label: z.label, x: z.x + c.x, z: z.z + c.z, dash: false } })),
-    ...slots.filter(s => !s.row).flatMap(s => Array.from({ length: s.max }, (_, i) => ({ label: s.label, x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0), dash: true }))),
-  ]
-  for (const s of slots) if (s.row) {
-    const px = (x: number) => (x / MAT_W + 0.5) * 1220, x = px(s.at[0] - CARD_W / 2 - 0.04), w = px(s.at[0] + (s.max - 1) * (s.step?.[0] ?? 0) + CARD_W / 2 + 0.04) - x, h = (CARD_H + 0.03) * 200, y = (s.at[1] / MAT_D + 0.5) * 712 - h / 2
-    g.beginPath(); g.roundRect(x, y, w, h, 10); g.fillStyle = '#0000001f'; g.fill(); g.strokeStyle = '#ffffff45'; g.lineWidth = 2; g.stroke(); g.fillStyle = '#ffffff8c'; g.font = '600 26px system-ui'; g.fillText(s.label, x + w / 2, y + h / 2)
-  }
-  for (const z of places) {
-    const x = (z.x / MAT_W + 0.5) * 1220, y = (z.z / MAT_D + 0.5) * 712, w = CARD_W * 200, h = CARD_H * 200
-    g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, 8); g.fillStyle = '#0000002e'; g.fill(); g.strokeStyle = '#ffffff80'; g.lineWidth = 2; g.setLineDash(z.dash ? [9, 6] : []); g.stroke()
-    g.fillStyle = '#ffffffc8'; g.font = '600 21px system-ui'; g.fillText(z.label, x, y, w - 14)
-  }
-})
 
 /** How far the middle of the legs is from the edges of the table. */
 const INSET = 0.5
@@ -109,15 +80,12 @@ export class Room {
     const long = right - left, { wood, light } = table(long, depth, Math.max(1, Math.round((long - 2 * INSET) / (MAT_W + GAP)))), under = new Box3(new Vector3(left, UNDER, -depth / 2), new Vector3(right, TOP, depth / 2)); this.wood = under
     for (const [g, m] of [[wood, this.planks], [light, this.inlay]] as const) { const o = new Mesh(g, m); o.position.x = mid; o.castShadow = o.receiveShadow = true; s.add(o) }
     for (const z of this.shared) {
-      const m = new Mesh(new PlaneGeometry(CARD_W + 0.06, CARD_H + 0.06), new MeshLambertMaterial({ transparent: true, map: paint(138, 188, g => {
-        g.beginPath(); g.roundRect(2, 2, 134, 184, 10); g.fillStyle = '#00000059'; g.fill(); g.strokeStyle = '#ffffff90'; g.lineWidth = 3; g.stroke()
-        g.fillStyle = '#ffffffd8'; g.font = '600 21px system-ui'; g.textAlign = 'center'; g.fillText(z.label, 69, 90, 124); g.font = '14px system-ui'; g.fillText('for everybody', 69, 114, 124)
-      }) }))
+      const m = new Mesh(new PlaneGeometry(...SHARED_SIZE), sharedTop(z))
       m.position.set(edge + z.x, -0.028, z.z); m.rotation.x = -Math.PI / 2; m.receiveShadow = true; s.add(m)
     }
     for (const q of seats) {
       const edge = new MeshLambertMaterial({ color: '#23252e' })
-      const mat = new Mesh(new BoxGeometry(MAT_W, 0.03, MAT_D), [edge, edge, new MeshLambertMaterial({ map: drawMat(q.index, mats[q.index], this.zones, this.slots) }), edge, edge, edge])
+      const mat = new Mesh(new BoxGeometry(MAT_W, 0.03, MAT_D), [edge, edge, matTop(q.index, mats[q.index], this.zones, this.slots), edge, edge, edge])
       mat.position.set(q.x, -0.015, q.z); mat.rotation.y = q.yaw; mat.receiveShadow = true; s.add(mat)
     }
   }

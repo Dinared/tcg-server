@@ -370,7 +370,7 @@ test('Magic: a card dropped in a crowded row does not jump away', () => {
 })
 for (const seat of [0, 1]) test(`Pokémon: dropping on the bench and switching by hand, from seat ${seat + 1}`, () => {
   const t = table(['Charmander (BS)', 'Squirtle (BS)', 'Fossil', 'Fire', 'Potion'], seat), put = (n: string, x: number, z: number) => byHand(t, seat, t.card(n).id, x, z); t.game.act(seat, { do: 'draw', n: 5 })
-  assert.deepEqual(put('Charmander', 0.2, -0.6), [0, -0.72]); assert.deepEqual(put('Squirtle', 0.1, 0.4), [0, 0.58]); assert.deepEqual(put('Fossil', 0.4, 0.7), [0.68, 0.58]); t.push(t.card('Fire').id, 'Attach to the Active')
+  assert.deepEqual(put('Charmander', 0.2, -0.6), [0, -0.72]); assert.deepEqual(put('Squirtle', 0.1, 0.4), [0, 0.58]); assert.deepEqual(put('Fossil', 0.4, 0.7), [0.66, 0.58]); t.push(t.card('Fire').id, 'Attach to the Active')
   // The Active one goes onto the bench card, that one to the free place, and the first one where it was.
   assert.deepEqual(put('Charmander', 0.1, 0.5), [0.1, 0.5]); assert.deepEqual(put('Squirtle', -0.1, -0.8), [0, -0.72]); assert.deepEqual(put('Charmander', 0.1, 0.5), [0, 0.58]); assert.equal(t.card('Fire').on, t.card('Charmander').id)
   assert.deepEqual(put('Potion', 0.15, -0.5), [0.15, -0.5], 'a card held against the Active one stays on it')
@@ -443,7 +443,7 @@ for (const seat of [0, 1]) test(`Pokémon: a card that cannot be attached goes b
   const t = table(['Squirtle (BS)', 'Squirtle (BS)', 'Charmander (BS)', 'Potion', 'Fire', 'Fire', 'Fossil', 'Fossil', 'Fossil', 'Fossil'], seat); t.game.act(seat, { do: 'draw', n: 10 })
   const [active, bench] = t.all('Squirtle').map(v => v.id), [fire, fire2] = t.all('Fire').map(v => v.id), id = t.card('Charmander').id, potion = t.card('Potion').id, spot = (id: string) => { const v = t.views().find(q => q.id === id)!; return slotOf(t.field(), v) }
   t.push(active, 'Active'); t.push(bench, 'Bench'); t.game.act(seat, { do: 'attach', ids: [fire], to: active }); t.game.act(seat, { do: 'attach', ids: [fire2], to: bench })
-  assert.equal(letGo(t, seat, id, -1.3, 0.09), null); assertClear(t, id); assert.equal(spot(id), 'bench'); assert.ok(Math.abs(toSeat(SEATS[seat], t.card('Charmander').x, 0).x + 0.68) < 1e-6)
+  assert.equal(letGo(t, seat, id, -1.3, 0.09), null); assertClear(t, id); assert.equal(spot(id), 'bench'); assert.ok(Math.abs(toSeat(SEATS[seat], t.card('Charmander').x, 0).x + 0.66) < 1e-6)
   // Beside the Active one is no place that means something in the game.
   assert.equal(letGo(t, seat, potion, 0.1, -1.22), null); assertClear(t, potion); assert.equal(spot(potion), null)
   // Nor is there one beside a full bench.

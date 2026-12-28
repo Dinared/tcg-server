@@ -6,13 +6,13 @@
     "Deck": { "at": [2.65, -0.24] },
     "Discard": { "at": [2.65, 0.74] },
     "Lost Zone": { "at": [2.65, -1.22] },
-    "Prizes": { "at": [-2.7, -1.22], "grid": { "columns": 2, "rows": 3, "step": [0.67, 0.98] } }
+    "Prizes": { "at": [-2.65, -1.22], "grid": { "columns": 2, "rows": 3, "step": [0.66, 0.98] } }
   },
   "shared": [{ "label": "Stadium", "at": [0.8, 0] }],
   "slots": [
     { "key": "active", "label": "Active", "position": true, "at": [0, -0.72], "max": 1 },
-    { "key": "bench", "label": "Bench", "position": true, "at": [-1.36, 0.58], "step": [0.68, 0], "max": 5 },
-    { "key": "play", "label": "Trainer", "at": [1.36, -0.72], "max": 1 }
+    { "key": "bench", "label": "Bench", "position": true, "at": [-1.32, 0.58], "step": [0.66, 0], "max": 5 },
+    { "key": "play", "label": "Trainer", "at": [1.32, -0.72], "max": 1 }
   ],
   "home": { "pokemon": "bench", "evolution": "bench", "trainer": "play" },
   "counters": {

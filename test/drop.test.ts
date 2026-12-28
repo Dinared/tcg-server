@@ -14,8 +14,8 @@ const { CardTable } = await import('../client/src/cards.ts')
 /** A table with a pile of 60 on the deck of this seat, and the line of sight to a place on its mat. */
 function deckTable(mine: Seat) {
   const c = new SeatCamera(mine), zone = (key: string, x: number, z: number, more: Partial<Zone> = {}): Zone => ({ key, label: key, owner: false, others: false, shared: false, x, z, ...more })
-  const zones = [zone(HAND, 0, 0), zone('Deck', 2.65, -0.24), zone('Lost', 2.65, -1.22), zone('Prizes', -2.7, -1.22, { grid: { columns: 2, rows: 3, step: [0.67, 0.98] } })]
-  const ours = { slots: [{ key: 'bench', label: 'Bench', at: [-1.36, 0.58], step: [0.68, 0], max: 5 }] } as unknown as Ours
+  const zones = [zone(HAND, 0, 0), zone('Deck', 2.65, -0.24), zone('Lost', 2.65, -1.22), zone('Prizes', -2.65, -1.22, { grid: { columns: 2, rows: 3, step: [0.66, 0.98] } })]
+  const ours = { slots: [{ key: 'bench', label: 'Bench', at: [-1.32, 0.58], step: [0.66, 0], max: 5 }] } as unknown as Ours
   const table = new CardTable(new Scene(), seats(6), mine.index, c.cam, new Texture(), 100, { zones, worth: {}, cardActions: [], ours }, () => ({ p: new Vector3(), q: new Quaternion() }))
   table.sync(Array.from({ length: 60 }, (_, index) => ({ id: `d${index}`, owner: mine.index, holder: mine.index, zone: 'Deck', index, faceUp: false, front: null, x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, back: null })), { instant: true })
   table.update(1)
@@ -30,7 +30,7 @@ for (const mine of seats(4)) test(`seat ${mine.index}: a card comes down where y
 })
 for (const mine of seats(2)) test(`seat ${mine.index}: a pile does not take cards that are nearer to a place on the mat`, () => {
   const { table } = deckTable(mine), at = (x: number, z: number) => table.pileAt(toTable(mine, x, z))
-  assert.equal(at(-1.6, 0.58), null, 'nearer to the bench'); assert.equal(at(-1.8, 0.7), 'Prizes'); assert.equal(at(-2.7, -1.22), 'Prizes')
+  assert.equal(at(-1.6, 0.58), null, 'nearer to the bench'); assert.equal(at(-1.8, 0.7), 'Prizes'); assert.equal(at(-2.65, -1.22), 'Prizes')
   assert.equal(at(2.65, -0.74), 'Lost', 'the nearest pile, not the first'); assert.equal(at(2.65, -0.7), 'Deck'); assert.equal(at(1.9, -0.24), null)
 })
 test('only the cards of your hand hide what lies on the table', () => {
