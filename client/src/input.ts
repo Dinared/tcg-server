@@ -237,10 +237,14 @@ export function connect(o: Context) {
       return show(c.view.front?.name ?? 'Card', [
         ...o.buttons(ids[0]).map((b): MenuItem => [b.label, () => o.press(b, ids[0])]),
         ...(room.ours ? [] : [['Play', () => play([{ id: ids[0], ...o.free(1)[0] }], true)] as MenuItem]), [room.ours ? 'Face down on a free place' : 'Play face down', () => put(ids, false)], ...moveTo(ids, HAND), ['Show this card to…', showTo(to => game.send({ do: 'show', ids, to }))],
-        ['Whole hand…', [['Show it to…', showTo(to => game.send({ do: 'show', zone: HAND, to }))], ['Shuffle it', () => game.shuffle(HAND)], ...(discard ? [[`Random card to ${game.zone(discard)!.label}`, () => game.send({ do: 'transfer', from: HAND, to: discard, pick: 'random', at: 'top', up: true })] as MenuItem] : []), ['Random card to the table', () => game.send({ do: 'transfer', from: HAND, to: TABLE, pick: 'random', at: 'top', up: true, spots: o.free(1) })]]],
+        ['Whole hand…', [...wholeHand(), ['Show it to…', showTo(to => game.send({ do: 'show', zone: HAND, to }))], ['Shuffle it', () => game.shuffle(HAND)], ...(discard ? [[`Random card to ${game.zone(discard)!.label}`, () => game.send({ do: 'transfer', from: HAND, to: discard, pick: 'random', at: 'top', up: true })] as MenuItem] : []), ['Random card to the table', () => game.send({ do: 'transfer', from: HAND, to: TABLE, pick: 'random', at: 'top', up: true, spots: o.free(1) })]]],
       ])
     }
     show(ids.length > 1 ? `${ids.length} cards` : c.view.front?.name ?? 'Face-down card', cardMenu(c.view, ids))
+  }
+  const wholeHand = (): MenuItem[] => {
+    const go = (to: string, at: 'top' | 'bottom' | 'shuffle') => () => game.send({ do: 'hand', to, at }), deck = game.zone(room.deck)!.label
+    return [...(discard ? [[`Move it to ${game.zone(discard)!.label}`, go(discard, 'top')] as MenuItem] : []), [`Shuffle it into ${deck}`, go(room.deck, 'shuffle')], [`Put it on the bottom of ${deck}`, go(room.deck, 'bottom')]]
   }
   const showTo = (f: (to: number | null) => void): MenuItem[] => [['Everybody', () => f(null)], ...others().map((p): MenuItem => [p.name, () => f(p.seat)])]
   /** Ways to other zones. Hand and discard come first, because they are used most. */

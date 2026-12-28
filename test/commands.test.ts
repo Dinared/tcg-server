@@ -162,3 +162,22 @@ test('moving several cards from either end, in order, revealed only when wanted'
   a.do({ do: 'pile', ids: [ids[0]], zone: 'Prizes', at: 'top', reveal: true }); assert.equal(brief(b).length, 0); a.do({ do: 'pile', ids: [ids[1]], zone: HAND, at: 'top', reveal: true }); assert.equal(brief(b).length, 1); assert.match(said(b), /reveals and moves Acard\d+end from their Prizes to their hand/)
   a.do({ do: 'place', moves: [{ id: ids[2], x: 0, z: 0 }], up: false, reveal: true }); assert.equal(brief(b).length, 2); assert.match(said(b), /reveals and puts Acard\d+end from their Prizes on the table face down/)
 })
+test('the whole hand goes to the discard pile or the deck in one step, and says no more than its size', t => {
+  const { a, b, data, said } = table(t), names = (z: string) => data.seats[0].piles[z].map(c => data.prints[c.print].name), lines = (v: Viewer) => v.got.flatMap(m => (m.t === 'log' ? m.lines : [])).length
+  const whole = (to: string, at: 'top' | 'bottom' | 'shuffle', n = 20) => { a.do({ do: 'draw', n }); const hand = names(HAND), ids = a.hand().map(c => c.id); a.take(); b.take(); a.do({ do: 'hand', to, at }); assert.equal(a.hand().length, 0); assert.equal(lines(b), 1); assert.equal(b.states().length, 1); return { hand, ids } }
+  let { hand } = whole('Discard', 'top'); assert.equal(said(b), 'moves their whole hand (20 cards) to their Discard'); assert.deepEqual(names('Discard').sort(), [...hand].sort())
+  a.do({ do: 'restart' }); ({ hand } = whole('Discard', 'top')); assert.notDeepEqual(names('Discard'), hand, 'the order does not tell what was drawn last')
+  assert.deepEqual(b.states()[0].moves.map(m => m[0]), Array.from({ length: 20 }, (_, i) => `~0.${19 - i}.hand`))
+  a.do({ do: 'restart' }); ({ hand } = whole('Deck', 'bottom')); assert.equal(said(b), 'moves their whole hand (20 cards) to the bottom of their Deck'); assert.deepEqual(names('Deck').slice(0, 20), hand); assert.ok(!JSON.stringify(b.got).includes('Acard'))
+  a.do({ do: 'restart' }); let ids: string[]; ({ hand, ids } = whole('Deck', 'shuffle')); assert.equal(said(b), 'shuffles their whole hand (20 cards) into their Deck'); assert.equal(names('Deck').length, 30); assert.notDeepEqual(names('Deck').slice(-20), hand); assert.ok(!JSON.stringify(b.got).includes('Acard'))
+  // Not even the player learns where the cards went.
+  assert.deepEqual(a.states()[0].moves, ids.map((id, i) => [id, `~0.${29 - i}.Deck`])); assert.ok(!data.seats[0].piles.Deck.some(c => ids.includes(c.id)))
+  a.take(); a.do({ do: 'hand', to: 'Deck', at: 'top' }); assert.ok(a.got.some(m => m.t === 'notice' && m.text === 'There are no cards in your hand'))
+  a.do({ do: 'draw', n: 1 }); for (const m of [{ do: 'hand', to: HAND, at: 'top' }, { do: 'hand', to: 'Deck', at: 3 }, { do: 'hand', to: 'Nowhere', at: 'top' }, { do: 'hand', to: TABLE, at: 'top' }, { do: 'hand', at: 'top' }]) a.do(m as ToServer)
+  assert.equal(a.hand().length, 1)
+})
+test('cards of others in a hand go home, and their deck is shuffled too', t => {
+  const { a, b, data, type } = table(t); a.do({ do: 'draw', n: 20 }); type('/ecw'); b.do({ do: 'agree', yes: true }); assert.equal(b.hand().length, 20)
+  const own = data.seats[0].piles.Deck.map(c => c.id); b.do({ do: 'hand', to: 'Deck', at: 'shuffle' })
+  assert.equal(data.seats[0].piles.Deck.length, 30); assert.equal(data.seats[1].piles.Deck.length, 30); assert.ok(!data.seats[0].piles.Deck.some(c => own.includes(c.id)))
+})

@@ -300,6 +300,20 @@ export class Game {
         say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`} from ${which}${label(c.from)} to ${c.to === TABLE ? `the table${c.up ? '' : ', face down'}` : `${c.to === this.rules.deck || c.to === c.from ? `the ${c.at} of ` : ''}${label(c.to)}`}`, this.sound(cards, 'pop'))
         break
       }
+      case 'hand': {
+        const z = this.zone(c.to), cards = [...s.piles[HAND]], n = cards.length === 1 ? '1 card' : `${cards.length} cards`; if (!cards.length) throw new Refused('There are no cards in your hand')
+        // Where others see the cards, their order would tell which ones were drawn last.
+        if (z.others) for (let i = cards.length - 1; i > 0; i--) { const j = randomInt(i + 1); [cards[i], cards[j]] = [cards[j], cards[i]] }
+        this.move(cards, z.key, (l, m) => l.splice(c.at === 'bottom' ? 0 : l.length, 0, ...m), o, this.home(z.key))
+        if (c.at !== 'shuffle') { say(`moves their whole hand (${n}) to ${z.key === this.rules.deck ? `the ${c.at} of ` : ''}${label(z.key)}`, 'pop'); break }
+        for (const to of new Set([seatOf(z.key, seat), ...o.moved.map(m => m.card.holder)])) {
+          this.mix(to, z.key); if (this.isPublic(z)) continue
+          // Nobody may learn where the cards ended up, so they are said to be the ones now on top.
+          const l = this.pile(to, z.key); o.moved.filter(m => m.card.holder === to).forEach((m, i) => { m.card = l[l.length - 1 - i] })
+        }
+        o.shuffled = `${seatOf(z.key, seat)}/${z.key}`; say(`shuffles their whole hand (${n}) into ${label(z.key)}`, 'shuffle')
+        break
+      }
       case 'place': {
         const at = new Map(c.moves.map(m => [this.find(seat, m.id), m])); at.delete(undefined)
         let cards = [...at.keys()] as GameCard[]; if (!cards.length) break
@@ -482,6 +496,7 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
       const spots = m.spots === undefined ? undefined : parseSpots(m.spots, 1000)
       return str(m.from) && str(m.to) && ['top', 'bottom', 'random'].includes(m.pick as string) && (m.at === 'top' || m.at === 'bottom') && spots !== null && (m.n === undefined || whole(m.n, 1000, 1)) ? { do: 'transfer', from: m.from, to: m.to, pick: m.pick as 'top', at: m.at, up: m.up !== false, ...(m.n === undefined ? {} : { n: m.n }), ...(spots ? { spots } : {}), ...shows } : null
     }
+    case 'hand': return str(m.to) && m.to !== HAND && (m.at === 'top' || m.at === 'bottom' || m.at === 'shuffle') ? { do: 'hand', to: m.to, at: m.at } : null
     case 'place': {
       const at = parseSpots(m.moves, 1000), list = m.moves as { id: unknown }[]
       return at && list.every(q => str(q.id)) && flag(m.up) ? { do: 'place', moves: at.map((p, i) => ({ id: list[i].id as string, ...p })), ...(m.up === undefined ? {} : { up: m.up as boolean }), ...shows } : null
