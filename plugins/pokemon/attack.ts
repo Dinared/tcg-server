@@ -52,7 +52,7 @@ export function damage(h: Hit): { n: number; how: string[] } {
     if (strong) change(-strong.n, 'Resistance')
   }
   for (const { effect: e, why } of theirs) if (e.rule === 'takes less') change(-sure(e.n), why)
-  const stops = theirs.find(q => q.effect.rule === 'prevent' && q.effect.what !== 'effects'); if (stops) { n = 0; how.push(`prevented by ${stops.why}`) }
+  const stops = theirs.find(q => q.effect.rule === 'prevent' && q.effect.what !== 'effects' && n <= (q.effect.most ?? n) && n >= (q.effect.least ?? n)); if (stops && n) { n = 0; how.push(`prevented by ${stops.why}`) }
   return { n, how }
 }
 
