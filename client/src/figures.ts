@@ -2,7 +2,7 @@ import {
   BackSide, CubicBezierCurve3, CylinderGeometry, Group, MathUtils, Mesh, MeshLambertMaterial, PlaneGeometry, Quaternion, RepeatWrapping,
   SphereGeometry, Sprite, SpriteMaterial, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Object3D, type Scene, type Texture,
 } from 'three'
-import { HOME, type Seat } from '../../shared/layout.ts'
+import { FLOOR, HOME, type Seat } from '../../shared/layout.ts'
 import type { Gaze } from '../../shared/types.ts'
 import { TOUCH } from './bumps.ts'
 import { options } from './options.ts'
@@ -154,11 +154,11 @@ class Figure {
     new Limb(r).between(HIPS, CHEST); this.shoulders = new Limb(r)
     this.arms = [0, 1, 2, 3].map(() => new Limb(r)); this.elbows = [0, 1].map(() => sphere(LIMB, r)); this.hands = [0, 1].map(() => sphere(0.115, r))
     for (const s of [-1, 1]) {
-      const knee = v(s * 0.3, -0.95, 2.55), foot = v(s * 0.3, -2.3, 2.6)
+      const knee = v(s * 0.3, -0.95, 2.55), foot = v(s * 0.3, FLOOR + 0.1, 2.6)
       new Limb(r).between(HIPS, knee); new Limb(r).between(knee, foot); sphere(LIMB, r).position.copy(knee); sphere(0.1, r).position.copy(foot)
     }
-    const stool = new Mesh(new CylinderGeometry(0.42, 0.42, 0.08, 28), wood); stool.position.set(0, -1.04, 3.3); r.add(stool)
-    new Limb(r, wood).between(v(0, -1.05, 3.3), v(0, -2.35, 3.3))
+    const stool = new Mesh(new CylinderGeometry(0.42, 0.42, 0.08, 28), wood); stool.position.set(0, -1.04, 3.3); stool.castShadow = true; r.add(stool)
+    new Limb(r, wood).between(v(0, -1.05, 3.3), v(0, FLOOR, 3.3))
     this.name = new Sprite(new SpriteMaterial()); r.add(this.name); this.label(label, color)
     r.traverse(o => { o.userData.seat = seat.index })
   }

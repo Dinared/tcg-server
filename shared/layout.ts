@@ -2,6 +2,8 @@
 export const CARD_W = 0.63, CARD_H = 0.88
 /** Twice a real card's thickness, so stacks read well on screen. */
 export const CARD_T = 0.006
+/** How high the floor is; the table is at 0. Feet and stools stand on it. */
+export const FLOOR = -2.4
 export const MAT_W = 6.1, MAT_D = 3.56, GAP = 0.2
 
 export interface Seat { index: number; x: number; z: number; yaw: number }
