@@ -28,7 +28,7 @@ const $ = (id: string) => document.getElementById(id)!
 const GAZE_MS = 100
 
 /** Sends a picture of yours to the table. When that fails you are told, as nobody else sees it then. */
-const share = (id: string, kind: 'portrait' | 'mat', key = savedKey(id)!) => void sharePicture(id, key, kind).catch((e: Error) => { log(`Your ${kind === 'mat' ? 'playmat' : 'portrait'} was not changed at this table: ${e.message}. Choose it again under "You"`); sound('error') })
+const share = (id: string, kind: 'portrait' | 'mat', key = savedKey(id)!) => void sharePicture(id, key, kind).catch((e: Error) => { log(`Your ${kind === 'mat' ? 'playmat' : 'portrait'} was not changed at this table: ${e.message}. Press "Save" under "You" to send it again`); sound('error') })
 
 /** Opens a table and stays there. With `watch` you fly around it instead of sitting down. */
 export function openTable(id: string, profile: Profile | null, watch = false) {
@@ -263,7 +263,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     ['Point at a card', 'Read it'], ['Talk', 'You hear everybody who talks, from where their heads are. Press Talk to answer: they hear you from where you fly. V mutes your microphone, or is held to talk'], ['L', 'Cards and deck editor'],
   ]
   const invite = async () => { const only = !info.address && /^(localhost|127\.|\[::1)/.test(location.hostname), url = `${info.address ?? location.origin}/t/${game.id}`; if (only) log('This link only works on this computer. README.md and docs/hosting.md tell how friends can reach you'); try { await navigator.clipboard.writeText(url); log(`Link copied. Send it to the people you want to play with${game.locked ? ', and tell them the password' : ''}`) } catch { dialog('Invite', el('p', { textContent: 'Send this link to the people you want to play with:' }), el('input', { value: url, readOnly: true })) } }
-  const you = () => { const d = dialog('You', profileForm((p, changed) => { game.send({ do: 'profile', profile: p }); for (const k of changed) if (!watching) share(game.id, k); else if (k === 'portrait' && game.key) share(game.id, k, game.key); d.close() }, 'Save'), ...(watching ? [] : [el('p', {}, el('button', { textContent: 'Leave the table', onclick: () => leave() }))])) }
+  const you = () => { const d = dialog('You', profileForm((p, unsent) => { game.send({ do: 'profile', profile: p }); for (const k of unsent) if (!watching) share(game.id, k); else if (k === 'portrait' && game.key) share(game.id, k, game.key); d.close() }, 'Save'), ...(watching ? [] : [el('p', {}, el('button', { textContent: 'Leave the table', onclick: () => leave() }))])) }
   const leave = () => { const d = dialog('Leave the table?', el('p', { textContent: 'Your seat and your cards are taken off this table. To come back later, just close the page instead.' }), el('div', { className: 'row' }, el('button', { textContent: 'Leave', onclick: () => { game.send({ do: 'leave' }); d.close() } }), el('button', { textContent: 'Stay', onclick: () => d.close() }))) }
   const library = (page?: Page) => openLibrary(info.plugin, watching ? null : {
     play: (name, text) => game.send({ do: 'deck', name, text }), zones: info.zones.filter(z => !z.shared).map(z => ({ key: z.key, label: z.key === HAND ? 'your hand' : z.label })), pack: (title, to) => game.send({ do: 'pack', title, to }),
