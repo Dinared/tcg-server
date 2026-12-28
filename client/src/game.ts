@@ -1,6 +1,7 @@
 import type { Command, LogLine, PlayerInfo, UnnamedInfo, WatcherInfo, RoomInfo, SavedGame, SeenCard, TableInfo, TableView, ToClient, ToServer } from '../../shared/messages.ts'
 import { applyState } from '../../shared/messages.ts'
 import type { CardFront, FoundCard, CardView, Gaze, RollResult } from '../../shared/types.ts'
+import { ServerClock } from '../../shared/replay.ts'
 import { HAND, placeId, SHARED, seatOf, TABLE } from '../../shared/zones.ts'
 
 export interface Change { shuffled?: string; moves?: [string, string][]; instant?: boolean; played?: string[] }
@@ -45,6 +46,7 @@ export class RemoteGame {
   info: TableInfo = { turn: { n: 1, phase: 0, seat: null }, globals: [], arrows: [], hidden: [], out: [] }
   /** Waits for the list of tokens asked for. */
   private tokensFor: ((l: FoundCard[]) => void)[] = []
+  readonly clock = new ServerClock()
   private view: TableView = { zones: {}, table: [] }
   private ws: WebSocket | null = null; private ended = false; private tries = 0; private fresh = true; /** The key said hello with. */ private tried: string | null = null
   private on: Events; private profile: { name: string; color: string } | null; private watch: boolean; private pass: string | undefined
@@ -68,7 +70,7 @@ export class RemoteGame {
   private receive(m: ToClient) {
     switch (m.t) {
       case 'welcome':
-        this.tries = 0; this.room = m.room; this.fresh = true
+        this.tries = 0; this.clock.hear(m.now); this.room = m.room; this.fresh = true
         this.head = m.head; this.key = m.key
         if (m.key) localStorage.setItem((m.you === null ? watchKey : seatKey)(this.id), m.key)
         // A seat we lost while away: start over instead of showing someone else's table.
