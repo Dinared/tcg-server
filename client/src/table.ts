@@ -209,7 +209,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       p.z += k * CARD_H / 2
     }
     p.project(camera.cam)
-    box.style.left = `${Math.max(120, Math.min(innerWidth - 120, (p.x + 1) / 2 * innerWidth))}px`; box.style.top = `${Math.max(60, Math.min(innerHeight - 20, (1 - p.y) / 2 * innerHeight))}px`; box.style.visibility = p.z < 1 ? '' : 'hidden'
+    const side = Math.max(120, box.offsetWidth / 2 + 4)
+    box.style.left = `${Math.max(side, Math.min(innerWidth - side, (p.x + 1) / 2 * innerWidth))}px`; box.style.top = `${Math.max(60, Math.min(innerHeight - 20, (1 - p.y) / 2 * innerHeight))}px`; box.style.visibility = p.z < 1 ? '' : 'hidden'
   }
   const say = $('say') as HTMLInputElement
   const whisper = (seat: number) => { say.value = `/w ${seat + 1} `; say.focus() }

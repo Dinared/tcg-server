@@ -39,6 +39,20 @@ export function pileAt(p: { x: number; z: number }, piles: { key: string; at: { 
 /** Where a seated player's eyes start: height, distance behind the middle of their mat, and angle. */
 export const HOME = { y: 2, back: 3.33, pitch: -0.443 }
 
+/** Your own hand on the screen, for a window of this shape. The middle is 0, the bottom edge -1, a side edge `aspect`. Sizes are card heights. */
+export function handOnScreen(n: number, aspect: number) {
+  const size = 0.6, wide = CARD_W / CARD_H, width = size * wide, step = Math.min(width * 0.94, 1.3 * aspect / n), gap = 0.016
+  // The raised card is larger, but in a narrow window no wider than fits.
+  const big = Math.min(0.87, (aspect - gap) * 2 / wide), side = Math.max(0, aspect - gap - big * wide / 2)
+  return {
+    size, width, step,
+    /** The card you point at, all of it in view, also at the ends of a big hand. */
+    raised: (i: number) => ({ x: Math.max(-side, Math.min(side, (i - (n - 1) / 2) * step)), y: -1 + gap + big / 2, size: big }),
+    /** The card whose strip is here. */
+    at: (x: number) => Math.max(0, Math.min(n - 1, Math.floor((x + width / 2) / step + (n - 1) / 2))),
+  }
+}
+
 
 /** The seats in the order a turn goes round the table. */
 export function clockwise(taken: number[]): number[] {

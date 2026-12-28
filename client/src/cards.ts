@@ -2,7 +2,7 @@ import {
   BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, MeshLambertMaterial, Plane, PlaneGeometry, Quaternion, Vector3, type Material, type PerspectiveCamera, type Ray, type Scene, type Texture,
 } from 'three'
-import { CARD_H, CARD_T, CARD_W, pileAt, type Seat, toTable } from '../../shared/layout.ts'
+import { CARD_H, CARD_T, CARD_W, handOnScreen, pileAt, type Seat, toTable } from '../../shared/layout.ts'
 import type { RoomInfo } from '../../shared/messages.ts'
 import { change, type Ours, places } from '../../shared/ours.ts'
 import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
@@ -303,8 +303,7 @@ export class CardTable {
     }
   }
 
-  /** Half height of the view at the distance where your hand is held. */
-  private viewSize() { const d = 1.5, h = d * Math.tan(this.cam.fov * Math.PI / 360); return { d, h, w: h * this.cam.aspect } }
+  private hand() { return handOnScreen(Math.max(1, this.counts.get(`${this.me}/hand`) ?? 0), this.cam.aspect) }
   private target(c: Card, out: Pose): Space {
     const v = c.view, seat = this.seats[v.holder], float = this.dragged.get(v.id)
     out.s = 1; if (v.holder === SHARED) return this.shared(v, float, out)
@@ -324,12 +323,11 @@ export class CardTable {
     }
     const n = this.counts.get(`${v.holder}/hand`) ?? 1, a = v.index - (n - 1) / 2
     if (v.holder === this.me) {
-      const { d, h, w } = this.viewSize(), up = (this.hovered ?? this.focus) === v.id
-      const s = 0.6 * h / CARD_H, step = Math.min(CARD_W * s * 0.94, (1.3 * w) / n), bend = Math.min(0.04, 0.32 / n)
-      out.s = up ? s * 1.35 : s
-      const y = -h + s * CARD_H * (0.42 * this.raise - 0.3 * (1 - this.raise)) - a * a * step * bend * 0.45
-      out.p.set(a * step, up ? -h + out.s * CARD_H / 2 + 0.012 : y, -d + v.index * 0.0022 + (up ? 0.1 : 0))
-      if (up) out.p.x *= (d - 0.1) / d
+      const up = (this.hovered ?? this.focus) === v.id, { size, step, raised } = this.hand(), bend = Math.min(0.04, 0.32 / n)
+      const at = up ? raised(v.index) : { x: a * step, y: -1 + size * (0.42 * this.raise - 0.3 * (1 - this.raise)) - a * a * step * bend * 0.45, size }
+      // Each card is a little nearer than the one before, the raised one nearest. All shrink to match, so on the screen they stay where they are.
+      const gap = Math.min(0.0022, 0.5 / n), d = 1.5 - (up ? n * gap + 0.1 : v.index * gap), h = d * Math.tan(this.cam.fov * Math.PI / 360)
+      out.s = at.size * h / CARD_H; out.p.set(at.x * h, at.y * h, -d)
       out.q.setFromAxisAngle(new Vector3(0, 0, 1), up ? 0 : -a * bend).multiply(STAND)
       return 'view'
     }
@@ -366,14 +364,13 @@ export class CardTable {
 
   /** Is this point of the screen (-1..1) on your hand? An open hand reaches higher, so it does not flicker. */
   overHand(x: number, y: number, open: boolean): boolean {
-    const { h, w } = this.viewSize(), n = Math.max(1, this.counts.get(`${this.me}/hand`) ?? 0), s = 0.6 * h / CARD_H
-    const half = Math.max(0.2, (Math.min(CARD_W * s * 0.94, (1.3 * w) / n) * (n - 1) + CARD_W * s) / 2 / w + 0.05)
+    const { step, width } = this.hand(), half = Math.max(0.2, (step * Math.max(0, this.handSize(this.me) - 1) + width) / 2 / this.cam.aspect + 0.05)
     return Math.abs(x) < half && y < (open ? -0.42 : -0.66)
   }
   /** The card of your hand at this place of the screen. It goes by the strip each card shows, so the raised card does not get in the way of its neighbours. */
   handAt(x: number): Card | null {
-    const { h, w } = this.viewSize(), n = this.counts.get(`${this.me}/hand`) ?? 0; if (!n) return null
-    const width = CARD_W * 0.6 * h / CARD_H, step = Math.min(width * 0.94, (1.3 * w) / n), i = Math.max(0, Math.min(n - 1, Math.floor((x * w + width / 2) / step + (n - 1) / 2)))
+    if (!this.handSize(this.me)) return null
+    const i = this.hand().at(x * this.cam.aspect)
     for (const c of this.cards.values()) if (c.view.holder === this.me && c.view.zone === HAND && c.view.index === i) return c
     return null
   }
