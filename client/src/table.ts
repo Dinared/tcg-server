@@ -179,7 +179,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       const coming = given.flatMap(g => g.card ?? []), views = [...f.views.filter(v => !coming.some(c => c.id === v.id)), ...coming], cards = ids.map(id => ({ id, front: (seen.find(c => c.id === id) ?? f.views.find(v => v.id === id))?.front ?? null }))
       const homes = homePlaces({ ...f, views }, cards, given.filter(g => !g.card)).filter(h => h !== null)
       for (const { card } of homes) { const p = { x: card.x, z: card.z }; at.set(card.id, p); given.push({ ...p, card, until: now + 1200 }) }
-      for (const n of new Set(homes.map(h => h.full))) if (n) log(n)
+      // With other cards among them, the server chooses all the places and says so itself.
+      if (homes.length === ids.length) for (const n of new Set(homes.map(h => h.full))) if (n) log(n)
     }
     const rest = ids.filter(id => !at.has(id)); if (rest.length) free(rest.length).forEach((p, i) => at.set(rest[i], p))
     // Only the server knows what a hidden card is, and so which row it goes to.

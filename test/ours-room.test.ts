@@ -22,3 +22,10 @@ test('a table from when the tax was counted for each player keeps its counters i
   s.rooms.close(); again.close(); const later = s.again().get(room.id)!, c = new Viewer(later, null, a.key); assert.equal(c.view.table[0].tax, 2)
   c.do({ do: 'propose', what: 'load', name: 'old' }); assert.equal(c.view.table.length, 0); assert.deepEqual(later.game.data.seats[0].stats, [20, 0, 0, 1, 6])
 })
+test('only the one who put the cards there is told that a row is full, and it is not kept', t => {
+  const s = setup(t); s.ours.set('test', { ...readOurs('plugins').get('magic')!, zones: {} }); const room = s.rooms.create('test'), a = new Viewer(room, 'Ann'), b = new Viewer(room, 'Bob'), w = new Viewer(room, null, null, true)
+  a.do({ do: 'deck', name: 'D', text: deck('a') }); const full = (v: Viewer) => v.take().flatMap(m => (m.t === 'log' ? m.lines : [])).filter(l => /is full/.test(l.text)), take = (n: number) => a.do({ do: 'transfer', from: 'Deck', to: 'table', pick: 'top', at: 'top', n, up: true, spots: [{ x: 0, z: 0 }] })
+  take(7); assert.deepEqual([a, b, w].map(v => full(v).length), [0, 0, 0])
+  take(3); assert.deepEqual([a, b, w].map(full), [[{ seat: null, name: '', text: 'The row of other permanents is full. "Tidy up" makes room' }], [], []])
+  assert.deepEqual(full(new Viewer(room, null, a.key)), [])
+})

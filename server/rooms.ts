@@ -282,6 +282,7 @@ export class Room {
       if (o.reply && 'peek' in o.reply) c.link.send({ t: 'peek', front: this.front(o.reply.peek.print) })
       if (o.reply && 'browse' in o.reply) c.link.send({ t: 'browse', zone: o.reply.browse, cards: o.reply.cards.map(q => ({ id: q.id, front: this.front(q.print) })), part: o.reply.part })
       if (o.shown) { const { to, from, brief } = o.shown, cards = o.shown.cards.map(q => this.front(q.print)); for (const q of this.clients) if ((brief || q.seat !== seat) && (to === null || q.seat === to)) q.link.send({ t: 'shown', by: this.name(seat), from, cards, ...(brief ? { brief } : {}) }) }
+      if (o.notes?.length) c.link.send({ t: 'log', lines: o.notes.map(text => ({ seat: null, name: '', text })) })
       this.after(seat, o)
       if (command.do === 'stat' || command.do === 'damage' || command.do === 'restart') this.tellPlayers()
     } catch (e) { if (!(e instanceof Refused)) throw e; this.record?.write('refused', { seat, text: e.message }); c.link.send({ t: 'notice', text: e.message }) }
