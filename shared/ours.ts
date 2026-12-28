@@ -79,6 +79,8 @@ export interface Ours {
   bar: Button[]
   /** What dropping a card of this kind onto one of your own cards does. */
   drop: Record<string, 'attach' | 'evolve'>
+  /** Dropping a card on the part of an attached card that shows is dropping it on the card that one is attached to. */
+  edges?: true
 }
 /** What is wrong with what counters do between turns, if anything. */
 export function betweenFault(o: Ours): string | null {
@@ -284,11 +286,13 @@ export function press(b: Button, f: Field, id: string | null): Done {
   const target = (b as { target?: string }).target; if (target && id) return done([{ do: 'evolve', id, on: target }])
   const all = [b.do ?? []].flat().map(p => perform(p, f, id)); return { steps: all.flatMap(d => d.steps), notes: all.flatMap(d => d.notes), pick: all.find(d => d.pick)?.pick }
 }
+/** The card on top at this place of the table, leaving out the one being dropped. */
+const topAt = (f: Field, id: string, x: number, z: number) => f.views.filter(v => v.zone === TABLE && v.id !== id && Math.abs(v.x - x) < (v.turn % 2 ? CARD_H : CARD_W) / 2 && Math.abs(v.z - z) < (v.turn % 2 ? CARD_W : CARD_H) / 2).sort((a, b) => b.index - a.index)[0]
 /** What happens when a card is dropped on one of the player's own: attaching or evolving, if it is that kind of card. */
 export function dropped(f: Field, id: string, x: number, z: number): Steps | null {
   const v = f.views.find(q => q.id === id), what = v?.front && f.ours.drop[v.front.kind ?? '']; if (!v || !what || f.views.some(q => q.on === id)) return null
   const all = (what === 'evolve' ? matches(f, v) : hosts(f).filter(h => h.id !== id && ['attach', 'evolve', undefined].includes(f.ours.drop[h.front?.kind ?? '']) && f.ours.drop[h.front?.kind ?? ''] !== 'attach'))
-    .filter(h => Math.abs(h.x - x) < CARD_W * 0.55 && Math.abs(h.z - z) < CARD_H * 0.55).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
-  if (!all.length || v.on === all[0].id) return null
-  return [what === 'evolve' ? { do: 'evolve', id, on: all[0].id } : { do: 'attach', ids: [id], to: all[0].id }]
+  const near = all.filter(h => Math.abs(h.x - x) < CARD_W * 0.55 && Math.abs(h.z - z) < CARD_H * 0.55).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z))
+  const edge = f.ours.edges && topAt(f, id, x, z)?.on, host = all.find(h => h.id === edge) ?? near[0]; if (!host || v.on === host.id) return null
+  return [what === 'evolve' ? { do: 'evolve', id, on: host.id } : { do: 'attach', ids: [id], to: host.id }]
 }

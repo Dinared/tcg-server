@@ -74,6 +74,7 @@
     "Stadium": [{ "label": "Discard", "do": { "move": { "from": "Stadium", "to": "Discard", "n": 1 } } }, { "label": "Look through", "do": { "look": true } }]
   },
   "drop": { "energy": "attach", "tool": "attach", "evolution": "evolve" },
+  "edges": true,
   "bar": [
     { "label": "Draw", "do": { "run": "/draw" } },
     { "label": "Set up", "menu": [
