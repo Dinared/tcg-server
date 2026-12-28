@@ -18,10 +18,12 @@ async function shrink(file: Blob, kind: Kind): Promise<string> {
   g.drawImage(pic, (w - pic.width * k) / 2, (h - pic.height * k) / 2, pic.width * k, pic.height * k)
   return c.toDataURL('image/jpeg', 0.86)
 }
-/** Sends your saved portrait and mat to a table, or takes them away there. */
+/** Sends your saved portrait or mat to a table, or takes it away there. Throws with a reason to show the player. */
 export async function sharePicture(room: string, key: string, kind: Kind) {
-  const url = readPicture(kind), body = url ? await (await fetch(url)).blob() : undefined
-  await fetch(`/api/rooms/${room}/${kind}`, { method: body ? 'PUT' : 'DELETE', headers: { 'x-key': key }, body })
+  // Not fetch(url): our content security policy refuses data: addresses there.
+  const url = readPicture(kind), body = url ? new Blob([Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), c => c.charCodeAt(0))], { type: 'image/jpeg' }) : undefined
+  const r = await fetch(`/api/rooms/${room}/${kind}`, { method: body ? 'PUT' : 'DELETE', headers: { 'x-key': key }, body }).catch(() => { throw new Error('The server does not answer') })
+  if (!r.ok) throw new Error((await r.json().catch(() => null) as { error?: string } | null)?.error ?? 'The server refused it')
 }
 
 /** Name, colour, portrait and mat. Kept in this browser and reused at the next table. */
