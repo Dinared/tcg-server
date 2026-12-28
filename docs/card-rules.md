@@ -5,11 +5,11 @@ Made by `node tools/cardrules.ts` on 2026-12-28. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 11,645 of 21,284 | 54% |
-| Whole cards with regulation mark G or later | 3,241 of 5,072 | 63% |
-| Attacks | 22,747 of 29,249 | 77% |
-| Abilities, Poké-Powers and Poké-Bodies | 1,830 of 4,284 | 42% |
-| Everything else, such as Trainers | 1,049 of 3,565 | 29% |
+| **Whole cards** | 11,791 of 21,284 | 55% |
+| Whole cards with regulation mark G or later | 3,301 of 5,072 | 65% |
+| Attacks | 22,775 of 29,247 | 77% |
+| Abilities, Poké-Powers and Poké-Bodies | 1,956 of 4,284 | 45% |
+| Everything else, such as Trainers | 1,088 of 3,567 | 30% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
 
@@ -22,7 +22,7 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 
 | Lines | Stopped at | Example |
 |---|---|---|
-| 94 | you discarded in this way. | SUM_029 |
+| 95 | you discarded in this way. | SUM_029 |
 | 53 | other this Pokemon and switch it with this | DX_016 |
 | 50 | this card is attached to a Pokemon, it | RCL_171 |
 | 44 | of your Pokemon were Knocked Out by damage | DP_031 |
@@ -45,13 +45,13 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 24 | At the end of your opponent's next turn, | MA_016 |
 | 24 | card from your opponent's hand without looking. Look | SS_046 |
 | 24 | Once per game during your turn, combine N | SWP_139 |
+| 24 | their next turn. | MT_078 |
 | 24 | this card only when it is the last | PRC_124 |
 | 24 | was damaged by an attack during your opponent's | MT_021 |
 | 23 | . | AQ_072 |
 | 23 | (You can't use more than N VSTAR Power | BRS_018 |
 | 23 | Benched Pokemon (both yours and your opponent's). (Don't | DR_048 |
 | 23 | Pokemon is Knocked Out by damage from this | CIN_063 |
-| 23 | their next turn. | MT_078 |
 | 22 | Play this card as if it were a | PHF_102 |
 | 21 | Active Pokemon's attacks and use it as this | BKT_092.png |
 | 21 | any Benched Pokemon, choose N of them and | BS_012 |
