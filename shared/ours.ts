@@ -48,6 +48,8 @@ export type ArtWindow = [number, number, number, number]
  *  With `windows` the art is cut out of the picture of the card, by the first one whose patterns all fit; `Set` is the set of the card, and one without `at` has no art.
  *  Without `windows` the art is a picture of its own, from where the large scans come from. */
 export interface HologramRules { stay: string[]; windows?: { when: Record<string, string>; at?: ArtWindow }[] }
+/** What cards of these kinds can take, and their attack if they have one: the fields where it is printed, and what one of each counter changes in both. With nothing left a card is beaten. */
+export interface VitalRules { kinds: string[]; health: string; power?: string; /** Stands behind the number. */ unit?: string; changes: Record<string, [power: number, health: number]> }
 /** One of OUR plugins: what it adds to a plugin of Lackey. */
 export interface Ours {
   extends: string
@@ -86,6 +88,7 @@ export interface Ours {
   piles?: Record<string, Button[]>
   bar: Button[]
   holograms?: HologramRules
+  vitals?: VitalRules
   /** What dropping a card of this kind onto one of your own cards does. */
   drop: Record<string, 'attach' | 'evolve'>
   /** Dropping a card on the part of an attached card that shows is dropping it on the card that one is attached to. */
@@ -116,17 +119,33 @@ export function checkHolograms(o: Ours) {
     if (at !== undefined && !(Array.isArray(at) && at.length === 4 && at.every(n => n >= 0 && n <= 1) && at[0] < at[2] && at[1] < at[3])) throw new Error(`"at" of a window must be left, top, right and bottom, 0 to 1: ${JSON.stringify(at)}`)
   }
 }
+/** Throws when `vitals` is not what the browsers can work with. */
+export function checkVitals(o: Ours) {
+  const r = o.vitals; if (r === undefined) return
+  if (!r || typeof r.health !== 'string' || !Array.isArray(r.kinds) || r.kinds.some(k => !o.kinds.some(q => q.key === k))) throw new Error('"vitals" needs a list of kinds and the field "health"')
+  for (const [c, by] of Object.entries(r.changes ?? {})) if (!Object.hasOwn(o.counters, c) || !Array.isArray(by) || by.length !== 2 || !by.every(Number.isFinite)) throw new Error(`"changes" of "vitals" needs a counter of this plugin and two numbers: ${c}`)
+}
+export interface Vitals { power: string | null; health: string; /** Has less than what is printed on it. */ hurt: boolean; beaten: boolean }
+/** What is left of a card in play after its counters, or null for cards that have no such numbers or do not show them. */
+export function vitalsOf(o: Ours | null | undefined, v: CardView): Vitals | null {
+  const r = o?.vitals, printed = v.front?.vitals; if (!r || !printed || v.zone !== TABLE || !v.faceUp || v.on) return null
+  const by = [0, 0]; for (const [c, n] of Object.entries(v.counters)) (r.changes[c] ?? []).forEach((k, i) => { by[i] += k * n * (o.counters[c]?.worth ?? 1) })
+  // "*" and the like stay as they are, with the change behind them: nobody can tell when such a card is beaten.
+  const sum = (text: string, n: number) => (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(text) ? String(Number(text) + n) : `${text}${n ? (n > 0 ? '+' : '−') + Math.abs(n) : ''}`), health = sum(printed.health, by[1])
+  return { power: printed.power === undefined ? null : sum(printed.power, by[0]), health, hurt: by[1] < 0, beaten: Number(health) <= 0 }
+}
 /** Where the art is on a card of a game that cuts it out, if it has any. */
 export const windowOf = (h: HologramRules, set: string, fields: Record<string, string>): ArtWindow | undefined => h.windows?.find(w => Object.entries(w.when).every(([f, p]) => new RegExp(p, 'i').test((f === 'Set' ? set : fields[f]) ?? '')))?.at
 /** Stands in for ours in games that have none, so that their piles have buttons too. */
 export const PLAIN: Ours = { extends: '', peek: 0, zones: {}, shared: [], slots: [], counters: {}, conditions: [], kinds: [], hand: {}, table: {}, attached: [], spread: {}, bar: [], drop: {} }
 const LOOK: Button = { label: 'Look through', do: { look: true } }, DECK: Button[] = [{ label: 'Draw', do: { run: '/draw' } }, { label: 'Shuffle', do: { run: '/shuffle' } }, LOOK]
 /** Fields go by any spelling of capitals. */
-export function kindOf(o: Ours, fields: Record<string, string>): { kind?: string; from?: string; limit?: number; tags?: string[] } {
+export function kindOf(o: Ours, fields: Record<string, string>): { kind?: string; from?: string; limit?: number; tags?: string[]; vitals?: CardFront['vitals'] } {
   const get = (name: string) => { for (const k in fields) if (k.toLowerCase() === name.toLowerCase()) return fields[k]; return '' }
   const k = o.kinds.find(q => Object.entries(q.when).every(([f, p]) => new RegExp(p, 'i').test(get(f)))), from = k?.from && new RegExp(k.from[1], 'i').exec(get(k.from[0]))?.[1], limit = o.limit ? parseInt(get(o.limit.field)) : NaN
   const tags = Object.entries(o.tags ?? {}).filter(([, [field, p]]) => new RegExp(p, 'i').test(get(field))).map(t => t[0])
-  return { ...(k ? { kind: k.key } : {}), ...(from ? { from: from.trim() } : {}), ...(limit ? { limit } : {}), ...(tags.length ? { tags } : {}) }
+  const r = o.vitals, health = r && k && r.kinds.includes(k.key) ? get(r.health).trim() : '', power = health && r?.power ? get(r.power).trim() : ''
+  return { ...(k ? { kind: k.key } : {}), ...(from ? { from: from.trim() } : {}), ...(limit ? { limit } : {}), ...(tags.length ? { tags } : {}), ...(health ? { vitals: { ...(power ? { power } : {}), health } } : {}) }
 }
 /** Lays the zones out the way ours says. Zones that Lackey's plugin no longer has are left out; their names are returned. */
 export function layOut<T extends ZoneSet>(set: T, o: Ours): { set: T; missing: string[] } {

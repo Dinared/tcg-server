@@ -1,17 +1,22 @@
-import { Mesh, PlaneGeometry, ShaderMaterial, Vector3, Vector4, type Scene, type Texture } from 'three'
+import { Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, Vector3, Vector4, type Scene, type Texture } from 'three'
 import { CARD_H, CARD_T, CARD_W } from '../../shared/layout.ts'
 import { TABLE } from '../../shared/zones.ts'
+import type { Vitals } from '../../shared/ours.ts'
 import type { CardView } from '../../shared/types.ts'
 import type { Card } from './cards.ts'
 import { options } from './options.ts'
-import { type Front, loadTexture } from './textures.ts'
+import { type Front, loadTexture, paint } from './textures.ts'
 
 /** How long cards show their art when they are played, unless their kind keeps it. */
 export const SHOWN = 10_000
 /** Pictures of art that nothing shows any more and that are still kept, for cards that come back. */
 const SPARE = 12
-/** The largest a hologram gets, and the light below it. */
+/** The largest a hologram gets, and the light below it, before it is made `KEPT` or `BRIEF` times as big. */
 const WIDE = 0.54, HIGH = 0.4, FOOT = 0.12
+/** How much bigger they are: those that stay, and those that are shown only for a moment. */
+const KEPT = 1.5, BRIEF = 2
+/** How solid the art is, from 0 to 1. */
+const SOLID = 0.94
 /** It stands on the far half of the card, so that less of the card is behind it. */
 const BACK = 0.18
 /** How much is left of a hologram that is in front of the card you point at. */
@@ -57,7 +62,7 @@ const fragmentShader = /* glsl */`
   const vec3 TINT = vec3(0.25, 0.75, 1.0);
   void main() {
     float y = (at.y - foot) / (1.0 - foot);
-    if (plain) { if (y < 0.0) discard; gl_FragColor = vec4(texture2D(map, mix(box.xy, box.zw, vec2(at.x, y))).rgb, power * light * 0.78); }
+    if (plain) { if (y < 0.0) discard; gl_FragColor = vec4(texture2D(map, mix(box.xy, box.zw, vec2(at.x, y))).rgb, power * light * ${SOLID}); }
     else if (y < 0.0) {
       float up = at.y / foot, side = abs(at.x - 0.5) / mix(0.22, 0.48, up);
       gl_FragColor = vec4(TINT, power * mix(0.5, 0.16, up) * smoothstep(1.0, 0.55, side) * light);
@@ -68,14 +73,28 @@ const fragmentShader = /* glsl */`
       float lines = y * 46.0, fine = clamp(1.0 - fwidth(lines) * 1.6, 0.0, 1.0), rim = min(at.x, 1.0 - at.x) * 1.4, ends = min(y, 1.0 - y);
       art = mix(art, TINT * dot(art, vec3(0.3, 0.6, 0.1)) * 1.5, 0.16) * (1.08 - 0.2 * fine * (0.5 + 0.5 * sin(lines * 6.2832 - time * 1.5)));
       art += TINT * (0.25 * smoothstep(0.06, 0.0, min(rim, ends)) + 0.9 * (1.0 - power) * smoothstep(0.08, 0.0, edge));
-      gl_FragColor = vec4(art, 0.78 * light * smoothstep(0.0, 0.03, edge) * smoothstep(0.0, 0.07, rim) * smoothstep(0.0, 0.07, ends));
+      gl_FragColor = vec4(art, ${SOLID} * light * smoothstep(0.0, 0.03, edge) * smoothstep(0.0, 0.07, rim) * smoothstep(0.0, 0.07, ends));
     }
     #include <colorspace_fragment>
   }`
 
+/** The numbers of a card, on glass, at the right end of their picture. */
+const LABEL = { w: 400, h: 112 }, labels = new Map<string, Texture>()
+function label(v: Vitals, unit: string): Texture {
+  const parts = [...(v.power === null ? [] : [[`${v.power}/`, '#ffffff']]), [v.health, v.hurt ? '#ff9a7a' : '#ffffff'], ...(unit ? [[` ${unit}`, '#8fdcff']] : [])], key = parts.join(); let t = labels.get(key)
+  if (!t) labels.set(key, t = paint(LABEL.w, LABEL.h, g => {
+    g.font = 'bold 84px system-ui'; g.textBaseline = 'middle'; const wide = parts.map(p => g.measureText(p[0]).width), all = wide.reduce((a, b) => a + b, 0), k = Math.min(1, (LABEL.w - 48) / all), left = LABEL.w - all * k - 44
+    g.fillStyle = 'rgba(4, 30, 48, 0.82)'; g.strokeStyle = '#4cc4ff'; g.lineWidth = 5; g.beginPath(); g.roundRect(left, 4, all * k + 40, LABEL.h - 8, 20); g.fill(); g.stroke()
+    g.shadowColor = '#4cc4ff'; g.shadowBlur = 10; let x = left + 20; parts.forEach(([text, ink], i) => { g.fillStyle = ink; g.fillText(text, x, LABEL.h / 2 + 5, wide[i] * k); x += wide[i] * k })
+  }))
+  return t
+}
+
 interface Hologram {
   id: string; mesh: Mesh<PlaneGeometry, ShaderMaterial>; /** The middle of its card. */ stand: Vector3
   /** Its picture, whichever way it comes: on its own, or as part of the front of the card. */
+  /** The numbers below its art. */
+  label: Mesh<PlaneGeometry, MeshBasicMaterial> | null
   url: string | null; own: { picture: Texture | null } | null; front: Front | null; at: number[]
   /** 0 to 1: how much of it is there. */
   k: number; /** Less when it is in the way. */ light: number; leaving: boolean
@@ -92,8 +111,8 @@ export class Holograms {
   /** Cards that show theirs only for a moment, and until when. */
   private showing = new Map<string, number>()
   private time = 0; private on = options.holograms
-  private scene: Scene; private cards: Map<string, Card>; private stay: string[]; private redraw: () => void; private now: () => number
-  constructor(scene: Scene, cards: Map<string, Card>, stay: string[], redraw: () => void, now = () => performance.now()) { this.scene = scene; this.cards = cards; this.stay = stay; this.redraw = redraw; this.now = now; this.arts = new Arts(redraw) }
+  private scene: Scene; private cards: Map<string, Card>; private stay: string[]; private redraw: () => void; private now: () => number; private vitals: (v: CardView) => Vitals | null; private unit: string
+  constructor(scene: Scene, cards: Map<string, Card>, stay: string[], redraw: () => void, now = () => performance.now(), vitals: (v: CardView) => Vitals | null = () => null, unit = '') { this.vitals = vitals; this.unit = unit; this.scene = scene; this.cards = cards; this.stay = stay; this.redraw = redraw; this.now = now; this.arts = new Arts(redraw) }
 
   /** Call it after the cards have changed. `played` are those that everybody at the table has just seen come. */
   sync(played: string[] = []) {
@@ -101,14 +120,14 @@ export class Holograms {
     // Those whose art has not come by then are given up.
     if (played.length) setTimeout(this.redraw, SHOWN + 20)
     for (const [id, end] of this.showing) if (end <= this.now() || !this.cards.has(id)) this.showing.delete(id)
-    const want = new Map((options.holograms ? standing([...this.cards.values()].map(c => c.view), this.stay, this.showing) : []).map(v => [v.id, v]))
+    const want = new Map((options.holograms ? standing([...this.cards.values()].map(c => c.view).filter(v => !this.vitals(v)?.beaten), this.stay, this.showing) : []).map(v => [v.id, v]))
     for (const h of this.all) {
       const v = want.get(h.id), art = v?.front!.art, same = !!art && ('url' in art ? art.url === h.url : art.at.join() === h.at.join())
-      if (same) { want.delete(h.id); h.leaving = false; h.until = this.end(v!); if (played.includes(h.id)) h.seen = false } else h.leaving = true
+      if (same) { this.write(h, v!); want.delete(h.id); h.leaving = false; h.until = this.end(v!); if (played.includes(h.id)) h.seen = false } else h.leaving = true
     }
     for (const v of want.values()) {
       const art = v.front!.art!, url = 'url' in art ? art.url : null
-      this.all.push({ id: v.id, mesh: this.body(), stand: new Vector3(), url, own: url === null ? null : this.arts.take(url), front: null, at: 'at' in art ? art.at : [0, 0, 1, 1], k: 0, light: 1, leaving: false, until: this.end(v), seen: false })
+      const h: Hologram = { id: v.id, label: null, mesh: this.body(), stand: new Vector3(), url, own: url === null ? null : this.arts.take(url), front: null, at: 'at' in art ? art.at : [0, 0, 1, 1], k: 0, light: 1, leaving: false, until: this.end(v), seen: false }; this.write(h, v); this.all.push(h)
     }
     this.redraw()
   }
@@ -118,9 +137,16 @@ export class Holograms {
     const m = new Mesh(geometry, new ShaderMaterial({ vertexShader, fragmentShader, transparent: true, depthWrite: false, uniforms: { map: { value: null }, box: { value: new Vector4() }, power: { value: 0 }, light: { value: 1 }, time: { value: 0 }, foot: { value: 0 }, plain: { value: false } } }))
     m.raycast = () => {}; return m
   }
+  /** Keeps the numbers below the art up to date. */
+  private write(h: Hologram, v: CardView) {
+    const now = this.vitals(v); if (!now) { this.erase(h); return }
+    if (!h.label) { h.label = new Mesh(geometry, new MeshBasicMaterial({ transparent: true, depthWrite: false })); h.label.raycast = () => {} }
+    h.label.material.map = label(now, this.unit)
+  }
+  private erase(h: Hologram) { h.label?.removeFromParent(); h.label?.material.dispose(); h.label = null }
   private hold(h: Hologram, f: Front | null) { if (f) f.users++; if (h.front) h.front.users--; h.front = f }
   private free(h: Hologram) {
-    h.mesh.removeFromParent(); h.mesh.material.uniforms.map.value = null; this.spare.push(h.mesh)
+    h.mesh.removeFromParent(); this.erase(h); h.mesh.material.uniforms.map.value = null; this.spare.push(h.mesh)
     this.hold(h, null); if (h.url !== null) this.arts.drop(h.url)
   }
 
@@ -142,9 +168,9 @@ export class Holograms {
           h.seen = true
           if (h.until < Infinity) { h.until = now + SHOWN; this.showing.set(h.id, h.until); setTimeout(this.redraw, SHOWN + 20) }
         }
-        const { width, height } = picture.image as { width: number; height: number }, [l, t, r, b] = h.at, shape = (r - l) * width / ((b - t) * height), w = Math.min(WIDE, HIGH * shape), tall = w / shape
-        u.map.value = picture; (u.box.value as Vector4).set(l, 1 - b, r, 1 - t); u.foot.value = FOOT / (FOOT + tall)
-        h.mesh.scale.set(w, FOOT + tall, 1); h.stand.copy(c.now.p); h.stand.y += CARD_T; if (!h.mesh.parent) this.scene.add(h.mesh)
+        const { width, height } = picture.image as { width: number; height: number }, [l, t, r, b] = h.at, shape = (r - l) * width / ((b - t) * height), big = h.until < Infinity ? BRIEF : KEPT, w = big * Math.min(WIDE, HIGH * shape), foot = big * FOOT, tall = w / shape
+        u.map.value = picture; (u.box.value as Vector4).set(l, 1 - b, r, 1 - t); u.foot.value = foot / (foot + tall)
+        h.mesh.scale.set(w, foot + tall, 1); h.stand.copy(c.now.p); h.stand.y += CARD_T; if (!h.mesh.parent) this.scene.add(h.mesh)
       }
       const goal = h.leaving ? 0 : 1; h.k = options.calm ? goal : h.leaving ? Math.max(0, h.k - dt / 0.4) : Math.min(1, h.k + dt / 0.7)
       if (h.leaving && !h.k) { this.free(h); return false }
@@ -154,7 +180,14 @@ export class Holograms {
       h.light = options.calm ? clear : clear < h.light ? Math.max(clear, h.light - step) : Math.min(clear, h.light + step)
       if (h.k !== goal || h.light !== clear) moving = true
       // Close to your eyes it would fill the screen.
-      u.power.value = h.k; u.light.value = h.light * Math.max(0.1, Math.min(1, (eye.distanceTo(p) - 0.5) / 0.9)); u.time.value = this.time; u.plain.value = simple; return true
+      u.power.value = h.k; u.light.value = h.light * Math.max(0.1, Math.min(1, (eye.distanceTo(p) - 0.5) / 0.9)); u.time.value = this.time; u.plain.value = simple
+      if (h.label && h.mesh.parent) {
+        // As high as the light below the art, right under its edge, and a little nearer to you.
+        const tall = h.mesh.scale.y * (u.foot.value as number) * 0.94, wide = tall * LABEL.w / LABEL.h, side = (h.mesh.scale.x - wide) / 2, far = Math.hypot(x, z) || 1
+        h.label.scale.set(wide, tall, 1); h.label.rotation.y = h.mesh.rotation.y; h.label.position.set(p.x + (z * side + x * 0.01) / far, p.y, p.z + (z * 0.01 - x * side) / far)
+        h.label.material.opacity = h.k * (u.light.value as number); if (!h.label.parent) this.scene.add(h.label)
+      }
+      return true
     })
     return moving
   }

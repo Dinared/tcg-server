@@ -454,6 +454,8 @@ export class Rooms {
     const { set, missing } = layOut(rules, ours); if (missing.length) console.error(`Our ${plugin} plugin names zones that Lackey's no longer has: ${missing.join(', ')}`)
     const more = (ours.stats ?? []).filter(q => !rules.stats.some(r => r.label === q.label))
     const cardActions = rules.cardActions.map(a => { const name = a.kind === 'ADDCOUNTER' && ours.counters[a.color ?? 'white']?.name; return name ? { ...a, label: name } : a })
+    // Counters that only our plugin names can be used from the menu like the others.
+    for (const [color, { name }] of Object.entries(ours.counters)) if (name && !cardActions.some(a => a.kind === 'ADDCOUNTER' && (a.color ?? 'white') === color)) cardActions.push({ kind: 'ADDCOUNTER', label: name, color, button: false })
     return { ...set, cardActions, stats: [...rules.stats, ...more], ours, worth: Object.fromEntries(Object.entries(ours.counters).flatMap(([c, v]) => (v.worth ? [[c, v.worth]] : []))) }
   }
   /** Reads a saved table, also one from an earlier version. */

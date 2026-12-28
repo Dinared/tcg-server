@@ -4,7 +4,7 @@ import {
 } from 'three'
 import { type Box, CARD_H, CARD_T, CARD_W, handOnScreen, pileAt, type Seat, toTable } from '../../shared/layout.ts'
 import type { RoomInfo } from '../../shared/messages.ts'
-import { change, type Ours, places } from '../../shared/ours.ts'
+import { change, type Ours, places, vitalsOf } from '../../shared/ours.ts'
 import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
 import type { CardView } from '../../shared/types.ts'
 import { counterDie } from './dice.ts'
@@ -123,6 +123,13 @@ let lock: Material[] | null = null
 const lockDisc = () => lock ??= [new MeshLambertMaterial({ color: '#444' }), new MeshLambertMaterial({ map: paint(64, 64, g => {
   g.fillStyle = '#2b2d35'; g.fillRect(0, 0, 64, 64); g.fillStyle = g.strokeStyle = '#ffd36b'; g.fillRect(18, 30, 28, 20); g.lineWidth = 5; g.beginPath(); g.arc(32, 30, 9, Math.PI, 0); g.stroke()
 }) }), new MeshLambertMaterial({ color: '#444' })]
+/** Lies over a card that is beaten: it darkens, with a red X from corner to corner. */
+const beatenGeometry = new PlaneGeometry(CARD_W, CARD_H).rotateX(-Math.PI / 2)
+let beaten: Material | null = null
+const beatenCover = () => beaten ??= new MeshBasicMaterial({ transparent: true, depthWrite: false, map: paint(315, 440, g => {
+  g.fillStyle = 'rgba(0, 0, 0, 0.62)'; g.beginPath(); g.roundRect(0, 0, 315, 440, 15); g.fill()
+  g.lineCap = 'round'; for (const [ink, wide] of [['#3a0705', 46], ['#e3281c', 34]] as const) { g.strokeStyle = ink; g.lineWidth = wide; g.beginPath(); g.moveTo(45, 65); g.lineTo(270, 375); g.moveTo(270, 65); g.lineTo(45, 375); g.stroke() }
+}) })
 function notePaper(text: string): Mesh {
   return new Mesh(noteGeometry, new MeshLambertMaterial({ map: paint(464, 116, g => {
     g.fillStyle = '#fff3b0'; g.fillRect(0, 0, 464, 116); g.fillStyle = '#2b2820'; g.textBaseline = 'middle'; g.textAlign = 'center'
@@ -263,7 +270,7 @@ export class CardTable {
 
   /** Puts counters where the plugin wants them, the note at the bottom, and shows the card's own back. */
   private setExtras(c: Card) {
-    const v = c.view, t = this.ours?.tax, tax = t && v.tax && this.zones.get(v.zone)?.label === t.zone ? v.tax : 0, now = v.zone === TABLE || tax ? JSON.stringify([v.counters, v.note, v.still, v.back, tax, tax && v.index]) : ''; if (now === c.shown || !now && !c.shown) return
+    const v = c.view, dead = !!vitalsOf(this.ours, v)?.beaten, t = this.ours?.tax, tax = t && v.tax && this.zones.get(v.zone)?.label === t.zone ? v.tax : 0, now = v.zone === TABLE || tax ? JSON.stringify([v.counters, v.note, v.still, v.back, tax, tax && v.index, dead]) : ''; if (now === c.shown || !now && !c.shown) return
     const before = c.shown ? JSON.parse(c.shown) as [Record<string, number>] : [{} as Record<string, number>]
     if (c.extras) { c.extras.removeFromParent(); for (const m of c.extras.children as Mesh[]) if (m.geometry === noteGeometry) { (m.material as MeshLambertMaterial).map?.dispose(); (m.material as MeshLambertMaterial).dispose() } c.extras = null }
     c.shown = now; this.dropBack(c); if (!now) return
@@ -293,6 +300,7 @@ export class CardTable {
       const at = own?.at ?? this.spots[color] ?? [0.18 + (row % 4) * 0.21, 0.36 + Math.floor(row++ / 4) * 0.22], m = new Mesh(discGeometry, own?.marker ? marker(own.marker, n) : disc(color, String(n * (this.worth[color] ?? 1))))
       add(m, at[0], at[1], CARD_T / 2 + 0.0175, true); m.userData.fresh = n > was; if (m.userData.fresh) c.drop = 0
     }
+    if (dead) { const m = new Mesh(beatenGeometry, beatenCover()); add(m, 0.5, 0.5, CARD_T / 2 + 0.002, false); m.castShadow = m.receiveShadow = false }
     // Cards beside each other there show little more than their left edge, so each has it a bit lower than the one before.
     if (tax) add(new Mesh(discGeometry, disc('orange', `+${tax}`)), 0.16, 0.13 + (v.index % 3) * 0.25, CARD_T / 2 + 0.0175, true)
     if (v.note) add(notePaper(v.note), 0.5, 0.9, CARD_T / 2 + 0.003, false)

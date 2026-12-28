@@ -40,8 +40,8 @@ function table(cards: string[], seat = 0, ours = pokemon) {
 
 test('kinds of Pokémon cards and what they evolve from', () => {
   const k = (f: Record<string, string>) => kindOf(pokemon, f)
-  assert.deepEqual(k(FIELDS['Charizard (BS)']), { kind: 'evolution', from: 'Charmeleon', limit: 120 })
-  assert.deepEqual(k(FIELDS['Charmander (BS)']), { kind: 'pokemon', limit: 50 }); assert.deepEqual(k(FIELDS.Fossil), { kind: 'pokemon', limit: 60 })
+  assert.deepEqual(k(FIELDS['Charizard (BS)']), { kind: 'evolution', from: 'Charmeleon', limit: 120, vitals: { health: '120' } })
+  assert.deepEqual(k(FIELDS['Charmander (BS)']), { kind: 'pokemon', limit: 50, vitals: { health: '50' } }); assert.deepEqual(k(FIELDS.Fossil), { kind: 'pokemon', limit: 60, vitals: { health: '60' } })
   assert.deepEqual([FIELDS.Fire, FIELDS.Pool, FIELDS.Belt, FIELDS.Potion, {}].map(f => k(f).kind), ['energy', 'stadium', 'tool', 'trainer', undefined])
 })
 test('our mat is laid over the zones, and a zone that is gone is reported', () => {
