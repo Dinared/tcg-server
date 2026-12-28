@@ -24,6 +24,8 @@ export interface GameCard {
   under?: boolean
   /** Made during the game. Tokens are gone once they leave the table. */
   made: boolean
+  /** What `tax` of our plugin counts. It stays with the card wherever that goes. */
+  tax?: number
 }
 export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** Gets no more turns, but stays at the table. */ out?: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
 export interface GameData { prints: Print[]; seats: Record<number, SeatState>; shared: Record<string, GameCard[]>; table: GameCard[]; globals: number[]; turn: TableInfo['turn']; arrows: Arrow[] }
@@ -113,12 +115,12 @@ export class Game {
 
   view(viewer: number | null, front: (p: Print) => CardFront, back: (p: Print) => string | null = () => null): TableView {
     const zones: TableView['zones'] = {}
-    for (const [seat, z, pile] of this.piles()) zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map((c): SeenCard => ({ id: c.id, front: front(this.data.prints[c.print]) })) : pile.length
+    for (const [seat, z, pile] of this.piles()) zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map((c): SeenCard => ({ id: c.id, front: front(this.data.prints[c.print]), ...(c.tax === undefined ? {} : { tax: c.tax }) })) : pile.length
     const table = this.data.table.map((c): TableCard => {
       const up = this.sees(viewer, c), print = this.data.prints[c.print], own = !up && this.rules.backs && print.faces.length > 1 ? back(print) : null
       return {
         id: c.id, owner: c.owner, holder: c.holder, up, x: c.x, z: c.z, turn: c.turn, front: up ? front(print) : null,
-        ...(Object.keys(c.counters).length ? { counters: { ...c.counters } } : {}), ...(c.note ? { note: c.note } : {}), ...(c.hover ? { hover: true } : {}), ...(c.still ? { still: true } : {}), ...(c.on ? { on: c.on } : {}), ...(c.under ? { under: true } : {}), ...(own ? { back: own } : {}),
+        ...(Object.keys(c.counters).length ? { counters: { ...c.counters } } : {}), ...(c.note ? { note: c.note } : {}), ...(c.hover ? { hover: true } : {}), ...(c.still ? { still: true } : {}), ...(c.on ? { on: c.on } : {}), ...(c.under ? { under: true } : {}), ...(own ? { back: own } : {}), ...(up && c.tax !== undefined ? { tax: c.tax } : {}),
       }
     })
     return { zones, table }
@@ -347,6 +349,13 @@ export class Game {
         if (cards.length === 1) say(`: ${this.names(cards)} now has ${counterName(this.rules.cardActions, c.color)} ${(cards[0].counters[c.color] ?? 0) * worth}`, 'pop')
         break
       }
+      case 'tax': {
+        const t = this.rules.ours?.tax; if (!t) throw new Refused('There is no such counter')
+        // Elsewhere the log would tell which card it is.
+        const cards = need(this.mine(seat, c.ids)).filter(q => this.open(q)); if (!cards.length) throw new Refused('Everybody has to see the card for that')
+        for (const q of cards) { const old = q.tax ?? 0; q.tax = Math.max(0, Math.min(9999, old + c.by)); if (q.tax !== old) say(`: ${t.label} of ${this.names([q])} is now ${q.tax}`, 'pop') }
+        break
+      }
       case 'note': { const cards = need(this.mine(seat, c.ids, TABLE)); for (const q of cards) q.note = c.text; say(c.text ? `writes "${c.text}" on ${this.names(cards)}` : `removes the note from ${this.names(cards)}`, 'cardedit'); break }
       case 'mark': { const cards = need(this.mine(seat, c.ids, TABLE)), on = c.on ?? !cards[0][c.what]; for (const q of cards) q[c.what] = on; if (c.what === 'still') say(on ? `keeps ${this.names(cards)} as it is when all cards turn` : `lets ${this.names(cards)} turn with the others`); break }
       case 'clear': { const cards = need(this.mine(seat, c.ids, TABLE)); for (const q of cards) Object.assign(q, { counters: {}, note: '', turn: 0, hover: false, still: false }); say(`clears ${this.names(cards)}`, 'cardclear'); break }
@@ -464,6 +473,9 @@ export class Game {
       case 'hide': s.hidden = !s.hidden; say(s.hidden ? 'hides their cards on the table' : 'shows their cards on the table again', s.hidden ? 'concealingzone' : 'revealingzone'); break
       case 'restart': { const r = this.restart(seat); r.log.push({ text: 'starts again with the same deck', sound: 'shuffle' }); return r }
     }
+    // Whichever way it went: a button, by hand or from the pile.
+    const t = this.rules.ours?.tax, taxed = t && this.rules.zones.find(z => !z.shared && z.label === t.zone)
+    if (t && taxed && !(c.do === 'place' && c.free)) for (const { card, from } of o.moved) if (from.zone === taxed.key && card.zone === TABLE) { card.tax = Math.min(9999, (card.tax ?? 0) + t.by); say(`: ${t.label} of ${this.names([card], [this.isPublic(taxed)])} is now ${card.tax}`) }
     return o
   }
   get full() { return this.cards().length > MOST_CARDS }
@@ -513,12 +525,13 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     }
     case 'place': {
       const at = parseSpots(m.moves, 1000), list = m.moves as { id: unknown }[]
-      return at && list.every(q => str(q.id)) && flag(m.up) ? { do: 'place', moves: at.map((p, i) => ({ id: list[i].id as string, ...p })), ...(m.up === undefined ? {} : { up: m.up as boolean }), ...shows } : null
+      return at && list.every(q => str(q.id)) && flag(m.up) ? { do: 'place', moves: at.map((p, i) => ({ id: list[i].id as string, ...p })), ...(m.up === undefined ? {} : { up: m.up as boolean }), ...shows, ...(m.free === true ? { free: true } : {}) } : null
     }
     case 'flip': case 'clear': case 'control': return ids && { do: m.do, ids }
     case 'turn': return ids && (m.turn === 'next' || whole(m.turn, 3, 0)) ? { do: 'turn', ids, turn: m.turn } : null
     case 'all': return whole(m.turn, 3, 0) ? { do: 'all', turn: m.turn } : null
     case 'counter': return ids && COLORS.includes(m.color as string) && (whole(m.set, 9999, 0) || whole(m.by, 9999)) ? { do: 'counter', ids, color: m.color as string, ...(m.set === undefined ? { by: m.by as number } : { set: m.set as number }) } : null
+    case 'tax': return ids && whole(m.by, 9999) && m.by ? { do: 'tax', ids, by: m.by } : null
     case 'note': return ids && text(m.text, 500) ? { do: 'note', ids, text: clean(m.text, 120) } : null
     case 'mark': return ids && (m.what === 'hover' || m.what === 'still') && flag(m.on) ? { do: 'mark', ids, what: m.what, ...(m.on === undefined ? {} : { on: m.on as boolean }) } : null
     case 'clone': { const at = parseSpots(m.at, 200); return ids && at && ids.length <= 200 ? { do: 'clone', ids, at } : null }

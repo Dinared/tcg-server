@@ -15,11 +15,13 @@ export type Command =
   | { do: 'shuffle'; zone: string }
   | { do: 'pile'; ids: string[]; zone: string; at: 'top' | 'bottom' | number; /** Takes along everything attached. */ all?: boolean; /** Shows everybody what moves, for a moment and in the log. */ reveal?: boolean }
   | { do: 'transfer'; from: string; pick: 'top' | 'bottom' | 'random'; to: string; at: 'top' | 'bottom'; up: boolean; /** One card if left out. */ n?: number; spots?: Spot[]; reveal?: boolean }
-  | { do: 'place'; moves: (Spot & { id: string })[]; up?: boolean; reveal?: boolean }
+  | { do: 'place'; moves: (Spot & { id: string })[]; up?: boolean; reveal?: boolean; /** Without raising the tax. */ free?: boolean }
   | { do: 'flip'; ids: string[] }
   | { do: 'turn'; ids: string[]; turn: number | 'next' }
   | { do: 'all'; turn: number }
   | { do: 'counter'; ids: string[]; color: string; by?: number; set?: number }
+  /** Corrects what `tax` of our plugin counts for a card. */
+  | { do: 'tax'; ids: string[]; by: number }
   | { do: 'note'; ids: string[]; text: string }
   /** `hover` lifts a card; `still` keeps it from turning when all are turned. Without `on` it switches. */
   | { do: 'mark'; ids: string[]; what: 'hover' | 'still'; on?: boolean }
@@ -80,11 +82,11 @@ export type ToServer =
 export interface Profile { name: string; color: string }
 export interface PlayerInfo extends Profile { seat: number; portrait: string | null; mat: string | null; online: boolean; stats: number[]; /** Such as commander damage, by the seat it came from. */ damage: Record<number, number>; deck: string | null }
 export interface SavedGame { name: string; at: number; by: string; players: string[] }
-export interface SeenCard { id: string; front: CardFront }
+export interface SeenCard { id: string; front: CardFront; /** What `tax` of our plugin counts, once it was used. */ tax?: number }
 export interface TableCard {
   id: string; owner: number; holder: number; up: boolean; x: number; z: number; turn: number; front: CardFront | null
   /** Left out when there is nothing to tell. */
-  counters?: Record<string, number>; note?: string; hover?: true; still?: true; under?: boolean; on?: string; back?: string
+  counters?: Record<string, number>; note?: string; hover?: true; still?: true; under?: boolean; on?: string; back?: string; tax?: number
 }
 /** Zones a player may not look into are only a number: how many cards lie there. */
 export interface TableView { zones: Record<string, number | SeenCard[]>; table: TableCard[] }

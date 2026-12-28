@@ -182,6 +182,16 @@ test('Magic controls: lands, casting, stack, auras, equipment, counters, tapping
   assert.equal(p.board().players[0].life, 32)
   assert.equal(p.board().players[0].damage[opp.me], 5)
 
+  // Casting the commander raises its tax, coming back does not, and `free` leaves it alone.
+  await p.commandZone('Jace, the Mind Sculptor')
+  const command = () => p.board().players[0].command.cards.map(x => x.tax)
+  assert.deepEqual(command(), [undefined])
+  await p.cast('Jace, the Mind Sculptor')
+  await p.commandZone('Jace, the Mind Sculptor')
+  assert.deepEqual(command(), [2])
+  await p.castCommander('Jace, the Mind Sculptor', true)
+  assert.equal(p.board().players[0].others.find(x => x.name === 'Jace, the Mind Sculptor')?.tax, 2)
+
   await p.discard('Mountain')
   assert.ok(p.board().players[0].graveyard.cards.some(x => x.name === 'Mountain'))
 })

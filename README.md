@@ -36,7 +36,9 @@ anywhere; dropped on one of the places, it lines up with it. All of this is desc
 
 Magic works the same way: the mat has rows for creatures, other permanents and lands, and equal lands and tokens go on stacks.
 A card you drop in a row goes to the free place or the stack next to it, whatever kind of card it is; outside the rows it stays where you put it. "Tidy up"
-puts your rows in order when they get crowded. The commander lies open in the command zone; casting it from there can add to the tax. Below
+puts your rows in order when they get crowded. The commander lies open in the command zone. Whichever way you
+put it on the table from there, its tax goes up by 2, for each commander apart; everybody sees it on the card in the command zone. Click the card to correct
+it, or to put it on the battlefield without tax, for example after a mistake. Below
 your life you can count commander damage for each opponent (which also goes off your life), poison, energy and experience. When a creature
 leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plugin.json](plugins/magic/plugin.json).
 

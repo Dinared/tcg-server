@@ -18,7 +18,8 @@
   "home": { "land": "lands", "creature": "creatures", "spell": "spell", "other": "others" },
   "tokens": "creatures",
   "stays": ["equipment"],
-  "stats": [{ "label": "Poison", "initial": 0 }, { "label": "Energy", "initial": 0 }, { "label": "Experience", "initial": 0 }, { "label": "Commander tax", "initial": 0 }],
+  "stats": [{ "label": "Poison", "initial": 0 }, { "label": "Energy", "initial": 0 }, { "label": "Experience", "initial": 0 }],
+  "tax": { "label": "Commander tax", "zone": "Command", "by": 2 },
   "versus": { "label": "Commander damage", "limit": 21, "stat": "Life" },
   "counters": {
     "green": { "name": "+1/+1 counters", "die": ["#2c8a3f", "#ffffff"], "at": [0.8, 0.66] },
@@ -63,7 +64,8 @@
   "attached": [{ "label": "Move to…", "do": { "attach": "pick" } }, { "label": "Take off", "do": { "place": "home" } }, { "label": "Graveyard", "do": { "to": "Graveyard" } }],
   "spread": {
     "Command": [
-      { "label": "Cast, then tax +2", "do": [{ "place": "home" }, { "stat": "Commander tax", "by": 2 }] }, { "label": "Cast", "do": { "place": "home" } }, { "label": "To hand", "do": { "to": "Hand" } }
+      { "label": "Cast", "do": { "place": "home" } }, { "label": "Onto the battlefield, no tax", "do": { "place": "home", "free": true } }, { "label": "To hand", "do": { "to": "Hand" } },
+      { "label": "Tax +2", "do": { "tax": 2 }, "row": 1 }, { "label": "Tax −2", "do": { "tax": -2 }, "row": 1 }
     ]
   },
   "drop": { "aura": "attach", "equipment": "attach" },

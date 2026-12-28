@@ -109,7 +109,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     redraw()
   }
   /** Counters our plugin adds show up once they are used. */
-  const extra = new Set(info.ours?.stats?.map(s => s.label)), versus = info.ours?.versus
+  const extra = new Set(info.ours?.stats?.map(s => s.label)), versus = info.ours?.versus, tax = info.ours?.tax
+  // Older tables counted it for each player. What they have stays to be seen until it is put to 0.
+  if (tax) extra.add(tax.label)
   let allStats = false
   const label = (p: PlayerInfo) => [p.name, ...(game.info.out.includes(p.seat) ? ['out of the game'] : []), ...p.stats.flatMap((n, i) => (n || !extra.has(info.stats[i]) ? [`${info.stats[i]} ${n}`] : [])), ...(versus ? Object.entries(p.damage).map(([s, n]) => `${n} from ${game.player(Number(s))?.name ?? '?'}`) : []), ...(game.info.hidden.includes(p.seat) ? ['cards hidden'] : []), ...voice.all.filter(v => v.seat === p.seat).map(v => (v.muted ? '🔇' : '🎤')), ...(p.online ? [] : ['away'])].join(' · ')
   /** When your life runs out, a button asks for a while whether you are out. Life can be typed wrong, and some cards keep you in. */
@@ -126,7 +128,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       el('button', { className: 'stat', textContent: String(n), title: 'Click to type a number', ariaLabel: `${label}: ${n}. Set it`, onclick: () => ask(label, String(n), t => { if (/^-?\d+$/.test(t.trim())) set(Math.max(-999_999, Math.min(999_999, Number(t)))) }) }),
       ...[1, 5].map(k => el('button', { textContent: `+${k}`, ariaLabel: `${label} plus ${k}`, onclick: () => change(k) }))]))
     const life = lifeStat(info), ran = asking !== undefined && !watching && p && p.stats[life] <= 0
-    box.replaceChildren(...(ran ? [el('button', { textContent: `${info.stats[life]} is ${p.stats[life]}. Are you out of the game?`, title: 'You get no more turns, but stay at the table. You can come back in', className: 'more', onclick: () => game.send({ do: 'out', on: true }) })] : []), ...(p ? info.stats.flatMap((s, i) => (extra.has(s) && !allStats && !p.stats[i] ? [] : [line(s, p.stats[i], n => game.stat(i, n), n => game.send({ do: 'stat', index: i, op: '=', n }))])) : []),
+    box.replaceChildren(...(ran ? [el('button', { textContent: `${info.stats[life]} is ${p.stats[life]}. Are you out of the game?`, title: 'You get no more turns, but stay at the table. You can come back in', className: 'more', onclick: () => game.send({ do: 'out', on: true }) })] : []), ...(p ? info.stats.flatMap((s, i) => (extra.has(s) && (!allStats || s === tax?.label) && !p.stats[i] ? [] : [line(s, p.stats[i], n => game.stat(i, n), n => game.send({ do: 'stat', index: i, op: '=', n }))])) : []),
       ...(p && versus ? game.players.flatMap(q => {
         const n = p.damage[q.seat] ?? 0; if (q.seat === me || (!n && !allStats)) return []
         const row = line(`${versus.label} from ${q.name}`, n, by => game.damage(q.seat, by), to => game.damage(q.seat, to - n)); row.title = `Also goes off your ${versus.stat.toLowerCase()}. ${versus.limit} is the limit`; if (n >= versus.limit) row.classList.add('over'); return [row]
@@ -193,7 +195,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   // ---- Our plugin: its buttons, and what they do.
   const field = (): Field | null => (info.ours && !watching ? { ours: info.ours, views: game.views(), me, seat: seats[me], lines: context([]) } : null)
   function finish(d: Done, f: Field) {
-    for (const s of d.steps) if (!('local' in s) && s.do === 'place' && s.up && s.moves.every(m => f.views.find(v => v.id === m.id)?.zone !== TABLE)) input.play(s.moves, true); else steps([s])
+    for (const s of d.steps) if (!('local' in s) && s.do === 'place' && s.up && s.moves.every(m => f.views.find(v => v.id === m.id)?.zone !== TABLE)) input.play(s.moves, true, s.free); else steps([s])
     for (const n of d.notes) log(n)
     if (d.pick) { const { hint, then } = d.pick; input.pickCard(hint, id => { const now = field()!; finish(then(id, now), now) }) }
   }
@@ -205,9 +207,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   function drawScripts() {
     const id = cards.focus ?? (cards.selected.size === 1 ? [...cards.selected][0] : null), v = id ? cards.cards.get(id)?.view : undefined, f = v?.zone === TABLE ? v.front : null, list = f ? parseScripts(f.script) : [], own = v ? buttons(id!) : [], box = $('scripts')
     const button = (label: string, go: () => void, more = {}) => el('button', { textContent: label, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); go() }, ...more }), rows = [...new Set(own.map(b => b.row ?? 0))].sort()
-    const limit = info.ours?.limit, sum = limit && v ? (v.counters[limit.counter] ?? 0) * (info.worth[limit.counter] ?? 1) : 0, damage = limit && f?.limit && !v!.on ? [el('span', { textContent: `${limit.label} ${sum} of ${f.limit}`, className: sum >= f.limit ? 'over' : '' })] : []
+    const limit = info.ours?.limit, sum = limit && v ? (v.counters[limit.counter] ?? 0) * (info.worth[limit.counter] ?? 1) : 0, damage = limit && f?.limit && !v!.on ? [el('span', { textContent: `${limit.label} ${sum} of ${f.limit}`, className: sum >= f.limit ? 'over' : '' })] : [], taxed = tax && v?.tax ? [el('span', { textContent: `${tax.label} ${v.tax}` })] : []
     box.hidden = !list.length && !own.length
-    box.replaceChildren(...rows.map((r, i) => el('div', {}, ...(i ? [] : damage), ...own.filter(b => (b.row ?? 0) === r).map(b => button(b.label, () => pushed(b, id), isOn(b, v!) ? { className: 'on', ariaPressed: 'true' } : {})))),
+    box.replaceChildren(...rows.map((r, i) => el('div', {}, ...(i ? [] : [...damage, ...taxed]), ...own.filter(b => (b.row ?? 0) === r).map(b => button(b.label, () => pushed(b, id), isOn(b, v!) ? { className: 'on', ariaPressed: 'true' } : {})))),
       ...(list.length ? [el('div', {}, ...list.map(s => button(s.label, () => run(s.line, [id!]), { title: s.line })))] : []))
   }
   /** Keeps them at the top edge of the card, wherever you look. */

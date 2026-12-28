@@ -104,10 +104,10 @@ export class RemoteGame {
       const cut = key.indexOf('/'), owner = Number(key.slice(0, cut)), zone = key.slice(cut + 1)
       if (typeof cards === 'number') { for (let i = 0; i < cards; i++) out.push({ id: placeId(owner, zone, i), owner, holder: owner, zone, index: i, faceUp: false, front: null, ...still }) } else {
         // Only the top of a pile can be seen, so only those need a picture.
-        cards.forEach((c, i) => out.push({ id: c.id, owner, holder: owner, zone, index: i, faceUp: true, front: zone === HAND || i >= cards.length - 3 ? c.front : null, ...still }))
+        cards.forEach((c, i) => out.push({ id: c.id, owner, holder: owner, zone, index: i, faceUp: true, front: zone === HAND || i >= cards.length - 3 ? c.front : null, ...still, tax: c.tax }))
       }
     }
-    this.view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, holder: c.holder, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, counters: c.counters ?? {}, note: c.note ?? '', hover: !!c.hover, still: !!c.still, on: c.on ?? null, under: !!c.under, front: c.front, back: c.back ?? null }))
+    this.view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, holder: c.holder, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, counters: c.counters ?? {}, note: c.note ?? '', hover: !!c.hover, still: !!c.still, on: c.on ?? null, under: !!c.under, front: c.front, back: c.back ?? null, tax: c.tax }))
     return out
   }
   player(seat: number) { return this.players.find(p => p.seat === seat) }
@@ -124,7 +124,7 @@ export class RemoteGame {
   shuffle(zone = this.room.deck) { this.do({ do: 'shuffle', zone }) }
   toPile(ids: string[], zone: string, at: 'top' | 'bottom' | number = 'top', reveal = false) { this.do({ do: 'pile', ids, zone, at, all: true, reveal }) }
   /** Puts cards on the table. `up` leaves the side as it is when omitted. */
-  place(moves: { id: string; x: number; z: number }[], up?: boolean, reveal = false) { this.do({ do: 'place', moves, reveal, ...(up === undefined ? {} : { up }) }) }
+  place(moves: { id: string; x: number; z: number }[], up?: boolean, reveal = false, free = false) { this.do({ do: 'place', moves, reveal, free, ...(up === undefined ? {} : { up }) }) }
   flip(ids: string[]) { this.do({ do: 'flip', ids }) }
   turn(ids: string[], turn: number | 'next') { this.do({ do: 'turn', ids, turn }) }
   counter(ids: string[], color: string, by: number) { this.do({ do: 'counter', ids, color, by }) }

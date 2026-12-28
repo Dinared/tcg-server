@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { Game, type Print, type Rules } from '../server/game.ts'
+import { Game, parseCommand, type Print, type Rules } from '../server/game.ts'
 import { readOurs } from '../server/ours.ts'
 import { seats, toSeat, toTable } from '../shared/layout.ts'
-import { betweenFault, homePlaces, tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, dropPlace, type Field, inSlot, kindOf, layOut, matches, type Ours, press, slotOf } from '../shared/ours.ts'
+import { betweenFault, checkTax, homePlaces, tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, dropPlace, type Field, inSlot, kindOf, layOut, matches, type Ours, press, slotOf } from '../shared/ours.ts'
 import type { CardView } from '../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../shared/zones.ts'
 
@@ -23,7 +23,7 @@ function table(cards: string[], seat = 0, ours = pokemon) {
   const front = (p: Print) => ({ url: p.name, name: p.name, text: '', ...kindOf(ours, p.fields) })
   const views = (): CardView[] => {
     const v = game.view(seat, front), rest = { x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, back: null }, out: CardView[] = []
-    for (const [k, l] of Object.entries(v.zones)) { const [s, z] = k.split('/'), n = typeof l === 'number' ? l : l.length; for (let index = 0; index < n; index++) out.push({ ...rest, id: typeof l === 'number' ? `~${s}.${index}.${z}` : l[index].id, owner: Number(s), holder: Number(s), zone: z, index, faceUp: typeof l !== 'number', front: typeof l === 'number' ? null : l[index].front }) }
+    for (const [k, l] of Object.entries(v.zones)) { const [s, z] = k.split('/'), n = typeof l === 'number' ? l : l.length; for (let index = 0; index < n; index++) out.push({ ...rest, id: typeof l === 'number' ? `~${s}.${index}.${z}` : l[index].id, owner: Number(s), holder: Number(s), zone: z, index, faceUp: typeof l !== 'number', front: typeof l === 'number' ? null : l[index].front, tax: typeof l === 'number' ? undefined : l[index].tax }) }
     v.table.forEach((c, index) => out.push({ ...rest, ...c, counters: c.counters ?? {}, note: c.note ?? '', hover: false, still: false, on: c.on ?? null, back: null, zone: TABLE, index, faceUp: c.up })); return out
   }
   const field = (): Field => ({ ours, views: views(), me: seat, seat: SEATS[seat], lines: { room: { ...rules, stats: rules.stats.map(s => s.label) } as unknown as Field['lines']['room'], ids: [], me: seat, spots: () => [] } })
@@ -118,11 +118,38 @@ for (const seat of [0, 1]) test(`Magic: rows, stacks, commander and equipment, f
   t.push(t.card('Jace').id, 'Cast'); assert.equal(t.slot('Jace'), 'others'); t.push(t.card('Jace').id, '+2'); assert.deepEqual(t.card('Jace').counters, { blue: 2 })
 
   // The commander is open to all, and comes and goes.
-  assert.equal(t.card('Boss').zone, 'Command'); t.push(t.card('Boss').id, 'Cast, then'); assert.equal(t.slot('Boss'), 'creatures'); assert.equal(t.game.data.seats[seat].stats[4], 2)
+  assert.equal(t.card('Boss').zone, 'Command'); t.push(t.card('Boss').id, 'Cast'); assert.equal(t.slot('Boss'), 'creatures'); assert.equal(t.card('Boss').tax, 2)
   t.push(t.card('Sword').id, 'Cast'); t.push(t.card('Sword').id, 'Attach to…', t.card('Boss').id); t.push(t.card('Rancor').id, 'Cast on…', t.card('Boss').id)
   assert.ok([t.card('Sword'), t.card('Rancor')].every(v => v.on === t.card('Boss').id)); assert.ok(!t.labels(t.card('Elf').id).includes('Command zone'))
   t.push(t.card('Boss').id, 'Command zone'); assert.equal(t.card('Boss').zone, 'Command'); assert.deepEqual([t.card('Sword').zone, t.card('Sword').on, t.slot('Sword')], [TABLE, null, 'others'])
   t.bar('Untap all'); assert.equal(t.card('Island').turn, 0)
+})
+test('Magic: every way from the command zone to the table raises the tax of that commander, and nothing else does', () => {
+  const t = table(['Boss', 'Boss 2', 'Elf'], 0, magic), one = (n: string) => t.all(n).find(v => v.front!.name === n)!, id = (n = 'Boss') => one(n).id, tax = (n = 'Boss') => one(n).tax ?? 0, back = (n = 'Boss') => t.game.act(0, { do: 'pile', ids: [id(n)], zone: 'Command', at: 'top' }), at = { x: 0, z: 3 }
+  t.game.act(0, { do: 'draw', n: 1 }); t.push(id(), 'Cast'); assert.deepEqual([tax(), tax('Boss 2')], [2, 0]); back(); assert.equal(tax(), 2)
+  assert.match(t.game.act(0, { do: 'place', moves: [{ id: id(), ...at }], up: true }).log.map(l => l.text).join('\n'), /puts Boss .*\n: Commander tax of Boss is now 4$/); t.game.act(0, { do: 'place', moves: [{ id: id(), x: 1, z: 3 }] }); assert.equal(tax(), 4, 'moving it on the table is free'); back()
+  t.game.act(0, { do: 'transfer', from: 'Command', to: TABLE, pick: 'top', at: 'top', up: true }); assert.equal(tax(), 6); back()
+  t.push(id('Elf'), 'Cast'); assert.equal(tax('Elf'), 0); t.game.act(0, { do: 'attach', ids: [id()], to: id('Elf') }); assert.equal(tax(), 8); back()
+  // To the hand it is not cast; from there neither. Putting it back in play is how a mistake is put right.
+  t.push(id(), 'To hand'); assert.equal(tax(), 8); t.push(id(), 'Cast'); assert.equal(tax(), 8); back(); t.push(id(), 'Onto the battlefield'); assert.deepEqual([slotOf(t.field(), one('Boss')), tax()], ['creatures', 8]); back()
+  t.push(id(), 'Tax −2'); assert.equal(tax(), 6); t.push(id(), 'Tax +2'); assert.equal(tax(), 8); t.game.act(0, { do: 'tax', ids: [id()], by: -50 }); assert.equal(tax(), 0); assert.equal(tax('Boss 2'), 0)
+  t.push(id('Boss 2'), 'Cast'); assert.deepEqual([tax(), tax('Boss 2')], [0, 2]); t.game.act(0, { do: 'restart' }); assert.deepEqual(t.all('Boss').map(v => v.tax), [undefined, undefined])
+})
+test('Magic: the tax tells nobody where a commander is hidden', () => {
+  const t = table(['Boss', 'Elf', 'Elf'], 0, magic), sent = (v: number | null) => JSON.stringify(t.game.view(v, p => ({ url: '', name: p.name, text: '' }))), id = () => t.card('Boss').id
+  t.push(id(), 'Cast'); for (const v of [0, 1, null]) assert.match(sent(v), /"tax":2/)
+  t.game.act(0, { do: 'flip', ids: [id()] }); assert.doesNotMatch(sent(1), /tax/); t.game.act(0, { do: 'flip', ids: [t.views().find(v => v.zone === TABLE)!.id] })
+  t.push(id(), 'To hand'); assert.equal(t.card('Boss').tax, 2); for (const v of [1, null]) assert.doesNotMatch(sent(v), /tax/)
+  assert.throws(() => t.game.act(0, { do: 'tax', ids: [id()], by: 2 }), /Everybody/); assert.equal(t.card('Boss').tax, 2)
+  t.game.act(0, { do: 'pile', ids: [id()], zone: 'Library', at: 'top' }); for (const v of [0, 1, null]) assert.doesNotMatch(sent(v), /tax/)
+  t.game.act(0, { do: 'draw', n: 1 }); t.game.act(0, { do: 'pile', ids: [id()], zone: 'Command', at: 'top' }); for (const v of [1, null]) assert.match(sent(v), /"tax":2/)
+  assert.throws(() => t.game.act(1, { do: 'tax', ids: [id()], by: 2 }), /not your cards/)
+})
+test('the tax in a plugin and in messages is checked', () => {
+  checkTax(magic); checkTax(pokemon); for (const bad of [null, { ...magic.tax, by: 0 }, { ...magic.tax, by: '2' }, { ...magic.tax, zone: 'Nowhere' }, { ...magic.tax, label: '' }]) assert.throws(() => checkTax({ ...magic, tax: bad } as Ours), /"tax"/)
+  assert.throws(() => table(['Fire']).game.act(0, { do: 'tax', ids: ['~0.0.Deck'], by: 2 }), /no such counter/)
+  assert.deepEqual(parseCommand({ do: 'tax', ids: ['a'], by: -2 }), { do: 'tax', ids: ['a'], by: -2 }); for (const by of [0, 0.5, '2', 1e6, undefined]) assert.equal(parseCommand({ do: 'tax', ids: ['a'], by }), null)
+  const place = { do: 'place', moves: [{ id: 'a', x: 0, z: 0 }] }; assert.deepEqual([parseCommand({ ...place, free: true }), parseCommand({ ...place, free: 1 })], [{ ...place, free: true }, place])
 })
 test('Magic: auras leave with their creature, equipment stays', () => {
   const t = table(['Elf', 'Rancor', 'Sword'], 0, magic); t.game.act(0, { do: 'draw', n: 3 }); t.push(t.card('Elf').id, 'Cast')
