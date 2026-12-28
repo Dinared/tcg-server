@@ -119,6 +119,31 @@ test('dropping a card onto one it belongs to', () => {
   const { x, z } = t.card('Charmander'), on = (n: string, dx = 0) => dropped(t.field(), t.card(n).id, x + dx, z)
   assert.equal((on('Fire')![0] as { do: string }).do, 'attach'); assert.equal((on('Charmeleon')![0] as { do: string }).do, 'evolve'); assert.equal(on('Charizard'), null); assert.equal(on('Potion'), null); assert.equal(on('Fire', 1), null)
 })
+for (const seat of [0, 1]) test(`Pokémon: dropping on the edge of an attached card, from seat ${seat + 1}`, () => {
+  const t = table(['Charmander (BS)', 'Squirtle (BS)', 'Squirtle (BS)', 'Charmeleon (BS)', 'Belt', ...Array.from({ length: 7 }, () => 'Fire')], seat); t.game.act(seat, { do: 'draw', n: 12 })
+  const [near, active] = t.all('Squirtle').map(v => v.id), mander = t.card('Charmander').id, fire = t.all('Fire').map(v => v.id), belt = t.card('Belt').id, put = (id: string, x: number, z: number) => t.game.act(seat, { do: 'place', moves: [{ id, ...toTable(SEATS[seat], x, z) }], up: true })
+  const on = (id: string, x: number, z: number) => { const p = toTable(SEATS[seat], x, z); return dropped(t.field(), id, p.x, p.z) }, to = (id: string, host: string) => [{ do: 'attach', ids: [id], to: host }]
+  put(mander, 0, 0.58); put(near, 0.68, 0.58); put(active, 0, -0.72)
+  // Without anything attached there is only mat behind the Pokémon.
+  assert.equal(on(fire[6], 0, -0.1), null)
+  t.game.act(seat, { do: 'attach', ids: fire.slice(0, 4), to: mander })
+  // Four of them reach from 0.14 to -0.38, where they are nearer to the Active one than to their own.
+  for (const z of [0.05, -0.1, -0.2]) for (const id of [fire[6], belt]) assert.deepEqual(on(id, 0, z), to(id, mander))
+  assert.deepEqual(on(fire[6], 0.3, -0.1), to(fire[6], mander), 'at the side of its neighbour'); assert.equal(on(fire[6], 0.5, -0.1), null, 'beside them'); assert.equal(on(fire[6], 0, -0.1)!.length, 1)
+  assert.deepEqual(on(t.card('Charmeleon').id, 0, -0.1), [{ do: 'evolve', id: t.card('Charmeleon').id, on: mander }]); assert.equal(on(t.card('Charmeleon').id, 0.68, 0.05), null)
+  // Neighbours keep their own, also where cards lie across each other: the one on top counts.
+  t.game.act(seat, { do: 'attach', ids: [fire[4], belt], to: near }); assert.deepEqual(on(fire[6], 0.68, -0.05), to(fire[6], near)); assert.deepEqual(on(fire[6], 0.4, 0), to(fire[6], near))
+  put(mander, 0, 0.58); assert.deepEqual(on(fire[6], 0, -0.33), to(fire[6], mander)); put(active, 0, -0.72); assert.deepEqual(on(fire[6], 0, -0.33), to(fire[6], active))
+  // A card does not count as lying under itself, and one that is attached there already is not attached again.
+  put(fire[5], 0.68, -0.1); assert.deepEqual(on(fire[5], 0.68, -0.05), to(fire[5], near)); assert.equal(on(fire[0], 0, -0.1), null)
+  assert.equal(on(fire[0], 0.68, -0.05), null, 'a loose card hides the edge'); put(fire[5], 2, 1.5); assert.deepEqual(on(fire[0], 0.68, -0.05), to(fire[0], near))
+  // An earlier stage lies exactly under the new one; what is attached belongs to that.
+  t.game.act(seat, { do: 'evolve', id: t.card('Charmeleon').id, on: mander }); assert.deepEqual(on(fire[6], 0, -0.1), to(fire[6], t.card('Charmeleon').id))
+})
+test('Magic: the edge of an attached card takes nothing', () => {
+  const t = table(['Elf', 'Rancor', 'Sword'], 0, magic); t.game.act(0, { do: 'draw', n: 3 }); t.push(t.card('Elf').id, 'Cast'); t.game.act(0, { do: 'attach', ids: [t.card('Rancor').id], to: t.card('Elf').id })
+  const { x, z } = t.card('Elf'), on = (dz: number) => dropped(t.field(), t.card('Sword').id, x, z + dz); assert.equal(on(-0.55), null); assert.deepEqual(on(-0.4), [{ do: 'attach', ids: [t.card('Sword').id], to: t.card('Elf').id }])
+})
 
 test('kinds of Magic cards', () => {
   const k = (n: string) => kindOf(magic, FIELDS[n])
