@@ -27,6 +27,8 @@ export type Play =
   | { move: { from: string; to: string; n: number; reveal?: true } } | { run: string }
   /** Turns all cards, adds to a player's counter, puts the rows in order, turns this card over. */
   | { all: number } | { stat: string; by: number } | { tidy: true } | { flip: true }
+  /** Opens the pile that was clicked to look through it. */
+  | { look: true }
 export interface Button {
   label: string; do?: Play | Play[]; menu?: Button[]
   /** Only for cards in this slot, or not in it. */
@@ -72,6 +74,8 @@ export interface Ours {
   hand: Record<string, Button[]>; table: Record<string, Button[]>; attached: Button[]
   /** For cards in zones that are laid out as a grid. */
   spread: Record<string, Button[]>
+  /** For a click on one of the player's other piles or a shared one, by its label, with `*` for the rest. The most frequent ones only: a right click has them all. */
+  piles?: Record<string, Button[]>
   bar: Button[]
   /** What dropping a card of this kind onto one of your own cards does. */
   drop: Record<string, 'attach' | 'evolve'>
@@ -91,6 +95,9 @@ export function checkTax(o: Ours) {
   const t = o.tax; if (t === undefined) return
   if (!t || typeof t.label !== 'string' || !t.label || typeof t.zone !== 'string' || !Object.hasOwn(o.zones, t.zone) || !Number.isInteger(t.by) || t.by < 1 || t.by > 9999) throw new Error('"tax" needs a label, one of the zones, and a whole number from 1')
 }
+/** Stands in for ours in games that have none, so that their piles have buttons too. */
+export const PLAIN: Ours = { extends: '', peek: 0, zones: {}, shared: [], slots: [], counters: {}, conditions: [], kinds: [], hand: {}, table: {}, attached: [], spread: {}, bar: [], drop: {} }
+const LOOK: Button = { label: 'Look through', do: { look: true } }, DECK: Button[] = [{ label: 'Draw', do: { run: '/draw' } }, { label: 'Shuffle', do: { run: '/shuffle' } }, LOOK]
 /** Fields go by any spelling of capitals. */
 export function kindOf(o: Ours, fields: Record<string, string>): { kind?: string; from?: string; limit?: number; tags?: string[] } {
   const get = (name: string) => { for (const k in fields) if (k.toLowerCase() === name.toLowerCase()) return fields[k]; return '' }
@@ -216,6 +223,7 @@ export function perform(play: Play, f: Field, id: string | null): Done {
   if ('stat' in play) { const i = room.stats.indexOf(play.stat); return i < 0 ? done([]) : done([{ do: 'stat', index: i, op: '+', n: play.by }]) }
   if ('tidy' in play) { const moves = tidy(f); return moves.length ? done([{ do: 'place', moves }]) : done([], 'There is nothing to tidy up') }
   if (!v) return done([])
+  if ('look' in play) return done([{ do: 'browse', zone: v.zone }])
   if ('flip' in play) return done([{ do: 'flip', ids: [v.id] }])
   if ('tax' in play) return done([{ do: 'tax', ids: [v.id], by: play.tax }])
   if ('place' in play) { const key = play.place === 'home' ? homeOf(f.ours, v) : play.place; if (!key) return done([]); const p = freePlace(f, key, play.down || play.tapped ? undefined : v); return done([{ do: 'place', moves: [{ id: v.id, x: p.x, z: p.z }], up: !play.down, ...(play.free ? { free: true } : {}) }, ...(play.tapped ? [{ do: 'turn' as const, ids: [v.id], turn: 1 }] : [])], ...(p.full ? [p.full] : [])) }
@@ -264,6 +272,11 @@ export function buttonsFor(f: Field, id: string): Button[] {
   if (v.zone !== TABLE) return o.spread[room(f, v.zone)] ?? []
   if (v.holder !== f.me) return []
   return v.on ? fits(o.attached) : fits([...(v.front ? o.table[v.front.kind ?? ''] ?? o.table.other : o.table.hidden) ?? [], ...always])
+}
+/** The buttons for the pile a card lies on. None where each card has its own, and none for piles of other players. */
+export function pileButtons(f: Field, id: string): Button[] {
+  const v = f.views.find(q => q.id === id), { piles, spread } = f.ours; if (!v || v.zone === TABLE || v.zone === HAND || v.holder !== seatOf(v.zone, f.me)) return []
+  const label = room(f, v.zone); return spread[label] ? [] : piles?.[label] ?? (v.zone === f.lines.room.deck ? DECK : piles?.['*'] ?? [LOOK])
 }
 const room = (f: Field, key: string) => f.lines.room.zones.find(z => z.key === key)?.label ?? ''
 /** Runs all parts of a button. */

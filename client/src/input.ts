@@ -52,7 +52,11 @@ export function connect(o: Context) {
   const inHand = (c: Card) => c.view.holder === me && c.view.zone === HAND
   /** A prize, for example: each one lies in its own place. */
   const spread = (c: Card) => c.view.holder === me && !!room.ours?.spread[game.zone(c.view.zone)?.label ?? '']
-  const focus = (id: string | null) => { if (id === cards.focus) return; const old = cards.focus; cards.focus = id; cards.nudge(old); cards.nudge(id); redraw() }
+  /** The zone of a card on a pile of yours, or a shared one, that has buttons as a whole. */
+  const pileOf = (c: Card) => (mine(c) && !inHand(c) && c.view.zone !== TABLE && !spread(c) ? c.view.zone : null)
+  /** With a pile, the focus stays on whatever card is its top one. */
+  let pile: string | null = null
+  const focus = (id: string | null, of: string | null = null) => { pile = of; if (id === cards.focus) return; const old = cards.focus; cards.focus = id; cards.nudge(old); cards.nudge(id); redraw() }
   const pick = () => (handOpen && !drag && cards.handAt(mouse.x)) || cards.pick(ray.ray, c => cards.dragged.has(c.view.id))
   /** The player whose figure is under the mouse, unless a card is in front of it. Your hand always is. */
   const behind = (c: Card | null) => {
@@ -130,7 +134,8 @@ export function connect(o: Context) {
   }
   let waiting: { id: string; line: string; until: number }[] = []
   function arrived() {
-    const c = cards.focus && cards.cards.get(cards.focus); if (cards.focus && (!c || !(inHand(c) || spread(c)))) cards.focus = null
+    if (pile) { cards.focus = game.top(pile) ?? null; if (!cards.focus) pile = null }
+    const c = cards.focus && cards.cards.get(cards.focus); if (cards.focus && (!c || !(inHand(c) || spread(c) || pileOf(c)))) cards.focus = null
     const ready = waiting.filter(w => cards.cards.get(w.id)?.view.zone === TABLE); waiting = waiting.filter(w => !ready.includes(w) && w.until > Date.now())
     for (const w of ready) run(w.line, [w.id])
   }
@@ -202,7 +207,8 @@ export function connect(o: Context) {
   function click(c: Card | null, add: boolean) {
     if (picking) { const then = picking; stopPicking(); if (c?.view.zone === TABLE) then(c.view.id); return }
     const face = behind(c)
-    focus(c && !face && room.ours && (inHand(c) || spread(c)) ? c.view.id : null)
+    const of = c && !face ? pileOf(c) : null
+    if (of) focus(game.top(of) ?? null, of); else focus(c && !face && room.ours && (inHand(c) || spread(c)) ? c.view.id : null)
     if (face) { cards.selected.clear(); o.selected(); return camera.visit(seats[face.seat]) }
     if (!add) cards.selected.clear()
     if (c && mine(c) && c.view.zone === TABLE) { if (add && cards.selected.has(c.view.id)) cards.selected.delete(c.view.id); else cards.selected.add(c.view.id) }

@@ -68,6 +68,11 @@
   },
   "attached": [{ "label": "Discard", "do": { "to": "Discard" } }, { "label": "Move to…", "do": { "attach": "pick" } }, { "label": "Back to hand", "do": { "to": "Hand" } }],
   "spread": { "Prizes": [{ "label": "Take this prize", "do": { "to": "Hand" } }] },
+  "piles": {
+    "Deck": [{ "label": "Draw", "do": { "run": "/draw" } }, { "label": "Shuffle", "do": { "run": "/shuffle" } }, { "label": "Look through", "do": { "look": true } }, { "label": "Discard the top card", "do": { "move": { "from": "Deck", "to": "Discard", "n": 1 } } }],
+    "Discard": [{ "label": "Look through", "do": { "look": true } }, { "label": "Top card to hand", "do": { "move": { "from": "Discard", "to": "Hand", "n": 1 } } }],
+    "Stadium": [{ "label": "Discard", "do": { "move": { "from": "Stadium", "to": "Discard", "n": 1 } } }, { "label": "Look through", "do": { "look": true } }]
+  },
   "drop": { "energy": "attach", "tool": "attach", "evolution": "evolve" },
   "bar": [
     { "label": "Draw", "do": { "run": "/draw" } },

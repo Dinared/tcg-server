@@ -18,7 +18,7 @@ Others on your home network can only reach the server when it listens to them: `
 computer's own network address before pressing Invite, so that the link works for them too.
 
 Right-click a card, a pile, a player or the table for everything you can do there; the buttons at the top come from the plugin. Drag with
-the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts. The chat field also takes Lackey's
+the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts, or one of your piles to draw, shuffle or look through it. The chat field also takes Lackey's
 commands and short forms, such as `/draw 7`, `/roll d20 3`, `/p=20`, `/p2-3`, `/ccgreen+1`, `/w 2 hello`, `/tts hello` (read aloud by everybody's browser), `/spawn Name`, `/nt`, several
 joined by `;`. Whatever changes the game for everybody, such as swapping hands or clearing the table, happens once all who are there agree.
 Players who have lost can stay and watch: "I am out of the game" in the menu of the table, or `/out`, makes turns skip them until they come back with
@@ -31,7 +31,8 @@ on the table or among your prizes for what you can do with it: play it, attach i
 click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. When the next turn begins,
 each face-up Active Pokémon takes 10 damage from a Poison marker and 20 from a Burn marker, and the log says so. The coin for Burn, knock-outs
 and cards that change these amounts stay with you. Nothing else happens by itself, no rule is enforced, and every card can still be dragged
-anywhere; dropped on one of the places, it lines up with it. All of this is described in
+anywhere; dropped on one of the places, it lines up with it. A click on your deck or another pile shows its most frequent actions, listed
+under `piles` in the plugin. All of this is described in
 [plugins/pokemon/plugin.json](plugins/pokemon/plugin.json), which adds to Lackey's plugin without changing it; restart the server after editing it.
 
 Magic works the same way: the mat has rows for creatures, other permanents and lands, and equal lands and tokens go on stacks.
