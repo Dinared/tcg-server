@@ -31,7 +31,8 @@ Sounds come from the plugin and from your installed LackeyCCG; without one there
 
 In Pokémon games the mat has places for the Active Pokémon, the bench, the prizes and a stadium for everybody. Click a card in your hand,
 on the table or among your prizes for what you can do with it: play it, attach it, evolve, damage, conditions, switch, knock out. A double
-click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. When the next turn begins,
+click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. An attached card stays when you
+drop it back there, and comes off when you drag it at least half a card away. When the next turn begins,
 each face-up Active Pokémon takes 10 damage from a Poison marker and 20 from a Burn marker, and the log says so. The coin for Burn, knock-outs
 and cards that change these amounts stay with you. Nothing else happens by itself, no rule is enforced, and every card can still be dragged
 anywhere; dropped on one of the places, it lines up with it. A click on your deck or another pile shows its most frequent actions, listed
@@ -39,8 +40,10 @@ under `piles` in the plugin. All of this is described in
 [plugins/pokemon/plugin.json](plugins/pokemon/plugin.json), which adds to Lackey's plugin without changing it; restart the server after editing it.
 
 Magic works the same way: the mat has rows for creatures, other permanents and lands, and equal lands and tokens go on stacks.
-A card you drop in a row goes to the free place or the stack next to it, whatever kind of card it is; outside the rows it stays where you put it. "Tidy up"
-puts your rows in order when they get crowded. While you hide your cards on the table, buttons put them on any free place and make no stacks, so that nobody can
+A card you drop in a row goes to the free place or the stack next to it, whatever kind of card it is; outside the rows it stays where you put it.
+Auras and equipment go on the creature you drop them on, auras also on one of another player.
+Any other card you drop on the edge of an attached card goes to a free place beside it. "Tidy up"
+puts your rows in order when they get crowded, and every card that others can see in the row of its kind. While you hide your cards on the table, buttons put them on any free place and make no stacks, so that nobody can
 guess what they are. The commander lies open in the command zone. Whichever way you
 put it on the table from there, its tax goes up by 2, for each commander apart; everybody sees it on the card in the command zone. Click the card to correct
 it, or to put it on the battlefield without tax, for example after a mistake. Below
