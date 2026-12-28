@@ -58,12 +58,11 @@ export function dialog(title: string, ...content: (Node | string)[]): HTMLDialog
 }
 
 const menu = $('menu')
-// Windows asks for the browser's own menu when the button is let go, and by then ours is under the pointer.
-menu.addEventListener('contextmenu', e => e.preventDefault())
-// Or something else is: a window that just opened, or the chat after looking around. So what counts is where the button went down.
-let ours = false
-addEventListener('mousedown', e => { ours = e.button === 2 && (e.target === $('table') || menu.contains(e.target as Node)) }, true)
-addEventListener('contextmenu', e => { if (ours) e.preventDefault(); ours = false }, true)
+// The browser's own menu only opens in text fields, for pasting, and on links. Windows asks for it when the button is let go,
+// and by then something else may be under the pointer: our menu, a window that just opened. So what counts is where the button went down.
+let from: Element | null = null
+addEventListener('mousedown', e => { from = e.button === 2 ? e.target as Element : null }, true)
+addEventListener('contextmenu', e => { if (!(from ?? e.target as Element).closest('input, textarea, a')) e.preventDefault(); from = null }, true)
 export const closeMenu = () => { menu.hidden = true }
 export function openMenu(x: number, y: number, title: string, items: MenuItem[]) {
   const h = document.createElement('h2'); h.textContent = title
