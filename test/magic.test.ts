@@ -25,17 +25,17 @@ const INFO = parsePluginInfo(`<plugin>${zone('Hand', 'yes', 'no')}${zone('Librar
 
 const FIELDS: Record<string, Record<string, string>> = {
   Mountain: { Type: 'Basic Land - Mountain', Text: '({T}: Add {R}.)' },
-  'Lightning Bolt': { Type: 'Instant', Text: 'Lightning Bolt deals 3 damage to any target.' },
-  'Grizzly Bears': { Type: 'Creature - Bear', Text: '2/2' },
-  'Sol Ring': { Type: 'Artifact', Text: '({T}: Add {C}{C}.)' },
-  Rancor: { Type: 'Enchantment - Aura', Text: 'Enchanted creature gets +2/+0 and has trample.' },
-  'Sword of Fire and Ice': { Type: 'Artifact - Equipment', Text: 'Equipped creature gets +2/+2.' },
+  'Sudden Spark': { Type: 'Instant', Text: 'Sudden Spark deals 3 damage to any target.' },
+  'Gentle Bears': { Type: 'Creature - Bear', Text: '2/2' },
+  'Dawn Ring': { Type: 'Artifact', Text: '({T}: Add {C}{C}.)' },
+  Grudge: { Type: 'Enchantment - Aura', Text: 'Enchanted creature gets +2/+0 and has trample.' },
+  'Sword of Salt and Smoke': { Type: 'Artifact - Equipment', Text: 'Equipped creature gets +2/+2.' },
   'Jace, the Mind Sculptor': { Type: 'Legendary Planeswalker - Jace', Text: 'Loyalty 3' },
-  Divination: { Type: 'Sorcery', Text: 'Draw two cards.' },
-  Counterspell: { Type: 'Instant', Text: 'Counter target spell.' },
+  Forethinking: { Type: 'Sorcery', Text: 'Draw two cards.' },
+  Nopespell: { Type: 'Instant', Text: 'Counter target spell.' },
 }
 
-const DECK = ['4 Mountain', '1 Lightning Bolt', '1 Grizzly Bears', '1 Sol Ring', '1 Rancor', '1 Sword of Fire and Ice', '1 Jace, the Mind Sculptor', '1 Divination', '1 Counterspell'].join('\n')
+const DECK = ['4 Mountain', '1 Sudden Spark', '1 Gentle Bears', '1 Dawn Ring', '1 Grudge', '1 Sword of Salt and Smoke', '1 Jace, the Mind Sculptor', '1 Forethinking', '1 Nopespell'].join('\n')
 
 function sameSite(req: IncomingMessage) {
   const o = req.headers.origin
@@ -145,30 +145,30 @@ test('Magic controls: lands, casting, stack, auras, equipment, counters, tapping
   assert.equal(me.lands.length, 2)
   assert.ok(me.lands.some(l => !l.tapped) && me.lands.some(l => l.tapped))
 
-  await p.cast('Grizzly Bears')
-  await p.cast('Lightning Bolt')
-  assert.equal(p.board().players[0].creatures[0].name, 'Grizzly Bears')
-  assert.equal(p.board().stack[0].name, 'Lightning Bolt')
-  await p.toGraveyard('Lightning Bolt')
+  await p.cast('Gentle Bears')
+  await p.cast('Sudden Spark')
+  assert.equal(p.board().players[0].creatures[0].name, 'Gentle Bears')
+  assert.equal(p.board().stack[0].name, 'Sudden Spark')
+  await p.toGraveyard('Sudden Spark')
   assert.equal(p.board().stack.length, 0)
-  assert.ok(p.board().players[0].graveyard.cards.some(x => x.name === 'Lightning Bolt'))
+  assert.ok(p.board().players[0].graveyard.cards.some(x => x.name === 'Sudden Spark'))
 
-  await p.cast('Rancor', 'Grizzly Bears')
-  await p.cast('Sol Ring')
-  await p.cast('Sword of Fire and Ice')
-  await p.attach('Sword of Fire and Ice', 'Grizzly Bears')
+  await p.cast('Grudge', 'Gentle Bears')
+  await p.cast('Dawn Ring')
+  await p.cast('Sword of Salt and Smoke')
+  await p.attach('Sword of Salt and Smoke', 'Gentle Bears')
   me = p.board().players[0]
-  assert.deepEqual(me.creatures[0].attached?.map(a => a.name).sort(), ['Rancor', 'Sword of Fire and Ice'])
-  assert.ok(me.others.some(x => x.name === 'Sol Ring'))
+  assert.deepEqual(me.creatures[0].attached?.map(a => a.name).sort(), ['Grudge', 'Sword of Salt and Smoke'])
+  assert.ok(me.others.some(x => x.name === 'Dawn Ring'))
 
   await p.cast('Jace, the Mind Sculptor')
-  await p.plusOneCounter('Grizzly Bears')
+  await p.plusOneCounter('Gentle Bears')
   await p.loyalty('Jace, the Mind Sculptor', 2)
   me = p.board().players[0]
   assert.equal(me.creatures[0].counters.green, 1)
   assert.equal(me.others.find(x => x.name === 'Jace, the Mind Sculptor')?.counters.blue, 2)
 
-  await p.tap('Grizzly Bears')
+  await p.tap('Gentle Bears')
   assert.equal(p.board().players[0].creatures[0].tapped, true)
   await p.untapAll()
   assert.ok(p.board().players[0].creatures.every(x => !x.tapped))
@@ -222,7 +222,7 @@ test('Magic watcher auto-oks when no interrupt is available and wakes on an inte
   assert.equal(watcher.exited, false, 'watcher keeps watching after auto-ok')
 
   writeFileSync(session, JSON.stringify({ ...sessionData, interrupt: true }), { mode: 0o600 })
-  await p.cast('Grizzly Bears')
+  await p.cast('Gentle Bears')
   await waitFor(() => watcher.exited)
   assert.equal(watcher.code, 0, watcher.stderr)
   const event = JSON.parse(watcher.stdout.trim().split('\n').at(-1)!) as { ok: boolean; event: string; events: string[] }

@@ -11,15 +11,13 @@ import { Fronts } from './fronts.ts'
 import { Mentions } from './mentions.ts'
 import { readKeywords } from './keywords.ts'
 import { isHost, Limit, whoIs } from './limits.ts'
-import { magicNews } from './magicNews.ts'
 import { Plugins } from './plugins.ts'
 import { Refused } from './game.ts'
 import { Editor } from './editor.ts'
-import { pokemonNews } from './pokemonNews.ts'
 import { readOurs } from './ours.ts'
 import { Rooms } from './rooms.ts'
-import { type Answers, scryfall } from './scryfall.ts'
 import { Sounds } from './sounds.ts'
+import { type GameSources, sources } from './sources.ts'
 import { connectSockets } from './sockets.ts'
 import { LARGEST, Uploads } from './uploads.ts'
 import { voiceServers } from './voice.ts'
@@ -58,8 +56,10 @@ async function file(res: ServerResponse, path: string, cache: string) {
 }
 
 const downloads = new Downloads(), db = new CardDb(join(DATA, 'cards.db')), log = (t: string) => console.log(t)
-const answers: Answers = new Map(), plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: { magic: (file, card, art) => scryfall(downloads, file, card, undefined, art ? 'art_crop' : 'large', answers) }, news: { magic: magicNews(downloads), pokemon: pokemonNews(downloads) }, log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours, readKeywords(join(ROOT, 'plugins')))
-const sounds = new Sounds(plugins, LACKEY), mentions = new Mentions(db, fronts), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, mentions, downloads, sounds, ours, address: ADDRESS, voice: VOICE, records: process.env.RECORD === '1' ? join(DATA, 'records') : null }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
+/** What our plugins offer of one kind, by the plugin they add to. */
+const from = <T>(make: (s: GameSources) => T | undefined): Record<string, T> => Object.fromEntries([...sources].flatMap(([id, s]) => { const got = make(s); return got ? [[id, got]] : [] }))
+const plugins = new Plugins({ dir: join(DATA, 'plugins'), downloads, db, lackey: LACKEY, elsewhere: from(s => s.pictures?.(downloads)), news: from(s => s.news?.(downloads)), log }), ours = readOurs(join(ROOT, 'plugins')), fronts = new Fronts(plugins, ours, readKeywords(join(ROOT, 'plugins')))
+const sounds = new Sounds(plugins, LACKEY), voices = new Map(Object.entries(from(s => s.voices?.(join(DATA, 'cries', s.plugin), downloads)))), mentions = new Mentions(db, fronts), rooms = new Rooms({ dir: join(DATA, 'rooms'), plugins, db, fronts, mentions, downloads, sounds, voices, ours, address: ADDRESS, voice: VOICE, records: process.env.RECORD === '1' ? join(DATA, 'records') : null }), editor = new Editor(plugins, db, fronts), uploads = new Uploads(join(DATA, 'uploads'))
 const admin = new Admin({ data: DATA, plugins, rooms, uploads, days: DAYS, log })
 /** Per address: questions to the server, and pictures sent to it. */
 const asking = new Limit(120, 20), sending = new Limit(20, 0.02)
@@ -77,6 +77,8 @@ const server = createServer(async (req, res) => {
     }
     const heard = /^\/sound\/([\w-]+)\/([\w.-]+)$/.exec(url.pathname)
     if (heard) { const p = sounds.path(heard[1], heard[2]); return p ? await file(res, p, 'private, max-age=86400') : void res.writeHead(404, { 'cache-control': 'private, max-age=600' }).end() }
+    const cried = /^\/cry\/([\w-]+)\/(\d{1,5})$/.exec(url.pathname)
+    if (cried) { const p = await voices.get(cried[1])?.path(Number(cried[2])); return p ? await file(res, p, 'private, max-age=31536000, immutable') : void res.writeHead(404, { 'cache-control': 'private, max-age=600' }).end() }
     if (url.pathname === '/api/plugins' && req.method === 'GET') return json(res, { host: isHost(req), waiting: downloads.waiting + downloads.running, plugins: plugins.status() })
     if (url.pathname === '/api/plugins' && req.method === 'POST') {
       if (!isHost(req) || !req.headers['content-type']?.startsWith('application/json')) return json(res, { error: 'Only the host can do this, at the computer that runs the server' }, 403)

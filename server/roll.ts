@@ -66,15 +66,16 @@ export interface Drawn { kind: DieKind; value: number; label: string }
 export const MOST_DICE = 10
 /** Picks fair numbers for `n` dice with this many sides (2 is a coin) and the dice that show them. */
 export function draw(sides: number, n: number): { values: number[]; dice: Drawn[] } {
-  const values = Array.from({ length: n }, () => (sides === 2 ? randomInt(2) : 1 + randomInt(sides)))
-  const dice = values.flatMap((x): Drawn[] => {
+  const values = Array.from({ length: n }, () => (sides === 2 ? randomInt(2) : 1 + randomInt(sides))); return { values, dice: diceFor(sides, values) }
+}
+export function diceFor(sides: number, values: number[]): Drawn[] {
+  return values.flatMap((x): Drawn[] => {
     if (sides === 2) return [{ kind: 'coin', value: x, label: x ? 'heads' : 'tails' }]
     if (sides === 10) return [{ kind: 'd10', value: x % 10, label: String(x) }]
     if (sides === 100) return [{ kind: 'tens', value: Math.floor(x % 100 / 10) * 10, label: String(x) }, { kind: 'd10', value: x % 10, label: '' }]
     const kind = `d${sides}` as DieKind
     return [{ kind: Object.hasOwn(FACES, kind) ? kind : 'any', value: x, label: String(x) }]
   })
-  return { values, dice }
 }
 /** The results are drawn first; the simulated throw is then relabelled to show them. */
 export function roll(req: Omit<RollRequest, 'dice'> & { dice: Drawn[] }): RollResult {

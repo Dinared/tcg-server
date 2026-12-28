@@ -13,8 +13,9 @@ export interface Match {
   id: string; game: string
   /** Where it was written down, under which license, and what the source did not tell. */
   source: string; license: string; guessed: string
-  names: [name: string, kind: Kind][]
-  /** For each seat its cards, as places in `names`. */
+  /** What is worth knowing about each different card: its kind, and the letter of its Energy type or a number that tells it from others by a colour. Never its name. */
+  looks: [kind: Kind, tint?: string | number][]
+  /** For each seat its cards, as places in `looks`. */
   decks: number[][]
   /** By time. */
   moves: Move[]

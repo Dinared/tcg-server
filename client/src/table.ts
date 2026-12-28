@@ -8,6 +8,7 @@ import type { CardView, Gaze } from '../../shared/types.ts'
 import { HAND, seatOf, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
 import { Background, loadMatches } from './background.ts'
 import { Bumps, bumpSound, readyKiss } from './bumps.ts'
+import { cry } from './cry.ts'
 import { FlyCamera, SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
 import { Dice } from './dice.ts'
@@ -26,6 +27,7 @@ import { Room } from './room.ts'
 import { loadPicture, loadTexture, paint } from './textures.ts'
 import { Speech } from './speech.ts'
 import { spoken, suggestions } from './mentions.ts'
+import { questionBox } from './question.ts'
 import { ask, banner, clearLog, dialog, el, log, type MenuItem, picturesLeft, showPreview, toggleHelp, toolbar } from './ui.ts'
 import { canned, deckWindow, optionsWindow, passing, passwordWindow, pileWindow, savesWindow, shownWindow, spawnWindow } from './windows.ts'
 import { Voice } from './voice.ts'
@@ -68,6 +70,7 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
     saves: l => later(() => started!.saves(l)),
     password: text => { const d = ask(text, '', p => { asked = true; game.enter(p) }, { type: 'password', required: true, autocomplete: 'off' }); let asked = false; d.addEventListener('close', () => { if (!asked) location.href = '/' }) },
     vote: m => later(() => started!.vote(m)),
+    asked: m => later(() => started!.asked(m)),
     peek: f => showPreview(f),
     browse: (zone, cards, part) => later(() => started!.browse(zone, cards, part)),
     left: picturesLeft,
@@ -171,12 +174,13 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       ...info.globals.map((s, i) => line(`${s} (shared)`, game.info.globals[i] ?? 0, n => game.send({ do: 'global', index: i, op: '+', n }), n => game.send({ do: 'global', index: i, op: '=', n }))))
   }
   /** Whose turn it is, and the phases to click through. */
+  let setting = false
   function drawTurn() {
     const { turn, hidden, out } = game.info, who = turn.seat === null ? null : game.player(turn.seat), button = (label: string, run: () => void, more: Record<string, unknown> = {}) => el('button', { textContent: label, disabled: watching, onclick: (e: Event) => { run(); (e.currentTarget as HTMLElement).blur() }, ...more })
     const name = el('b', { textContent: `Turn ${turn.n}${who ? ` · ${turn.seat === me ? 'you' : who.name}` : ''}` }); if (who) name.style.color = `color-mix(in srgb, ${who.color} 45%, #fff)`
     $('turn').replaceChildren(name, ...(who ? [button('‹', () => game.send({ do: 'turnto', by: -1 }), { title: 'Previous turn', ariaLabel: 'Previous turn' })] : []),
       ...(who ? info.phases.map((p, i) => button(p, () => game.send({ do: 'phase', n: i }), i === turn.phase ? { ariaCurrent: 'step' } : {})) : []),
-      ...(who && info.phases.length ? [button('Next phase', () => game.send({ do: 'phase', by: 1 }), { title: 'After the last phase the next turn begins' })] : []), button(who ? 'Next turn' : 'I begin', () => game.send({ do: 'turnto', by: 1 })),
+      ...(who && info.phases.length ? [button('Next phase', () => game.send({ do: 'phase', by: 1 }), { title: 'Goes on to the next phase in which you have something to decide. Click a phase itself to go there without anything happening by itself' })] : []), ...(setting ? [] : [button(who ? 'Next turn' : 'I begin', () => game.send({ do: 'turnto', by: 1 }), who ? { title: 'Ends the turn. It may still stop where cards or players have something to do' } : {})]),
       ...(hidden.includes(me) ? [button('Your cards are hidden from the others. Show them', () => game.send({ do: 'hide' }), { className: 'on' })] : []),
       ...(out.includes(me) ? [button('You are out of the game. Come back in', () => game.send({ do: 'out', on: false }), { className: 'on' })] : []))
   }
@@ -284,7 +288,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const help: [string, string][] = [
     ['Hold right button', 'Look around'], ['Right click', 'Menu for a card, pile, player or the table'], ['Wheel', 'Lean straight ahead; rolling back returns to your seat'], ['Click a player', 'Look at that mat (Home goes back)'],
     ['Drag', 'Move cards; on empty table, select several'], ['Shift or Ctrl and click', 'Select several cards, on the table or in your hand. The keys, the menu and dragging then work on all of them'], ['Click a pile', 'Shows buttons for what you do most with it: draw, shuffle, look through'], ['Double click', 'Tap a card, draw from the deck, look through another pile'], ['Point at a card', `Read it. F turns it over, T taps, X discards, H takes it to your hand, N writes a note, A attaches it, + and - change counters`], ['Middle button, or Shift and drag', 'Draw an arrow; a click with the middle button draws a ring'], ['Click your card', info.ours ? 'Shows what you can do with it, on the table, in your hand or among your prizes. A double click in your hand does the first of these' : 'Shows buttons for its scripts'],
-    ['D, S, U', 'Draw, shuffle, untap all'], ['V', 'After pressing Voice: mute or unmute your open microphone, or hold it to talk if you chose push to talk. You hear the others from where their heads are, so lean over to talk to somebody'], ['6, 2, C', 'Roll a D6, roll a D20, flip a coin'], ['Enter', 'Chat, or commands such as /draw 7, /roll d20 3, /p=20, /w 2 hello (whisper to player 2), /tts hello (read aloud to everybody), /secret text, /out (no more turns for you) and /in, several joined by ;'], ['@ and # in the chat', 'Name a card (@Azula) or a mechanic (#Haste): pick it from the list with the arrow keys and Tab or Enter. Point at such a name to see the card or what it means'],
+    ['D, S, U', 'Draw, shuffle, untap all'], ['V', 'After pressing Voice: mute or unmute your open microphone, or hold it to talk if you chose push to talk. You hear the others from where their heads are, so lean over to talk to somebody'], ['6, 2, C', 'Roll a D6, roll a D20, flip a coin'], ['Enter', 'Chat, or commands such as /draw 7, /roll d20 3, /p=20, /w 2 hello (whisper to player 2), /tts hello (read aloud to everybody), /secret text, /out (no more turns for you) and /in, several joined by ;'], ['@ and # in the chat', 'Name a card (@Name) or a mechanic (#Haste): pick it from the list with the arrow keys and Tab or Enter. Point at such a name to see the card or what it means'],
   ]
   const flying: [string, string][] = [
     ['W, A, S, D or arrows', 'Fly ahead, back and to the sides'], ['E, Q', 'Fly up, down'], ['Shift', 'Hold it to fly faster'], ['Hold a mouse button', 'Look around'], ['Wheel', 'Fly straight ahead or back'], ['Click a player', 'Look at that mat (Home goes back to where you started)'],
@@ -344,6 +348,12 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       : [el('p', { textContent: `Waiting for ${m.waiting.join(', ')}` }), ...(own ? [el('button', { textContent: 'Never mind', onclick: answer(false) })] : [])]))
   }
 
+  /** What the server asks for a card or while a game is set up, and whom everybody waits for. */
+  function asked({ asked: a }: Extract<ToClient, { t: 'asked' }>) {
+    const box = $('asked'); box.hidden = !a; setting = !!a; drawTurn(); if (!a) return
+    box.replaceChildren(...questionBox(a, watching, m => game.send(m)))
+  }
+
   const resize = () => { gl.setSize(innerWidth, innerHeight, false); camera.cam.aspect = innerWidth / innerHeight; camera.cam.updateProjectionMatrix(); redraw() }
   addEventListener('resize', resize); resize()
 
@@ -397,9 +407,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
 
   return {
     players: () => void players(),
-    change(c: Change) { cards.sync(game.views(), c); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
+    change(c: Change) { cards.sync(game.views(), c); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); if (c.cries) void cry(game.room!.plugin, c.cries); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
     table() { drawTurn(); drawStats(); drawMarks(); void players(); redraw() },
-    vote,
+    vote, asked,
     saves(l: SavedGame[]) { savesWindow(game, l) },
     gaze(seat: number, g: Gaze) { if (seat >= WATCHERS) gazes.set(seat, g); figures.look(seat, g); redraw() },
     reach(seat: number, at: [x: number, z: number] | null) { figures.reach(seat, at); redraw() },

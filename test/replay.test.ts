@@ -8,7 +8,7 @@ import { setup, Viewer } from './room.ts'
 const DIR = new URL('../shared/matches/', import.meta.url), files = readdirSync(DIR).sort(), real = files.map(f => JSON.parse(readFileSync(new URL(f, DIR), 'utf8')) as Match)
 /** Made up for these tests. It is not a match anybody played. */
 const made = (id: string, end: number): Match => ({
-  id, game: 'pokemon', source: 'made up', license: 'none', guessed: 'everything', names: [['A', 'pokemon'], ['B', 'energy']], decks: [[0, 1, 0], [0, 1]],
+  id, game: 'pokemon', source: 'made up', license: 'none', guessed: 'everything', looks: [['pokemon', 1], ['energy', 'G']], decks: [[0, 1, 0], [0, 1]],
   moves: [{ at: 1, seat: 0, action: 'draw', card: 2 }, { at: 2, seat: 0, action: 'play', card: 2, target: 'active' }, { at: 3, seat: 0, action: 'attach', card: 1, target: 2 }, { at: 4, seat: 0, action: 'evolve', card: 0, target: 2 }, { at: end, seat: 0, action: 'win' }],
 })
 
@@ -43,7 +43,7 @@ test('every match says where it is from, and can be played from the first move t
   assert.ok(real.length >= 10); assert.ok(files.reduce((n, f) => n + statSync(new URL(f, DIR)).size, 0) < 300_000, 'they are sent to every player')
   for (const m of real) {
     assert.match(m.source, /https:\/\//, m.id); assert.equal(m.license, 'CC0-1.0', m.id); assert.ok(m.guessed, m.id)
-    const cards = m.decks.flat().length, b = begin(m); assert.deepEqual(m.decks.map(d => d.length), [60, 60], m.id); assert.ok(m.decks.flat().every(k => m.names[k]))
+    const cards = m.decks.flat().length, b = begin(m); assert.deepEqual(m.decks.map(d => d.length), [60, 60], m.id); assert.ok(m.decks.flat().every(k => m.looks[k]))
     let last = 0
     for (const v of m.moves) {
       const what = `${m.id} at ${v.at}`; assert.ok(v.at - last >= 0.49, `${what}: hands need time`); last = v.at
@@ -65,9 +65,9 @@ test('everybody who comes to a table is told the time of the server, those who o
 })
 
 // ---- The converter, with a tiny episode made up for this test in the shape Kaggle uses.
-const card = (serial: number, id: number, name: string) => ({ serial, id, name }), mon = (serial: number, more = {}) => ({ ...card(serial, 119, 'Dreepy'), energyCards: [], tools: [], preEvolution: [], ...more })
+const card = (serial: number, id: number, name: string) => ({ serial, id, name }), mon = (serial: number, more = {}) => ({ ...card(serial, 119, 'Wispy'), energyCards: [], tools: [], preEvolution: [], ...more })
 const side = (more: object) => ({ active: [], bench: [], deck: [], hand: [], discard: [], prize: [], ...more })
-const fire = card(2, 2, 'Basic {R} Energy'), ball = card(3, 1121, 'Ultra Ball'), frame = (p: object, logs: object[]) => ({ current: { players: [side(p), side({ deck: [card(9, 119, 'Dreepy')] })], stadium: [] }, logs, select: { option: [1, 2, 3] } })
+const fire = card(2, 2, 'Basic {R} Energy'), ball = card(3, 1121, 'Shiny Ball'), frame = (p: object, logs: object[]) => ({ current: { players: [side(p), side({ deck: [card(9, 119, 'Wispy')] })], stadium: [] }, logs, select: { option: [1, 2, 3] } })
 const episode = (...frames: object[]) => ({ info: { EpisodeId: 7 }, steps: [[{ visualize: [frame({ deck: [mon(1), fire, ball] }, []), ...frames] }]] }) as unknown as Episode
 const drawn = [3, 2, 1].map(serial => ({ type: 'Draw', playerIndex: 0, serial }))
 
@@ -75,7 +75,7 @@ test('an episode becomes moves, and what its log leaves out comes from its board
   const { match, fixes } = convert(episode(frame({ hand: [mon(1), fire, ball] }, drawn),
     frame({ active: [mon(1, { energyCards: [fire] })] }, [{ type: 'MoveCard', playerIndex: 0, serial: 1, fromArea: 2, toArea: 4 }, { type: 'Attach', playerIndex: 0, serial: 2, serialTarget: 1 }, { type: 'Play', playerIndex: 0, serial: 3 }]),
     frame({ active: [mon(1, { energyCards: [fire] })], discard: [ball] }, []), frame({ active: [mon(1, { energyCards: [fire] })], discard: [ball] }, [{ type: 'Attack', playerIndex: 0, serial: 1 }, { type: 'Result', result: 0 }])))
-  assert.equal(fixes, 0); assert.deepEqual(match.names, [['Dreepy', 'pokemon'], ['Basic {R} Energy', 'energy'], ['Ultra Ball', 'trainer']]); assert.deepEqual(match.decks, [[0, 1, 2], [0]])
+  assert.equal(fixes, 0); assert.deepEqual(match.looks.map(l => l[0]), ['pokemon', 'energy', 'trainer']); assert.equal(match.looks[1][1], 'R'); assert.deepEqual(match.decks, [[0, 1, 2], [0]])
   assert.deepEqual(match.moves.map(({ at: _, ...m }) => m), [
     ...[2, 1, 0].map(c => ({ seat: 0, action: 'draw', card: c })), { seat: 0, action: 'play', card: 0, target: 'active' }, { seat: 0, action: 'attach', card: 1, target: 0 },
     { seat: 0, action: 'play', card: 2, target: 'aside' }, { seat: 0, action: 'discard', card: 2 }, { seat: 0, action: 'attack', card: 0 }, { seat: 0, action: 'win' },

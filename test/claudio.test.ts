@@ -12,19 +12,19 @@ const SEATS = seats(10), ours = readOurs('plugins').get('pokemon')!
 const zone = (label: string): Zone => ({ key: label, label, owner: true, others: true, shared: false, x: 0, z: 0 })
 const room = { ...layOut<ZoneSet>({ zones: ['Deck', 'Discard', 'Lost Zone', 'Prizes'].map(zone), deck: 'Deck', discard: 'Discard', loads: {} }, ours).set, ours }
 const card = (id: string, name: string | null, seat: number, x: number, z: number): TableCard => ({ id, owner: seat, holder: seat, up: !!name, ...toTable(SEATS[seat], x, z), turn: 0, front: name ? { url: '', name, text: '' } : null })
-const seen: Seen = { players: [{ seat: 0, name: 'Ann' }, { seat: 1, name: 'Bob' }], room, table: [card('a', 'Ty Lee, Chi Blocker', 0, 0, -0.72), card('b', 'Turtle Van', 1, 0, -0.72), card('c', null, 1, -0.68, 0.58)] }
+const seen: Seen = { players: [{ seat: 0, name: 'Ann' }, { seat: 1, name: 'Bob' }], room, table: [card('a', 'Mo Ren, Knot Tier', 0, 0, -0.72), card('b', 'Snail Van', 1, 0, -0.72), card('c', null, 1, -0.68, 0.58)] }
 
 test('Claudio reads arrows as names and places', () => {
   const say = (from: Point, to: Point, seat = 0) => arrowText({ seat, from, to }, seen), at = (seat: number, x: number, z: number) => toTable(SEATS[seat], x, z)
-  assert.equal(say({ id: 'a' }, { id: 'b' }), 'arrow by Ann: Ty Lee, Chi Blocker -> Turtle Van')
-  assert.equal(say({ id: 'b' }, { id: 'b' }, 1), 'ring by Bob: Turtle Van')
-  assert.equal(say({ id: 'a' }, { id: 'c' }), "arrow by Ann: Ty Lee, Chi Blocker -> a face-down card on Bob's mat, Bench")
+  assert.equal(say({ id: 'a' }, { id: 'b' }), 'arrow by Ann: Mo Ren, Knot Tier -> Snail Van')
+  assert.equal(say({ id: 'b' }, { id: 'b' }, 1), 'ring by Bob: Snail Van')
+  assert.equal(say({ id: 'a' }, { id: 'c' }), "arrow by Ann: Mo Ren, Knot Tier -> a face-down card on Bob's mat, Bench")
   assert.equal(say(at(1, 0.6, 0.6), at(1, -2.03, 0.74)), "arrow by Ann: Bob's mat, Bench -> Bob's mat, Prizes")
   assert.equal(say(at(0, 2.6, 0.8), at(0, 2.6, 0.8)), "ring by Ann: Ann's mat, Discard")
   assert.equal(say(at(0, 0, 1.6), at(3, 0, 1.6)), "arrow by Ann: Ann's mat -> a place beside the mats")
-  assert.equal(arrowText({ seat: 3, from: at(2, 0, 1.6), to: { id: 'a' } }, { ...seen, players: [...seen.players, { seat: 3, name: 'Cy' }] }), 'arrow by Cy: an empty mat -> Ty Lee, Chi Blocker')
+  assert.equal(arrowText({ seat: 3, from: at(2, 0, 1.6), to: { id: 'a' } }, { ...seen, players: [...seen.players, { seat: 3, name: 'Cy' }] }), 'arrow by Cy: an empty mat -> Mo Ren, Knot Tier')
   assert.equal(say({ x: MAT_W / 2 + 0.8, z: 0.1 }, { x: 0, z: 0 }), 'arrow by Ann: the shared Stadium -> a place beside the mats')
-  assert.equal(say({ id: 'x' }, { id: 'a' }), 'arrow by Ann: a card that is gone -> Ty Lee, Chi Blocker')
+  assert.equal(say({ id: 'x' }, { id: 'a' }), 'arrow by Ann: a card that is gone -> Mo Ren, Knot Tier')
 })
 
 test('an arrow is told once, when it is drawn', t => {

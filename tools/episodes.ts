@@ -17,6 +17,12 @@ export interface Episode { info: { EpisodeId: number }; steps: { visualize?: Fra
 const DECK = 1, HAND = 2, DISCARD = 3, ACTIVE = 4, BENCH = 5, PRIZE = 6, STADIUM = 7, LOOKING = 12
 /** Numbers of cards from here on are trainers in this source. It does not name the kind. */
 const TRAINERS = 1079
+/** Only a colour is kept of a name. */
+function lookOf(c: Known): Match['looks'][number] {
+  const kind = kindOf(c); if (kind === 'trainer') return [kind]
+  if (kind === 'energy') { const by = /\{(\w)\}/.exec(c.name)?.[1] ?? { Grass: 'G', Psychic: 'P', Fighting: 'F' }[/Grass|Psychic|Fighting/.exec(c.name)?.[0] ?? '']; return by ? [kind, by] : [kind] }
+  let h = 0; for (const q of c.name) h = (h * 31 + q.charCodeAt(0)) >>> 0; return [kind, h % 7]
+}
 const kindOf = (c: Known): Kind => (c.id >= TRAINERS ? 'trainer' : / Energy$/.test(c.name) ? 'energy' : 'pokemon')
 
 /** The same numbers each time, so converting again changes nothing. */
@@ -34,10 +40,10 @@ function places(b: Board): Map<number, string> {
 /** `fixes` counts places the log did not explain, which were taken from the board that the source shows after it. */
 export function convert(e: Episode): { match: Match; fixes: number } {
   const frames = e.steps[0]?.[0]?.visualize; if (!frames?.length) throw new Error('No moves in this episode')
-  const names: Match['names'] = [], decks: number[][] = [], numbers = new Map<number, number>(), kinds = new Map<number, number>()
+  const looks: Match['looks'] = [], decks: number[][] = [], numbers = new Map<number, number>(), kinds = new Map<number, number>()
   // Before the first move all cards are still in the decks.
   for (const p of frames[0].current.players) decks.push(p.deck.map(c => {
-    numbers.set(c.serial, numbers.size); let k = kinds.get(c.id); if (k === undefined) { kinds.set(c.id, k = names.length); names.push([c.name, kindOf(c)]) }
+    numbers.set(c.serial, numbers.size); let k = kinds.get(c.id); if (k === undefined) { kinds.set(c.id, k = looks.length); looks.push(lookOf(c)) }
     return k
   }))
   if (decks.length !== 2 || decks.some(d => !d.length)) throw new Error('This episode does not start with two decks')
@@ -47,7 +53,7 @@ export function convert(e: Episode): { match: Match; fixes: number } {
     const m: Move = { at: Math.round(at * 10) / 10, seat, action, ...(card === undefined ? {} : { card }), ...(target === undefined ? {} : { target }) }
     moves.push(m); apply(board, m); at += HANDLING[action]
   }
-  const trainer = (card: number) => names[decks.flat()[card]][1] === 'trainer'
+  const trainer = (card: number) => looks[decks.flat()[card]][0] === 'trainer'
   frames.forEach((f, i) => {
     // The choice before this was a real one; how long somebody thinks about it is not known. More to choose from takes longer.
     const choices = frames[i - 1]?.select?.option?.length ?? 1
@@ -96,7 +102,7 @@ export function convert(e: Episode): { match: Match; fixes: number } {
       add(seat, action, card, target)
     }
   })
-  return { match: { id: `kaggle-${e.info.EpisodeId}`, game: 'pokemon', source: `Episode ${e.info.EpisodeId} of the Pokémon TCG AI Battle, a match between two computer players, published by Kaggle: https://www.kaggle.com/datasets/kaggle/pokemon-tcg-ai-battle-episodes-2026-08-15`, license: LICENSE, guessed: GUESSED, names, decks, moves }, fixes }
+  return { match: { id: `kaggle-${e.info.EpisodeId}`, game: 'pokemon', source: `Episode ${e.info.EpisodeId} of the Pokémon TCG AI Battle, a match between two computer players, published by Kaggle: https://www.kaggle.com/datasets/kaggle/pokemon-tcg-ai-battle-episodes-2026-08-15`, license: LICENSE, guessed: GUESSED, looks, decks, moves }, fixes }
 }
 
 /** One move in each line, so changes can be read. */

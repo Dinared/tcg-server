@@ -9,24 +9,24 @@ import type { LogLine, ToClient } from '../shared/messages.ts'
 import { TABLE } from '../shared/zones.ts'
 import { deck, setup, Viewer } from './room.ts'
 
-const NAMES = ['Azula, Cunning Usurper', 'Fire Lord Azula', 'Azula Always Lies', 'Shock', 'Shock Troops', 'Lim-Dûl the Necromancer', '[khm] Shock Token', ...Array.from({ length: 15 }, (_, i) => `Elf ${String.fromCharCode(65 + i)}`)]
+const NAMES = ['Ozara, Cunning Usurper', 'Storm Lord Ozara', 'Ozara Always Lies', 'Shock', 'Shock Gardeners', 'Lim-Dûl the Necromancer', '[khm] Shock Token', ...Array.from({ length: 15 }, (_, i) => `Elf ${String.fromCharCode(65 + i)}`)]
 async function make() {
-  const db = new CardDb(':memory:'); await db.replace('magic', '1', [...NAMES, 'Shock'].map((name, i) => ({ name, set: `S${i}`, faces: [`${i}`], fields: { Type: 'Card', Text: 'Azula is only mentioned here' } })))
+  const db = new CardDb(':memory:'); await db.replace('magic', '1', [...NAMES, 'Shock'].map((name, i) => ({ name, set: `S${i}`, faces: [`${i}`], fields: { Type: 'Card', Text: 'Ozara is only mentioned here' } })))
   const words = new Map(readKeywords('plugins').get('magic')!.list().map(w => [w.tag.toLowerCase(), { text: w.tag, front: { url: '', name: w.name, text: w.means } }]))
   return new Mentions(db, { front: (c: Print) => ({ url: `/${c.set}`, name: c.name, text: '' }), keywords: () => words } as unknown as Fronts)
 }
 
 test('cards and mechanics are found in what people write', async () => {
   const m = await make(), of = (text: string) => m.find('magic', text).map(f => text.slice(f.at, f.at + f.n))
-  assert.deepEqual(of('@Shock'), ['@Shock']); assert.deepEqual(of('I have @fire lord azula, and @Azula, Cunning Usurper!'), ['@fire lord azula', '@Azula, Cunning Usurper'])
-  assert.deepEqual(of('@Shock Troops beat @Shock troubles'), ['@Shock Troops', '@Shock'], 'the longest name counts'); assert.deepEqual(of('(@Shock) with #firststrike.'), ['@Shock', '#firststrike'])
-  assert.deepEqual(of('me@Shock @Azula @ # #1 #FirstStrikes ##Haste @Shocking'), []); assert.deepEqual(of('@Shock '.repeat(50)).length, 20)
+  assert.deepEqual(of('@Shock'), ['@Shock']); assert.deepEqual(of('I have @storm lord ozara, and @Ozara, Cunning Usurper!'), ['@storm lord ozara', '@Ozara, Cunning Usurper'])
+  assert.deepEqual(of('@Shock Gardeners beat @Shock troubles'), ['@Shock Gardeners', '@Shock'], 'the longest name counts'); assert.deepEqual(of('(@Shock) with #firststrike.'), ['@Shock', '#firststrike'])
+  assert.deepEqual(of('me@Shock @Ozara @ # #1 #FirstStrikes ##Haste @Shocking'), []); assert.deepEqual(of('@Shock '.repeat(50)).length, 20)
   assert.deepEqual(m.links('magic', m.find('magic', '@shock #Haste')).map(l => [l.at, l.n, l.front.name]), [[0, 6, 'Shock'], [7, 6, 'Haste']])
 })
 test('the list offers names that fit, ten at most', async () => {
   const m = await make(), at = (q: string) => m.suggest('magic', '@', q).map(s => s.text), tag = (q: string) => m.suggest('magic', '#', q).map(s => s.text)
-  assert.deepEqual(at('Azula'), ['Azula Always Lies', 'Azula, Cunning Usurper', 'Fire Lord Azula'], 'only names count, not texts'); assert.deepEqual(at('lord az'), ['Fire Lord Azula']); assert.deepEqual(at('lim-dul'), ['Lim-Dûl the Necromancer'])
-  assert.deepEqual(at('shock'), ['Shock', 'Shock Troops', '[khm] Shock Token']); assert.equal(at('elf').length, 10); assert.deepEqual(at('elf')[0], 'Elf A'); assert.deepEqual([at('"*'), at('nothing')], [[], []])
+  assert.deepEqual(at('Ozara'), ['Ozara Always Lies', 'Ozara, Cunning Usurper', 'Storm Lord Ozara'], 'only names count, not texts'); assert.deepEqual(at('lord oz'), ['Storm Lord Ozara']); assert.deepEqual(at('lim-dul'), ['Lim-Dûl the Necromancer'])
+  assert.deepEqual(at('shock'), ['Shock', 'Shock Gardeners', '[khm] Shock Token']); assert.equal(at('elf').length, 10); assert.deepEqual(at('elf')[0], 'Elf A'); assert.deepEqual([at('"*'), at('nothing')], [[], []])
   assert.deepEqual(tag('first'), ['FirstStrike']); assert.deepEqual(tag('strike'), ['DoubleStrike', 'FirstStrike']); assert.equal(tag('s')[0][0], 'S'); assert.equal(tag('e').length, 10)
 })
 test('mechanics are explained without a card', () => {

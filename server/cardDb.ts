@@ -72,6 +72,14 @@ export class CardDb {
   }
   private steps(f: () => void) { this.db.exec('BEGIN'); try { f(); this.db.exec('COMMIT') } catch (e) { this.db.exec('ROLLBACK'); throw e } }
 
+  /** The card with this picture on its front. Unlike a name it says nothing about what the card is, and it stays the same after an update. */
+  coded(plugin: string, code: string): Card | undefined {
+    const from = JSON.stringify([code]).slice(0, -1), r = this.db.prepare('SELECT * FROM card WHERE edition=? AND faces>=? AND faces<? ORDER BY id LIMIT 1').get(this.live(plugin)?.id ?? -1, from, `${from}~`); return r && card({ ...r, plugin } as unknown as Row)
+  }
+  /** The fields of every card with this name, whatever set stands behind it. */
+  printings(plugin: string, name: string): Record<string, string>[] {
+    return (this.db.prepare("SELECT fields FROM card WHERE edition=? AND (name=? OR substr(name,1,?)=? COLLATE NOCASE)").all(this.live(plugin)?.id ?? -1, name, name.length + 2, `${name} (`) as { fields: string }[]).map(r => JSON.parse(r.fields) as Record<string, string>)
+  }
   count(plugin: string) { return Number(this.db.prepare('SELECT count(*) n FROM card WHERE edition=?').get(this.live(plugin)?.id ?? -1)!.n) }
   get(id: number): Card | undefined {
     const r = this.db.prepare('SELECT c.*, e.plugin FROM card c JOIN edition e ON e.id=c.edition WHERE c.id=? AND e.live=1').get(id)
@@ -95,14 +103,14 @@ export class CardDb {
   named(plugin: string, names: string[]): Map<string, string> {
     return new Map(this.db.prepare('SELECT DISTINCT name FROM card WHERE edition=? AND name IN (SELECT value FROM json_each(?))').all(this.live(plugin)?.id ?? -1, JSON.stringify(names)).map(r => [(r.name as string).toLowerCase(), r.name as string]))
   }
-  /** One printing of each card with these words in its name. Words may be cut short. Names that begin like this come first, extras such as "[khm] Icy Manalith" last. */
+  /** One printing of each card with these words in its name. Words may be cut short. Names that begin like this come first, extras such as "[set] Name" last. */
   titled(plugin: string, text: string, limit: number): Card[] {
     const words = text.match(/[\p{L}\p{N}]+/gu), start = text.trim(); if (!words) return []
     return this.db.prepare(`SELECT c.*, max(c.id) FROM search s JOIN card c ON c.id=s.rowid WHERE c.edition=? AND search MATCH ? GROUP BY c.name
       ORDER BY c.name=? DESC, substr(c.name, 1, ?)=? COLLATE NOCASE DESC, c.name LIKE '[%', c.name LIMIT ?`).all(this.live(plugin)?.id ?? -1, words.map(w => `name : "${w}"*`).join(' AND '), start, [...start].length, start, limit).map(r => card({ ...r, plugin } as unknown as Row))
   }
 
-  /** Names as other programs write them: with a set and number behind them, both sides of a card, or without the set that Lackey's Pokémon names have. */
+  /** Names as other programs write them: with a set and number behind them, both sides of a card, or without the set that names in some plugins have. */
   private loose(plugin: string, name: string): Card | undefined {
     const edition = this.live(plugin)?.id ?? -1, plain = name.normalize('NFD').replace(/\p{M}/gu, '').replace(/[’‘]/g, "'").replace(/\s*\*F\*$/, '').trim()
     // The brackets sort right before each other, so this range is every name that goes on with " (".

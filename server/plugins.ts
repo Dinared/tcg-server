@@ -64,7 +64,8 @@ export class Plugins {
   constructor(o: Settings) { this.o = o; this.log = o.log ?? (() => {}) }
 
   private dir = (id: string) => join(this.o.dir, id)
-  folder(id: string, part: 'files' | 'images') { return join(this.dir(id), part) }
+  /** Decks of the host lie apart from the plugins, because an update replaces all files of a plugin. */
+  folder(id: string, part: 'files' | 'images' | 'decks') { return part === 'decks' ? join(dirname(this.o.dir), 'decks', id) : join(this.dir(id), part) }
   private inLackey(id: string) {
     if (!this.o.lackey) return null
     const root = join(this.o.lackey, 'plugins')

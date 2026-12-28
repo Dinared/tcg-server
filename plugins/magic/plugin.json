@@ -81,6 +81,22 @@
   "drop": { "aura": "attach", "equipment": "attach" },
   "across": ["aura"],
   "edges": true,
+  "phases": {
+    "Untap": { "untap": true, "goesOn": true },
+    "Upkeep": { "goesOn": true, "waits": [
+      { "why": "it may do something now", "cards": { "whose": "own", "text": "beginning of (your|the|each|each player['’]s|each of your) (first )?upkeep" } },
+      { "why": "it may do something now", "cards": { "whose": "others", "text": "beginning of (the|each|(each|enchanted|the chosen) (player|opponent|other player)['’]s) (first )?upkeep" } }
+    ] },
+    "Draw": { "draw": 1, "beginnerSkips": true, "goesOn": true, "waits": [
+      { "why": "it may do something now", "cards": { "whose": "own", "text": "beginning of (your|the|each|each player['’]s|each of your) draw step" } },
+      { "why": "it may do something now", "cards": { "whose": "others", "text": "beginning of (the|each|(each|enchanted|the chosen) (player|opponent|other player)['’]s) draw step" } }
+    ] },
+    "End": { "goesOn": true, "waits": [
+      { "why": "it may do something now", "cards": { "whose": "own", "text": "beginning of (your|the|each|each player['’]s|each of your) end step" } },
+      { "why": "it may do something now", "cards": { "whose": "others", "text": "beginning of (the|each|(each|enchanted|the chosen) (player|opponent|other player)['’]s) end step" } }
+    ] },
+    "Discard": { "goesOn": true, "waits": [{ "why": "more than 7 cards in hand", "hand": 7 }] }
+  },
   "bar": [
     { "label": "Draw", "do": { "run": "/draw" } },
     { "label": "Untap all", "do": { "all": 0 } },

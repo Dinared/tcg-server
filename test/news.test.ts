@@ -10,11 +10,11 @@ import { CardDb } from '../server/cardDb.ts'
 import { Downloads } from '../server/downloads.ts'
 import { Editor, openPack } from '../server/editor.ts'
 import type { Fronts } from '../server/fronts.ts'
-import { convert, type ScryfallCard } from '../server/magicCard.ts'
-import { magicNews } from '../server/magicNews.ts'
+import { convert, type ScryfallCard } from '../plugins/magic/card.ts'
+import { magicNews } from '../plugins/magic/news.ts'
 import { type News, withNews } from '../server/news.ts'
 import { type PluginData, Plugins } from '../server/plugins.ts'
-import { convertPokemon, pokemonNews } from '../server/pokemonNews.ts'
+import { convertPokemon, pokemonNews } from '../plugins/pokemon/news.ts'
 import type { CardRow, Pack } from '../shared/lackey/files.ts'
 
 const site = { files: new Map<string, Buffer>(), asked: [] as string[] }
@@ -86,21 +86,21 @@ test('Magic news: new cards, formats and real boosters, and only asked for when 
 test('Pokémon news: sets are recognised by their cards, new sets get boosters and formats', async t => {
   const { downloads } = setup(t), image = (s: string, n: string) => `https://assets.tcgdex.net/en/x/${s}/${n}`
   const dex = (id: string, releaseDate: string, names: string[], first = 1, serie = 'sv') => ({ id, name: `Set ${id}`, releaseDate, serie: { id: serie }, cards: names.map((name, i) => ({ localId: String(first + i).padStart(3, '0'), name, image: image(id, String(first + i)) })) })
-  const animals = ['Abra', 'Bidoof', 'Combee', 'Ditto', 'Eevee', 'Fidough'], many = Array.from({ length: 50 }, (_, i) => `Mon${String.fromCharCode(97 + i % 26)}${i}`)
-  const sets = [dex('sv1', '2023-02-01', [...animals, 'Gloom ex']), dex('gal', '2023-02-01', ['Hoppip', 'Iono', 'Jynx', 'Klink', 'Lapras']), dex('sv2', '2026-02-01', many), dex('P1', '2026-02-01', animals, 1, 'tcgp')]
+  const animals = ['Acra', 'Budoof', 'Combuzz', 'Dotto', 'Eevoo', 'Fadough'], many = Array.from({ length: 50 }, (_, i) => `Mon${String.fromCharCode(97 + i % 26)}${i}`)
+  const sets = [dex('sv1', '2023-02-01', [...animals, 'Glumm ex']), dex('gal', '2023-02-01', ['Hoppo', 'Ilna', 'Jinxa', 'Klonk', 'Wavecalf']), dex('sv2', '2026-02-01', many), dex('P1', '2026-02-01', animals, 1, 'tcgp')]
   put('/en/sets', sets.map(s => ({ id: s.id, cardCount: { total: s.cards.length } }))); put('/graphql sets', { data: { sets } }); put('/en/sets/sv2', { abbreviation: { official: 'ZZZ' } })
-  const plugin = own([...animals.map((n, i) => row(`${n} (AAA)`, 'AAA', `AAA_00${i + 1}`)), ...['Hoppip', 'Iono', 'Jynx', 'Klink', 'Lapras'].map((n, i) => row(`${n} (AAA)`, 'AAA', `AAA_1${i + 1}`))], { packs: [{ title: 'A Booster', doubles: false, common: [{ field: 'Set', test: 'IS', data: 'AAA' }], chances: [{ weight: 1, parts: [{ count: 3, rules: [{ field: 'Rarity', test: 'IS', data: 'Common' }] }] }] }], formats: [{ label: 'Standard', sets: ['AAA'] }] })
+  const plugin = own([...animals.map((n, i) => row(`${n} (AAA)`, 'AAA', `AAA_00${i + 1}`)), ...['Hoppo', 'Ilna', 'Jinxa', 'Klonk', 'Wavecalf'].map((n, i) => row(`${n} (AAA)`, 'AAA', `AAA_1${i + 1}`))], { packs: [{ title: 'A Booster', doubles: false, common: [{ field: 'Set', test: 'IS', data: 'AAA' }], chances: [{ weight: 1, parts: [{ count: 3, rules: [{ field: 'Rarity', test: 'IS', data: 'Common' }] }] }] }], formats: [{ label: 'Standard', sets: ['AAA'] }] })
   const answer = (id: string) => sets.find(s => s.id === id)!.cards.map(c => ({ ...c, id: `${id}-${c.localId}`, category: 'Pokemon', rarity: 'Common', hp: 60, types: ['Grass'], stage: 'Basic' }))
   put('/graphql cards', { data: { cards: [...answer('sv1'), ...answer('sv2')] } })
   const source = pokemonNews(downloads, { api: base, now: () => Date.parse('2026-03-01') }), got = (await source(plugin, null, () => {}))!
-  assert.equal(got.cards.length, 51); assert.equal(got.cards[0].row.name, 'Gloom ex (AAA)'); assert.equal(got.cards[1].row.set, 'ZZZ'); assert.ok(!got.cards.some(c => /Hoppip|Abra/.test(c.row.name)), 'a gallery that goes on with the numbers is known')
+  assert.equal(got.cards.length, 51); assert.equal(got.cards[0].row.name, 'Glumm ex (AAA)'); assert.equal(got.cards[1].row.set, 'ZZZ'); assert.ok(!got.cards.some(c => /Hoppo|Acra/.test(c.row.name)), 'a gallery that goes on with the numbers is known')
   assert.equal(got.pictures!.paths.aaa_12, 'x/gal/2'); assert.equal(got.pictures!.paths.zzz_001, 'x/sv2/1')
   const all = withNews(plugin, got); assert.deepEqual(all.formats[0].sets, ['AAA', 'ZZZ']); assert.equal(all.packs[1].title, 'Set sv2 Booster'); assert.equal(all.packs[1].common[0].data, 'ZZZ')
   site.asked.length = 0; await source(plugin, got, () => {}); assert.deepEqual(site.asked, ['/en/sets'])
 })
 test('cards are written the way the Pokémon plugin does it', () => {
-  const c = convertPokemon({ id: 'x', localId: '003', name: 'Mega Venusaur ex', image: null, category: 'Pokemon', rarity: 'Double rare', hp: 380, types: ['Grass'], stage: 'Stage2', retreat: 4, abilities: [{ type: 'Ability', name: 'Solar', effect: 'Move a {G} Energy' }], attacks: [{ name: 'Dump', cost: ['Grass', 'Colorless'], damage: '20×', effect: 'Heal this Pokémon.' }], weaknesses: [{ type: 'Fire', value: '×2' }] }, 'MEG', false, 'Ivysaur')
-  assert.deepEqual(c.fields, { 'Set #': '#003', Type: 'Grass', Stage: 'Stage 2 (ex) (Mega) - Ivysaur', HP: '380', Weakness: 'Fire x2', 'Retreat Cost': '4', Rarity: 'Double Rare', Text: 'Ability: Solar. Move a [G] Energy. | [G][C] Dump: 20x damage. Heal this Pokemon. | When your Mega Evolution Pokemon ex is Knocked Out, your opponent takes 3 Prize cards.' })
+  const c = convertPokemon({ id: 'x', localId: '003', name: 'Mega Treetoad ex', image: null, category: 'Pokemon', rarity: 'Double rare', hp: 380, types: ['Grass'], stage: 'Stage2', retreat: 4, abilities: [{ type: 'Ability', name: 'Solar', effect: 'Move a {G} Energy' }], attacks: [{ name: 'Dump', cost: ['Grass', 'Colorless'], damage: '20×', effect: 'Heal this Pokémon.' }], weaknesses: [{ type: 'Fire', value: '×2' }] }, 'MEG', false, 'Vinetoad')
+  assert.deepEqual(c.fields, { 'Set #': '#003', Type: 'Grass', Stage: 'Stage 2 (ex) (Mega) - Vinetoad', HP: '380', Weakness: 'Fire x2', 'Retreat Cost': '4', Rarity: 'Double Rare', Text: 'Ability: Solar. Move a [G] Energy. | [G][C] Dump: 20x damage. Heal this Pokemon. | When your Mega Evolution Pokemon ex is Knocked Out, your opponent takes 3 Prize cards.' })
 })
 
 test('a plugin with news: laid on top, kept after a failure and after a restart', async t => {

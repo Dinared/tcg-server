@@ -1,0 +1,131 @@
+# Rulebooks and gates
+
+Made by `node tools/rulebooks.ts` from [server/rules/table.ts](../server/rules/table.ts), [server/rules/limits.ts](../server/rules/limits.ts) and our plugins. Do not edit it by hand.
+
+The game asks a question, and rules answer it in the order below. To add a case, add a rule; the code that asks stays as it is.
+A rule answers on the subject of the question and returns only `next` or `stop`. Place it with `LOW`, `MEDIUM`, `HIGH`, `before(rule)` or `after(rule)`.
+With `RECORD=1` the recording of a table says which rules were tried and why: `node tools/rulebooks.ts data/records/<table>.jsonl`.
+
+## Between turns
+
+- **Asks:** Before the next turn begins, for every card on the table: what is added to it?
+- **Decides:** `add`, a list of counters. Nothing is added when no rule says so.
+- **When a rule stops:** Nothing more is added to this card.
+
+**magic**
+
+No rules.
+
+**pokemon**
+
+1. Nothing is added to cards that lie face down
+2. Nothing is added to cards that are attached to another one
+3. Nothing is added to cards of players who are out of the game
+4. Poison adds 10 to a card in the place "Active"
+5. Burn adds 20 to a card in the place "Active"
+
+## A card comes onto the table
+
+- **Asks:** After a card came onto the table from anywhere else, whichever way it was put there: what follows?
+- **Decides:** `tax`, how much its tax goes up. It stays as it is when no rule says so.
+- **When a rule stops:** The rules after it have no say about this card.
+
+**magic**
+
+1. Commander tax goes up by 2 for a card from the zone "Command", unless it was free
+
+**pokemon**
+
+No rules.
+
+## A phase begins
+
+- **Asks:** When the turn moves on into a phase by "Next phase" or "Next turn", but not when somebody picks one by hand: what happens by itself, and does it wait for the players?
+- **Decides:** `untap`, `draw`, `between` and then `recovers` for what happens, `goesOn` if the next phase follows at once, and `waits` with reasons why it does not after all. Nothing happens and it waits when no rule says so.
+- **When a rule stops:** The rules after it have no say about this phase.
+
+**magic**
+
+1. Untap: the cards of the player untap
+2. Draw: the player draws a card, but not whoever begins a game of two
+3. Untap: goes on by itself
+4. Upkeep: goes on by itself
+5. Upkeep: waits for cards of the player whose text fits: it may do something now
+6. Upkeep: waits for cards of the others whose text fits: it may do something now
+7. Draw: goes on by itself
+8. Draw: waits for cards of the player whose text fits: it may do something now
+9. Draw: waits for cards of the others whose text fits: it may do something now
+10. End: goes on by itself
+11. End: waits for cards of the player whose text fits: it may do something now
+12. End: waits for cards of the others whose text fits: it may do something now
+13. Discard: goes on by itself
+14. Discard: waits: more than 7 cards in hand
+
+**pokemon**
+
+1. Draw: the player draws a card
+2. Checkup: counters such as Poison do what they do between turns
+3. Checkup: Burned ends if a coin shows heads for any card
+4. Checkup: Asleep ends if a coin shows heads for any card
+5. Checkup: Paralyzed ends for cards of the player
+6. Draw: goes on by itself
+7. Checkup: goes on by itself
+
+## A card is played
+
+- **Asks:** Before a player puts a card from their hand into play, or attaches one, while turns are being played: is anything against it? Not when a card is only being carried out, and not for cards that come from anywhere else.
+- **Decides:** `why`, the reasons against it, and `counts`, the limits it is counted for. It may be played when no rule says anything.
+- **When a rule stops:** The reason that was given is enough.
+
+**magic**
+
+No rules.
+
+**pokemon**
+
+1. Cards are only played in your own turn
+2. Nothing is played while the game waits for an answer
+3. Only 1 Supporter each turn
+4. Whoever begins the game plays no Supporter in the first turn, unless the card says so
+5. Supporter cards are counted
+6. Only 1 Stadium each turn
+7. No Stadium with the name of the one in play
+8. Stadium cards are counted
+9. Only 1 Energy each turn
+10. Energy cards are counted
+11. Only 1 card of the kind "tool" on each card
+12. Only 6 cards with vitals in play
+13. Evolutions only go on another card
+14. Evolutions only go on what they evolve from
+15. Nothing evolves in the first turn of its player, unless a card says so
+16. Nothing evolves in the turn it came into play or evolved, unless a card says so
+
+## Gates
+
+A gate is a course of events that waits for players, from [server/rules/gate.ts](../server/rules/gate.ts). Each player has a place on the map, which is saved with the table.
+
+### Setting up Pokémon
+
+Begins at `begin`.
+
+- `begin` The coin has been flipped (goes on by itself)
+  - to `first` if they choose who begins
+  - to `hand` if they do not choose who begins; then draw the first hand
+- `first` Who begins? (asks)
+  - `choose` to `hand`; then write down who begins, draw the first hand
+- `hand` Looks at the hand (goes on by itself)
+  - to `place` if the hand has a Basic Pokémon
+  - to `again` if the hand has no Basic Pokémon
+- `again` No Basic Pokémon (asks)
+  - `redraw` to `hand`; then show the hand, shuffle it into the deck and draw a new one
+- `place` Put down your Pokémon (asks)
+  - `done` to `placed` if one Basic Pokémon is Active and nothing but Basic Pokémon is on the table; then lay out the prizes
+- `placed` Waits for the others (goes on by itself)
+  - to `extra` if everybody has put down their Pokémon and it is known who begins and they may draw extra cards
+  - to `ready` if everybody has put down their Pokémon and it is known who begins and they may draw no extra cards
+- `extra` Extra cards (asks)
+  - `draw` to `bench` if they want some; then draw the extra cards
+  - `draw` to `ready` if they want none
+- `bench` More for your Bench? (asks)
+  - `done` to `ready` if one Basic Pokémon is Active and nothing but Basic Pokémon is on the table
+- `ready` Ready to play (the end)

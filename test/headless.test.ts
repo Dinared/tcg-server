@@ -23,10 +23,10 @@ const INFO = parsePluginInfo(`<plugin>${zone('Hand', 'yes', 'no')}${zone('Deck',
   <definition><kind>ISYOURFACEDOWNVISIBLE</kind></definition></plugin>`)
 
 const FIELDS: Record<string, Record<string, string>> = {
-  'Charmander (BS)': { Stage: 'Basic', HP: '50', Type: 'Pokemon', Text: 'Scratch 10' },
-  'Charmeleon (BS)': { Stage: 'Stage 1 - Charmander', HP: '80', Type: 'Pokemon', Text: 'Flamethrower 30' },
-  'Charizard (BS)': { Stage: 'Stage 2 - Charmeleon', HP: '120', Type: 'Pokemon', Text: 'Fire Spin 100' },
-  'Squirtle (BS)': { Stage: 'Basic', HP: '40', Type: 'Pokemon', Text: 'Bubble 10' },
+  'Cindling (BS)': { Stage: 'Basic', HP: '50', Type: 'Pokemon', Text: 'Scratch 10' },
+  'Cindrake (BS)': { Stage: 'Stage 1 - Cindling', HP: '80', Type: 'Pokemon', Text: 'Flamethrower 30' },
+  'Cindragon (BS)': { Stage: 'Stage 2 - Cindrake', HP: '120', Type: 'Pokemon', Text: 'Fire Spin 100' },
+  'Shellpup (BS)': { Stage: 'Basic', HP: '40', Type: 'Pokemon', Text: 'Bubble 10' },
   Fire: { Stage: 'Energy - Basic', Type: 'Energy', Text: 'Provides Fire energy' },
   Belt: { Stage: 'Trainer - Pokemon Tool', Type: 'Trainer', Text: 'Tool text' },
   Potion: { Stage: 'Trainer - Item', Type: 'Trainer', Text: 'Heal 30 damage' },
@@ -35,10 +35,10 @@ const FIELDS: Record<string, Record<string, string>> = {
   Fossil: { Stage: 'Trainer - Item', HP: '60', Type: 'Trainer', Text: 'Fossil text' },
 }
 
-const DECK = ['4 Charmander (BS)', '4 Squirtle (BS)', '2 Charmeleon (BS)', '8 Fire', '4 Potion', '2 Belt', '2 Pool', '2 Lake', '6 Fossil'].join('\n')
+const DECK = ['4 Cindling (BS)', '4 Shellpup (BS)', '2 Cindrake (BS)', '8 Fire', '4 Potion', '2 Belt', '2 Pool', '2 Lake', '6 Fossil'].join('\n')
 const DECK_COUNT = 34
 
-const SMALL = ['1 Charmander (BS)', '1 Charmeleon (BS)', '1 Fire', '1 Belt', '1 Potion', '1 Squirtle (BS)', '1 Pool', '1 Lake'].join('\n')
+const SMALL = ['1 Cindling (BS)', '1 Cindrake (BS)', '1 Fire', '1 Belt', '1 Potion', '1 Shellpup (BS)', '1 Pool', '1 Lake'].join('\n')
 
 function sameSite(req: IncomingMessage) {
   const o = req.headers.origin
@@ -150,41 +150,41 @@ test('Pokémon controls: play, attach, evolve, damage, conditions, switch, stadi
   await p.draw(8)
   assert.equal(p.board().hand.length, 8)
 
-  await p.playActive('Charmander (BS)')
-  await p.playBench('Squirtle (BS)')
+  await p.playActive('Cindling (BS)')
+  await p.playBench('Shellpup (BS)')
   let me = p.board().players[0]
-  assert.equal(me.active[0].name, 'Charmander (BS)')
+  assert.equal(me.active[0].name, 'Cindling (BS)')
   assert.equal(me.active[0].faceUp, true)
-  assert.equal(me.bench[0].name, 'Squirtle (BS)')
+  assert.equal(me.bench[0].name, 'Shellpup (BS)')
 
   await p.attach('Fire')
   me = p.board().players[0]
   assert.deepEqual(me.active[0].attached?.map(q => q.name), ['Fire'])
 
-  await p.evolve('Charmeleon (BS)')
+  await p.evolve('Cindrake (BS)')
   me = p.board().players[0]
-  assert.equal(me.active[0].name, 'Charmeleon (BS)')
+  assert.equal(me.active[0].name, 'Cindrake (BS)')
   assert.equal(me.active[0].damage, 0)
-  assert.deepEqual(me.active[0].attached?.map(q => q.name).sort(), ['Charmander (BS)', 'Fire'])
-  assert.equal(me.active[0].attached?.find(q => q.name === 'Charmander (BS)')?.under, true)
+  assert.deepEqual(me.active[0].attached?.map(q => q.name).sort(), ['Cindling (BS)', 'Fire'])
+  assert.equal(me.active[0].attached?.find(q => q.name === 'Cindling (BS)')?.under, true)
 
-  await p.damage('Charmeleon (BS)', 50)
-  await p.condition('Charmeleon (BS)', 'poison')
-  await p.condition('Charmeleon (BS)', 'sleep')
+  await p.damage('Cindrake (BS)', 50)
+  await p.condition('Cindrake (BS)', 'poison')
+  await p.condition('Cindrake (BS)', 'sleep')
   me = p.board().players[0]
   assert.equal(me.active[0].damage, 50)
   assert.equal(me.active[0].hp, 80)
   assert.deepEqual(me.active[0].conditions.sort(), ['asleep', 'poisoned'])
-  await p.condition('Charmeleon (BS)', 'poison', false)
+  await p.condition('Cindrake (BS)', 'poison', false)
   assert.deepEqual(p.board().players[0].active[0].conditions, ['asleep'])
 
   await p.attach('Belt')
   assert.ok(p.board().players[0].active[0].attached?.some(q => q.name === 'Belt'))
 
-  await p.switchActive('Squirtle (BS)')
+  await p.switchActive('Shellpup (BS)')
   me = p.board().players[0]
-  assert.equal(me.active[0].name, 'Squirtle (BS)')
-  assert.equal(me.bench[0].name, 'Charmeleon (BS)')
+  assert.equal(me.active[0].name, 'Shellpup (BS)')
+  assert.equal(me.bench[0].name, 'Cindrake (BS)')
   assert.equal(me.bench[0].damage, 50)
   assert.deepEqual(me.bench[0].conditions, [])
   assert.ok(me.bench[0].attached?.some(q => q.name === 'Belt'))
@@ -200,12 +200,12 @@ test('Pokémon controls: play, attach, evolve, damage, conditions, switch, stadi
   await p.discard('Potion')
   assert.ok(p.board().players[0].discard.cards.some(q => q.name === 'Potion'))
 
-  await p.switchActive('Charmeleon (BS)')
-  await p.knockout('Charmeleon (BS)')
+  await p.switchActive('Cindrake (BS)')
+  await p.knockout('Cindrake (BS)')
   me = p.board().players[0]
   assert.equal(me.active.length, 0)
-  assert.deepEqual(me.bench.map(q => q.name), ['Squirtle (BS)'])
-  for (const name of ['Charmeleon (BS)', 'Charmander (BS)', 'Fire', 'Belt']) {
+  assert.deepEqual(me.bench.map(q => q.name), ['Shellpup (BS)'])
+  for (const name of ['Cindrake (BS)', 'Cindling (BS)', 'Fire', 'Belt']) {
     assert.ok(me.discard.cards.some(q => q.name === name), `${name} went to the discard pile`)
   }
 })

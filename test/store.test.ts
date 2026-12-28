@@ -9,7 +9,7 @@ import { CardDb } from '../server/cardDb.ts'
 import { Downloads, HttpError, PRIORITY } from '../server/downloads.ts'
 import { checksum } from '../server/lackeyFiles.ts'
 import { Plugins } from '../server/plugins.ts'
-import { scryfall } from '../server/scryfall.ts'
+import { scryfall } from '../plugins/magic/pictures.ts'
 
 const picture = (tag: string) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from(tag.padEnd(80, '.'))])
 /** A pretend plugin site that writes down what is asked for. */
@@ -125,18 +125,18 @@ test('downloads refuse private addresses', async () => {
 })
 test('search finds parts of words, columns, accents and odd input', async t => {
   const { db } = setup(t), row = (name: string, set: string, type: string, text: string) => ({ name, set, faces: [name], fields: { Type: type, Text: text } })
-  await db.replace('p', '1', [row('Mewtwo', 'BS', 'Psychic', 'Barrier'), row('Mew', 'PR', 'Psychic', 'Devolution Beam'), row('Flabébé', 'XY', 'Fairy', 'Mew is mentioned here')])
+  await db.replace('p', '1', [row('Mimtwo', 'BS', 'Psychic', 'Barrier'), row('Mim', 'PR', 'Psychic', 'Devolution Beam'), row('Flolélé', 'XY', 'Fairy', 'Mim is mentioned here')])
   const names = (q: string) => db.search('p', q).cards.map(c => c.name)
-  assert.deepEqual(names('mew'), ['Mew', 'Mewtwo', 'Flabébé']); assert.deepEqual(names('flabebe'), ['Flabébé']); assert.deepEqual(names('set:bs mew'), ['Mewtwo']); assert.deepEqual(names('type:psy').sort(), ['Mew', 'Mewtwo']); assert.deepEqual(names('"devolution beam"'), ['Mew'])
+  assert.deepEqual(names('mim'), ['Mim', 'Mimtwo', 'Flolélé']); assert.deepEqual(names('flolele'), ['Flolélé']); assert.deepEqual(names('set:bs mim'), ['Mimtwo']); assert.deepEqual(names('type:psy').sort(), ['Mim', 'Mimtwo']); assert.deepEqual(names('"devolution beam"'), ['Mim'])
   for (const q of ['"', '* OR (', "'; DROP TABLE card; --", 'NEAR(', 'set:', ':', '-']) assert.doesNotThrow(() => names(q), q)
-  assert.equal(db.find('p', { name: 'mew', set: 'nope' })?.set, 'PR')
+  assert.equal(db.find('p', { name: 'mim', set: 'nope' })?.set, 'PR')
 })
 test('pictures the plugin does not have come from elsewhere, and only of the right card', async () => {
   const pic = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(80)]), asked: string[] = [], json = (o: object) => Buffer.from(JSON.stringify(o)), large = (u: string) => ({ image_uris: { large: u } })
-  const cards: Record<string, object> = { '/cards/tle/245': { name: 'Zhao, the Seething Flame', ...large('zhao') }, '/cards/sld/762': { name: 'Elvish Vanguard', ...large('elf') }, '/cards/isd/51': { name: 'Delver of Secrets // Insectile Aberration', card_faces: [{ name: 'Delver of Secrets', ...large('delver') }, { name: 'Insectile Aberration', ...large('insect') }] } }
+  const cards: Record<string, object> = { '/cards/tle/245': { name: 'Zhao, the Seething Flame', ...large('zhao') }, '/cards/sld/762': { name: 'Mossy Vanguard', ...large('elf') }, '/cards/isd/51': { name: 'Digger of Riddles // Insectile Aberration', card_faces: [{ name: 'Digger of Riddles', ...large('delver') }, { name: 'Insectile Aberration', ...large('insect') }] } }
   const d = { get: async (u: string) => { asked.push(u); const c = cards[u.slice(8)]; if (u.startsWith('http://x/') && !c) throw new HttpError(404, 'http://x'); return c ? json(c) : pic } }, get = (f: string, n: string) => scryfall(d, f, n, 'http://x').then(() => asked.at(-1))
-  assert.equal(await get('tle/tle/245', 'Zhao, the Seething Flame'), 'zhao'); assert.equal(await get('1sld/sld/temp_762.jpg', 'Elvish Vanguard'), 'elf'); assert.equal(await get('isd/isd/51', 'Insectile Aberration'), 'insect')
-  assert.equal(await get('isd/isd/51b', 'Insectile Aberration'), 'insect'); await assert.rejects(get('sld/sld/762b', 'Elvish Vanguard'), /404/, 'another version is not the same picture')
+  assert.equal(await get('tle/tle/245', 'Zhao, the Seething Flame'), 'zhao'); assert.equal(await get('1sld/sld/temp_762.jpg', 'Mossy Vanguard'), 'elf'); assert.equal(await get('isd/isd/51', 'Insectile Aberration'), 'insect')
+  assert.equal(await get('isd/isd/51b', 'Insectile Aberration'), 'insect'); await assert.rejects(get('sld/sld/762b', 'Mossy Vanguard'), /404/, 'another version is not the same picture')
   await assert.rejects(get('tle/tle/245', 'Another card'), /404/); await assert.rejects(get('tle/tle/999', 'Zhao'), /404/)
 })
 test('the better place is asked first, and small pictures are replaced once someone needs them', async t => {

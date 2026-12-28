@@ -50,6 +50,31 @@ export type ArtWindow = [number, number, number, number]
 export interface HologramRules { stay: string[]; windows?: { when: Record<string, string>; at?: ArtWindow }[] }
 /** What cards of these kinds can take, and their attack if they have one: the fields where it is printed, and what one of each counter changes in both. With nothing left a card is beaten. */
 export interface VitalRules { kinds: string[]; health: string; power?: string; /** Stands behind the number. */ unit?: string; changes: Record<string, [power: number, health: number]> }
+/** What makes a phase wait for the players: too many cards in the hand, or a card on the table that fits all that is given. */
+export interface Wait {
+  /** Said in the log. */
+  why: string; hand?: number
+  cards?: { /** As seen from whose turn it is. */ whose: 'own' | 'others' | 'all'; /** A pattern for the text of the card. */ text?: string; slot?: string; turned?: number; counter?: string }
+}
+/** What happens by itself when a phase begins. Without `goesOn` the players decide when it ends. */
+export interface PhaseRule { untap?: true; draw?: number; /** At a table of two, whoever begins does not draw in the first turn. */ beginnerSkips?: true; /** What counters add between turns is added now. */ between?: true; goesOn?: true; waits?: Wait[]
+  /** Cards that get rid of a counter, or are turned upright again: after a coin shows heads, or in any case. `why` is what they are until then. */
+  recovers?: { why: string; coin?: true; cards: { whose: 'own' | 'others' | 'all'; slot: string; turned?: number; counter?: string } }[] }
+/** Lets the server carry out what cards say once they are put in `slot`: the places and marks it needs for that. */
+export interface TextRules { slot: string; active: string; bench: string; damage: string; poisoned: string; burned: string; asleep: number; confused: number; paralyzed: number }
+/** What a player may play. It is only checked while turns are being played, and not for what cards do. */
+export interface LimitRules {
+  /** So many cards in one turn. `what` is their name in messages, `beginner` a pattern for the text of those that whoever begins may play in the first turn even so, when others may not be, and `other` leaves out the name of the card on the shared pile. */
+  each: { what: string; when: Record<string, string>; n: number; beginner?: string; other?: true }[]
+  /** How many of a kind can be attached to one card. */
+  attached?: Record<string, number>
+  /** How many cards with `vitals` a player has in play at most. */
+  inPlay?: { n: number; /** Told to whoever has too many. */ why: string }
+  /** Cards only evolve from what is printed on them, not in the first turn of a player nor in the turn they came into play. `early` is a pattern for the text of cards that may. */
+  evolve?: { early: string }
+}
+/** How a game is set up with questions to the players, with one card in front and prizes. */
+export interface SetupRules { hand: number; /** Fits the cards one can begin with. */ basic: Record<string, string>; active: string; prizes: { zone: string; n: number } }
 /** One of OUR plugins: what it adds to a plugin of Lackey. */
 export interface Ours {
   extends: string
@@ -79,6 +104,13 @@ export interface Ours {
   tax?: { label: string; zone: string; by: number }
   /** A number printed on the card that a counter is compared with. */
   limit?: { field: string; counter: string; label: string }
+  /** By the name of the phase in Lackey's plugin. */
+  phases?: Record<string, PhaseRule>
+  setup?: SetupRules
+  limits?: LimitRules
+  /** Cards with `vitals` cry when they come and when they fall, if the server knows a cry for their name. */
+  cries?: true
+  texts?: TextRules
   /** Size of a coin, 1 being the ordinary one. */
   coin?: number
   hand: Record<string, Button[]>; table: Record<string, Button[]>; attached: Button[]
@@ -110,6 +142,31 @@ export function betweenFault(o: Ours): string | null {
 export function checkTax(o: Ours) {
   const t = o.tax; if (t === undefined) return
   if (!t || typeof t.label !== 'string' || !t.label || typeof t.zone !== 'string' || !Object.hasOwn(o.zones, t.zone) || !Number.isInteger(t.by) || t.by < 1 || t.by > 9999) throw new Error('"tax" needs a label, one of the zones, and a whole number from 1')
+}
+/** Throws when `phases`, `setup`, `limits` or `texts` is not what the game can work with. */
+export function checkCourse(o: Ours) {
+  const slot = (s: string | undefined) => { if (s !== undefined && !o.slots.some(q => q.key === s)) throw new Error(`there is no slot "${s}"`) }, count = (n: unknown) => Number.isInteger(n) && (n as number) > 0
+  for (const [name, p] of Object.entries(o.phases ?? {})) {
+    if (p.draw !== undefined && !count(p.draw)) throw new Error(`"draw" of the phase "${name}" must be a whole number from 1`)
+    for (const { why, cards } of p.recovers ?? []) {
+      slot(cards.slot); if (!why || (cards.turned === undefined) === (cards.counter === undefined) || cards.counter !== undefined && !Object.hasOwn(o.counters, cards.counter)) throw new Error(`"recovers" in the phase "${name}" needs "why" and either a counter or how the card is turned`)
+    }
+    for (const { why, hand, cards } of p.waits ?? []) {
+      if (!why || (hand === undefined) === (cards === undefined)) throw new Error(`the phase "${name}" waits for a reason "why", and either "hand" or "cards"`)
+      if (!cards) continue
+      slot(cards.slot); if (cards.text !== undefined) new RegExp(cards.text); if (!['own', 'others', 'all'].includes(cards.whose)) throw new Error(`"whose" in the phase "${name}" must be own, others or all`)
+      if (cards.counter !== undefined && !Object.hasOwn(o.counters, cards.counter)) throw new Error(`the phase "${name}" names a counter "${cards.counter}" that does not exist`)
+    }
+  }
+  const x = o.texts; if (x) { for (const k of [x.slot, x.active, x.bench]) slot(k); for (const c of [x.damage, x.poisoned, x.burned]) if (!Object.hasOwn(o.counters, c)) throw new Error(`"texts" names a counter "${c}" that does not exist`) }
+  const l = o.limits; if (l) {
+    for (const e of l.each) { if (!e.what || !count(e.n)) throw new Error('"each" of "limits" needs "what" and a whole number from 1'); for (const p of [...Object.values(e.when), e.beginner ?? '']) new RegExp(p) }
+    for (const [k, n] of Object.entries(l.attached ?? {})) if (!count(n) || !o.kinds.some(q => q.key === k)) throw new Error(`"attached" of "limits" needs one of the kinds and a whole number from 1: ${k}`)
+    if (l.inPlay !== undefined && (!count(l.inPlay.n) || !l.inPlay.why)) throw new Error('"inPlay" of "limits" needs a whole number from 1 and "why"'); if (l.evolve) new RegExp(l.evolve.early)
+  }
+  const s = o.setup; if (!s) return
+  if (!count(s.hand) || !count(s.prizes?.n) || !Object.hasOwn(o.zones, s.prizes.zone)) throw new Error('"setup" needs a hand, and a number of prizes with one of the zones')
+  slot(s.active); for (const p of Object.values(s.basic)) new RegExp(p)
 }
 /** Throws when `holograms` is not what the server and the browsers can work with. */
 export function checkHolograms(o: Ours) {
@@ -163,7 +220,7 @@ export interface Field extends Mat { lines: Context }
 type Steps = (ToServer | Local)[]
 export interface Done { steps: Steps; notes: string[]; /** Asks the player to click a card first. */ pick?: { hint: string; then: (id: string, now: Field) => Done } }
 const done = (steps: Steps, ...notes: string[]): Done => ({ steps, notes })
-/** "Charmander (BS)" and "Charmander (B2-1)" are both a Charmander. */
+/** "Name (BS)" and "Name (B2-1)" are both called Name. */
 export const plainName = (n: string) => n.replace(/ \([^()]*\)$/, '').trim().toLowerCase()
 const local = (f: Pick<Field, 'seat'>, v: { x: number; z: number }) => toSeat(f.seat, v.x, v.z)
 /** Cards of this player that lie on their own, not attached to another. */
@@ -332,7 +389,7 @@ export function perform(play: Play, f: Field, id: string | null): Done {
   return done([], `This game has no ${play.to}`) }
   if ('replace' in play) {
     const z = zoneKey(f, play.replace), old = zoneKey(f, play.old); if (!z || !old) return done([], `This game has no ${play.replace}`)
-    const there = f.views.filter(q => q.zone === z).map(q => q.id); return done([...(there.length ? [{ do: 'pile', ids: there, zone: old, at: 'top' } as const] : []), { do: 'pile', ids: [v.id], zone: z, at: 'top' }])
+    const there = f.views.filter(q => q.zone === z).map(q => q.id); return done([{ do: 'pile', ids: [v.id], zone: z, at: 'top', ...(there.length ? { old } : {}) }])
   }
   if ('attach' in play) {
     const to = play.attach === 'pick' ? undefined : inSlot(f, play.attach)[0], on = (t: string) => done([{ do: 'attach', ids: [v.id], to: t }])

@@ -4,7 +4,7 @@ import {
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CARD_H, CARD_T, CARD_W, FLOOR } from '../../shared/layout.ts'
-import { apply, type Board, boardAfter, GATHER, type Kind, LOOK, type Match, movesBy, ownerOf, type Showing, showing } from '../../shared/replay.ts'
+import { apply, type Board, boardAfter, GATHER, LOOK, type Match, movesBy, ownerOf, type Showing, showing } from '../../shared/replay.ts'
 import { options } from './options.ts'
 import { assemble } from './models.ts'
 import { paint } from './textures.ts'
@@ -147,11 +147,9 @@ const mixing = (t: number) => Math.abs(Math.sin(t * 4)) * 0.36
 const SKINS = ['#f3ead6', '#e9d3b4', '#d8b48c', '#f0dfc8'], MATS = ['#7d3b46', '#35577d', '#3d6b4f', '#6d4a80', '#8a6330', '#2f6d73'], ENERGY: Record<string, string> = { G: '#8cc66b', R: '#e8795a', W: '#6fb3e6', L: '#f2d35c', P: '#b98ad0', F: '#cf9560', D: '#6d7487', M: '#b4bcc4' }
 const PASTELS = ['#f6d7a8', '#cfe6b8', '#bcdcf2', '#e6c6ea', '#f4bfb2', '#f3eab0', '#d3cdf0']
 /** Plain colours, so no picture of a card is downloaded for this. */
-function tint([name, kind]: [string, Kind]): string {
+function tint([kind, by]: Match['looks'][number]): string {
   if (kind === 'trainer') return '#cfd6e2'
-  if (kind === 'energy') return ENERGY[/\{(\w)\}/.exec(name)?.[1] ?? ''] ?? (/Grass/.test(name) ? ENERGY.G : /Psychic/.test(name) ? ENERGY.P : /Fighting/.test(name) ? ENERGY.F : '#d9d9d9')
-  let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0
-  return PASTELS[h % PASTELS.length]
+  return kind === 'energy' ? ENERGY[by ?? ''] ?? '#d9d9d9' : PASTELS[Number(by ?? 0) % PASTELS.length]
 }
 const CARDS = 124, LIMB = 0.06, UP = Y
 const colored = (g: BufferGeometry, color: string, ...moves: ((g: BufferGeometry) => unknown)[]) => {
@@ -278,7 +276,7 @@ export class Background {
     let i = 0, k = 0
     const card = (n: number, p: Vector3, q: Quaternion) => {
       if (i >= CARDS) return
-      at.compose(p, q, one).premultiply(place); const slot = t * CARDS + i++; this.fronts.setMatrixAt(slot, at); this.backs.setMatrixAt(slot, at); this.fronts.setColorAt(slot, color.set(tint(m.names[cards[n]])))
+      at.compose(p, q, one).premultiply(place); const slot = t * CARDS + i++; this.fronts.setMatrixAt(slot, at); this.backs.setMatrixAt(slot, at); this.fronts.setColorAt(slot, color.set(tint(m.looks[cards[n]])))
     }
     for (const [n, p] of loose) card(n, p.p, p.q)
     for (const [key, top] of tops) {

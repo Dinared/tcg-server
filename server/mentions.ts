@@ -26,7 +26,7 @@ export function locate(text: string, prints: Print[]): Mention[] {
   return found.sort((a, b) => a.at - b.at)
 }
 
-/** Finds the cards and mechanics people write about, as `@Lightning Bolt` and `#FirstStrike`. */
+/** Finds the cards and mechanics people write about, as `@Card Name` and `#FirstStrike`. */
 export class Mentions {
   private db: Pick<CardDb, 'find' | 'named' | 'titled'>; private fronts: Pick<Fronts, 'front' | 'keywords'>
   constructor(db: Mentions['db'], fronts: Mentions['fronts']) { this.db = db; this.fronts = fronts }

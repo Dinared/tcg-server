@@ -2,6 +2,7 @@
   "extends": "pokemon",
   "peek": 0.13,
   "coin": 2,
+  "cries": true,
   "zones": {
     "Deck": { "at": [2.65, -0.24] },
     "Discard": { "at": [2.65, 0.74] },
@@ -21,6 +22,26 @@
     "red": { "marker": "burn", "between": { "in": "active", "counter": "white", "amount": 20 } }
   },
   "conditions": ["blue", "red"],
+  "phases": {
+    "Draw": { "draw": 1, "goesOn": true },
+    "Checkup": { "between": true, "goesOn": true, "recovers": [
+      { "why": "Burned", "coin": true, "cards": { "whose": "all", "slot": "active", "counter": "red" } },
+      { "why": "Asleep", "coin": true, "cards": { "whose": "all", "slot": "active", "turned": 3 } },
+      { "why": "Paralyzed", "cards": { "whose": "own", "slot": "active", "turned": 1 } }
+    ] }
+  },
+  "texts": { "slot": "play", "active": "active", "bench": "bench", "damage": "white", "poisoned": "blue", "burned": "red", "asleep": 3, "confused": 2, "paralyzed": 1 },
+  "setup": { "hand": 7, "basic": { "Stage": "^(Basic|Baby)" }, "active": "active", "prizes": { "zone": "Prizes", "n": 6 } },
+  "limits": {
+    "each": [
+      { "what": "Supporter", "when": { "Stage": "^(Trainer - )?Supporter" }, "n": 1, "beginner": "If you go first, you may (use|play) this card" },
+      { "what": "Stadium", "when": { "Stage": "Stadium" }, "n": 1, "other": true },
+      { "what": "Energy", "when": { "Stage": "^Energy" }, "n": 1 }
+    ],
+    "attached": { "tool": 1 },
+    "inPlay": { "n": 6, "why": "There is no room left on your Bench" },
+    "evolve": { "early": "can evolve during .*turn|to evolve a Pokemon during your first turn" }
+  },
   "limit": { "field": "HP", "counter": "white", "label": "Damage" },
   "kinds": [
     { "key": "stadium", "when": { "Stage": "Stadium" } },
@@ -102,8 +123,9 @@
       { "label": "No Basic Pokémon: show hand, shuffle, draw 7", "do": [{ "move": { "from": "Hand", "to": "Deck", "n": 1000, "reveal": true } }, { "run": "/shuffle; /draw 7" }] },
       { "label": "Lay out 6 prizes", "do": { "move": { "from": "Deck", "to": "Prizes", "n": 6 } } },
       { "label": "Turn my Pokémon face up", "do": { "turnup": ["active", "bench"] } },
-      { "label": "Put out a GX token", "do": { "run": "/spawn GX Token" } },
-      { "label": "Put out a VSTAR token", "do": { "run": "/spawn VSTAR Token" } }
+      { "label": "Play one card more than the rules allow", "do": { "run": "/allow" } },
+      { "label": "Put out a GX token", "do": { "run": "/spawn #gxtoken.png" } },
+      { "label": "Put out a VSTAR token", "do": { "run": "/spawn #vstartoken.png" } }
     ] },
     { "label": "Take a prize", "do": { "move": { "from": "Prizes", "to": "Hand", "n": 1 } } },
     { "label": "Flip a coin", "do": { "run": "/flip" } }

@@ -13,7 +13,7 @@ export type Command =
   | { do: 'draw'; n: number }
   | { do: 'fill'; n: number }
   | { do: 'shuffle'; zone: string }
-  | { do: 'pile'; ids: string[]; zone: string; at: 'top' | 'bottom' | number; /** Takes along everything attached. */ all?: boolean; /** Shows everybody what moves, for a moment and in the log. */ reveal?: boolean; /** Tokens and cards that would go to somebody else stay where they are. */ mine?: boolean }
+  | { do: 'pile'; ids: string[]; zone: string; at: 'top' | 'bottom' | number; /** What lies there goes to this zone first. */ old?: string; /** Takes along everything attached. */ all?: boolean; /** Shows everybody what moves, for a moment and in the log. */ reveal?: boolean; /** Tokens and cards that would go to somebody else stay where they are. */ mine?: boolean }
   | { do: 'transfer'; from: string; pick: 'top' | 'bottom' | 'random'; to: string; at: 'top' | 'bottom'; up: boolean; /** One card if left out. */ n?: number; /** For cards that arrive face down or have no place for their kind; the server knows which. */ spots?: Spot[]; reveal?: boolean }
   /** The whole hand at once. */
   | { do: 'hand'; to: string; at: 'top' | 'bottom' | 'shuffle' }
@@ -45,6 +45,12 @@ export type Command =
   /** Turns skip a player who is out. Only the host can do it for another `seat`. */
   | { do: 'out'; on: boolean; seat?: number }
   | { do: 'phase'; n?: number; by?: number }
+  /** To the question the server asked: `step` says which one. */
+  | { do: 'answer'; step: number; port: string; value?: number; /** Cards that were chosen. */ ids?: string[] }
+  /** Ends the questions of the setup or of a card. The cards stay where they are. */
+  | { do: 'byhand' }
+  /** The next card of this player that a limit forbids can be played all the same. Everybody is told. */
+  | { do: 'allow' }
   | { do: 'peek'; id: string }
   | { do: 'browse'; zone: string; /** Only the top cards. */ n?: number }
   | { do: 'show'; zone?: string; n?: number; ids?: string[]; /** One player, or null for everybody. */ to: number | null }
@@ -119,13 +125,20 @@ export interface StateMessage {
   shuffled?: string
   /** Cards that have just been put face up on the table or turned over there, of those this viewer sees. Not the ones that were there before, such as when coming back. */
   played?: string[]
+  /** Cards that have just come into play or left it for the discard pile. */
+  cries?: Cry[]
 }
+/** The cry of what is on a card, by its number. `low` when it falls. */
+export interface Cry { n: number; low?: true }
 /** A card or mechanic that a text names, from letter `at` on. */
 export interface Link { at: number; n: number; front: CardFront }
 export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string; aloud?: boolean; /** The language it is read in, when that is known. */ lang?: string; links?: Link[] }
 export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null; /** Where friends can reach this server, when it knows. */ address: string | null }
+/** While a game is set up or a card is carried out: the question to this player, if there is one, and who else has to answer. */
+export interface Asked { question: { step: number; title: string; text: string; choices: { port: string; value?: number; label: string }[]
+  /** What to choose from, and how many. Those that are not `ok` are only there to be seen. */ hint?: string; cards?: { id: string; ok: boolean; front: CardFront }[]; least?: number; most?: number } | null; /** The card it is about, or null while the game is set up. */ card: string | null; waiting: string[] }
 export interface Arrow { seat: number; from: Point; to: Point }
-export interface TableInfo { turn: { n: number; phase: number; seat: number | null }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[] }
+export interface TableInfo { turn: { n: number; phase: number; seat: number | null; /** What counters do between turns is already done. */ between?: true }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[] }
 /** As browsers want it for RTCPeerConnection. */
 export interface VoiceServer { urls: string; username?: string; credential?: string }
 export type ToClient =
@@ -150,6 +163,8 @@ export type ToClient =
   | { t: 'tokens'; cards: FoundCard[] }
   | { t: 'whisper'; from: string; to: string; text: string; links: Link[] }
   | { t: 'vote'; what: Proposal | null; by: string; waiting: string[]; /** The saved game to load. */ name?: string; /** Whether you still have to answer. */ ask: boolean }
+  /** Null when nobody is asked anything any more. */
+  | { t: 'asked'; asked: Asked | null }
   | { t: 'left'; n: number }
   | { t: 'notice'; text: string }
   | { t: 'saves'; saves: SavedGame[] }

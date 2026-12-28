@@ -30,7 +30,7 @@ function pointText(p: Point, seen: Seen): string {
 }
 /** An arrow that goes nowhere is a ring; the browser draws very short ones as rings too. */
 const isRing = ({ from, to }: Arrow) => ('id' in from ? 'id' in to && from.id === to.id : !('id' in to) && Math.hypot(to.x - from.x, to.z - from.z) < 0.3)
-/** "arrow by Ann: Ty Lee, Chi Blocker -> Turtle Van", with only what a viewer can see. */
+/** "arrow by Ann: One Card -> Another Card", with only what a viewer can see. */
 export function arrowText(a: Arrow, seen: Seen): string {
   const by = seen.players.find(p => p.seat === a.seat)?.name ?? 'nobody'
   return isRing(a) ? `ring by ${by}: ${pointText(a.from, seen)}` : `arrow by ${by}: ${pointText(a.from, seen)} -> ${pointText(a.to, seen)}`

@@ -2,7 +2,7 @@
 
 A browser-based 3D card table for 2 to 10 players, hosted by one Node server. It installs any LackeyCCG plugin
 from its `updatelist.txt`. Our own plugins sit on top of Lackey's and add placement buttons, playmat layouts and
-game-specific animations. It is a table, not a rules engine: players do everything, and the app only helps with placement.
+game-specific animations. It is a table, not a rules engine: players decide everything, and the app helps with placement and routine work.
 
 Magic and Pokemon are the two supported games. Other Lackey plugins should load and be playable as a plain table.
 
@@ -274,7 +274,7 @@ cards. 7 can move earlier: until then decks come from Lackey's `.dek` files.
 - **Lackey's file commands** (`/get`, `/send`, `/delete`, `/download`, `/getscreen`): they let players reach into each other's
   computers. The only shared files are a player's own playmat and portrait.
 - **Joining real Lackey games**, Lackey's lobby server, skins, and bots.
-- **Rules**: no legality checks, no automatic damage, no turn enforcement.
+- **Rules**: no complete ones. Routine work is done for the players and the limits on playing Pokémon cards are enforced (see the end of this file), but `/allow` always leaves a way for what the server does not know.
 - **Sound Share**, unless you want it later.
 - Touch screens and phones: not designed for, though nothing blocks adding them.
 
@@ -291,4 +291,28 @@ cards. 7 can move earlier: until then decks come from Lackey's `.dek` files.
 
 ### After phase 8: always up to date
 `server/news.ts` lays newer cards, formats and boosters over a plugin without touching its files; they are kept in `news.json` beside it.
-`server/magicNews.ts` (Scryfall, MTGJSON) and `server/pokemonNews.ts` (TCGdex) are the two sources. If one fails, everything stays as it was.
+`plugins/magic/news.ts` (Scryfall, MTGJSON) and `plugins/pokemon/news.ts` (TCGdex) are the two sources. If one fails, everything stays as it was.
+
+### After phase 8: reading what cards say (begun)
+`plugins/pokemon/text.ts` turns the text of Pokémon cards into data, as a first step towards doing routine work for the players.
+One line there is one wording, so each new one helps every card that has it. A line is read to its last word or not at all; whatever is not read stays with the players, and so would
+every other decision. `node tools/cardrules.ts` reports [how much is read](docs/card-rules.md) and what changed since the last run.
+
+The server itself knows no game. What only one game has, such as its setup, its cards and its words, is code in its plugin: `plugins/<game>/rules.ts` exports it as `code` (`GameCode` in `server/rules/code.ts`),
+and the server loads it for the games that have one. Where news, better pictures and the sounds of cards come from is in `sources.ts` beside it (`GameSources` in `server/sources.ts`).
+A test keeps words of a game out of `server/`.
+
+What happens by itself is decided by rulebooks (`server/rules/rulebook.ts`): the game asks a question, such as what is added to a card between turns, and small rules with names answer it.
+[docs/rulebooks.md](docs/rulebooks.md) lists them all. Each table has its own, and a trace of what each rule did, which only the recording gets because it can name hidden cards.
+Poison, Burn, the commander tax and what a phase does by itself work this way. When a phase begins, the rules say what happens and whether it waits; a phase that waits for nobody is passed.
+
+The limits on playing cards (`limits` in the plugin, `server/rules/limits.ts`) are a rulebook as well. It is asked before a command changes anything (`act` in `server/game.ts`), but not for what a card does while it is carried out.
+
+Whether a Pokémon is Knocked Out is not saved but seen from the table each time (`beaten` in `server/game.ts`), so that whatever changes the damage also changes the question.
+
+Whatever has to wait for players is an event gate (`server/rules/gate.ts`): a map of places and ways, checked when it is made, with named guards that say why a way is closed. Only where each player
+is on it is saved with the table. Setting up Pokémon (`plugins/pokemon/setup.ts`) is the first one.
+
+`plugins/pokemon/play.ts` carries out Trainers from what was read of their text. What is still to do is a list of steps, saved with the table, so a card can wait for an answer like the setup does. A card is carried out
+as a whole or not at all: `can` lists the steps that are known, and one more there, with its part in `carry`, helps every card that has it. Everything goes through what players could do by hand as well (`desk` in `server/game.ts`).
+Next come more steps, such as moving energy, and then attacks and abilities.

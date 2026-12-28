@@ -1,10 +1,10 @@
-import type { Command, LogLine, PlayerInfo, UnnamedInfo, WatcherInfo, RoomInfo, SavedGame, SeenCard, TableInfo, TableView, ToClient, ToServer } from '../../shared/messages.ts'
+import type { Command, Cry, LogLine, PlayerInfo, UnnamedInfo, WatcherInfo, RoomInfo, SavedGame, SeenCard, TableInfo, TableView, ToClient, ToServer } from '../../shared/messages.ts'
 import { applyState } from '../../shared/messages.ts'
 import type { CardFront, FoundCard, CardView, Gaze, RollResult } from '../../shared/types.ts'
 import { ServerClock } from '../../shared/replay.ts'
 import { HAND, placeId, SHARED, seatOf, TABLE } from '../../shared/zones.ts'
 
-export interface Change { shuffled?: string; moves?: [string, string][]; instant?: boolean; played?: string[] }
+export interface Change { shuffled?: string; moves?: [string, string][]; instant?: boolean; played?: string[]; cries?: Cry[] }
 export interface Events {
   welcome(room: RoomInfo, you: number | null): void
   change(c: Change): void
@@ -24,6 +24,7 @@ export interface Events {
   /** The table has a password. */
   password(text: string): void
   vote(m: Extract<ToClient, { t: 'vote' }>): void
+  asked(m: Extract<ToClient, { t: 'asked' }>): void
   peek(f: CardFront): void
   browse(zone: string, cards: SeenCard[], part: boolean): void
   left(n: number): void
@@ -77,7 +78,7 @@ export class RemoteGame {
         // A seat we lost while away: start over instead of showing someone else's table.
         if (this.me >= 0 && m.you !== this.me) return location.reload()
         this.me = m.you ?? -1; this.on.online(); return this.on.welcome(m.room, m.you)
-      case 'state': this.view = applyState(this.view, m); this.on.change({ shuffled: m.shuffled, moves: m.moves, instant: this.fresh, played: m.played }); this.fresh = false; return
+      case 'state': this.view = applyState(this.view, m); this.on.change({ shuffled: m.shuffled, moves: m.moves, instant: this.fresh, played: m.played, cries: m.cries }); this.fresh = false; return
       case 'players': this.players = m.players; this.watchers = m.watchers; this.unnamed = m.unnamed; this.host = m.host; this.watching = m.watching; this.locked = m.locked; this.playersOnly = m.playersOnly; return this.on.players()
       case 'log': return this.on.log(m.lines, !!m.full)
       case 'gaze': return this.on.gaze(m.seat, m.gaze)
@@ -92,6 +93,7 @@ export class RemoteGame {
       case 'shown': return this.on.shown(m)
       case 'whisper': return this.on.whisper(m)
       case 'vote': return this.on.vote(m)
+      case 'asked': return this.on.asked(m)
       case 'tokens': return void this.tokensFor.splice(0).forEach(f => f(m.cards))
       case 'saves': return this.on.saves(m.saves)
       case 'password': return this.on.password(m.text)
