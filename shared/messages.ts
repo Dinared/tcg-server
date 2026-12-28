@@ -53,6 +53,8 @@ export type Command =
   | { do: 'allow' }
   /** Asks which attack, and carries it out. */
   | { do: 'attack' }
+  /** Uses what this card in play lets its player do, or asks which one of all their cards. */
+  | { do: 'ability'; id?: string }
   | { do: 'peek'; id: string }
   | { do: 'browse'; zone: string; /** Only the top cards. */ n?: number }
   | { do: 'show'; zone?: string; n?: number; ids?: string[]; /** One player, or null for everybody. */ to: number | null }
@@ -138,7 +140,7 @@ export interface LogLine { seat: number | null; name: string; text: string; chat
 export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null; /** Where friends can reach this server, when it knows. */ address: string | null }
 /** While a game is set up or a card is carried out: the question to this player, if there is one, and who else has to answer. */
 export interface Asked { question: { step: number; title: string; text: string; choices: { port: string; value?: number; label: string }[]
-  /** What to choose from, and how many. Those that are not `ok` are only there to be seen. */ hint?: string; cards?: { id: string; ok: boolean; front: CardFront }[]; least?: number; most?: number } | null; /** The card it is about, or null while the game is set up. */ card: string | null; waiting: string[] }
+  /** What to choose from, and how many. Those that are not `ok` are only there to be seen. */ hint?: string; cards?: { id: string; ok: boolean; front: CardFront; /** The card it is on. */ on?: string }[]; least?: number; most?: number } | null; /** The card it is about, or null while the game is set up. */ card: string | null; waiting: string[] }
 export interface Arrow { seat: number; from: Point; to: Point }
 export interface TableInfo { turn: { n: number; phase: number; seat: number | null; /** What counters do between turns is already done. */ between?: true }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[] }
 /** As browsers want it for RTCPeerConnection. */

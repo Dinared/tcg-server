@@ -31,6 +31,8 @@ export type Play =
   | { all: number } | { stat: string; by: number } | { tidy: true } | { flip: true }
   /** Opens the pile that was clicked to look through it. */
   | { look: true }
+  /** Uses what is printed on this card. The server asks for the rest. */
+  | { use: true }
 export interface Button {
   label: string; do?: Play | Play[]; menu?: Button[]
   /** Only for cards in this slot, or not in it. */
@@ -400,6 +402,7 @@ export function perform(play: Play, f: Field, id: string | null): Done {
     const on = (t: string) => done([{ do: 'evolve', id: v.id, on: t }]), all = play.evolve === 'match' ? matches(f, v) : []
     return all.length === 1 ? on(all[0].id) : { ...done([]), pick: { hint: 'Click the card that it goes on. Damage and attached cards stay. Escape stops.', then: on } }
   }
+  if ('use' in play) return done([{ do: 'ability', id: v.id }])
   if ('devolve' in play) return done([{ do: 'devolve', id: v.id }])
   if ('counter' in play) return done([play.toggle ? { do: 'counter', ids: [v.id], color: play.counter, set: v.counters[play.counter] ? 0 : 1 } : { do: 'counter', ids: [v.id], color: play.counter, by: play.by ?? 1 }])
   if ('turn' in play) return done([{ do: 'turn', ids: [v.id], turn: v.turn === play.turn ? 0 : play.turn }])
