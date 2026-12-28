@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { Game, type Print, type Rules } from '../server/game.ts'
 import { readOurs } from '../server/ours.ts'
 import { seats, toSeat, toTable } from '../shared/layout.ts'
-import { homePlaces, tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, dropPlace, type Field, inSlot, kindOf, layOut, matches, type Ours, press, slotOf } from '../shared/ours.ts'
+import { betweenFault, homePlaces, tidy, tokenPlaces, type Button, buttonsFor, change, type Done, dropped, dropPlace, type Field, inSlot, kindOf, layOut, matches, type Ours, press, slotOf } from '../shared/ours.ts'
 import type { CardView } from '../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../shared/zones.ts'
 
@@ -215,4 +215,29 @@ for (const seat of [0, 1]) test(`Pokémon: dropping on the bench and switching b
   // The Active one goes onto the bench card, that one to the free place, and the first one where it was.
   assert.deepEqual(put('Charmander', 0.1, 0.5), [0.1, 0.5]); assert.deepEqual(put('Squirtle', -0.1, -0.8), [0, -0.72]); assert.deepEqual(put('Charmander', 0.1, 0.5), [0, 0.58]); assert.equal(t.card('Fire').on, t.card('Charmander').id)
   assert.deepEqual(put('Potion', 0.15, -0.5), [0.15, -0.5], 'a card held against the Active one stays on it')
+})
+for (const seat of [0, 1]) test(`Poison and Burn between turns, from seat ${seat + 1}`, () => {
+  const t = table(['Charmander (BS)', 'Squirtle (BS)', 'Fire', 'x'], seat), id = (n: string) => t.card(n).id, white = (n: string) => t.card(n).counters.white ?? 0
+  Object.assign(t.game.rules, { phases: ['Draw', 'Main'], cardActions: [['white', 'Damage'], ['blue', 'Poison'], ['red', 'Burn']].map(([color, name]) => ({ kind: 'ADDCOUNTER', color, label: `Add ${name}` })) })
+  const other = 1 - seat; t.game.sit(other); const go = (c: Parameters<Game['act']>[1]) => t.game.act(seat, c).log.map(l => l.text), mark = (n: string, color: string, set: number) => go({ do: 'counter', ids: [id(n)], color, set })
+  go({ do: 'draw', n: 4 }); t.push(id('Charmander'), 'Active'); t.push(id('Squirtle'), 'Bench'); t.push(id('Fire'), 'Attach to the Active')
+  mark('Charmander', 'blue', 1); mark('Squirtle', 'blue', 1); mark('Fire', 'red', 1)
+  assert.equal(go({ do: 'turnto', by: 1 }).length, 1); assert.equal(white('Charmander'), 0, 'naming who begins is no turn')
+
+  const log = go({ do: 'turnto', by: 1 }); assert.equal(white('Charmander'), 1); assert.equal(log.length, 2)
+  assert.equal(log[0], `: between turns, Charmander (BS) of \u0001${seat}\u0001 takes 10 from Poison and now has Damage 10`)
+  assert.deepEqual([white('Squirtle'), white('Fire')], [0, 0], 'only the Active itself')
+  mark('Charmander', 'red', 1); go({ do: 'phase', by: 1 }); assert.equal(white('Charmander'), 1)
+  assert.match(go({ do: 'phase', by: 1 })[0], /takes 10 from Poison and 20 from Burn and now has Damage 40$/); assert.equal(white('Charmander'), 4)
+
+  go({ do: 'turnto', by: -1 }); go({ do: 'turnto', n: 9 }); go({ do: 'phase', n: 1 }); assert.equal(white('Charmander'), 4, 'not back, and not by number')
+  mark('Charmander', 'blue', 0); go({ do: 'turnto', by: 1 }); assert.equal(white('Charmander'), 6)
+  go({ do: 'flip', ids: [id('Charmander')] }); go({ do: 'turnto', by: 1 }); assert.equal(t.views().find(v => v.counters.red && !v.on)!.counters.white, 6, 'not face down')
+  t.game.act(seat, { do: 'flip', ids: [t.views().find(v => v.counters.red && !v.on)!.id] }); for (let i = 0; i < 3; i++) t.game.act(other, { do: 'turnto', by: 1 })
+  assert.deepEqual([t.slot('Charmander'), white('Charmander')], ['active', 12], 'whoever ends the turn, and never knocked out')
+})
+test('what a counter does between turns has to fit the rest of the plugin', () => {
+  const broken = (b: object) => betweenFault({ ...pokemon, counters: { ...pokemon.counters, blue: { between: { in: 'active', counter: 'white', amount: 10, ...b } } } })
+  assert.equal(betweenFault(pokemon), null); assert.equal(broken({}), null)
+  assert.match(broken({ in: 'nowhere' })!, /slot/); assert.match(broken({ counter: 'pink' })!, /pink/); for (const amount of [15, 0, -10, '1O']) assert.match(broken({ amount })!, /whole number/)
 })

@@ -34,6 +34,8 @@ export interface Button {
   /** Buttons with another number stand on a line of their own. */
   row?: number
 }
+/** `amount` is in what the counter stands for, such as 10 damage, not in single counters. */
+export interface Between { in: string; counter: string; amount: number }
 /** One of OUR plugins: what it adds to a plugin of Lackey. */
 export interface Ours {
   extends: string
@@ -42,7 +44,7 @@ export interface Ours {
   zones: Record<string, { at: [number, number]; grid?: Grid; /** Everybody may see these cards, whatever Lackey's plugin says. */ open?: true }>
   shared: { label: string; at: [number, number] }[]
   slots: Slot[]
-  counters: Record<string, { worth?: number; /** Physical counters, from large to small, in single counters. */ chips?: number[]; marker?: 'poison' | 'burn'; /** Shown as a die of this colour: ground and ink. */ die?: [string, string]; /** What it is called, when Lackey's plugin only names the colour. */ name?: string; /** Middle of the counters on the card, 0 to 1. */ at?: [number, number] }>
+  counters: Record<string, { worth?: number; /** Physical counters, from large to small, in single counters. */ chips?: number[]; marker?: 'poison' | 'burn'; /** Shown as a die of this colour: ground and ink. */ die?: [string, string]; /** What it is called, when Lackey's plugin only names the colour. */ name?: string; /** Middle of the counters on the card, 0 to 1. */ at?: [number, number]; /** What a face-up card in this slot gets when the next turn begins. */ between?: Between }>
   /** Counters that go away, together with the turn of the card, when it leaves its slot or evolves. */
   conditions: string[]
   /** The first one whose patterns all fit. `from` finds what a card evolves from. */
@@ -70,6 +72,16 @@ export interface Ours {
   /** What dropping a card of this kind onto one of your own cards does. */
   drop: Record<string, 'attach' | 'evolve'>
 }
+/** What is wrong with what counters do between turns, if anything. */
+export function betweenFault(o: Ours): string | null {
+  for (const [key, { between: b }] of Object.entries(o.counters)) {
+    if (!b) continue
+    if (!o.slots.some(s => s.key === b.in)) return `counter "${key}" names a slot "${b.in}" that does not exist`
+    if (!Object.hasOwn(o.counters, b.counter)) return `counter "${key}" adds to a counter "${b.counter}" that does not exist`
+    const n = b.amount / (o.counters[b.counter].worth ?? 1); if (!Number.isInteger(n) || n < 1) return `counter "${key}" adds ${b.amount}, which is no whole number of "${b.counter}" counters`
+  }
+  return null
+}
 /** Fields go by any spelling of capitals. */
 export function kindOf(o: Ours, fields: Record<string, string>): { kind?: string; from?: string; limit?: number; tags?: string[] } {
   const get = (name: string) => { for (const k in fields) if (k.toLowerCase() === name.toLowerCase()) return fields[k]; return '' }
@@ -91,13 +103,13 @@ export interface Done { steps: Steps; notes: string[]; /** Asks the player to cl
 const done = (steps: Steps, ...notes: string[]): Done => ({ steps, notes })
 /** "Charmander (BS)" and "Charmander (B2-1)" are both a Charmander. */
 export const plainName = (n: string) => n.replace(/ \([^()]*\)$/, '').trim().toLowerCase()
-const local = (f: Field, v: CardView) => toSeat(f.seat, v.x, v.z)
+const local = (f: Pick<Field, 'seat'>, v: { x: number; z: number }) => toSeat(f.seat, v.x, v.z)
 /** Cards of this player that lie on their own, not attached to another. */
 export const hosts = (f: Field) => f.views.filter(v => v.zone === TABLE && v.holder === f.me && !v.on)
 export const places = (s: Slot) => Array.from({ length: s.max }, (_, i) => ({ x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0) }))
 const covers = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(a.x - b.x) < CARD_W * 0.8 && Math.abs(a.z - b.z) < CARD_H * 0.6
 /** The slot a card lies in: the nearest one it covers. */
-export function slotOf(f: Field, v: CardView): string | null {
+export function slotOf(f: Pick<Field, 'ours' | 'me' | 'seat'>, v: Pick<CardView, 'zone' | 'holder' | 'x' | 'z'>): string | null {
   if (v.zone !== TABLE || v.holder !== f.me) return null
   const p = local(f, v), band = f.ours.slots.filter(s => s.row).map(s => ({ s, d: Math.abs(p.z - s.at[1]) })).sort((a, b) => a.d - b.d)[0]
   if (band) { const { s, d } = band; if (d < CARD_H * 0.52 && p.x > s.at[0] - 0.45 && p.x < s.at[0] + (s.max - 1) * (s.step?.[0] ?? 0) + 0.75) return s.key }
