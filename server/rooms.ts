@@ -33,13 +33,14 @@ interface Aside { name: string; at: number; by: string; players: Record<number, 
 export interface Link { send(m: ToClient): void; close(): void }
 /** Nothing of those who only watch is kept once they are gone. */
 interface Watcher extends Profile { n: number; key: string; portrait: string | null }
+type Gone = Extract<ToClient, { t: 'gone' }>
 interface Client { link: Link; seat: number | null; watcher: Watcher | null; seen: TableView | null }
 export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; mentions: Mentions; downloads: Downloads; sounds: Pick<Sounds, 'said'>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours>; /** Where friends reach this server, if that was set. */ address?: string | null; /** Help browsers connect their voices. */ voice?: VoiceServer[]; /** Folder for recordings of every table, if they are wanted. */ records?: string | null }
 
 const PROPOSALS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'clear the whole table', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game', load: 'go back to a saved game' }
 const random = (bytes: number) => randomBytes(bytes).toString('base64url')
 const sameKey = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y) }
-/** Tells those who watch apart for everybody, without giving their key away. */
+/** Tells people apart for everybody, without giving their key away. */
 const idOf = (key: string) => createHash('sha256').update(key).digest('base64url').slice(0, 12)
 const hashed = (password: string, salt: string) => scryptSync(password.normalize(), salt, 32).toString('base64url')
 export function parseProfile(v: unknown): Profile | null {
@@ -67,7 +68,7 @@ export class Room {
   private saving: NodeJS.Timeout | undefined; private sorting: NodeJS.Timeout | undefined
   /** Wrong passwords: a few in a row, then one every ten seconds, for all who try together. */
   private wrong = new Limit(8, 0.1)
-  /** Those the host sent away, by `idOf`. Forgotten when the table is closed, like everything about those who watch. */
+  /** Those the host sent away, by `idOf`. They can neither watch nor sit down. Forgotten when the table is closed, like everything about those who watch. */
   private away = new Set<string>()
   private gone = false
   /** What lay face up when the players were last told. */
@@ -91,7 +92,8 @@ export class Room {
   /** Whether someone may come in. Those who sit here already need no password. */
   admits(key: string | null, password: unknown): 'yes' | 'full' | string {
     const p = this.saved.password
-    if (key && this.has(key)) return 'yes'
+    // `join` tells those who were sent away, who need not try a password first.
+    if (key && (this.has(key) || this.away.has(idOf(key)))) return 'yes'
     if (this.clients.size >= MOST_HERE) return 'full'
     if (!p) return 'yes'
     if (typeof password !== 'string' || !password) return 'This table has a password'
@@ -100,10 +102,11 @@ export class Room {
     this.wrong = new Limit(8, 0.1); return 'yes'
   }
   setPassword(password: string) { const salt = random(12); this.saved.password = password ? { salt, hash: hashed(password.slice(0, 200), salt) } : null }
-  /** Opens a connection. A right key gives the seat back; otherwise a profile takes a new seat, unless they only want to `watch`. Those who watch without a profile are not shown. Null when they may not watch. */
+  /** Opens a connection. A right key gives the seat back; otherwise a profile takes a new seat, unless they only want to `watch`. Those who watch without a profile are not shown. Null when they may not be here. */
   join(link: Link, key: string | null, profile: Profile | null, watch = false): Client | null {
     const known = key ? Object.entries(this.saved.players).find(([, p]) => sameKey(p.key, key)) : undefined
     let seat = known ? Number(known[0]) : null; const sits = !!profile && !watch
+    if (seat === null && key && this.away.has(idOf(key))) { link.send({ t: 'gone', text: 'The host has sent you away from this table. You can neither watch nor sit down here', away: true }); link.close(); return null }
     if (seat === null && sits) {
       seat = [...Array(MOST_SEATS).keys()].find(i => !this.saved.players[i]) ?? null
       if (seat !== null) {
@@ -111,8 +114,7 @@ export class Room {
       }
     }
     if (seat === null) {
-      const no = this.saved.playersOnly ? 'the host keeps this table to players only' : key && this.away.has(idOf(key)) ? 'the host has sent you away' : null
-      if (no) { link.send({ t: 'gone', text: `${sits ? 'All seats are taken, and you' : 'You'} cannot watch: ${no}` }); link.close(); return null }
+      if (this.saved.playersOnly) { link.send({ t: 'gone', text: `${sits ? 'All seats are taken, and you' : 'You'} cannot watch: the host keeps this table to players only` }); link.close(); return null }
       if (sits) link.send({ t: 'notice', text: 'All seats are taken, so you are watching' })
     }
     let n = WATCHERS; while ([...this.clients].some(q => q.watcher?.n === n)) n++
@@ -145,7 +147,7 @@ export class Room {
   }
   private tellPlayers() {
     const players = Object.entries(this.saved.players).map(([s, p]): PlayerInfo => ({
-      seat: Number(s), name: p.name, color: p.color, portrait: p.portrait && `/up/${p.portrait}`, mat: p.mat && `/up/${p.mat}`, online: this.online(Number(s)), stats: this.game.data.seats[Number(s)].stats, damage: this.game.data.seats[Number(s)].damage ?? {}, deck: p.deck,
+      seat: Number(s), id: idOf(p.key), name: p.name, color: p.color, portrait: p.portrait && `/up/${p.portrait}`, mat: p.mat && `/up/${p.mat}`, online: this.online(Number(s)), stats: this.game.data.seats[Number(s)].stats, damage: this.game.data.seats[Number(s)].damage ?? {}, deck: p.deck,
     }))
     this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, watchers: [...this.clients].flatMap(({ watcher: w }) => (w ? [{ seat: w.n, id: idOf(w.key), name: w.name, color: w.color, portrait: w.portrait && `/up/${w.portrait}` }] : [])), host: this.saved.host, locked: !!this.saved.password, playersOnly: !!this.saved.playersOnly })
   }
@@ -180,15 +182,15 @@ export class Room {
     }
     const info = this.game.info(), text = JSON.stringify(info); if (text !== this.told) { this.told = text; this.all({ t: 'table', info }) }
   }
-  private stand(seat: number, text: string) {
+  private stand(seat: number, text: string, bye: Gone = { t: 'gone', text: 'You left the table' }) {
     this.log(seat, text); this.vote = null; this.all({ t: 'vote', what: null, by: '', waiting: [], ask: false }); this.game.leave(seat); delete this.saved.players[seat]; this.gazes.delete(seat); this.left.delete(seat)
     this.s.downloads.keepOnly(this.wanter(seat), new Set())
     if (this.saved.host === seat) this.saved.host = Object.keys(this.saved.players).map(Number)[0] ?? null
-    for (const c of [...this.clients]) if (c.seat === seat) { c.link.send({ t: 'gone', text: 'You left the table' }); c.link.close(); this.leave(c) }
+    for (const c of [...this.clients]) if (c.seat === seat) { c.link.send(bye); c.link.close(); this.leave(c) }
     this.tellPlayers(); this.tellState(null); this.changed()
   }
   /** Sends away those who watch, all of them or only some. */
-  private sendAway(text: string, which: (c: Client) => boolean = () => true) { for (const c of [...this.clients]) if (c.seat === null && which(c)) { c.link.send({ t: 'gone', text }); c.link.close(); this.leave(c) } }
+  private sendAway(bye: Gone, which: (c: Client) => boolean = () => true) { for (const c of [...this.clients]) if (c.seat === null && which(c)) { c.link.send(bye); c.link.close(); this.leave(c) } }
   has(key: string) { return Object.values(this.saved.players).some(p => sameKey(p.key, key)) }
   /** Those who watch, by the key they got; several when one browser has several windows. It only tells who they are and opens nothing. */
   private watchers(key: string) { return [...this.clients].flatMap(({ watcher: w }) => (w && sameKey(w.key, key) ? [w] : [])) }
@@ -286,19 +288,27 @@ export class Room {
         case 'playersonly': {
           if (seat !== this.saved.host) throw new Refused('Only the host of the table can decide who may watch')
           const on = m.on === true; if (on === !!this.saved.playersOnly) return
-          this.saved.playersOnly = on; if (on) this.sendAway('The host now keeps this table to players only')
+          this.saved.playersOnly = on; if (on) this.sendAway({ t: 'gone', text: 'The host now keeps this table to players only' })
           this.log(seat, on ? 'keeps the table to players only' : 'lets people watch again'); this.tellPlayers(); this.changed(); return
         }
         case 'sendaway': {
           if (seat !== this.saved.host) throw new Refused('Only the host of the table can send people away')
-          const w = [...this.clients].find(q => q.watcher && idOf(q.watcher.key) === m.id)?.watcher; if (!w) throw new Refused('They are not watching any more')
-          this.away.add(idOf(w.key)); this.sendAway('The host has sent you away from this table', q => q.watcher?.key === w.key); this.log(seat, `sends away ${w.name}, who was watching`); this.changed(); return
+          const bye: Gone = { t: 'gone', text: 'The host has sent you away from this table. You can neither watch nor sit down here any more', away: true }
+          // Also a player whose connection broke while the host was asked: this is meant to keep them out.
+          const player = Object.entries(this.saved.players).find(([, p]) => idOf(p.key) === m.id)
+          if (player) {
+            const who = Number(player[0]); if (who === seat) throw new Refused('You cannot send yourself away')
+            this.away.add(idOf(player[1].key)); return this.stand(who, 'was sent away by the host', bye)
+          }
+          const w = [...this.clients].find(q => q.watcher && idOf(q.watcher.key) === m.id)?.watcher; if (!w) throw new Refused('They are not here any more')
+          this.away.add(idOf(w.key)); this.sendAway(bye, q => q.watcher?.key === w.key); this.log(seat, `sends away ${w.name}, who was watching`); this.changed(); return
         }
         case 'leave': return this.stand(seat, 'leaves the table')
+        // Only frees the seat. They may just have lost their connection, so they can come back.
         case 'remove': {
           const who = m.seat as number
           if (seat !== this.saved.host || !this.saved.players[who]) return
-          if (this.online(who)) throw new Refused('You can only remove a player who is not connected')
+          if (this.online(who)) throw new Refused('They are connected again. You can send them away instead')
           return this.stand(who, 'was removed from the table')
         }
       }
