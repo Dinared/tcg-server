@@ -149,7 +149,7 @@ export function connect(o: Context) {
     const host = room.ours && options.drop && views.length === 1 && !covered ? dropped(o.field()!, from.id, p.x, p.z) : null; if (host) return o.steps(host)
     // A small drag takes no attached card off, whatever the game and the options. The others still go where they were dropped.
     const stay = staying(game.views(), views.map(({ id, by }) => ({ id, x: p.x + by.x, z: p.z + by.z }))); views = views.filter(q => !stay.includes(q.id)); ids = views.map(q => q.id); if (!ids.length) return back()
-    const goal = (room.ours && dropPlace(o.field()!, ids, d.ids[d.lead], p)) || snap(p), moves = allOnTable(edges(), views.map(({ by }) => ({ x: goal.x + by.x, z: goal.z + by.z }))).map((q, i) => ({ id: ids[i], ...q }))
+    const goal = (room.ours && dropPlace(o.field()!, ids, d.ids[d.lead], p, game.players.map(q => q.seat))) || snap(p), moves = allOnTable(edges(), views.map(({ by }) => ({ x: goal.x + by.x, z: goal.z + by.z }))).map((q, i) => ({ id: ids[i], ...q }))
     // What cannot go to your hand must not get lost behind it either. Cards moved together stay together.
     if (moves.some(m => !fits(m.id) && cards.behindHand(m))) return back()
     // Cards nobody can see yet arrive face down.
