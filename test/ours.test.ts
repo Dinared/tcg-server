@@ -140,9 +140,25 @@ for (const seat of [0, 1]) test(`Pokémon: dropping on the edge of an attached c
   // An earlier stage lies exactly under the new one; what is attached belongs to that.
   t.game.act(seat, { do: 'evolve', id: t.card('Charmeleon').id, on: mander }); assert.deepEqual(on(fire[6], 0, -0.1), to(fire[6], t.card('Charmeleon').id))
 })
-test('Magic: the edge of an attached card takes nothing', () => {
-  const t = table(['Elf', 'Rancor', 'Sword'], 0, magic); t.game.act(0, { do: 'draw', n: 3 }); t.push(t.card('Elf').id, 'Cast'); t.game.act(0, { do: 'attach', ids: [t.card('Rancor').id], to: t.card('Elf').id })
-  const { x, z } = t.card('Elf'), on = (dz: number) => dropped(t.field(), t.card('Sword').id, x, z + dz); assert.equal(on(-0.55), null); assert.deepEqual(on(-0.4), [{ do: 'attach', ids: [t.card('Sword').id], to: t.card('Elf').id }])
+for (const seat of [0, 1]) test(`Magic: dropping on the edge of an attached card, from seat ${seat + 1}`, () => {
+  const t = table(['Elf', 'Rancor', 'Rancor', 'Rancor', 'Sword', 'Sword', 'Sword', 'Forest', 'Forest', 'Ring', 'Soldier', 'Bolt'], seat, magic); t.game.act(seat, { do: 'draw', n: 12 })
+  const elf = t.card('Elf').id, land = t.card('Forest').id, ring = t.card('Ring').id, [aura, aura2, aura3] = t.all('Rancor').map(v => v.id), [sword, sword2, sword3] = t.all('Sword').map(v => v.id)
+  const put = (id: string, x: number, z: number) => t.game.act(seat, { do: 'place', moves: [{ id, ...toTable(SEATS[seat], x, z) }], up: true }), attach = (id: string, to: string) => t.game.act(seat, { do: 'attach', ids: [id], to })
+  const on = (id: string, x: number, z: number) => { const p = toTable(SEATS[seat], x, z); return dropped(t.field(), id, p.x, p.z) }, to = (id: string, host: string) => [{ do: 'attach', ids: [id], to: host }]
+  put(elf, 0, -0.8); assert.equal(on(sword, 0, -1.35), null, 'only mat behind the creature')
+  // Aura or equipment, on the edge of either. Each edge shows 0.17 of a card.
+  attach(aura, elf); for (const id of [sword, aura2]) assert.deepEqual(on(id, 0, -1.35), to(id, elf))
+  attach(sword, elf); for (const id of [sword2, aura2]) assert.deepEqual(on(id, 0, -1.5), to(id, elf)); assert.equal(on(sword2, 0.4, -1.35), null, 'beside them')
+  // The creature is tapped, and what is attached to it stands out further.
+  t.game.act(seat, { do: 'turn', ids: [elf], turn: 1 }); assert.deepEqual(on(sword2, 0, -1.35), to(sword2, elf)); t.game.act(seat, { do: 'turn', ids: [elf], turn: 0 })
+  // Whatever else is dropped there is not attached.
+  for (const n of ['Soldier', 'Bolt', 'Ring']) assert.equal(on(t.card(n).id, 0, -1.35), null, n); assert.equal(on(t.all('Forest')[1].id, 0, -1.35), null)
+  // Lands and other permanents hold auras too, also where these reach into the row in front: the card on top counts.
+  put(land, 1.3, 0.74); put(ring, 1.3, -0.2); attach(aura2, land); assert.deepEqual(on(aura3, 1.3, 0.27), to(aura3, land)); assert.deepEqual(on(aura3, 1.3, 0.2), to(aura3, ring), 'the ring lies on top')
+  put(land, 1.3, 0.74); assert.deepEqual(on(aura3, 1.3, 0.2), to(aura3, land), 'now the aura does')
+  attach(aura3, ring); assert.deepEqual(on(sword2, 1.3, -0.75), to(sword2, ring))
+  // Loose equipment holds nothing by dropping, neither on itself nor on the edge of an aura it has from the menu.
+  put(sword2, -1.3, -0.2); assert.equal(on(sword3, -1.3, -0.2), null); attach(aura3, sword2); assert.equal(on(sword3, -1.3, -0.75), null)
 })
 
 test('kinds of Magic cards', () => {
