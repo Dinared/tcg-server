@@ -46,6 +46,6 @@ export async function askToJoin(id: string): Promise<{ profile: Profile; watch: 
     const finish = (profile: Profile) => { if (room.locked && password.value) setPassword(id, password.value); page.hidden = true; page.replaceChildren(); ok({ profile, watch }) }
     const form = profileForm(p => finish(p), 'Sit down', room.locked ? [el('label', {}, 'Password', password)] : [], room.players.map(p => p.color))
     page.replaceChildren(el('main', {}, el('h1', { textContent: `${title(room.plugin)} table` }), el('p', { textContent: room.locked ? 'This table has a password. Ask whoever sent you the link' : room.players.length ? `At the table: ${room.players.map(p => p.name).join(', ')}` : 'Nobody sits here yet' }),
-      form, el('p', {}, el('button', { textContent: 'Only watch', title: 'You fly around as a head with your portrait', onclick: () => { watch = true; form.requestSubmit(); watch = false } }))))
+      form, el('p', {}, el('button', { textContent: 'Only watch', title: 'You fly around as a head with your portrait, and hear those who talk', onclick: () => { watch = true; form.requestSubmit(); watch = false } }))))
   })
 }

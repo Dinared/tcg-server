@@ -119,7 +119,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   // Older tables counted it for each player. What they have stays to be seen until it is put to 0.
   if (tax) extra.add(tax.label)
   let allStats = false
-  const mics = (seat: number) => voice.all.filter(v => v.seat === seat).map(v => (v.muted ? '🔇' : '🎤'))
+  const mics = (seat: number) => voice.all.filter(v => v.seat === seat && !v.listens).map(v => (v.muted ? '🔇' : '🎤'))
   const label = (p: PlayerInfo) => [p.name, ...(game.info.out.includes(p.seat) ? ['out of the game'] : []), ...p.stats.flatMap((n, i) => (n || !extra.has(info.stats[i]) ? [`${info.stats[i]} ${n}`] : [])), ...(versus ? Object.entries(p.damage).map(([s, n]) => `${n} from ${game.player(Number(s))?.name ?? '?'}`) : []), ...(game.info.hidden.includes(p.seat) ? ['cards hidden'] : []), ...mics(p.seat), ...(p.online ? [] : ['away'])].join(' · ')
   /** When your life runs out, a button asks for a while whether you are out. Life can be typed wrong, and some cards keep you in. */
   let lifeWas: number[] | undefined, asking: number | undefined
@@ -259,7 +259,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   ]
   const flying: [string, string][] = [
     ['W, A, S, D or arrows', 'Fly ahead, back and to the sides'], ['E, Q', 'Fly up, down'], ['Shift', 'Hold it to fly faster'], ['Hold a mouse button', 'Look around'], ['Wheel', 'Fly straight ahead or back'], ['Click a player', 'Look at that mat (Home goes back to where you started)'],
-    ['Point at a card', 'Read it'], ['L', 'Cards and deck editor'],
+    ['Point at a card', 'Read it'], ['Talk', 'You hear everybody who talks, from where their heads are. Press Talk to answer: they hear you from where you fly. V mutes your microphone, or is held to talk'], ['L', 'Cards and deck editor'],
   ]
   const invite = async () => { const only = !info.address && /^(localhost|127\.|\[::1)/.test(location.hostname), url = `${info.address ?? location.origin}/t/${game.id}`; if (only) log('This link only works on this computer. README.md and docs/hosting.md tell how friends can reach you'); try { await navigator.clipboard.writeText(url); log(`Link copied. Send it to the people you want to play with${game.locked ? ', and tell them the password' : ''}`) } catch { dialog('Invite', el('p', { textContent: 'Send this link to the people you want to play with:' }), el('input', { value: url, readOnly: true })) } }
   const you = () => { const d = dialog('You', profileForm((p, changed) => { game.send({ do: 'profile', profile: p }); for (const k of changed) if (!watching) share(game.id, k); else if (k === 'portrait' && game.key) share(game.id, k, game.key); d.close() }, 'Save'), ...(watching ? [] : [el('p', {}, el('button', { textContent: 'Leave the table', onclick: () => leave() }))])) }
@@ -269,7 +269,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }, page)
   let tools = ''
   function drawTools() {
-    const deck = !!game.player(me)?.deck, now = `${watching} ${deck} ${game.players.length < 2} ${game.host === me} ${game.locked} ${voice.on} ${voice.muted} ${options.mic} ${voice.all.length}`; if (now === tools) return
+    const deck = !!game.player(me)?.deck, now = `${watching} ${deck} ${game.players.length < 2} ${game.host === me} ${game.locked} ${voice.on} ${voice.muted} ${options.mic} ${voice.talkers}`; if (now === tools) return
     tools = now
     const extra = plain.filter(a => a.button && a.kind !== 'SPAWNCARD' && !/^(ROLLD|FLIPCOIN)/.test(a.kind)).map(act)
     toolbar([
@@ -277,7 +277,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
         ...(deck && info.ours ? [...info.ours.bar.map(barItem), ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : deck ? [...(plain.some(a => a.button && a.kind === 'DRAWCARD') ? [] : [['Draw', () => game.draw(), 'D'] as MenuItem]), ...extra, ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : []),
         ['Dice', dieMenu()], [deck ? 'Decks' : 'Load a deck', () => void deckWindow(game, () => library())], ...(info.ours && !info.ours.tokens ? [] : [[info.ours ? 'Make a token' : 'Make a card', local.spawn] as MenuItem]),
       ] as MenuItem[]),
-      ...(watching ? [] : voice.on ? [options.mic === 'push' ? [voice.muted ? 'Hold V to talk' : 'Talking', () => voice.mute()] : [voice.muted ? 'Unmute' : 'Mute', () => voice.mute(), 'V'], [options.mic === 'push' ? 'Use open mic' : 'Use push to talk', () => { setOption('mic', options.mic === 'push' ? 'open' : 'push'); voice.mode() }], ['Leave voice', () => voice.stop()]] : [[voice.all.length ? `Voice (${voice.all.length} talking)` : 'Voice', () => void voice.start()]]) as MenuItem[],
+      ...(watching && game.head === null ? [] : voice.on ? [options.mic === 'push' ? [voice.muted ? 'Hold V to talk' : 'Talking', () => voice.mute()] : [voice.muted ? 'Unmute' : 'Mute', () => voice.mute(), 'V'], [options.mic === 'push' ? 'Use open mic' : 'Use push to talk', () => { setOption('mic', options.mic === 'push' ? 'open' : 'push'); voice.mode() }], [watching ? 'Stop talking' : 'Leave voice', () => voice.stop()]] : [[`${watching ? 'Talk' : 'Voice'}${voice.talkers ? ` (${voice.talkers} talking)` : ''}`, () => void voice.start()]]) as MenuItem[],
       ...(game.players.length < 2 ? [['Invite', () => void invite()] as MenuItem] : []),
       ['Menu', [['Cards and deck editor', () => library(), 'L'], ['Booster packs', () => library('packs')], ['Invite others', () => void invite()], ...(watching ? [] : [['Saved games', () => game.send({ do: 'saves' })]] as MenuItem[]), ...(game.host === me && !watching ? [[game.locked ? 'Change the password' : 'Set a password', () => passwordWindow(game)]] as MenuItem[] : []), ...(watching && game.head === null ? [] : [[watching ? 'You: name, portrait' : 'You: name, portrait, playmat', you]] as MenuItem[]), [watching ? 'Options' : 'Options and chat buttons', () => optionsWindow(game, drawCanned, look, voice, speech)], ['Help', () => toggleHelp(watching ? flying : help)]]],
     ])
@@ -338,6 +338,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
+  if (watching && game.head !== null) voice.listen()
   if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, room, dice, voice, redraw, put, free, run, input, marks, info } })
 
   return {

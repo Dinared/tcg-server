@@ -50,7 +50,7 @@ http://192.168.1.20:3000. Your firewall may have to let port 3000 through.
   host of the server. Forwarding a port in your router works with `HOST=0.0.0.0`, but without encryption: others on the way can read what is sent, passwords too.
 - **Pictures** go through your upload. The first game with a new deck may take a moment; after that they stay in your friends' browsers.
   Card pictures belong to their owners, so keep the server among friends.
-- **Voice** goes straight from browser to browser, so it takes nothing from your server or tunnel. Players who press Voice can therefore find out each
+- **Voice** goes straight from browser to browser, so it takes nothing from your server or tunnel. Players who press Voice, and everyone who watches with a name, can therefore find out each
   other's internet addresses, and a server of Cloudflare is asked to help them connect (`VOICE_SERVERS` changes that). Browsers only allow the microphone on
   `https://` addresses and on the computer that runs the server, so not on `http://192.168.…`. Some mobile and company networks
   let no direct connection through; the log then says so. That needs a TURN server, which passes the sound on:

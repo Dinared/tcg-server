@@ -26,18 +26,22 @@ test('a player has one voice, and it goes with them', t => {
   again.do({ do: 'voice', on: true }); assert.equal(last(a)!.you, null); assert.notEqual(last(again)!.you, old); assert.equal(last(b)!.voices.length, 2)
   room.leave(again.c!); assert.deepEqual(last(b)!.voices.map(v => v.seat), [1]); b.do({ do: 'voice', on: false }); assert.deepEqual(last(a)!.voices, [])
 })
-test('those who watch are heads with a portrait but do not play', t => {
+test('those who watch are heads with a portrait who can talk and listen, but not play', t => {
   const s = setup(t), room = s.rooms.create('test'), a = new Viewer(room, 'Ann'), w = new Viewer(room, 'Wim', null, true), x = new Viewer(room, 'Xi', null, true), unseen = new Viewer(room, null)
   const people = (v: Viewer) => v.got.findLast(m => m.t === 'players')!, gazes = (v: Viewer) => v.got.filter(m => m.t === 'gaze')
   assert.deepEqual([w.seat, w.head, x.head, unseen.head, unseen.key], [null, WATCHERS, WATCHERS + 1, null, null])
   assert.deepEqual(people(a).watchers.map(q => q.name), ['Wim', 'Xi']); assert.equal(people(a).players.length, 1); assert.equal(people(a).watching, 3)
   const gaze = { eye: [1, 5, -9], yaw: 3, pitch: 0.2 }; w.do({ do: 'gaze', gaze }); unseen.do({ do: 'gaze', gaze })
   for (const v of [a, x, unseen, new Viewer(room, 'Bob')]) assert.deepEqual(gazes(v), [{ t: 'gaze', seat: WATCHERS, gaze }]); assert.equal(gazes(w).length, 0)
+  a.do({ do: 'voice', on: true }); w.do({ do: 'voice', on: true, listens: true }); assert.equal(last(a)!.voices[1].listens, true); const id = last(w)!.you!
+  w.do({ do: 'signal', to: last(a)!.you!, data: 'hi' }); assert.equal(signals(a).length, 1)
+  // Taking up the microphone keeps the connections. Two who watch do not push each other out.
+  w.do({ do: 'voice', on: true }); x.do({ do: 'voice', on: true }); assert.equal(last(w)!.you, id); assert.deepEqual(last(a)!.voices.map(v => [v.seat, v.listens]), [[0, undefined], [WATCHERS, undefined], [WATCHERS + 1, undefined]])
   assert.ok(room.knows(w.key!) && !room.has(w.key!)); assert.ok(room.setPicture(w.key!, 'portrait', 'w.jpg')); assert.ok(!room.setPicture(w.key!, 'mat', 'w.jpg'))
   assert.equal(people(a).watchers[0].portrait, '/up/w.jpg'); assert.ok(s.rooms.pictures().has('w.jpg'))
   w.do({ do: 'profile', profile: { name: 'Will', color: '#445566' } }); assert.equal(people(a).watchers[0].name, 'Will')
   const lines = room.saved.log.length; w.do({ do: 'draw', n: 1 }); w.do({ do: 'say', text: 'no' }); w.do({ do: 'leave' }); assert.equal(room.saved.log.length, lines)
-  room.leave(w.c!); assert.deepEqual(people(a).watchers.map(q => q.name), ['Xi']); assert.ok(!s.rooms.pictures().has('w.jpg')); assert.ok(!room.knows(w.key!))
+  room.leave(w.c!); assert.deepEqual(people(a).watchers.map(q => q.name), ['Xi']); assert.equal(last(a)!.voices.length, 2); assert.ok(!s.rooms.pictures().has('w.jpg')); assert.ok(!room.knows(w.key!))
   const back = new Viewer(room, 'Wim', null, true); assert.equal(back.head, WATCHERS); assert.equal(gazes(back).length, 0)
 })
 test('voice servers are read from the setting', () => {

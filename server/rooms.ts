@@ -55,7 +55,7 @@ export class Room {
   private s: Services
   private clients = new Set<Client>()
   private gazes = new Map<number, Gaze>()
-  private voices = new Map<Client, { id: string; muted: boolean }>()
+  private voices = new Map<Client, { id: string; muted: boolean; listens: boolean }>()
   private left = new Map<number, number>()
   private vote: { what: Proposal; by: number; yes: Set<number>; name?: string } | null = null
   private told = ''
@@ -126,7 +126,7 @@ export class Room {
   private online(seat: number) { return [...this.clients].some(c => c.seat === seat) }
   private all(m: ToClient, but?: Client) { for (const c of this.clients) if (c !== but) c.link.send(m) }
   private tellVoices(only?: Client) {
-    const voices = [...this.voices].map(([c, v]) => ({ id: v.id, seat: c.seat ?? c.watcher!.n, muted: v.muted }))
+    const voices = [...this.voices].map(([c, v]) => ({ id: v.id, seat: c.seat ?? c.watcher!.n, muted: v.muted, ...(v.listens ? { listens: true as const } : {}) }))
     for (const c of only ? [only] : this.clients) { const you = this.voices.get(c)?.id ?? null; c.link.send({ t: 'voice', voices, you, servers: you ? this.s.voice ?? [] : [] }) }
   }
   private tellPlayers() {
@@ -188,7 +188,7 @@ export class Room {
     if (m.on === true) {
       // One voice for each player, from the window where they began last.
       for (const q of this.voices.keys()) if (q !== c && c.seat !== null && q.seat === c.seat) this.voices.delete(q)
-      this.voices.set(c, { id: this.voices.get(c)?.id ?? random(9), muted: m.muted === true })
+      this.voices.set(c, { id: this.voices.get(c)?.id ?? random(9), muted: m.muted === true, listens: m.listens === true })
     } else if (!this.voices.delete(c)) return
     this.tellVoices()
   }
@@ -196,10 +196,10 @@ export class Room {
     const from = this.voices.get(c)?.id; if (!from || typeof m.data !== 'string' || m.data.length > LONGEST_SIGNAL) return
     for (const [q, v] of this.voices) if (v.id === m.to && q !== c) q.link.send({ t: 'signal', from, data: m.data })
   }
-  /** They fly around and change how they look. The game itself is only for players. */
+  /** They fly around, talk and change how they look. The game itself is only for players. */
   private fromWatcher(c: Client, m: Record<string, unknown>) {
     const w = c.watcher; if (!w) return
-    if (m.do === 'gaze') this.gaze(c, w.n, m);
+    if (m.do === 'gaze') this.gaze(c, w.n, m); else if (m.do === 'voice') this.voice(c, m); else if (m.do === 'signal') this.signal(c, m)
     else if (m.do === 'profile') { const p = parseProfile(m.profile); if (p) { Object.assign(w, p); this.tellPlayers() } }
   }
   receive(c: Client, m: Record<string, unknown>) {
