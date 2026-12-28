@@ -34,6 +34,11 @@ export type Lasting =
   | { rule: 'retreat costs' | /** More, or less if it is negative. */ 'retreat changes'; on: Mon; n: Amount }
   | { rule: 'deals more'; on: Mon; n: Amount; to?: Mon; attack?: string }
   | { rule: 'prevent'; on: Mon; what: 'damage' | 'effects' | 'all'; /** Only from the opponent's Pokémon, of one of these kinds if there are any. */ from?: Kind[]; foe?: true }
+  | { rule: 'hp changes' | /** Whatever is printed. */ 'hp becomes'; on: Mon; n: Amount }
+  /** Instead of being beaten by an attack it has so many HP left. */
+  | { rule: 'survives'; on: Mon; hp: number; /** Only from full HP. */ full?: true; coin?: true; foe?: true }
+  /** So many Prize cards more or fewer for one that is beaten. */
+  | { rule: 'prizes'; on: Mon; n: number | 'none'; /** Only by damage from an attack. */ attack?: true; /** Only an attack of the one whose text it is. */ mine?: true; foe?: true; from?: Kind[]; coin?: true }
   | { rule: 'cannot play'; who: Who; of: Kind }
 export type Step =
   | { do: 'flip'; coins: number | 'until tails' }
@@ -54,12 +59,12 @@ export type Step =
   | { do: 'move counters'; n: number | 'any' | 'all'; upTo?: true; from: Mon; to: Mon } | { do: 'knock out'; on: Mon }
   | { do: 'evolve'; on: 'this'; from: 'deck' | 'hand'; /** Only by the card with this name, whatever it evolves from. */ by?: string } | { do: 'skip stage' }
   | { do: 'lasting'; until: 'your next turn' | "opponent's next turn" | 'end of turn'; effect: Lasting }
-export type Trigger = 'evolve' | 'bench' | 'damaged'
+export type Trigger = 'evolve' | 'bench' | 'damaged' | /** Between turns. */ 'checkup'
 /** One line of a card. */
 export type Line =
   | { kind: 'attack'; name: string; cost: string[]; damage?: { n: number; op?: '+' | 'x' | '-' }; needs?: Test; steps: Step[]; gx?: true }
-  | { kind: 'ability'; label: string; name: string; use?: 'once' | 'often'; /** Works by itself, or may be used, when this happens. */ when?: Trigger; needs?: Test; cost?: Step[]; steps?: Step[]; always?: Lasting; /** Not with a Special Condition, or only not with one that turns the card. */ notSpecial?: true | 'turned'; /** Only in the first turn of its player. */ first?: true; /** Once in a game, together with all others of this kind. */ perGame?: 'vstar'; oncePerName?: true; /** Using it ends the turn, whatever came of it. */ endsTurn?: true }
-  | { kind: 'play'; /** Has to be done to play the card at all. */ cost?: Step[]; steps: Step[] } | { kind: 'stadium'; /** Each player once in their turn: `you` is whoever uses it. */ use: 'once'; needs?: Test; cost?: Step[]; steps: Step[]; endsTurn?: true } | { kind: 'always'; needs?: Test; effect: Lasting } | { /** What a Tool does when its Pokémon is damaged in the Active Spot by an attack of the opponent. */ kind: 'damaged'; on: Mon; steps: Step[] }
+  | { kind: 'ability'; label: string; name: string; use?: 'once' | 'often'; /** Works by itself, or may be used, when this happens. */ when?: Trigger; needs?: Test; cost?: Step[]; steps?: Step[]; always?: Lasting; /** And this as well. */ also?: Lasting[]; /** Not with a Special Condition, or only not with one that turns the card. */ notSpecial?: true | 'turned'; /** Only in the first turn of its player. */ first?: true; /** Once in a game, together with all others of this kind. */ perGame?: 'vstar'; oncePerName?: true; /** Using it ends the turn, whatever came of it. */ endsTurn?: true }
+  | { kind: 'play'; /** Has to be done to play the card at all. */ cost?: Step[]; steps: Step[] } | { kind: 'stadium'; /** Each player once in their turn: `you` is whoever uses it. */ use: 'once'; needs?: Test; cost?: Step[]; steps: Step[]; endsTurn?: true } | { kind: 'always'; needs?: Test; effect: Lasting; also?: Lasting[] } | { /** Between turns. */ kind: 'checkup'; needs?: Test; steps: Step[] } | { /** What a Tool does when its Pokémon is damaged in the Active Spot by an attack of the opponent. */ kind: 'damaged'; on: Mon; steps: Step[] }
   /** The small print, which every card of a kind has. */
   | { kind: 'rule'; rule: 'supporter' | 'items' | 'stadium' | 'tool' | 'one tool' | 'ace spec' | 'mega ends turn' | 'one gx' | 'bench is safe' | 'inherits' | 'star' | 'prism star' | 'unown' } | { kind: 'rule'; rule: 'prizes'; n: number } | { kind: 'rule'; rule: 'types'; types: string[] }
   | { kind: 'manual'; text: string; why: 'unknown' | 'ambiguous' | 'odd'; /** The part that no wording fits. */ rest: string }
@@ -247,7 +252,7 @@ step('during this turn, {effect:lasting}', s => ({ do: 'lasting', until: 'end of
 say('on', '{x:mon}'); say('on', '{x:group}'); say('on', 'it', () => ({ who: 'it' })); say('poss', "{x:on}'s"); say('poss', 'its', () => ({ who: 'it' }))
 say('group', '{side:side} <{b:benched}|>{p:pk}< in play|>', s => some(s, {})); say('group', '{side:side} <{b:benched}|>{p:pk} that <has|have> <any |><{t:type} |>Energy attached< to <it|them>|>', s => some(s, { powered: s.t ?? 'C' }))
 say('group', '<each |all |>{p:pk}< in play|> (both yours and your opponent\'s)', s => some({ ...s, side: 'both' }, {}))
-say('group', '<all of |each of |>your <{b:benched}|>{p:pk}< in play|>, except any this Pokemon', s => some({ ...s, side: 'you' }, { except: 'namesakes' }))
+say('group', '<all of |each of |>your <{b:benched}|>{p:pk}< in play|>, except any this Pokemon<,|>', s => some({ ...s, side: 'you' }, { except: 'namesakes' }))
 g.sign('costs', /(?:\[C\])+/, m => m[0].length / 3); say('way', 'less', () => -1); say('way', 'more', () => 1)
 say('pks', '{a:pk}', s => [s.a]); say('pks', '{a:pk} <and|or> {b:pk}', s => [s.a, s.b])
 /** Whose attacks: anybody's, the opponent's, or only those of some kinds of Pokémon. */
@@ -270,6 +275,18 @@ passive(["prevent all damage from attacks done to {on:on} by your opponent's {k:
 passive(["prevent all effects of attacks, including damage, done to {on:on} by <your opponent's |>{k:pks}"], s => ({ rule: 'prevent', on: s.on, what: 'all', from: s.k })); passive("prevent all damage from and effects of attacks from your opponent's {k:pks} done to {on:on}", s => ({ rule: 'prevent', on: s.on, what: 'all', from: s.k }))
 passive("prevent all effects of your opponent's attacks, except damage, done to {on:on}", s => ({ rule: 'prevent', on: s.on, what: 'effects', foe: true })); passive('prevent all effects of attacks, except damage, done to {on:on}', s => ({ rule: 'prevent', on: s.on, what: 'effects' }))
 passive('if any damage is done to this Pokemon by attacks, flip a coin. If heads, prevent that damage', () => ({ rule: 'prevent on heads', on: { who: 'this' } }))
+g.sign('hpmod', /([+-]\d+) HP(?!\w)/, m => Number(m[1]))
+passive('{on:on} get<s|> {n:hpmod}', s => ({ rule: 'hp changes', on: s.on, n: s.n })); passive('{on:on} get<s|> {n:hpmod} for each {c:count}', s => ({ rule: 'hp changes', on: s.on, n: each(s) })); passive('{on:on} get<s|> {n:hpmod} for each <{t:type} |>Energy< card|> attached to it', s => ('who' in s.on ? { rule: 'hp changes', on: s.on, n: { each: s.n, per: { count: 'energy', on: s.on, ...yes(s.t, { type: s.t }) } } } : undefined)); passive('{on:poss} maximum HP is <now |>{n:n}', s => ({ rule: 'hp becomes', on: s.on, n: s.n }))
+say('blow', 'damage from an attack', () => ({})); say('blow', "<an opponent's attack|your opponent's attack|damage from an opponent's attack|damage from an attack from your opponent's Pokemon>", () => ({ foe: true }))
+passive("if {on:mon} <{full:full} and |>would be Knocked Out by {b:blow}, <flip a coin. If heads, {coin:luck}|>{x:it} is not Knocked Out<,|> and its remaining HP become<s|> {n:n}< instead|>", s => ({ rule: 'survives', on: s.on, hp: s.n, ...yes(s.full, { full: true }), ...yes(s.coin, { coin: true }), ...s.b })); say('full', 'has full HP'); say('luck', ''); say('it', '<it|this Pokemon|that Pokemon>')
+/** Who takes Prize cards, and how many more or fewer. */
+say('fewer', "<that player|your opponent> takes {n:n} fewer Prize card<s|>< for it|>", s => -s.n); say('fewer', '<that player|your opponent> takes {n:n} more Prize card<s|>', s => s.n); say('fewer', "your opponent can't take any Prize cards for it", () => 'none')
+say('killer', "<an opponent's attack|damage from an opponent's attack|damage from an attack from <the|your> opponent's Pokemon>", () => ({ attack: true, foe: true })); say('killer', "damage from an attack from your opponent's {k:pks}", s => (s.k.length > 1 || Object.values(s.k[0]).filter(q => q !== undefined).length > 1 ? { attack: true, foe: true, from: s.k } : undefined))
+say('victim', '{x:on}', s => (typeof s.x.pick === 'number' ? undefined : s.x)); say('victim', '1 of your {p:pk}', s => some({ ...s, side: 'you' }, {})); say('victim', '<a|any> {p:pk} (<yours or your opponent\'s|both yours and your opponent\'s>)', s => some({ ...s, side: 'both' }, {}))
+passive('<if|when|whenever> {on:victim} is Knocked Out by {k:killer}, {n:fewer}', s => ({ rule: 'prizes', on: s.on, n: s.n, ...s.k }))
+say('theirs', "your opponent's {p:pk}", s => some({ ...s, side: 'opponent' }, {})); say('theirs', "your opponent's Active {p:pk}", s => ({ ...some({ ...s, side: 'opponent' }, {}), at: 'active' })); say('host', '<this Pokemon|the Pokemon this card is attached to>')
+passive("if {on:theirs} is Knocked Out by damage from an attack <of|from|used by> {h:host}, take {n:n} more Prize card<s|>", s => ({ rule: 'prizes', on: s.on, n: s.n, attack: true, mine: true }))
+passive("when {on:theirs} is Knocked Out, flip a coin. If heads, take {n:n} more Prize card<s|>", s => ({ rule: 'prizes', on: s.on, n: s.n, coin: true }))
 say('anyOf', '{a:special}', s => [s.a]); say('anyOf', '{a:special} or {b:special}', s => [s.a, s.b]); say('anyOf', '{a:special}, {b:special}, or {c:special}', s => [s.a, s.b, s.c]); say('anyOf', '{a:special}, {b:special}, {c:special}, or {d:special}', s => [s.a, s.b, s.c, s.d])
 passive("{on:on} can't <be|become> {which:anyOf}", s => ({ rule: 'no conditions', on: s.on, which: s.which })); passive("{on:group} can't be affected by any Special Conditions", s => ({ rule: 'no conditions', on: s.on })); passive("it can't be affected by any Special Conditions", () => ({ rule: 'no conditions', on: { who: 'it' } }))
 /** "If this Pokemon has full HP, it takes less": puts in who "it" is. */
@@ -340,20 +357,29 @@ say('using', 'you may {cost:steps} in order to {b:block}', s => ({ cost: s.cost,
 say('able', '{w:start}, {d:doing}', s => ({ ...s.w, ...s.d })); say('able', '<if|as long as> {needs:test}, {w:start}, {d:doing}', s => (s.d.needs ? undefined : { ...s.w, ...s.d, needs: s.needs }))
 say('limit', "you can't use more than 1 {name:power} Ability <each turn|during your turn>.", s => ({ limit: s.name })); say('limit', "(You can't use more than 1 VSTAR Power in a game.)", () => ({ perGame: 'vstar' }))
 say('limit', "this power can't be used if this Pokemon is affected by a Special Condition.", () => ({ notSpecial: true })); say('limit', "this power can't be used if this Pokemon is Asleep, Confused, or Paralyzed.", () => ({ notSpecial: 'turned' }))
+say('limit', "the effect of {name:called} doesn't stack.", s => ({ stack: s.name })); say('limit', "you can't <apply|use> more than 1 {name:power} Ability at a time.", s => ({ stack: s.name })); say('limit', "you can't use more than 1 {name:body} Poke-Body between turns.", s => ({ stack: s.name })); g.sign('body', /[A-Z][^.()]*?(?= Poke-Body )/, m => m[0])
 say('limit', 'this power stops working while this Pokemon is affected by a Special Condition.', () => ({ notSpecial: true })); say('limit', 'this power stops working while this Pokemon is Asleep, Confused, or Paralyzed.', () => ({ notSpecial: 'turned' }))
 g.sign('power', /[A-Z][^.()]*?(?= Ability )/, m => m[0]); /** "If you use this Ability, your turn ends" is about all of it, whatever came of it. */
 const ends = (x: Slots): Slots => { const l = x.steps?.at(-1); return l?.do === 'if' && l.test.used && l.steps[0].do === 'end turn' ? { ...x, steps: x.steps.slice(0, -1), endsTurn: true } : x }
 say('limits', '{a:limit}< {b:limits}|>', s => ({ ...s.a, ...s.b }))
-say('ability', '{x:able}< {l:limits}|>', s => { const { game, ...x } = ends(s.x); return s.l && !x.steps && Object.keys(s.l).some(k => k !== 'notSpecial') || game && s.l?.perGame !== 'vstar' ? undefined : { ...x, ...s.l } })
+say('ability', '{x:able}< {l:limits}|>', s => { const { game, ...x } = ends(s.x); return s.l && !x.steps && Object.keys(s.l).some(k => k !== 'notSpecial' && k !== 'stack') || s.l?.stack && !x.always && x.when !== 'checkup' || game && s.l?.perGame !== 'vstar' ? undefined : { ...x, ...s.l } })
 say('ability', 'you must {cost:steps} in order to use this Ability. {x:ability}', s => (s.x.use && !s.x.cost ? { ...s.x, cost: s.cost } : undefined))
 say('able', `<once during your turn${early}, |>when you <play|put> this Pokemon from your hand to evolve 1 of your <{active:active} |>Pokemon< during your turn${early}|>, {d:doing}`, s => (s.active ? undefined : { when: 'evolve', ...s.d })); say('active', 'Active')
 say('able', `<once during your turn${early}, |>when you <play|put> this Pokemon from your hand onto your Bench< during your turn${early}|>, {d:doing}`, s => ({ when: 'bench', ...s.d }))
 say('able', "if this Pokemon is <your Active Pokemon|in the Active Spot> and is damaged by <an opponent's attack|an attack from your opponent's Pokemon> (even if <this Pokemon|it> is Knocked Out), {b:text}", s => ({ when: 'damaged', needs: { on: { who: 'this' }, at: 'active' }, steps: s.b }))
 say('able', '{e:passive}<.|>< {x:remove}|>', s => ({ always: s.e })); say('able', '<if|as long as> {needs:test}, {e:passive}.', s => under(s, 'always'))
+say('pair', '{a:passive}<,|> and {b:passive}', s => [s.a, s.b]); const both = (s: Slots, key: string) => { const l = s.p.map((e: Lasting) => meant(s.needs ?? { on: s.p[0].on }, e)); return l.every(Boolean) && !holds(l, o => o.who === 'it') ? { ...yes(s.needs, { needs: s.needs }), [key]: l[0], also: l.slice(1) } : undefined }
+say('able', '{p:pair}.', s => both(s, 'always')); say('able', '<if|as long as> {needs:test}, {p:pair}.', s => both(s, 'always'))
+say('able', 'if this Pokemon is in the Active Spot and is Knocked Out, flip a coin. If heads, {n:fewer}.', s => ({ needs: { on: { who: 'this' }, at: 'active' }, always: { rule: 'prizes', on: { who: 'this' }, n: s.n, coin: true } }))
+say('pause', '<at any time<s|> between turns|between turns|during Pokemon Checkup>'); say('checkup', '{w:pause}, {b:text}', s => ({ steps: s.b })); say('checkup', '{b:steps} <between turns|during Pokemon Checkup>.', s => ({ steps: s.b }))
+/** Poison and Burns that do more than usual: only what comes on top. */
+const extra = (s: Slots, n: number) => (n > 0 ? { steps: [{ do: 'if', test: { on: { side: 'opponent', at: 'active' }, has: s.w }, steps: [{ do: 'counters', n, on: { side: 'opponent', at: 'active' } }] }] } : undefined)
+say('checkup', "put {n:n} more damage counter<s|> on your opponent's {w:special} Pokemon <between turns|during Pokemon Checkup>.", s => extra(s, s.n)); say('checkup', "put {n:n} damage counters instead of {u:n} on your opponent's {w:special} Pokemon <between turns|during Pokemon Checkup>.", s => (s.u === { poisoned: 1, burned: 2 }[s.w as string] ? extra(s, s.n - s.u) : undefined))
+say('able', '{c:checkup}', s => ({ when: 'checkup', steps: s.c.steps })); say('able', '<if|as long as> {needs:test}, {c:checkup}', s => ({ when: 'checkup', needs: s.needs, steps: s.c.steps }))
 say('remove', '<(|>Remove any Special Conditions affecting <those|that> Pokemon.<)|>')
 
 const rule = (wordings: string | string[], build: (s: Slots) => object) => say('line', wordings, s => ({ kind: 'rule', ...build(s) }))
-say('line', 'you can <use|play> this card only if you {cost:steps}. {b:text}', s => ({ kind: 'play', cost: s.cost, steps: s.b })); say('line', '{b:text}', s => ({ kind: 'play', steps: s.b })); say('line', '{e:passive}.', s => ({ kind: 'always', effect: s.e })); say('line', '<if|as long as> {needs:test}, {e:passive}.', s => { const u = 'on' in s.needs && s.needs.on.who === 'this' ? undefined : under(s, 'effect'); return u && { kind: 'always', ...u } })
+say('line', 'you can <use|play> this card only if you {cost:steps}. {b:text}', s => ({ kind: 'play', cost: s.cost, steps: s.b })); say('line', '{b:text}', s => ({ kind: 'play', steps: s.b })); say('line', '{e:passive}.', s => ({ kind: 'always', effect: s.e })); say('line', '{p:pair}.', s => { const u = both(s, 'effect'); return u && { kind: 'always', ...u } }); say('line', '{w:pause}, {b:text}', s => ({ kind: 'checkup', steps: s.b })); say('line', '<if|as long as> {needs:test}, {e:passive}.', s => { const u = 'on' in s.needs && s.needs.on.who === 'this' ? undefined : under(s, 'effect'); return u && { kind: 'always', ...u } })
 say('line', "if {on:mon} is <your Active Pokemon|in the Active Spot> and is damaged by <an opponent's attack|an attack from your opponent's Pokemon> (even if <that Pokemon|this Pokemon|it> is Knocked Out), {b:text}", s => (s.on.who === 'attached' ? { kind: 'damaged', on: s.on, steps: s.b } : undefined))
 // A Stadium says it about "that player", see `yours`.
 say('stadium', '{x:ability}', s => { const { use, needs, cost, steps, endsTurn, ...more } = s.x; return use === 'once' && steps && !Object.keys(more).length ? { kind: 'stadium', use, needs, cost, steps, endsTurn } : undefined })
@@ -413,7 +439,7 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
     const r = head && !rest ? { ok: true as const, value: { steps: [] } } : g.read(head ? 'attack' : able ? 'ability' : turn ? 'stadium' : 'line', turn ?? rest)
     if (!r.ok) return manual(r.why, r.why === 'unknown' ? (turn ?? rest).slice(r.at) : rest)
     const v = r.value as Slots; if (!sound(v, names, n) || turn && holds(v, o => o.who === 'this')) return manual('odd', rest)
-    if (able) { if (v.limit !== undefined && v.limit !== able[2]) return manual('odd', rest); const { limit, ...more } = v; return clean({ kind: 'ability', label: able[1], name: able[2], ...more, ...yes(limit, { oncePerName: true }) }) }
+    if (able) { if ([v.limit, v.stack].some(q => q !== undefined && q !== able[2])) return manual('odd', rest); const { limit, stack, ...more } = v; return clean({ kind: 'ability', label: able[1], name: able[2], ...more, ...yes(limit ?? stack, { oncePerName: true }) }) }
     if (!head) return clean(v)
     // The text has to fit the sign behind the printed damage: "20x" is worked out in the text, "20+" can become more.
     const does = (k: string) => holds(v.steps, o => o.do === k)
@@ -440,12 +466,12 @@ export const missingRules = () => g.missing()
  */
 export function doubts(text: string, line: Line): string[] {
   if (line.kind === 'manual' || line.kind === 'rule') return []
-  const t = plain(text).replace(/\([^()]*\)/g, '').replace(HEAD, (_, _c, _n, n = '', op = '', rest) => `${n}${op} ${rest}`).replace(ABILITY, '$3').replace(/\b(put onto the|Stage \d|on each of them)\b/g, ''), data = JSON.stringify(line), out: string[] = []
+  const t = plain(text).replace(/\([^()]*\)/g, '').replace(HEAD, (_, _c, _n, n = '', op = '', rest) => `${n}${op} ${rest}`).replace(ABILITY, '$3').replace(/\b(put onto the|Stage \d|on each of them)\b/g, '').replace(/\d+ damage counters instead of \d+/g, ''), data = JSON.stringify(line), out: string[] = []
   for (const [, n] of t.matchAll(/(?<![\w-])(\d+)/g)) if (Number(n) > 1 && !new RegExp(`:${n}(?!\\d)`).test(data) && !(/damage counter/.test(t) && data.includes(`:${n}0`))) out.push(n)
   for (const [, l] of t.matchAll(/\[([A-Z])\]/g)) if (!data.includes(`"type":"${l}"`) && !data.includes(`"powered":"${l}"`) && !data.includes('"count":"retreat"') && !(l === 'C' && data.includes('retreat changes'))) out.push(l)
   const signs: [RegExp, RegExp][] = [
-    [/\bmay\b/, /"may"/], [/\bup to\b/, /"upTo"/], [/\bany number\b/, /"any"/], [/\ball\b/i, /"(all|discard hand|effects|pick up|takes less)"|"what"|"cure"/], [/\beach\b/, /"each"|"all"|"both"|"stadium"|oncePerName/], [/\bBenched\b/, /"bench"|"switch"/], [/\bopponent|Defending/, /opponent|defending|attacking|"what":|"foe"|"heal","n":"damage done"|"trainer"|"reveal"|"hands"|"lost"|"you are behind"|"damaged"/], [/\bheads\b|\btails\b/, /"coins"|"heads"|need heads|on heads/],
-    [/\bBasic\b/, /"basic"|skip stage/i], [/\bEvolution\b/, /"evolution"/], [/\bSpecial Energy\b/, /special/], [/\brandom\b/, /"random"/], [/\bcan't\b/, /"(no|cannot)|skip stage|"most"|oncePerName|notSpecial/], [/\binstead\b/, /"counters"|"base"/], [/\bif\b/i, /"if"|"needs"|"when"|endsTurn|end turn|skip stage|need heads|on heads|"damaged"|notSpecial|"cost"/], [/\bdiscard/i, /"discard|"mill"|"strip"/],
+    [/\bmay\b/, /"may"/], [/\bup to\b/, /"upTo"/], [/\bany number\b/, /"any"/], [/\ball\b/i, /"(all|discard hand|effects|pick up|takes less)"|"what"|"cure"/], [/\beach\b/, /"each"|"all"|"both"|"stadium"|oncePerName/], [/\bBenched\b/, /"bench"|"switch"/], [/\bopponent|Defending/, /opponent|defending|attacking|"what":|"foe"|"heal","n":"damage done"|"trainer"|"reveal"|"hands"|"lost"|"you are behind"|"damaged"|"prizes"/], [/\bheads\b|\btails\b/, /"coins"|"heads"|need heads|on heads|"coin"/],
+    [/\bBasic\b/, /"basic"|skip stage/i], [/\bEvolution\b/, /"evolution"/], [/\bSpecial Energy\b/, /special/], [/\brandom\b/, /"random"/], [/\bcan't\b/, /"(no|cannot)|skip stage|"most"|oncePerName|notSpecial/], [/\binstead\b/, /"counters"|"base"|survives/], [/\bif\b/i, /"if"|"needs"|"when"|endsTurn|end turn|skip stage|need heads|on heads|"damaged"|"attack":true|survives|"checkup"|"coin"|notSpecial|"cost"/], [/\bdiscard/i, /"discard|"mill"|"strip"/],
     [/\bnext turn\b/, /"until"/], [/\bdraw/i, /"draw/], [/\bhand\b/, /hand"|"when"|"cannot play"|draw up to|skip stage|"hands"|"played"/], [/\breveal|\bshow\b/, /"reveal"/], [/\bless\b/, /less"|"maxHp"|"hp"|retreat changes/], [/\bother\b|\banother\b/, /"other"|"not"|"rest"|"what":|"effects"|"play"/],
   ]
   for (const [word, sign] of signs) { const m = word.exec(t); if (m && !sign.test(data)) out.push(m[0]) }

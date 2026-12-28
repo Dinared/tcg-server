@@ -319,4 +319,5 @@ as a whole or not at all: `can` lists the steps that are known, and one more the
 Abilities that a player uses go the same way (`ability` and `arrives` in `play.ts`). What was used this turn or in this game is saved with the table, and a Pokémon that comes from the hand while another card is carried out waits its turn (`came`).
 What a Stadium says about "that player" is said to that player first (`yours` in `text.ts`), and is then read and used like an ability.
 What always counts (`always` in `play.ts`) is looked up in all open cards each time damage or a Retreat Cost is worked out, so nothing has to be kept up to date when cards come and go. What follows from damage (`react`) is carried out at once, and only if nobody has to be asked.
-Next come changes to HP and Prize cards, what happens between turns, and more wordings.
+How much HP there is (`capacity`) is worked out in the same way whenever somebody looks, so a Pokémon also falls when the card that gave it HP goes away. An attack leaves its mark on the card it hits (`struck`), which tells how a Pokémon fell when Prize cards are taken; more damage from elsewhere makes that void.
+Next come texts that stop abilities or change types, and more wordings.

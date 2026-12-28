@@ -29,6 +29,12 @@ export interface GameCode {
     ability?(seat: number, id: string | null, first: number, free: boolean, t: PlayTable): Carried | string
     /** Takes the card in the place in front back, for what that costs, or says why it cannot. */
     retreat?(seat: number, first: number, free: boolean, t: PlayTable): Carried | string
+    /** How much a card in play can take, with all that changes it, or 0 if nothing is known about that. */
+    limit?(c: GameCard, t: PlayTable): number
+    /** How many prizes are taken for a card, if `n` go by its own text. `by` is the one whose attack beat it, if one did. */
+    spoils?(c: GameCard, by: GameCard | null, n: number, t: PlayTable): number
+    /** What cards in play do between turns by themselves. */
+    between?(t: PlayTable): void
     /** What a card does because it was just played from the hand: begins with that, or says that the player has to do it. */
     arrives?(card: GameCard, how: 'bench' | 'evolve', first: number, t: PlayTable): Carried | { byHand: string } | null
     /** The label of the zone where a card goes afterwards, if that is not the discard pile. */
@@ -78,7 +84,7 @@ export interface PlayTable {
   mons(seat: number): { card: GameCard; slot: string | null; damage: number }[]; /** Free places on the bench. */ room(seat: number): number; stadium(): boolean
   /** It is somebody's first turn. */ early(): boolean; /** It came into play or evolved this turn. */ fresh(c: GameCard): boolean; /** The names it evolves from, in small letters. */ from(c: GameCard): string[]; /** The same for any card with this name. */ before(name: string): string[]
   /** What is attached to it; earlier stages lie under it. */ attached(c: GameCard): GameCard[]; host(c: GameCard): GameCard; /** Every card in play that everybody can read, attached ones and piles for everybody too. */ all(): GameCard[]
-  /** Whether it has a condition, by its name in `texts`. */ has(c: GameCard, which: string): boolean; hurt(c: GameCard, n: number, how?: string): void
+  /** Whether it has a condition, by its name in `texts`. */ has(c: GameCard, which: string): boolean; /** `by` is whose attack it was. */ hurt(c: GameCard, n: number, how?: string, by?: GameCard): void
   /** What lasts for a turn on a card in play. It ends when the card leaves its place. */ marks(c: GameCard): unknown[]; /** `after` so many turns from now. */ mark(c: GameCard, after: number, effect: unknown): void
   /** How many prizes a player still has, and how many they have taken. */ prizes(seat: number): { left: number; taken: number }
   /** Whoever began is in the first turn of all. */ opening(): boolean; /** Something that can be done once in a game: whether it was, and that it is now. */ done(seat: number, what: string): boolean; mean(seat: number, what: string): void; /** The same for one turn, whoever it was. */ used(what: string): boolean; use(what: string): void

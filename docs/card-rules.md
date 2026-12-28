@@ -5,11 +5,11 @@ Made by `node tools/cardrules.ts` on 2026-12-28. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 11,538 of 21,284 | 54% |
-| Whole cards with regulation mark G or later | 3,187 of 5,072 | 62% |
+| **Whole cards** | 11,645 of 21,284 | 54% |
+| Whole cards with regulation mark G or later | 3,241 of 5,072 | 63% |
 | Attacks | 22,747 of 29,249 | 77% |
-| Abilities, Poké-Powers and Poké-Bodies | 1,693 of 4,284 | 39% |
-| Everything else, such as Trainers | 1,032 of 3,565 | 28% |
+| Abilities, Poké-Powers and Poké-Bodies | 1,830 of 4,284 | 42% |
+| Everything else, such as Trainers | 1,049 of 3,565 | 29% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
 
@@ -33,28 +33,26 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 32 | a number of coins equal to the number | JU_035 |
 | 32 | if this Pokemon is damaged by an attack | BKP_055 |
 | 32 | ttach it to this Pokemon. | SS_035 |
-| 31 | Knocked Out by damage from an attack from | DAA_137 |
 | 30 | that Pokemon. | AQ_087 |
-| 29 | and is Knocked Out by damage from an | UF_011 |
 | 29 | of the Defending Pokemon's attacks. That Pokemon can't | BS_038 |
 | 29 | you find there. | PLS_107 |
 | 27 | it. | DP_011 |
 | 27 | Play this Pokemon as if it were a | BS_070 |
 | 27 | Pokemon. This attack does N damage for each | SUM_071 |
+| 26 | and is Knocked Out by damage from an | UF_011 |
 | 26 | new Active Pokemon. | DR_018 |
-| 26 | Pokemon is Knocked Out by damage from this | CIN_063 |
-| 25 | gets +N HP. | SW_041 |
 | 25 | when this Pokemon moves from your Bench to | LOT_144 |
 | 24 | At the end of your opponent's next turn, | MA_016 |
 | 24 | card from your opponent's hand without looking. Look | SS_046 |
 | 24 | Once per game during your turn, combine N | SWP_139 |
 | 24 | this card only when it is the last | PRC_124 |
 | 24 | was damaged by an attack during your opponent's | MT_021 |
+| 23 | . | AQ_072 |
 | 23 | (You can't use more than N VSTAR Power | BRS_018 |
 | 23 | Benched Pokemon (both yours and your opponent's). (Don't | DR_048 |
+| 23 | Pokemon is Knocked Out by damage from this | CIN_063 |
 | 23 | their next turn. | MT_078 |
 | 22 | Play this card as if it were a | PHF_102 |
-| 21 | . | AQ_072 |
 | 21 | Active Pokemon's attacks and use it as this | BKT_092.png |
 | 21 | any Benched Pokemon, choose N of them and | BS_012 |
 | 21 | any Benched Pokemon, they chooses N of them | BS_022 |
@@ -62,3 +60,5 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 21 | Pokemon to your other Pokemon in any way | MT_007 |
 | 21 | Pokemon. | PLB_064 |
 | 20 | this card from your hand onto your Bench | HS_111.png |
+| 19 | (the end) | TR_034 |
+| 19 | more damage to your opponent's Active Pokemon (before | FCO_007 |
