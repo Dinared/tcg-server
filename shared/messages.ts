@@ -51,6 +51,8 @@ export type Command =
   | { do: 'byhand' }
   /** The next card of this player that a limit forbids can be played all the same. Everybody is told. */
   | { do: 'allow' }
+  /** Asks which attack, and carries it out. */
+  | { do: 'attack' }
   | { do: 'peek'; id: string }
   | { do: 'browse'; zone: string; /** Only the top cards. */ n?: number }
   | { do: 'show'; zone?: string; n?: number; ids?: string[]; /** One player, or null for everybody. */ to: number | null }

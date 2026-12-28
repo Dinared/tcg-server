@@ -57,7 +57,7 @@ export interface Wait {
   cards?: { /** As seen from whose turn it is. */ whose: 'own' | 'others' | 'all'; /** A pattern for the text of the card. */ text?: string; slot?: string; turned?: number; counter?: string }
 }
 /** What happens by itself when a phase begins. Without `goesOn` the players decide when it ends. */
-export interface PhaseRule { untap?: true; draw?: number; /** At a table of two, whoever begins does not draw in the first turn. */ beginnerSkips?: true; /** What counters add between turns is added now. */ between?: true; goesOn?: true; waits?: Wait[]
+export interface PhaseRule { untap?: true; draw?: number; /** At a table of two, whoever begins does not draw in the first turn. */ beginnerSkips?: true; /** What counters add between turns is added now. */ between?: true; goesOn?: true; /** An attack brings the turn here. */ attack?: true; waits?: Wait[]
   /** Cards that get rid of a counter, or are turned upright again: after a coin shows heads, or in any case. `why` is what they are until then. */
   recovers?: { why: string; coin?: true; cards: { whose: 'own' | 'others' | 'all'; slot: string; turned?: number; counter?: string } }[] }
 /** Lets the server carry out what cards say once they are put in `slot`: the places and marks it needs for that. */

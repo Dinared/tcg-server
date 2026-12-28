@@ -23,6 +23,8 @@ export interface GameCode {
     answer(e: Carried, seat: number, a: { port: string; value?: number; ids?: string[] }, t: PlayTable): true | null
     /** Whose deck has to be shuffled when it is stopped half way. */
     shuffles(e: Carried): number[]
+    /** Begins an attack with whatever card can do that, or says why there is none. `free` goes against the limits. */
+    attack?(seat: number, first: number, free: boolean, t: PlayTable): Carried | string
     /** The label of the zone where a card goes afterwards, if that is not the discard pile. */
     away?(fields: Record<string, string>): string | null
   }
@@ -36,6 +38,7 @@ export interface Words {
   beaten: { text(damage: number): string; out: string; stays: string; gone(name: string): string; stayed(name: string, damage: number): string; pending(name: string): string; waits(what: string, names: string[]): string }
   /** For whoever has to choose the next one. */
   next: { title: string; text: string; hint: string; came(name: string): string; pending: string; because: string }
+  /** What waits while a card that was beaten by an attack is asked about. */ turn: string
   prize: { some(n: number): string; last: string; noneLeft: string }
 }
 
@@ -57,7 +60,8 @@ export interface SetupSubject {
 
 // ---- Carrying out cards.
 /** Saved with the table while a card is being carried out, with whatever else the game keeps there. */
-export interface Carried { /** Who played it. */ seat: number; card: string; name: string; text: string; /** Goes up with every answer. */ step: number }
+export interface Carried { /** Who played it. */ seat: number; card: string; name: string; text: string; /** Goes up with every answer. */ step: number
+  /** The card stays where it is afterwards. */ stays?: true; /** It was an attack, so there is no other this turn. */ attacked?: true; /** The turn goes on once it is over. */ ends?: true }
 export interface PlayQuestion { seat: number; text: string; choices: Choice[]; /** What to choose from: only those that are `ok`, from `least` to `most`. */ cards?: { card: GameCard; ok: boolean }[]; least?: number; most?: number }
 /** What the table does for a card. All of it goes through what players could do as well. */
 export interface PlayTable {
@@ -67,6 +71,12 @@ export interface PlayTable {
   /** Cards with `vitals` in play that everybody sees, and where they are. */
   mons(seat: number): { card: GameCard; slot: string | null; damage: number }[]; /** Free places on the bench. */ room(seat: number): number; stadium(): boolean
   /** It is somebody's first turn. */ early(): boolean; /** It came into play or evolved this turn. */ fresh(c: GameCard): boolean; /** The names it evolves from, in small letters. */ from(c: GameCard): string[]; /** The same for any card with this name. */ before(name: string): string[]
+  /** What is attached to it; earlier stages lie under it. */ attached(c: GameCard): GameCard[]; host(c: GameCard): GameCard; /** Every card in play that everybody can read, attached ones and piles for everybody too. */ all(): GameCard[]
+  /** Whether it has a condition, by its name in `texts`. */ has(c: GameCard, which: string): boolean; hurt(c: GameCard, n: number, how?: string): void
+  /** What lasts for a turn on a card in play. It ends when the card leaves its place. */ marks(c: GameCard): unknown[]; /** `after` so many turns from now. */ mark(c: GameCard, after: number, effect: unknown): void
+  /** How many prizes a player still has, and how many they have taken. */ prizes(seat: number): { left: number; taken: number }
+  /** Whoever began is in the first turn of all. */ opening(): boolean; /** Something that can be done once in a game: whether it was, and that it is now. */ done(seat: number, what: string): boolean; mean(seat: number, what: string): void
+  /** Takes a card with all that is on it out of play. */ leave(c: GameCard, to: 'deck' | 'hand'): void
   move(seat: number, ids: string[], to: 'deck' | 'bottom' | 'hand' | 'discard', reveal?: boolean): void
   hand(seat: number, to: 'deck' | 'discard'): void; draw(seat: number, n: number): void; shuffle(seat: number): void; mill(seat: number, n: number): void; show(seat: number): void
   bench(seat: number, ids: string[]): void; attach(seat: number, ids: string[], to: string): void; evolve(seat: number, id: string, on: string): void; swap(seat: number, a: GameCard, b: GameCard): void; discardStadium(): void

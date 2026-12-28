@@ -347,6 +347,15 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
     return clean({ kind: 'attack', name: head[2], cost: head[1] === '[-]' ? [] : [...head[1].matchAll(/\[(.)\]/g)].map(m => m[1]), ...yes(n !== undefined, { damage: { n, ...yes(op, { op }) } }), ...v })
   })
 }
+/** An attack as printed. `line` is what its text was read as. */
+export interface Attack { name: string; cost: string[]; damage?: { n: number; op?: '+' | 'x' | '-' }; text: string; line: Line }
+/** The attacks of a card, also those whose text is not understood. */
+export function readAttacks(card: { name: string; text: string; hp?: string }): Attack[] {
+  return readPokemon(card).flatMap((line, i) => {
+    const m = HEAD.exec(card.text.split(' | ').map(l => l.trim()).filter(Boolean)[i]); if (!m) return []
+    return [{ name: m[2], cost: m[1] === '[-]' ? [] : [...m[1].matchAll(/\[(.)\]/g)].map(q => q[1]).filter(c => c !== '-'), ...(m[3] ? { damage: { n: Number(m[3]), ...(m[4] ? { op: m[4] as '+' } : {}) } } : {}), text: m[5], line }]
+  })
+}
 /** For the tests: mistakes in the wordings themselves. */
 export const missingRules = () => g.missing()
 
