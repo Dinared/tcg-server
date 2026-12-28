@@ -54,8 +54,9 @@ export function connect(o: Context) {
   const spread = (c: Card) => c.view.holder === me && !!room.ours?.spread[game.zone(c.view.zone)?.label ?? '']
   const focus = (id: string | null) => { if (id === cards.focus) return; const old = cards.focus; cards.focus = id; cards.nudge(old); cards.nudge(id); redraw() }
   const pick = () => (handOpen && !drag && cards.handAt(mouse.x)) || cards.pick(ray.ray, c => cards.dragged.has(c.view.id))
-  /** The player whose figure is under the mouse, unless a card is in front of it. */
+  /** The player whose figure is under the mouse, unless a card is in front of it. Your hand always is. */
   const behind = (c: Card | null) => {
+    if (c && inHand(c)) return null
     const hit = ray.intersectObjects(figures.roots, true)[0]
     return hit && (!c || hit.distance < c.now.p.distanceTo(ray.ray.origin)) ? { seat: hit.object.userData.seat as number } : null
   }

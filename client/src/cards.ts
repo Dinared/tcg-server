@@ -1,6 +1,6 @@
 import {
   BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh,
-  MeshBasicMaterial, MeshLambertMaterial, Plane, PlaneGeometry, Quaternion, Vector3, type Material, type PerspectiveCamera, type Ray, type Scene, type Texture,
+  MeshBasicMaterial, MeshLambertMaterial, Plane, PlaneGeometry, Quaternion, Vector3, type Material, type PerspectiveCamera, type Ray, type Scene, type Texture, type WebGLRenderer,
 } from 'three'
 import { CARD_H, CARD_T, CARD_W, handOnScreen, pileAt, type Seat, toTable } from '../../shared/layout.ts'
 import type { RoomInfo } from '../../shared/messages.ts'
@@ -51,6 +51,10 @@ function cardGeometry(part: 'body' | 'open' | 'front'): BufferGeometry {
   return g
 }
 
+/** Your hand has the nearest bit of the depth range to itself: nothing on the table can cover it, and its cards still cover each other. */
+function onTop(m: Mesh, on: boolean) { m.onBeforeRender = on ? nearest : nothing; m.onAfterRender = on ? whole : nothing }
+const range = (far: number) => (gl: WebGLRenderer) => { gl.getContext().depthRange(0, far) }, nearest = range(0.01), whole = range(1), nothing = () => {}
+
 interface Pose { p: Vector3; q: Quaternion; s: number }
 /** `view` poses are relative to the camera: your own hand. */
 type Space = 'world' | 'view'
@@ -71,6 +75,8 @@ export class Card {
   back: { front: Front; mesh: Mesh } | null = null
   y = 0
   waiting = false
+  /** Was drawn in your hand. */
+  held = false
   constructor(v: CardView) { this.view = v }
   get moving() { return this.t < 1 || this.drop < 1 }
 }
@@ -172,7 +178,7 @@ export class CardTable {
       return m
     })
     this.table = make(true, capacity)
-    this.held = make(false, capacity)
+    this.held = make(false, capacity); for (const m of this.held) onTop(m, true)
     this.glow = new InstancedMesh(this.frontGeometry, new MeshBasicMaterial({ color: '#ffd36b' }), capacity)
     this.glow.frustumCulled = false; this.glow.count = 0; scene.add(this.glow)
   }
@@ -379,13 +385,20 @@ export class CardTable {
   /** Smoothly moves a card whose target changed without a game event (hover, drag). */
   nudge(id: string | null, dur = 0.14) { const c = id && this.cards.get(id); if (c) this.start(c, { dur, delay: 0, lift: 0, side: 0, tap: false }) }
 
+  /** Close to the table your hand reaches below it. A card that leaves it starts nearer to you, above the table, where it looks just the same. */
+  private surface(c: Card) {
+    const eye = this.cam.position, k = Math.min(1, (eye.y - 0.1) / (eye.y - c.now.p.y + c.now.s * CARD_H * 0.62)); if (k <= 0) return
+    c.now.p.sub(eye).multiplyScalar(k).add(eye); c.now.s *= k; c.lift *= k; c.from.p.copy(c.now.p); c.from.s = c.now.s
+  }
+
   /** Advances the animations and writes all positions. Returns true while anything still moves. */
   update(dt: number): boolean {
     const nt = [0, 0], nh = [0, 0]
     let moving = false, ng = 0
     const goal = pose(), m = new Matrix4(), scale = new Vector3()
     for (const c of this.cards.values()) {
-      const space = this.target(c, goal), float = this.dragged.has(c.view.id)
+      const space = this.target(c, goal), float = this.dragged.has(c.view.id), inHand = space === 'view'
+      if (c.held && !inHand) this.surface(c); c.held = inHand
       if (c.t < 1 && !c.waiting) { if (c.delay > 0) c.delay -= dt; else c.t = Math.min(1, c.t + dt / c.dur) }
       if (float) {
         const k = 1 - Math.exp(-dt * 26)
@@ -402,12 +415,11 @@ export class CardTable {
         if (c.front && !c.view.front) this.dropFront(c)
       }
       m.compose(c.now.p, c.now.q, scale.setScalar(c.now.s))
-      const inHand = c.view.holder === this.me && c.view.zone === HAND && !float
       const k = c.mesh ? 1 : 0
       // A token with a shape of its own has no card around it.
       const cut = !!c.front?.cut && c.view.faceUp && c.t >= 1; if (c.mesh) c.mesh.castShadow = cut
       if (cut) { /* only its picture */ } else if (inHand) this.held[k].setMatrixAt(nh[k]++, m); else this.table[k].setMatrixAt(nt[k]++, m)
-      if (c.mesh) { c.mesh.matrix.copy(m); c.mesh.material = inHand ? c.front!.unlit : c.front!.lit }
+      if (c.mesh) { c.mesh.matrix.copy(m); c.mesh.material = inHand ? c.front!.unlit : c.front!.lit; onTop(c.mesh, inHand) }
       if (this.selected.has(c.view.id) || (this.focus === c.view.id && c.view.zone !== HAND)) this.glow.setMatrixAt(ng++, m.compose(c.now.p, c.now.q, scale.set(1.07, 0.6, 1.05)))
       if (c.back) c.back.mesh.matrix.compose(c.now.p, c.now.q, scale.set(1, 1.15, 1)).multiply(UNDER)
       if (c.extras) {
@@ -422,9 +434,9 @@ export class CardTable {
     return moving
   }
 
-  /** The nearest card under the mouse. */
+  /** The nearest card under the mouse. Your hand is in front of all others. */
   pick(ray: Ray, skip?: (c: Card) => boolean): Card | null {
-    let best: Card | null = null, near = Infinity
+    let best: Card | null = null, near = Infinity, hand = false
     const o = new Vector3(), d = new Vector3(), inv = new Quaternion()
     for (const c of this.cards.values()) {
       if (skip?.(c)) continue
@@ -432,7 +444,7 @@ export class CardTable {
       o.copy(ray.origin).sub(c.now.p).applyQuaternion(inv).divideScalar(c.now.s); d.copy(ray.direction).applyQuaternion(inv).divideScalar(c.now.s)
       if (Math.abs(d.y) < 1e-6) continue
       const t = -o.y / d.y
-      if (t > 0 && t < near && Math.abs(o.x + d.x * t) < CARD_W / 2 && Math.abs(o.z + d.z * t) < CARD_H / 2) { near = t; best = c }
+      if (t > 0 && (c.held === hand ? t < near : c.held) && Math.abs(o.x + d.x * t) < CARD_W / 2 && Math.abs(o.z + d.z * t) < CARD_H / 2) { near = t; best = c; hand = c.held }
     }
     return best
   }
