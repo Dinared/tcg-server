@@ -1,5 +1,5 @@
 import {
-  Box3, BoxGeometry, BufferGeometry, CircleGeometry, Color, DirectionalLight, Float32BufferAttribute, Fog, Group, HemisphereLight, Mesh, MeshLambertMaterial, PlaneGeometry, type Ray, RepeatWrapping, Scene, type Texture, Vector3,
+  BackSide, Box3, BoxGeometry, BufferGeometry, CircleGeometry, Color, DirectionalLight, EquirectangularReflectionMapping, Float32BufferAttribute, Fog, Group, HemisphereLight, LinearFilter, Mesh, MeshLambertMaterial, PlaneGeometry, type Ray, RepeatWrapping, Scene, ShaderMaterial, ShadowMaterial, type Texture, Vector3,
 } from 'three'
 import { CARD_H, CARD_W, FLOOR, GAP, MAT_D, MAT_W, type Seat, tableTop } from '../../shared/layout.ts'
 import type { Slot } from '../../shared/ours.ts'
@@ -70,6 +70,12 @@ export function plank(w: number, h: number, d: number, corner = CORNER): BufferG
 /** How thick the table and its legs are, and how far the legs stand from its edges. */
 const THICK = 0.35, LEG = 0.4, INSET = 0.5
 
+/**
+ * Where the walls and the ceiling of the room in the picture are, seen from its camera, as a multiple of how high that camera was. A wall that meets
+ * its floor at an angle `a` below the horizon is 1 / tan(a) away. From your seat this makes no difference; it is what moves when you do.
+ */
+const WALLS = { left: 2.6, right: 3.55, ahead: 4, behind: 4.2, up: 1.3 }
+
 /** The table and its mats. */
 export class Room {
   readonly scene = new Scene()
@@ -79,7 +85,8 @@ export class Room {
   /** The right edge of the mats; shared zones lie beyond it. */
   edge = 0
   private wood: Box3 | null = null
-  private floor = new Mesh(new CircleGeometry(80, 48), new MeshLambertMaterial({ color: '#3b2619' }))
+  /** Dark brown until the surroundings are here. */
+  private floor = new Mesh<CircleGeometry, MeshLambertMaterial | ShadowMaterial>(new CircleGeometry(80, 48), new MeshLambertMaterial({ color: '#3b2619' }))
   /** Plain brown until the picture of the wood is here. */
   private planks = new MeshLambertMaterial({ color: '#7d4e2e' })
   constructor(zones: Zone[], slots: Slot[] = []) {
@@ -95,6 +102,27 @@ export class Room {
   /** How far you can see along this line before the table is in the way. */
   reach(ray: Ray): number { const p = this.wood && ray.intersectBox(this.wood, new Vector3()); return p ? p.distanceTo(ray.origin) : Infinity }
   set grain(t: Texture) { t.wrapS = t.wrapT = RepeatWrapping; t.needsUpdate = true; this.planks.map = t; this.planks.color.set('#fff'); this.planks.needsUpdate = true }
+  /**
+   * Puts a room around the table: a picture of all directions, twice as wide as high, thrown from `eye` onto walls and a floor. From there it looks
+   * exactly like the picture; from elsewhere the room moves and stays where it is. On the floor our shadows are drawn.
+   */
+  surround(t: Texture, eye: Vector3) {
+    t.mapping = EquirectangularReflectionMapping; t.wrapS = RepeatWrapping; t.generateMipmaps = false; t.minFilter = LinearFilter; t.needsUpdate = true
+    const h = eye.y - FLOOR, w = WALLS, walls = new Mesh(new BoxGeometry((w.left + w.right) * h, (1 + w.up) * h, (w.ahead + w.behind) * h), new ShaderMaterial({
+      side: BackSide, depthWrite: false, uniforms: { map: { value: t }, eye: { value: eye.clone() } },
+      vertexShader: 'varying vec3 at; void main() { vec4 p = modelMatrix * vec4(position, 1.0); at = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+      fragmentShader: /* glsl */`
+        uniform sampler2D map; uniform vec3 eye; varying vec3 at;
+        void main() {
+          vec3 d = normalize(at - eye);
+          gl_FragColor = vec4(texture2D(map, vec2(atan(d.z, d.x) / 6.2831853 + 0.5, asin(clamp(d.y, -1.0, 1.0)) / 3.1415927 + 0.5)).rgb, 1.0);
+          #include <colorspace_fragment>
+        }`,
+    }))
+    walls.position.set(eye.x + (w.right - w.left) * h / 2, FLOOR + (1 + w.up) * h / 2, eye.z + (w.behind - w.ahead) * h / 2); walls.renderOrder = -1; this.scene.add(walls)
+    // Seen past the walls, by those who fly out of the room.
+    this.scene.background = t; this.scene.fog = null; this.floor.material.dispose(); this.floor.material = new ShadowMaterial({ opacity: 0.4 })
+  }
   set shadows(on: boolean) { this.sun.castShadow = on }
   /** Lays the table for the players who are here now. */
   lay(seats: Seat[], mats: (MatInfo | null)[]) {
