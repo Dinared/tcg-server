@@ -107,7 +107,7 @@ export function connect(o: Context) {
   }
   /** With no cards to be seen in it, the hand shows where it takes the ones you drag. */
   const handPlace = () => showHandPlace(drag && cards.handBare && takes() ? cards.handArea(handOpen && !lifted()) : null, handOpen)
-  /** Dragged cards stay on the table as a whole. The server does the same, but does not count attached cards. */
+  /** Dragged cards stay on the table as a whole. The server does the same. */
   const edges = () => tableTop(game.players.map(q => q.seat), room.zones)
   function moveDrag() {
     handPlace()

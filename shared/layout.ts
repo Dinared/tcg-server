@@ -21,9 +21,7 @@ export function tableTop(taken: number[], zones: { shared: boolean; x: number }[
   const xs = seats(Math.max(2, ...taken.map(s => s + 1))).map(s => s.x), mats = Math.max(...xs) + MAT_W / 2
   return { left: Math.min(...xs) - MAT_W / 2 - 0.55, right: mats + Math.max(0.55, ...zones.filter(z => z.shared).map(z => z.x + 0.7)), mats, depth: 2 * MAT_D + GAP + 0.9 }
 }
-/** The nearest place where all of a card is on the table, however it is turned there later. */
-export const onTable = (t: TableTop, p: { x: number; z: number }) => allOnTable(t, [p])[0]
-/** The same for cards that move together: they stop as a whole and keep their distances. Only where they need more room than there is do they
+/** The nearest places where all of each card is on the table, however it is turned there later. Cards that move together stop as a whole and keep their distances. Only where they need more room than there is do they
  *  move closer together, evenly. Places that are all on the table stay as they are. */
 export function allOnTable(t: TableTop, at: { x: number; z: number }[]): { x: number; z: number }[] {
   const half = CARD_H / 2, far = t.depth / 2 - half

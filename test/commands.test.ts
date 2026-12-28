@@ -242,3 +242,27 @@ test('whose card lies in a shared zone is told only to those who see the card', 
   into('*Stack'); into('*Pool'); assert.equal((a.pile('*Stack', SHARED) as { owner?: number }[])[0].owner, 1); assert.equal(a.pile('*Pool', SHARED), 1)
   drop('*Stack'); drop('*Pool'); assert.match(said(b), /leaves a card in place/); assert.equal(b.hand().length, 0); assert.equal(a.pile('*Pool', SHARED), 1); assert.equal((a.pile('*Stack', SHARED) as unknown[]).length, 1)
 })
+test('cards made while the cards on the table are hidden stay nameless', t => {
+  const { type, a, b, all, said, again, rooms, room } = table(t, 3), links = (v = b) => v.got.flatMap(m => (m.t === 'log' ? m.lines : [])).at(-1)!.links
+  type('/spawn Tok'); assert.equal(said(b), 'makes Tok'); assert.equal(links()![0].front.name, 'Tok'); type('/spawnx2 Tok'); assert.equal(said(b), 'makes 2 × Tok')
+  a.do({ do: 'hide' }); const watcher = new Viewer(room, null); for (const v of [...all, watcher]) v.take()
+  type('/spawn TokSecret'); assert.equal(said(b), 'makes a card'); assert.ok(!links()); type('/spawnx3 NoSecret'); assert.equal(said(b), 'makes 3 cards')
+  a.do({ do: 'clone', ids: [a.view.table.at(-1)!.id], at: [{ x: 1, z: 1 }] }); assert.equal(said(b), 'makes a copy of a card')
+  assert.equal(a.view.table.at(-1)!.front!.name, 'NoSecret', 'its owner sees it'); rooms.close(); const back = again().get(room.id)!
+  for (const v of [b, all[2], watcher, new Viewer(back, null), new Viewer(back, null, b.key)]) assert.ok(!JSON.stringify(v.got).includes('Secret'))
+  assert.ok(!JSON.stringify(back.saved.log).includes('Secret'))
+  // The hidden cards of somebody else change nothing.
+  b.do({ do: 'spawn', name: 'Tok', at: [{ x: 0, z: 0 }] }); assert.equal(said(b), 'makes Tok')
+})
+test('the log names every place that cards come from', t => {
+  const { a, b, said, play } = table(t), side = () => (a.pile('Side') as { id: string }[])[0].id, shown = () => b.got.flatMap(m => (m.t === 'shown' ? [m.from] : [])).at(-1)
+  const both = (up: boolean, reveal = false) => { a.do({ do: 'draw', n: 1 }); b.take(); a.do({ do: 'place', moves: [a.hand().at(-1)!.id, '~0.3.Deck'].map(id => ({ id, x: 0, z: 0 })), up, ...(reveal ? { reveal } : {}) }) }
+  both(true); assert.equal(said(b), 'puts 2 cards from their hand and their Deck on the table')
+  both(false); assert.equal(said(b), 'puts 2 cards from their hand and their Deck on the table face down'); assert.ok(!/card\d+end/.test(JSON.stringify(b.got.filter(m => m.t === 'log'))))
+  both(true, true); assert.match(said(b), /^reveals and puts Acard\d+end, Acard\d+end from their hand and their Deck on the table$/); assert.equal(shown(), 'their hand and their Deck')
+  a.do({ do: 'draw', n: 2 }); a.do({ do: 'place', moves: a.hand().map(c => ({ id: c.id, x: 0, z: 0 })), up: true }); assert.equal(said(b), 'puts 2 cards from their hand on the table')
+  // Into a pile: several places are left out of the log, and what is shown names them all.
+  a.do({ do: 'draw', n: 1 }); a.do({ do: 'pile', ids: [a.hand()[0].id, side()], zone: 'Discard', at: 'top', reveal: true }); assert.match(said(b), /^reveals and moves \w+, \w+ to their Discard$/); assert.equal(shown(), 'their hand and their Side')
+  a.do({ do: 'pile', ids: [play().id], zone: 'Discard', at: 'top', reveal: true }); assert.equal(shown(), 'the table')
+  const [up, down] = [play(), play(a, false)]; a.do({ do: 'flip', ids: [up.id, down.id] }); assert.equal(said(b), 'turns 2 cards over, some of them face up'); a.do({ do: 'flip', ids: [down.id] }); a.do({ do: 'flip', ids: [up.id, down.id] }); assert.equal(said(b), 'turns 2 cards face up')
+})
