@@ -251,6 +251,7 @@ export class Room {
         }
       }
       const command = parseCommand(m); if (!command) return
+      if (command.do === 'out' && (command.seat ?? seat) !== seat && seat !== this.saved.host) throw new Refused('Only the host of the table can do that for another player')
       const o = this.game.act(seat, command)
       if (o.reply && 'peek' in o.reply) c.link.send({ t: 'peek', front: this.front(o.reply.peek.print) })
       if (o.reply && 'browse' in o.reply) c.link.send({ t: 'browse', zone: o.reply.browse, cards: o.reply.cards.map(q => ({ id: q.id, front: this.front(q.print) })), part: o.reply.part })

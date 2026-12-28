@@ -25,7 +25,7 @@ export interface GameCard {
   /** Made during the game. Tokens are gone once they leave the table. */
   made: boolean
 }
-export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
+export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** Gets no more turns, but stays at the table. */ out?: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
 export interface GameData { prints: Print[]; seats: Record<number, SeatState>; shared: Record<string, GameCard[]>; table: GameCard[]; globals: number[]; turn: TableInfo['turn']; arrows: Arrow[] }
 export interface Rules extends ZoneSet {
   version: 2
@@ -123,7 +123,7 @@ export class Game {
     })
     return { zones, table }
   }
-  info(): TableInfo { return { turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden) } }
+  info(): TableInfo { return { turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out) } }
   /** Tells a viewer which card went where, in the names that viewer knows the cards by. */
   moves(viewer: number | null, o: Outcome): StateMessage['moves'] {
     return o.moved.map(({ card, from, order }) => {
@@ -254,9 +254,15 @@ export class Game {
     }
     if (what === 'shuffle-all') { for (const s of this.seats) this.mix(s, this.rules.deck); o.shuffled = `*/${this.rules.deck}`; say('All decks are shuffled', 'shuffle'); return o }
     if (what === 'clear-table') { this.data.table = []; this.data.arrows = []; say('The table is cleared', 'cardclear'); return o }
-    for (const s of this.seats) if (this.data.seats[s].list.length) this.restart(s)
+    for (const s of this.seats) { delete this.data.seats[s].out; if (this.data.seats[s].list.length) this.restart(s) }
     Object.assign(this.data, { turn: { n: 1, phase: 0, seat: null }, globals: this.rules.globals.map(g => g.initial), arrows: [] })
     o.shuffled = `*/${this.rules.deck}`; say('A new game begins', 'shuffle'); return o
+  }
+
+  /** Whose turn comes after (1) or before (-1) that of a seat, among the players still in. Null when everybody is out. */
+  private nextSeat(from: number, step: number): number | null {
+    const ring = clockwise(this.seats), at = ring.indexOf(from), n = ring.length
+    return ring.map((_, i) => ring[(at + step * (i + 1) + n * 2) % n]).find(s => !this.data.seats[s].out) ?? null
   }
 
   /** Carries out what a player asked for, or throws `Refused` without changing anything. */
@@ -394,10 +400,20 @@ export class Game {
         break
       }
       case 'turnto': {
-        const ring = clockwise(this.seats), t = d.turn, n = Math.max(0, Math.min(9999, c.n ?? t.n + (c.by ?? 0)))
-        // The first press names who begins: whoever presses it.
-        if (c.by && t.seat === null) t.seat = seat; else { if (c.by) t.seat = ring[(ring.indexOf(t.seat!) + Math.sign(c.by) + ring.length) % ring.length]; t.n = n }
+        const t = d.turn, n = Math.max(0, Math.min(9999, c.n ?? t.n + (c.by ?? 0)))
+        // The first press names who begins: whoever presses it, if they are in the game.
+        const next = !c.by ? t.seat : t.seat === null && !s.out ? seat : this.nextSeat(t.seat ?? seat, Math.sign(c.by)); if (c.by && next === null) throw new Refused('Everybody is out of the game')
+        if (!c.by || t.seat !== null) t.n = n
+        t.seat = next
         t.phase = 0; say(`: turn ${t.n}${t.seat === null ? '' : ` for ${seatName(t.seat)}`}`, 'turn')
+        break
+      }
+      case 'out': {
+        const who = c.seat ?? seat, t = d.seats[who]; if (!t) throw new Refused('That player is not here'); if (!!t.out === c.on) break
+        if (c.on) t.out = true; else delete t.out
+        say(who === seat ? (c.on ? 'is out of the game' : 'is back in the game') : c.on ? `takes ${seatName(who)} out of the game` : `brings ${seatName(who)} back into the game`)
+        if (!c.on || d.turn.seat !== who) break
+        if (this.nextSeat(who, 1) === null) Object.assign(d.turn, { phase: 0, seat: null }); else o.log.push(...this.act(seat, { do: 'turnto', by: 1 }).log)
         break
       }
       case 'phase': {
@@ -500,6 +516,7 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     case 'damage': return whole(m.from, 9, 0) && whole(m.by, 9999) && (m.seat === undefined || whole(m.seat, 9, 0)) ? { do: 'damage', from: m.from, by: m.by, ...(m.seat === undefined ? {} : { seat: m.seat }) } : null
     case 'global': { const q = sumOf(); return q && { do: 'global', ...q } }
     case 'turnto': case 'phase': return whole(m.n, 9999, 0) ? { do: m.do, n: m.n } : m.by === 1 || m.by === -1 ? { do: m.do, by: m.by } : null
+    case 'out': return typeof m.on === 'boolean' && (m.seat === undefined || whole(m.seat, 9, 0)) ? { do: 'out', on: m.on, ...(m.seat === undefined ? {} : { seat: m.seat }) } : null
     case 'peek': return str(m.id) ? { do: 'peek', id: m.id } : null
     case 'show': {
       if (m.to !== null && !whole(m.to, 9, 0)) return null

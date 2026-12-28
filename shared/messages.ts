@@ -38,6 +38,8 @@ export type Command =
   | ({ do: 'stat'; seat?: number } & Sum)
   | ({ do: 'global' } & Sum)
   | { do: 'turnto'; n?: number; by?: number }
+  /** Turns skip a player who is out. Only the host can do it for another `seat`. */
+  | { do: 'out'; on: boolean; seat?: number }
   | { do: 'phase'; n?: number; by?: number }
   | { do: 'peek'; id: string }
   | { do: 'browse'; zone: string; /** Only the top cards. */ n?: number }
@@ -99,7 +101,7 @@ export interface StateMessage {
 export interface LogLine { seat: number | null; name: string; text: string; chat?: boolean; sound?: string; aloud?: boolean; /** The language it is read in, when that is known. */ lang?: string }
 export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null; /** Where friends can reach this server, when it knows. */ address: string | null }
 export interface Arrow { seat: number; from: Point; to: Point }
-export interface TableInfo { turn: { n: number; phase: number; seat: number | null }; globals: number[]; arrows: Arrow[]; hidden: number[] }
+export interface TableInfo { turn: { n: number; phase: number; seat: number | null }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[] }
 /** As browsers want it for RTCPeerConnection. */
 export interface VoiceServer { urls: string; username?: string; credential?: string }
 export type ToClient =
@@ -126,6 +128,11 @@ export type ToClient =
   /** This table has a password. Say hello again with the right one. */
   | { t: 'password'; text: string }
   | { t: 'gone'; text: string }
+
+/** The counter a player loses by, if the game has one. */
+export function lifeStat({ stats, ours }: Pick<RoomInfo, 'stats' | 'ours'>) { const name = (ours?.versus?.stat ?? 'Life').toLowerCase(); return stats.findIndex(s => s.toLowerCase() === name) }
+/** Whether a player's life just ran out. */
+export function lostLife(room: Pick<RoomInfo, 'stats' | 'ours'>, old: number[] | undefined, now: number[]) { const i = lifeStat(room); return i >= 0 && !!old && old[i] > 0 && now[i] <= 0 }
 
 /** Joins the changes in a message to what was known before. */
 export function applyState(old: TableView, m: StateMessage): TableView {

@@ -186,7 +186,7 @@ function formatBoard(b: Board): string {
   out.push(`Room ${b.room} · seat ${b.me} ${b.name} · turn ${b.turn.n}${b.turn.seat !== null ? ` (seat ${b.turn.seat})` : ''}`)
   if (b.stadium.count) out.push(`Stadium: ${b.stadium.cards.map(cardLine).join('; ') || b.stadium.count}`)
   for (const p of b.players) {
-    out.push(`Seat ${p.seat} ${p.name}${p.online ? '' : ' (away)'} · prizes ${p.prizes.count} · deck ${p.deck.count} · hand ${p.hand}`)
+    out.push(`Seat ${p.seat} ${p.name}${p.online ? '' : ' (away)'}${p.out ? ' (out of the game)' : ''} · prizes ${p.prizes.count} · deck ${p.deck.count} · hand ${p.hand}`)
     if (p.prizes.cards.length) out.push(`  Prizes: ${p.prizes.cards.map(cardLine).join('; ')}`)
     for (const [label, list] of [['Active', p.active], ['Bench', p.bench], ['Trainer', p.play], ['Other', p.other]] as const) {
       if (list.length) out.push(`  ${label}: ${list.map(cardLine).join('; ')}`)
@@ -225,7 +225,7 @@ function formatMagicBoard(b: MagicBoard): string {
   if (b.stack.length) out.push(`Stack: ${b.stack.map(c => `${c.name ?? '?'} (seat ${c.holder})${c.tapped ? ' tapped' : ''}`).join('; ')}`)
   for (const p of b.players) {
     const stats = p.stats.map(s => `${s.label} ${s.value}`).join(' · ')
-    out.push(`Seat ${p.seat} ${p.name}${p.online ? '' : ' (away)'} · ${stats} · hand ${p.handCount} · library ${p.library.count}`)
+    out.push(`Seat ${p.seat} ${p.name}${p.online ? '' : ' (away)'}${p.out ? ' (out of the game)' : ''} · ${stats} · hand ${p.handCount} · library ${p.library.count}`)
     for (const [label, list] of [['Creatures', p.creatures], ['Other permanents', p.others], ['Lands', p.lands], ['Spell', p.spell], ['Other', p.other]] as const) {
       if (list.length) out.push(`  ${label}: ${list.map(magicCardLine).join('; ')}`)
     }

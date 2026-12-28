@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { parseChatSounds } from '../server/sounds.ts'
 import { action, cardAction, type Context, parseLine, parseScripts } from '../shared/commands.ts'
-import type { RoomInfo, ToServer } from '../shared/messages.ts'
+import { lostLife, type RoomInfo, type ToServer } from '../shared/messages.ts'
 import { HAND, SHARED, TABLE } from '../shared/zones.ts'
 import { deck, setup, Viewer } from './room.ts'
 
@@ -50,6 +50,31 @@ test('turns, phases and statistics', t => {
   assert.ok(b.got.some(m => m.t === 'table' && m.info.turn.n === 9)); room.leave(b.c!); b.c = room.join({ send() {}, close() {} }, b.key, null)
   type('/p1=30'); type('/p1s2+3'); type('/p2-4'); type('/p*2'); assert.deepEqual([stats(0), stats(1)], [[60, 3], [16, 0]]); assert.match(said(), /Life is now 60/)
   type('/p2=5'); assert.match(said(), /sets Life of Bob to 5/); type('/g+4'); type('/g1*3'); assert.equal(data.globals[0], 15); type('/=2'); assert.equal(data.globals[0], 2)
+})
+test('turns skip players who are out, until they come back or a new game begins', t => {
+  const { type, all, said, data, room } = table(t, 4), [a, b, c, d] = all, order = () => { const l = []; for (let i = 0; i < 4; i++) { type('/nt'); l.push(data.turn.seat) } return l }, info = () => { const m = d.got.findLast(q => q.t === 'table')!; return m.t === 'table' ? m.info : null }
+  type('/nt'); const [x, y, z] = order(), rest = (...no: number[]) => [x, y, z, 0].filter(s => !no.includes(s!))
+  // The next one in the order goes out, by themselves or by the host, and is passed over both ways.
+  const v = all[x!]; v.do({ do: 'draw', n: 2 }); type('/out', [], v); assert.match(said(), /^is out of the game$/); assert.deepEqual(info()!.out, [x]); assert.equal(data.turn.seat, 0); assert.equal(v.hand().length, 2)
+  assert.deepEqual(order().slice(0, 3), rest(x!)); type('/setturn 9'); assert.equal(data.turn.n, 9); const now = data.turn.seat; type('/pt'); type('/nt'); assert.equal(data.turn.seat, now)
+  v.do({ do: 'say', text: 'still here' }); assert.equal(said(), 'still here'); type('/in', [], v); assert.match(said(), /back in the game/); assert.deepEqual(info()!.out, [])
+  // Only the host does it for others.
+  b.take(); type('/out 3', [], b); assert.ok(b.got.some(m => m.t === 'notice')); assert.ok(!data.seats[2].out); type('/out 2', [], b); assert.ok(data.seats[1].out); type('/in 2'); assert.match(said(), /brings Bob back/); type('/out 3'); assert.match(said(d), /takes Cy out/); type('/in 3', [], b); assert.ok(data.seats[2].out)
+  type('/in 3'); type('/out 9'); assert.equal(info()!.out.length, 0)
+  // In their own turn it passes on, once.
+  while (data.turn.seat !== 0) type('/nt'); type('/np'); const n = data.turn.n; type('/out'); assert.deepEqual(data.turn, { n: n + 1, phase: 0, seat: x }); type('/out'); assert.equal(data.turn.n, n + 1)
+  // Everybody out: nobody's turn, and no endless search. Who comes back can begin.
+  for (const q of [b, c, d]) type('/out', [], q); assert.equal(data.turn.seat, null); a.take(); for (const l of ['/nt', '/pt', '/np', '/np']) type(l); assert.equal(data.turn.seat, null); assert.ok(a.got.some(m => m.t === 'notice'))
+  type('/in', [], c); type('/nt'); assert.equal(data.turn.seat, 2); type('/nt'); assert.equal(data.turn.seat, 2)
+  type('/newgame'); for (const q of [b, c, d]) q.do({ do: 'agree', yes: true }); assert.deepEqual(info()!.out, []); assert.equal(data.turn.seat, null)
+  // The seat of somebody who left carries nothing over.
+  type('/out', [], d); d.do({ do: 'leave' }); assert.equal(new Viewer(room, 'Eve').seat, 3); assert.ok(!data.seats[3].out)
+})
+test('who is out is saved with the table, and running out of life only makes the page ask', t => {
+  const { type, rooms, again, room, a, data, info } = table(t); type('/out 2'); rooms.close(); const back = new Viewer(again().get(room.id)!, null, a.key), m = back.got.findLast(q => q.t === 'table')!; assert.deepEqual(m.t === 'table' && m.info.out, [1])
+  type('/p1=0'); assert.ok(!data.seats[0].out)
+  assert.ok(lostLife(info, [3, 0], [0, 0]) && lostLife(info, [3, 0], [-2, 0])); assert.ok(!lostLife(info, undefined, [0, 0]) && !lostLife(info, [0, 0], [-1, 0]) && !lostLife(info, [3, 5], [3, 0]))
+  const ours = { versus: { label: 'Damage', limit: 21, stat: 'Poison' } } as unknown as RoomInfo['ours']; assert.ok(lostLife({ ...info, ours }, [3, 5], [3, 0])); assert.ok(!lostLife({ stats: ['Coins'], ours: null }, [1], [0]))
 })
 test('counters, notes, hover, still, turning, clearing', t => {
   const { type, play, card, a, b, context, said } = table(t), { id } = play(), run = (kind: string, color?: string) => { for (const s of cardAction({ kind, label: '', button: false, color }, context([id])) as ToServer[]) a.do(s) }
@@ -142,7 +167,7 @@ test('every command and its short form is understood', t => {
   const want: Record<string, string[]> = {
     say: ['hi', '/s hi', '/say hi'], whisper: ['/w 1 hi', '/whisper 1 hi', '/t 1 hi', '/tell 1 hi'], secret: ['/secret hi'], reveal: ['/reveal'], draw: ['/d', '/draw', '/d7', '/draw 7', '/DRAW7'], roll: ['/r', '/roll', '/roll d8', '/rolld20', '/roll 3', '/flip', '/flip3', '/flip 3'],
     random: ['/random 1,6', '/random 1,6 3', '/rand 1, 6'], pick: ['/pc', '/playerchoose'], turnto: ['/nt', '/nextturn', '/pt', '/previousturn', '/setturn 3', '/turnset 3'], phase: ['/np', '/nextphase', '/pp', '/previousphase', '/setphase 2', '/phaseset 2'],
-    stat: ['/p1s1=20', '/p1+3', '/p2s2*2', '/player 1 stat 1 = 5'], global: ['/g=1', '/g1+1', '/global 1 = 5', '/+1'], shuffle: ['/shuffle', '/shuffle 2', '/shuffleseat 1'], propose: ['/sod', '/shufflealldecks', '/ecw', '/exchangeclockwise', '/eccw', '/exchangecounterclockwise', '/ct', '/cleartable', '/new', '/newgame'],
+    out: ['/out', '/OUT 2', '/in', '/in 2'], stat: ['/p1s1=20', '/p1+3', '/p2s2*2', '/player 1 stat 1 = 5'], global: ['/g=1', '/g1+1', '/global 1 = 5', '/+1'], shuffle: ['/shuffle', '/shuffle 2', '/shuffleseat 1'], propose: ['/sod', '/shufflealldecks', '/ecw', '/exchangeclockwise', '/eccw', '/exchangecounterclockwise', '/ct', '/cleartable', '/new', '/newgame'],
     browse: ['/vp1pt3', '/vp1p1'], show: ['/vp1at3'], spawn: ['/spawn', '/spawn Island', '/spawnx3 Island'], erase: ['/erasedrawing', '/clearmarks'], hide: ['/hm', '/hiddenmode'], mark: ['/ch', '/ci'], turn: ['/cr0', '/cr90', '/cr180', '/cr270'],
     counter: ['/ccred=1', '/ccr+1', '/cck-1', '/ccwhite +2', '/ccpurple=3'], clear: ['/clear'], home: ['/pancenter', '/zoom 100%'], beep: ['/beep'], fullscreen: ['/fs', '/fullscreen'],
   }
