@@ -242,3 +242,15 @@ test('whose card lies in a shared zone is told only to those who see the card', 
   into('*Stack'); into('*Pool'); assert.equal((a.pile('*Stack', SHARED) as { owner?: number }[])[0].owner, 1); assert.equal(a.pile('*Pool', SHARED), 1)
   drop('*Stack'); drop('*Pool'); assert.match(said(b), /leaves a card in place/); assert.equal(b.hand().length, 0); assert.equal(a.pile('*Pool', SHARED), 1); assert.equal((a.pile('*Stack', SHARED) as unknown[]).length, 1)
 })
+test('cards made while the cards on the table are hidden stay nameless', t => {
+  const { type, a, b, all, said, again, rooms, room } = table(t, 3), links = (v = b) => v.got.flatMap(m => (m.t === 'log' ? m.lines : [])).at(-1)!.links
+  type('/spawn Tok'); assert.equal(said(b), 'makes Tok'); assert.equal(links()![0].front.name, 'Tok'); type('/spawnx2 Tok'); assert.equal(said(b), 'makes 2 × Tok')
+  a.do({ do: 'hide' }); const watcher = new Viewer(room, null); for (const v of [...all, watcher]) v.take()
+  type('/spawn TokSecret'); assert.equal(said(b), 'makes a card'); assert.ok(!links()); type('/spawnx3 NoSecret'); assert.equal(said(b), 'makes 3 cards')
+  a.do({ do: 'clone', ids: [a.view.table.at(-1)!.id], at: [{ x: 1, z: 1 }] }); assert.equal(said(b), 'makes a copy of a card')
+  assert.equal(a.view.table.at(-1)!.front!.name, 'NoSecret', 'its owner sees it'); rooms.close(); const back = again().get(room.id)!
+  for (const v of [b, all[2], watcher, new Viewer(back, null), new Viewer(back, null, b.key)]) assert.ok(!JSON.stringify(v.got).includes('Secret'))
+  assert.ok(!JSON.stringify(back.saved.log).includes('Secret'))
+  // The hidden cards of somebody else change nothing.
+  b.do({ do: 'spawn', name: 'Tok', at: [{ x: 0, z: 0 }] }); assert.equal(said(b), 'makes Tok')
+})

@@ -272,8 +272,10 @@ export class Game {
     this.seat(seat); if (this.data.table.length + at.length > 1000) throw new Refused('The table is full')
     let n = this.data.prints.findIndex(p => p.name === print.name && p.set === print.set && p.faces.join() === print.faces.join()); if (n < 0) n = this.data.prints.push(print) - 1
     const cards = at.map(() => { const c = this.create(seat, n, TABLE, true); c.up = true; return c })
-    this.put(cards, at); this.data.table.push(...cards)
-    return { log: [{ text: `makes ${cards.length > 1 ? `${cards.length} × ` : ''}${print.name}`, sound: 'spawncard', cards: [print] }], moved: [] }
+    this.put(cards, at); this.data.table.push(...cards); this.told = []
+    // They are all the same card, so several have a name too, but not while the others see only backs.
+    const what = this.open(cards[0]) ? `${cards.length > 1 ? `${cards.length} × ` : ''}${this.tell(cards[0])}` : many(cards.length)
+    return { log: [this.line(`makes ${what}`, 'spawncard')], moved: [] }
   }
   /** Something for everybody, once all have agreed. */
   carryOut(what: Exclude<Proposal, 'load'>): Outcome {
