@@ -39,3 +39,18 @@ test('messages are read at their own volume, and at 0 not at all', async t => {
   // The end of a stopped message, told late, does not cut into the next one.
   set(0.5); s.say(0, 'five'); s.say(0, 'six'); spoken[1].onend(); assert.deepEqual(texts(), ['one', 'two', 'five']); set(0)
 })
+
+test('voices may come late, and only who wants to hear messages is told that there are none', async t => {
+  const spoken: string[] = [], told: string[] = []; let have: unknown[] = [], came = () => {}
+  put(t, 'localStorage', { getItem: () => null, setItem: () => {} }); put(t, 'window', globalThis); put(t, 'addEventListener', () => {}); t.mock.timers.enable({ apis: ['setTimeout'] })
+  put(t, 'SpeechSynthesisUtterance', class { text: string; constructor(text: string) { this.text = text } })
+  put(t, 'speechSynthesis', { getVoices: () => have, speak: (u: { text: string }) => spoken.push(u.text), cancel: () => {}, addEventListener: (_: string, f: () => void) => { came = f } })
+  const { setOption } = await import('../client/src/options.ts'), { Speech, missing } = await import('../client/src/speech.ts'), fresh = () => new Speech({ distance: () => 6, notice: text => told.push(text) })
+  setOption('aloud', 0.5); let s = fresh(); s.say(0, 'early'); t.mock.timers.tick(300); assert.deepEqual(spoken, []); have = [{}]; came(); assert.deepEqual(spoken, ['early']); t.mock.timers.tick(5000); assert.deepEqual(told, [])
+  // Not at volume 0, also when it was turned down while waiting.
+  have = []; s = fresh(); setOption('aloud', 0); s.say(0, 'muted'); setOption('aloud', 0.5); s.say(0, 'turned down'); setOption('aloud', 0); s.volume(); t.mock.timers.tick(60_000); assert.deepEqual(told, [])
+  // Once, and what could not be read is not read much later.
+  setOption('aloud', 0.5); s.say(0, 'lost'); t.mock.timers.tick(5000); s.say(0, 'lost too'); t.mock.timers.tick(5000); assert.equal(told.length, 1); have = [{}]; came(); s.say(0, 'heard'); assert.deepEqual(spoken, ['early', 'heard'])
+  assert.match(missing('Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0'), /speech-dispatcher/)
+  for (const other of ['Mozilla/5.0 (Android 16; Mobile; rv:162.0) Gecko/162.0 Firefox/162.0', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:162.0) Gecko/20100101 Firefox/162.0', 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36']) assert.doesNotMatch(missing(other), /speech-dispatcher/)
+})
