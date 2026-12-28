@@ -11,7 +11,8 @@ A 3D table for card games in the browser. The plan is in [PLAN.md](PLAN.md); pha
 
 For working on the code: `npm run dev` shows changes at once, `npm test` runs the tests, `npm run check` checks the types.
 
-Open a table on the start page, then press Invite and send the link. Up to 10 people can sit down; anyone else can watch. Your seat
+Open a table on the start page, then press Invite and send the link. Up to 10 people can sit down; anyone else can watch, as a head with
+their portrait that flies around freely: W, A, S, D or the arrows, E and Q for up and down, Shift for faster, and any mouse button to look around. Your seat
 belongs to your browser, so closing or reloading the page is fine, and tables survive a restart of the server.
 
 Others on your home network can only reach the server when it listens to them: `HOST=0.0.0.0 npm start`. Then open it by your
@@ -48,9 +49,10 @@ leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plu
 Pointing at a card shows its text, and below it what its keywords mean, such as flying or ward; for Pokémon cards it explains the Special
 Conditions they mention. The explanations are in `keywords.json` next to each plugin.json.
 
-Press Voice to talk. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.
+Press Voice to talk, or Talk if you only watch. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.
 Your microphone stays open and V mutes it; with push to talk, which you choose at the top or in Options, you are heard only while you hold V. Noise is taken out of your microphone in your own browser, and the sound goes straight between the players, not through the server.
-The volume of the voices and the noise removal are in Options. Messages read aloud, by `/tts` or by Claudio, have a volume of their own there; at 0 nothing is read. Only players can talk and listen, not those who watch.
+The volume of the voices and the noise removal are in Options. Messages read aloud, by `/tts` or by Claudio, have a volume of their own there; at 0 nothing is read.
+Those who watch hear everyone who talks as soon as they are there, without opening a microphone, and players see their heads and names. They can open Options too.
 
 Press L at a table, or "Cards and plugins" on the start page, to search cards and build decks. Click a card to add it to the chosen part of
 the deck, right-click to take one out. The filters write themselves into the search field, where you can also type them: `type:dragon`,

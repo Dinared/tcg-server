@@ -1,21 +1,21 @@
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
 import { cardAction, COLORS, counterName, parseScripts } from '../../shared/commands.ts'
-import { CARD_H, CARD_W, EDGE_X, EDGE_Z, toSeat, toTable, type Seat } from '../../shared/layout.ts'
+import { CARD_H, CARD_W, onTable, tableTop, toSeat, toTable, type Seat } from '../../shared/layout.ts'
 import { type Button, dropped, dropPlace, type Field } from '../../shared/ours.ts'
 import type { Point } from '../../shared/messages.ts'
 import type { CardView } from '../../shared/types.ts'
 import { HAND, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
-import type { SeatCamera } from './camera.ts'
+import type { View } from './camera.ts'
 import type { Card, CardTable } from './cards.ts'
 import type { Figures } from './figures.ts'
 import type { RemoteGame } from './game.ts'
 import type { Marks } from './marks.ts'
 import { options } from './options.ts'
 import { moveWindow } from './windows.ts'
-import { ask, closeMenu, hideBox, hint, openMenu, selectionBox, showPreview, type MenuItem } from './ui.ts'
+import { ask, closeMenu, hideBox, hint, openMenu, selectionBox, showHandPlace, showPreview, type MenuItem } from './ui.ts'
 
 export interface Context {
-  canvas: HTMLCanvasElement; camera: SeatCamera; cards: CardTable; game: RemoteGame; figures: Figures; seats: Seat[]; marks: Marks
+  canvas: HTMLCanvasElement; camera: View; cards: CardTable; game: RemoteGame; figures: Figures; seats: Seat[]; marks: Marks
   /** Opens a pile to look through it. */
   browse(seat: number, zone: string): void
   /** Puts cards on free places of your mat. */
@@ -46,7 +46,9 @@ export function connect(o: Context) {
 
   /** Once a card is lifted out of the hand, the hand gives way: it would lie over the front row and take cards meant for that. Sideways the card only changes its place in it. */
   const lifted = () => !!drag && !!press && (!press.card || !inHand(press.card) || press.y - at.y > innerHeight * 0.06)
-  const aim = (x: number, y: number) => { at.x = x; at.y = y; ray.setFromCamera(mouse.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera.cam); handOpen = press?.button !== 2 && cards.overHand(mouse.x, mouse.y, handOpen && !lifted()) }
+  /** An empty hand takes only what can go there: tokens would be gone, and cards of others would go to their owners. */
+  const takes = () => !drag || !cards.handBare || drag.ids.some(id => { const v = cards.cards.get(id)?.view; return !!v && !v.token && (v.owner === me || v.owner === SHARED) })
+  const aim = (x: number, y: number) => { at.x = x; at.y = y; ray.setFromCamera(mouse.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera.cam); handOpen = press?.button !== 2 && takes() && cards.overHand(mouse.x, mouse.y, handOpen && !lifted()) }
   const ground = (h: number) => ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -h), new Vector3())
   const mine = (c: Card) => game.mine(c.view)
   const inHand = (c: Card) => c.view.holder === me && c.view.zone === HAND
@@ -78,7 +80,7 @@ export function connect(o: Context) {
     clearTimeout(hoverTimer)
     const f = c?.view.front ?? null, v = c?.view, limit = room.ours?.limit, on = v && f ? [...cards.cards.values()].filter(q => q.view.on === v.id) : []
     const about = [...(v?.note ? [`Note: ${v.note}`] : []), ...(v && limit && f?.limit && v.zone === TABLE ? [`${limit.label} ${(v.counters[limit.counter] ?? 0) * (room.worth[limit.counter] ?? 1)} of ${f.limit}`] : []), ...(v?.tax && room.ours?.tax ? [`${room.ours.tax.label} ${v.tax}`] : []), ...(on.length ? [`With ${on.map(q => q.view.front?.name ?? 'a face-down card').join(', ')}`] : [])].join('\n')
-    if (f) hoverTimer = window.setTimeout(() => { if (!press) showPreview(f, about) }, 220); else showPreview(null)
+    if (f) hoverTimer = window.setTimeout(() => { if (!press) showPreview(f, about, cards.onScreen(c!)) }, 220); else showPreview(null)
   }
 
   function beginDrag(c: Card) {
@@ -95,19 +97,22 @@ export function connect(o: Context) {
     drag = { ids: all.map(q => q.view.id), offsets: all.map((q, i) => (v.zone === TABLE ? new Vector3(q.now.p.x - lead.now.p.x, i * 0.008, q.now.p.z - lead.now.p.z) : new Vector3((i - first) * 2 * GRID_X * side, i * 0.008, 0))), lead: first, grab: v.zone === TABLE && press?.hit ? lead.now.p.clone().sub(press.hit).setY(0) : new Vector3(), start: press?.hit ?? new Vector3(), goal: null }
     hover(null); showPreview(null); moveDrag()
   }
+  /** With no cards to be seen in it, the hand shows where it takes the ones you drag. */
+  const handPlace = () => showHandPlace(drag && cards.handBare && takes() ? cards.handArea(handOpen && !lifted()) : null, handOpen)
   function moveDrag() {
+    handPlace()
     // Towards the sky there is no such place; the last one stays, for the picture and for the drop.
     const to = drag && cards.under(ray.ray); if (!to || !drag) return
     // A card touched at its corner does not jump, but comes to lie with its middle under the mouse as it moves on.
     const { p } = to; p.addScaledVector(drag.grab, Math.max(0, 1 - Math.hypot(p.x - drag.start.x, p.z - drag.start.z) / CARD_H))
-    // Far away the table runs off to the horizon; the server keeps cards within the same limits.
-    const keep = (q: Vector3) => q.set(Math.max(-EDGE_X, Math.min(EDGE_X, q.x)), q.y, Math.max(-EDGE_Z, Math.min(EDGE_Z, q.z)))
+    // The mouse can point past the edge of the table; the server keeps cards within the same limits.
+    const top = tableTop(game.players.map(q => q.seat), room.zones), keep = (q: Vector3) => Object.assign(q, onTable(top, q))
     keep(p); drag.goal = { p, pile: to.pile ?? cards.pileAt(p) }
     cards.dragged = new Map(drag.ids.map((id, i) => { const q = keep(p.clone().add(drag!.offsets[i])); q.y += FLOAT; return [id, q] }))
   }
   /** Lets go of the cards. They float until the server has answered; if nothing changes they go back by themselves. */
   function release() {
-    drag = null; cards.holding = false
+    drag = null; cards.holding = false; handPlace()
     const held = cards.dragged
     setTimeout(() => { if (cards.dragged === held && !cards.holding && held.size) { cards.dragged = new Map(); for (const id of held.keys()) cards.nudge(id, 0.25); redraw() } }, 600)
   }
@@ -160,7 +165,8 @@ export function connect(o: Context) {
     if (!press) return hover(pick())
     if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return
     const first = !press.moved; press.moved = true
-    if (press.button === 2) return camera.look(e.movementX, e.movementY)
+    // Who only watches has nothing to drag.
+    if (press.button === 2 || me < 0) return camera.look(e.movementX, e.movementY)
     if (first && me >= 0 && (press.button === 1 || (press.button === 0 && e.shiftKey))) drawing = true
     if (drawing) { const to = flat(); return marks.sketch(press.from && to ? { from: press.from, to, color: color() } : null) }
     if (press.button !== 0) return

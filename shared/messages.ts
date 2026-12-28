@@ -14,10 +14,10 @@ export type Command =
   | { do: 'fill'; n: number }
   | { do: 'shuffle'; zone: string }
   | { do: 'pile'; ids: string[]; zone: string; at: 'top' | 'bottom' | number; /** Takes along everything attached. */ all?: boolean; /** Shows everybody what moves, for a moment and in the log. */ reveal?: boolean }
-  | { do: 'transfer'; from: string; pick: 'top' | 'bottom' | 'random'; to: string; at: 'top' | 'bottom'; up: boolean; /** One card if left out. */ n?: number; spots?: Spot[]; reveal?: boolean }
+  | { do: 'transfer'; from: string; pick: 'top' | 'bottom' | 'random'; to: string; at: 'top' | 'bottom'; up: boolean; /** One card if left out. */ n?: number; /** For cards that arrive face down or have no place for their kind; the server knows which. */ spots?: Spot[]; reveal?: boolean }
   /** The whole hand at once. */
   | { do: 'hand'; to: string; at: 'top' | 'bottom' | 'shuffle' }
-  | { do: 'place'; moves: (Spot & { id: string })[]; up?: boolean; reveal?: boolean; /** Without raising the tax. */ free?: boolean }
+  | { do: 'place'; moves: (Spot & { id: string })[]; up?: boolean; reveal?: boolean; /** Without raising the tax. */ free?: boolean; /** Nobody chose these places: face up, a card goes where its kind goes, if there is such a place. */ home?: boolean }
   | { do: 'flip'; ids: string[] }
   | { do: 'turn'; ids: string[]; turn: number | 'next' }
   | { do: 'all'; turn: number }
@@ -69,8 +69,8 @@ export type ToServer =
   | { do: 'tokens' }
   | { do: 'propose'; what: Proposal; /** Which saved game to load. */ name?: string } | { do: 'agree'; yes: boolean }
   | { do: 'gaze'; gaze: Gaze }
-  /** Whether you talk. The sound itself never comes to the server. */
-  | { do: 'voice'; on: boolean; muted?: boolean }
+  /** Whether you take part in the voice chat. The sound itself never comes to the server. */
+  | { do: 'voice'; on: boolean; muted?: boolean; /** Only hears the others: no microphone is open. */ listens?: boolean }
   /** Something one browser has to tell another to connect their voices. */
   | { do: 'signal'; to: string; data: string }
   | { do: 'profile'; profile: Profile }
@@ -83,12 +83,15 @@ export type ToServer =
 
 export interface Profile { name: string; color: string }
 export interface PlayerInfo extends Profile { seat: number; portrait: string | null; mat: string | null; online: boolean; stats: number[]; /** Such as commander damage, by the seat it came from. */ damage: Record<number, number>; deck: string | null }
+/** Somebody who watches, as a head that flies around. `seat` tells them apart from players wherever a message has a seat; it starts at `WATCHERS`. */
+export interface WatcherInfo extends Profile { seat: number; portrait: string | null }
+export const WATCHERS = 100
 export interface SavedGame { name: string; at: number; by: string; players: string[] }
 export interface SeenCard { id: string; front: CardFront; /** What `tax` of our plugin counts, once it was used. */ tax?: number }
 export interface TableCard {
   id: string; owner: number; holder: number; up: boolean; x: number; z: number; turn: number; front: CardFront | null
   /** Left out when there is nothing to tell. */
-  counters?: Record<string, number>; note?: string; hover?: true; still?: true; under?: boolean; on?: string; back?: string; tax?: number
+  counters?: Record<string, number>; note?: string; hover?: true; still?: true; under?: boolean; on?: string; back?: string; tax?: number; /** It is gone when it leaves the table. */ token?: true
 }
 /** Zones a player may not look into are only a number: how many cards lie there. */
 export interface TableView { zones: Record<string, number | SeenCard[]>; table: TableCard[] }
@@ -109,13 +112,13 @@ export interface TableInfo { turn: { n: number; phase: number; seat: number | nu
 /** As browsers want it for RTCPeerConnection. */
 export interface VoiceServer { urls: string; username?: string; credential?: string }
 export type ToClient =
-  | { t: 'welcome'; room: RoomInfo; you: number | null; /** Proves who you are when you come back. */ key: string | null }
+  | { t: 'welcome'; room: RoomInfo; you: number | null; /** Your number among those who watch, if you have a name. */ head: number | null; /** Proves who you are when you come back. */ key: string | null }
   | StateMessage
-  | { t: 'players'; players: PlayerInfo[]; watching: number; host: number | null; /** New people need a password. */ locked: boolean }
+  | { t: 'players'; players: PlayerInfo[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; host: number | null; /** New people need a password. */ locked: boolean }
   | { t: 'log'; lines: LogLine[]; full?: boolean }
   | { t: 'gaze'; seat: number; gaze: Gaze }
-  /** Everyone who talks. `id` is new each time somebody begins; `you` is null while you do not talk. */
-  | { t: 'voice'; voices: { id: string; seat: number; muted: boolean }[]; you: string | null; servers: VoiceServer[] }
+  /** Everyone in the voice chat. `id` is new each time somebody begins; `you` is null while you are not in it. */
+  | { t: 'voice'; voices: { id: string; seat: number; muted: boolean; listens?: true }[]; you: string | null; servers: VoiceServer[] }
   | { t: 'signal'; from: string; data: string }
   | { t: 'roll'; seat: number; name: string; /** What the log says once the dice lie still. */ text: string; result: RollResult }
   | { t: 'peek'; front: CardFront }

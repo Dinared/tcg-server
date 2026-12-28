@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Vector3 } from 'three'
-import { SeatCamera } from '../client/src/camera.ts'
-import { CARD_H, CARD_W, handOnScreen, seats } from '../shared/layout.ts'
+import { FlyCamera, SeatCamera } from '../client/src/camera.ts'
+import { CARD_H, CARD_W, handOnScreen, previewPlace, seats } from '../shared/layout.ts'
 
 const settle = (c: SeatCamera) => { for (let i = 0; i < 400; i++) c.update(1 / 60) }
 for (const mine of seats(6)) test(`seat ${mine.index}: rolling back always returns to the seat`, () => {
@@ -35,6 +35,18 @@ test('zooming in goes straight ahead at every angle, without sliding sideways', 
   }
 })
 
+test('who watches flies wherever they look, and stays around the table', () => {
+  const fly = new FlyCamera(), start = fly.cam.position.clone(), run = (n: number) => { for (let i = 0; i < n; i++) fly.update(1 / 60) }
+  assert.equal(fly.update(1 / 60), false, 'an idle table is not drawn')
+  fly.look(400, -300); const ahead = fly.cam.getWorldDirection(new Vector3())
+  fly.key('KeyW', true); run(20); fly.key('KeyW', false); run(300); const way = fly.cam.position.clone().sub(start); assert.ok(way.length() > 1.5); assert.ok(way.normalize().distanceTo(ahead) < 1e-6)
+  const at = fly.cam.position.clone(); fly.key('KeyE', true); run(20); fly.stop(); run(300); assert.ok(fly.cam.position.y > at.y + 1); assert.ok(Math.abs(fly.cam.position.x - at.x) < 1e-9)
+  fly.zoom(500); run(300); fly.fast = true; for (const k of ['KeyS', 'KeyA', 'KeyQ']) { fly.key(k, true); run(2000); fly.key(k, false); const p = fly.cam.position; assert.ok(Math.abs(p.x) <= 26 && Math.abs(p.z) <= 16 && p.y >= 0.5 && p.y <= 12) }
+  for (let i = 0; i < 40; i++) fly.look(900, 0); assert.ok(Math.abs(fly.gaze().yaw) <= Math.PI + 1e-9)
+  const far = seats(6)[3]; fly.visit(far); run(400); assert.ok(Math.abs(Math.cos(fly.yaw) + 1) < 1e-6); assert.ok(fly.cam.position.z < far.z)
+  fly.reset(); run(400); assert.ok(fly.cam.position.distanceTo(start) < 1e-9); assert.ok(new FlyCamera(1).cam.position.distanceTo(new FlyCamera(2).cam.position) > 1)
+})
+
 test('the raised card of your hand is all in view, and rises where you point', () => {
   for (const aspect of [0.3, 0.5, 1, 1.6, 16 / 9, 3.5]) for (const n of [1, 2, 7, 20, 60]) {
     const hand = handOnScreen(n, aspect)
@@ -46,4 +58,39 @@ test('the raised card of your hand is all in view, and rises where you point', (
       if (Math.abs(strip) < aspect - 0.02) assert.ok(Math.abs(strip - x) < half, `${note} is under the mouse`)
     }
   }
+})
+
+test('the place of your hand covers its cards, stays on the screen and is there without cards', () => {
+  for (const aspect of [0.3, 0.5, 1, 16 / 9, 3.5]) for (const n of [1, 2, 7, 20, 60]) {
+    const hand = handOnScreen(n, aspect), shut = hand.area(false), open = hand.area(true), note = `${n} cards at ${aspect}`
+    assert.ok(shut.half >= 0.2 && shut.half <= 1, note); assert.ok(shut.half === 1 || shut.half * aspect > (hand.step * (n - 1) + hand.width) / 2, note)
+    assert.equal(open.half, shut.half, note); assert.ok(open.top > shut.top && shut.top > -1, note)
+  }
+})
+
+test('the preview keeps clear of the raised card, and moves only once along the hand', () => {
+  for (const [w, h] of [[1920, 1080], [1280, 800], [1024, 768], [800, 600]]) for (const n of [7, 20, 60]) for (const back of [false, true]) {
+    const hand = handOnScreen(n, w / h), width = Math.min(330, w * 0.26), chat = { left: w - 302, top: 12, right: w - 12, bottom: 50 + h * 0.34 }, places: string[] = []
+    let aside = false
+    for (let k = 0; k < n; k++) {
+      const i = back ? n - 1 - k : k, r = hand.raised(i), px = (x: number) => (x + w / h) * h / 2, half = r.size * CARD_W / CARD_H / 2
+      const card = { left: px(r.x - half), right: px(r.x + half), top: (1 - r.y - r.size / 2) * h / 2, bottom: (1 - r.y + r.size / 2) * h / 2 }, height = width * 1.4 + (i % 2 ? 60 : 250)
+      const p = previewPlace({ window: { width: w, height: h }, width, height, card, chat, aside }), bottom = p.aside ? h : p.y + height, note = `card ${i + 1} of ${n} at ${w}x${h}`
+      assert.ok(card.right <= p.x || card.left >= p.x + width || card.top >= bottom, note)
+      assert.ok(!p.aside || p.x + width <= chat.left || p.y >= chat.bottom, `${note} is off the chat`)
+      if (places.at(-1) !== `${p.x} ${p.y}`) places.push(`${p.x} ${p.y}`)
+      aside = p.aside
+    }
+    // Forwards a first card with a short text may still leave it on the left.
+    assert.ok(places.length <= (back ? 2 : 3), `${n} cards at ${w}x${h}: ${places.join(', ')}`)
+  }
+})
+
+test('the preview stays on the left when it covers nothing, or when there is no better place', () => {
+  const o = { window: { width: 1280, height: 800 }, width: 330, height: 600, chat: { left: 978, top: 12, right: 1268, bottom: 300 }, aside: false }, card = { left: 0, top: 440, right: 250, bottom: 790 }
+  assert.equal(previewPlace({ ...o, card: null }).aside, false)
+  assert.equal(previewPlace({ ...o, card: { ...card, left: 400, right: 650 } }).aside, false)
+  assert.equal(previewPlace({ ...o, card, height: 300 }).aside, false, 'it ends above the card'); assert.equal(previewPlace({ ...o, card, height: 300, aside: true }).aside, true, 'it does not jump back for that')
+  assert.equal(previewPlace({ ...o, card }).aside, true)
+  assert.equal(previewPlace({ ...o, card, chat: { left: 100, top: 12, right: 1268, bottom: 700 } }).aside, false, 'the chat is all over the window')
 })

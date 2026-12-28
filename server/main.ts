@@ -141,7 +141,7 @@ const server = createServer(async (req, res) => {
       const key = String(req.headers['x-key'] ?? '')
       if (!sameSite(req) || !(req.method === 'PUT' || req.method === 'DELETE')) return json(res, { error: 'Not allowed' }, 403)
       if (req.method === 'PUT' && !sending.ok(who)) return json(res, { error: 'Too many pictures. Wait a while' }, 429)
-      const name = req.method === 'DELETE' ? null : room.has(key) ? uploads.add(await bytes(req, LARGEST)) : null
+      const name = req.method === 'DELETE' ? null : room.knows(key) ? uploads.add(await bytes(req, LARGEST)) : null
       if (req.method === 'PUT' && !name) return json(res, { error: 'That picture cannot be used' }, 400)
       return room.setPicture(key, what, name) ? json(res, {}) : json(res, { error: 'You are not at this table' }, 403)
     }

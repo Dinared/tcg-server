@@ -1,3 +1,4 @@
+import { type Box, CARD_H, CARD_W, previewPlace } from '../../shared/layout.ts'
 import type { CardFront } from '../../shared/types.ts'
 import { options, setOption } from './options.ts'
 import { fetchPicture } from './textures.ts'
@@ -58,12 +59,11 @@ export function dialog(title: string, ...content: (Node | string)[]): HTMLDialog
 }
 
 const menu = $('menu')
-// Windows asks for the browser's own menu when the button is let go, and by then ours is under the pointer.
-menu.addEventListener('contextmenu', e => e.preventDefault())
-// Or something else is: a window that just opened, or the chat after looking around. So what counts is where the button went down.
-let ours = false
-addEventListener('mousedown', e => { ours = e.button === 2 && (e.target === $('table') || menu.contains(e.target as Node)) }, true)
-addEventListener('contextmenu', e => { if (ours) e.preventDefault(); ours = false }, true)
+// The browser's own menu only opens in text fields, for pasting, and on links. Windows asks for it when the button is let go,
+// and by then something else may be under the pointer: our menu, a window that just opened. So what counts is where the button went down.
+let from: Element | null = null
+addEventListener('mousedown', e => { from = e.button === 2 ? e.target as Element : null }, true)
+addEventListener('contextmenu', e => { if (!(from ?? e.target as Element).closest('input, textarea, a')) e.preventDefault(); from = null }, true)
 export const closeMenu = () => { menu.hidden = true }
 export function openMenu(x: number, y: number, title: string, items: MenuItem[]) {
   const h = document.createElement('h2'); h.textContent = title
@@ -81,15 +81,22 @@ export function openMenu(x: number, y: number, title: string, items: MenuItem[])
 addEventListener('pointerdown', e => { if (!menu.contains(e.target as Node)) closeMenu() }, true)
 
 const preview = $('preview')
-let shown: CardFront | null = null, told = ''
-export function showPreview(f: CardFront | null, more = '') {
-  if (f === shown && more === told) return
+let shown: CardFront | null = null, told = '', aside = false
+/** `card` is where the card lies on the screen, which the preview then keeps clear of. */
+export function showPreview(f: CardFront | null, more = '', card: Box | null = null) {
+  if (f === shown && more === told) { if (f) placePreview(card); return }
   shown = f; told = more; preview.hidden = !f
-  if (!f) return
+  if (!f) { aside = false; return }
   const img = preview.querySelector('img')!; img.hidden = true
   fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false; fitPreview() } }, () => {})
   preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.textContent = more ? `${more}\n${f.text}` : f.text
-  preview.querySelector('.explained')!.textContent = (f.explained ?? []).join('\n'); fitPreview()
+  preview.querySelector('.explained')!.textContent = (f.explained ?? []).join('\n'); placePreview(card)
+}
+/** Counts the picture before it is there, so that the preview does not move when it arrives. */
+function placePreview(card: Box | null) {
+  const text = preview.querySelector('div')!, width = preview.offsetWidth; text.style.fontSize = '13px'
+  const to = previewPlace({ window: { width: innerWidth, height: innerHeight }, width, height: text.offsetHeight + (width - 16) * CARD_H / CARD_W + 16, card, chat: $('chat').getBoundingClientRect(), aside })
+  aside = to.aside; preview.style.setProperty('--x', `${to.x}px`); preview.style.setProperty('--y', `${to.y}px`); fitPreview()
 }
 /** Nobody can scroll here, so long text gets smaller until it fits. The picture has given up some of its room before. */
 function fitPreview() { const text = preview.querySelector('div')!; for (let size = 13; size >= 8; size -= 0.5) { text.style.fontSize = `${size}px`; if (preview.scrollHeight <= preview.clientHeight) break } }
@@ -99,6 +106,11 @@ export function selectionBox(x0: number, y0: number, x1: number, y1: number) {
   Object.assign(b.style, { left: `${Math.min(x0, x1)}px`, top: `${Math.min(y0, y1)}px`, width: `${Math.abs(x1 - x0)}px`, height: `${Math.abs(y1 - y0)}px` })
 }
 export const hideBox = () => { $('box').hidden = true }
+/** Where an empty hand takes the cards you drag, as `handOnScreen` gives it. `over` while they would go there. */
+export function showHandPlace(area: { half: number; top: number } | null, over = false) {
+  const b = $('handplace'); b.hidden = !area; if (!area) return
+  b.classList.toggle('over', over); Object.assign(b.style, { left: `${(1 - area.half) * 50}%`, width: `${area.half * 100}%`, height: `${(area.top + 1) * 50}%` })
+}
 
 /** Asks for a text or number. Nothing happens when the window is closed. */
 export function ask(title: string, value: string, done: (text: string) => void, more: Record<string, unknown> = {}): HTMLDialogElement {

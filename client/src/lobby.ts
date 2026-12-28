@@ -34,16 +34,18 @@ export async function lobby() {
   }
 }
 
-/** What someone sees who opens a link to a table they do not sit at yet. Null means they only want to watch. */
-export async function askToJoin(id: string): Promise<Profile | null | 'none'> {
+/** What someone sees who opens a link to a table they do not sit at yet. Who only watches has a name and a portrait too. */
+export async function askToJoin(id: string): Promise<{ profile: Profile; watch: boolean } | 'none'> {
   const r = await fetch(`/api/rooms/${id}`).catch(() => null)
   page.hidden = false
   if (!r?.ok) { page.replaceChildren(el('main', {}, el('h1', { textContent: r ? 'This table does not exist' : 'The server does not answer' }), el('p', {}, el('a', { href: '/' }, 'To the start page')))); return 'none' }
   const room = await r.json() as { plugin: string; locked: boolean; players: Profile[] }
   return new Promise(ok => {
     const password = el('input', { type: 'password', maxLength: 100, autocomplete: 'off', required: true, ariaLabel: 'Password of the table' })
-    const finish = (p: Profile | null) => { if (room.locked && password.value) setPassword(id, password.value); page.hidden = true; page.replaceChildren(); ok(p) }
+    let watch = false
+    const finish = (profile: Profile) => { if (room.locked && password.value) setPassword(id, password.value); page.hidden = true; page.replaceChildren(); ok({ profile, watch }) }
+    const form = profileForm(p => finish(p), 'Sit down', room.locked ? [el('label', {}, 'Password', password)] : [], room.players.map(p => p.color))
     page.replaceChildren(el('main', {}, el('h1', { textContent: `${title(room.plugin)} table` }), el('p', { textContent: room.locked ? 'This table has a password. Ask whoever sent you the link' : room.players.length ? `At the table: ${room.players.map(p => p.name).join(', ')}` : 'Nobody sits here yet' }),
-      profileForm(p => finish(p), 'Sit down', room.locked ? [el('label', {}, 'Password', password)] : [], room.players.map(p => p.color)), el('p', {}, el('button', { textContent: 'Only watch', onclick: () => finish(null) }))))
+      form, el('p', {}, el('button', { textContent: 'Only watch', title: 'You fly around as a head with your portrait, and hear those who talk', onclick: () => { watch = true; form.requestSubmit(); watch = false } }))))
   })
 }

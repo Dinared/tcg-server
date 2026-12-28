@@ -1,7 +1,7 @@
 import {
   BoxGeometry, Color, DirectionalLight, Fog, Group, HemisphereLight, Mesh, MeshLambertMaterial, PlaneGeometry, Scene,
 } from 'three'
-import { CARD_H, CARD_W, GAP, MAT_D, MAT_W, type Seat } from '../../shared/layout.ts'
+import { CARD_H, CARD_W, MAT_D, MAT_W, type Seat, tableTop } from '../../shared/layout.ts'
 import type { Slot } from '../../shared/ours.ts'
 import { cell, HAND, type Zone } from '../../shared/zones.ts'
 import { paint } from './textures.ts'
@@ -56,7 +56,7 @@ export class Room {
   lay(seats: Seat[], mats: (MatInfo | null)[]) {
     for (const o of this.top.children as Mesh[]) { o.geometry.dispose(); for (const m of [o.material].flat() as MeshLambertMaterial[]) { m.map?.dispose(); m.dispose() } }
     this.top.clear(); const s = this.top
-    const xs = seats.map(q => q.x), left = Math.min(...xs) - MAT_W / 2 - 0.55, edge = this.edge = Math.max(...xs) + MAT_W / 2, right = edge + Math.max(0.55, ...this.shared.map(z => z.x + 0.7)), mid = (left + right) / 2, depth = 2 * MAT_D + GAP + 0.9
+    const { left, right, mats: edge, depth } = tableTop(seats.map(q => q.index), this.shared), mid = (left + right) / 2; this.edge = edge
     const sun = this.sun
     sun.position.set(mid - 3.5, 13, 3.5); sun.target.position.set(mid, 0, 0)
     sun.shadow.mapSize.set(right - left > 9 ? 4096 : 2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.012; sun.shadow.radius = 2.5

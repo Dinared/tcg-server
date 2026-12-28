@@ -52,6 +52,62 @@ class Limb {
 }
 const sphere = (r: number, parent: Object3D) => { const m = new Mesh(ball, skin); m.scale.setScalar(r); m.castShadow = true; parent.add(m); return m }
 
+/** Puts a face with a portrait on a head. */
+function wear(head: Group, pic: ImageBitmap | null, seat: number) {
+  sphere(0.33, head)
+  const map = maskPicture(pic, seat)
+  // Partly glowing, so the portrait keeps its colours when it faces away from the light.
+  const front = new Mesh(maskShape, new MeshLambertMaterial({ map, color: '#777', emissive: '#fff', emissiveMap: map, emissiveIntensity: 0.7, alphaTest: 0.5 })), back = new Mesh(maskShape, paper)
+  front.position.z = back.position.z = 0.37; front.castShadow = true
+  const string = new Mesh(new TorusGeometry(0.335, 0.012, 8, 40), cord); string.rotation.x = Math.PI / 2
+  head.add(front, back, string)
+}
+const facing = (yaw: number, pitch: number) => about(UP, yaw + Math.PI).multiply(about(X, -pitch))
+function write(name: Sprite, text: string, color: string) {
+  const m = name.material; m.map?.dispose()
+  let wide = 0
+  m.map = paint(768, 98, g => {
+    g.font = 'bold 44px system-ui'; wide = Math.min(740, g.measureText(text).width + 70)
+    g.fillStyle = '#12151edd'; g.strokeStyle = color; g.lineWidth = 6; g.beginPath(); g.roundRect(384 - wide / 2, 6, wide, 86, 34); g.fill(); g.stroke()
+    g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 384, 51, 700)
+  })
+  m.needsUpdate = true; name.scale.set(1.575, 0.2, 1)
+}
+function discard(root: Group) {
+  root.removeFromParent()
+  root.traverse(o => { if ((o instanceof Mesh || o instanceof Sprite) && o.material !== skin && o.material !== paper && o.material !== wood && o.material !== cord) for (const m of [o.material].flat()) { m.map?.dispose(); m.dispose() } })
+}
+/** The mask stretches while they speak. Returns whether that changed. */
+function stretch(head: Group, loud: number): boolean {
+  const s = 1 + (options.calm ? 0 : 0.25 * loud); if (head.scale.y === s) return false
+  head.scale.y = s; return true
+}
+
+/** Closer than this to your eyes, somebody who watches is not drawn: they must not block the view of a player. */
+const CLOSE = 1.6
+/** Somebody who watches: only a head, which is wherever they fly. It throws no shadow on the cards. */
+class Head {
+  readonly root = new Group()
+  /** Null until they told where they are. */
+  goal: Gaze | null = null
+  private head = new Group(); private name = new Sprite(new SpriteMaterial()); private yaw = 0; private pitch = 0; private settled = false
+  constructor(seat: number, label: string, color: string, pic: ImageBitmap | null) {
+    wear(this.head, pic, seat); this.head.traverse(o => { o.castShadow = false }); this.name.position.y = 0.66; this.root.add(this.head, this.name); this.root.visible = false; this.label(label, color)
+  }
+  label(text: string, color: string) { write(this.name, text, color) }
+  dispose() { discard(this.root) }
+  mouth(to: Vector3) { return this.head.getWorldPosition(to) }
+  talk(loud: number) { return stretch(this.head, loud) }
+  update(dt: number, _cards: number, eye: Vector3): boolean {
+    const g = this.goal; if (!g) return false
+    const p = this.root.position, goal = new Vector3().fromArray(g.eye), k = this.settled && !options.calm ? 1 - Math.exp(-dt * 9) : 1, turn = Math.atan2(Math.sin(g.yaw - this.yaw), Math.cos(g.yaw - this.yaw))
+    const off = p.distanceTo(goal) + Math.abs(turn) + Math.abs(g.pitch - this.pitch), last = off < 0.003 ? 1 : k
+    p.lerp(goal, last); this.yaw += turn * last; this.pitch += (g.pitch - this.pitch) * last; this.settled = true
+    this.head.quaternion.copy(facing(this.yaw, this.pitch)); this.root.visible = p.distanceTo(eye) > CLOSE
+    return off > 0.003
+  }
+}
+
 /** A stick figure that wears its player's portrait, holds their cards and looks where they look. */
 class Figure {
   readonly root = new Group()
@@ -69,13 +125,7 @@ class Figure {
   constructor(seat: Seat, label: string, color: string, pic: ImageBitmap | null) {
     const r = this.root
     r.position.set(seat.x, 0, seat.z); r.rotation.y = seat.yaw; r.updateMatrixWorld()
-    sphere(0.33, this.head)
-    const map = maskPicture(pic, seat.index)
-    // Partly glowing, so the portrait keeps its colours when it faces away from the light.
-    const front = new Mesh(maskShape, new MeshLambertMaterial({ map, color: '#777', emissive: '#fff', emissiveMap: map, emissiveIntensity: 0.7, alphaTest: 0.5 })), back = new Mesh(maskShape, paper)
-    front.position.z = back.position.z = 0.37; front.castShadow = true
-    const string = new Mesh(new TorusGeometry(0.335, 0.012, 8, 40), cord); string.rotation.x = Math.PI / 2
-    this.head.add(front, back, string); r.add(this.head)
+    wear(this.head, pic, seat.index); r.add(this.head)
     this.neck = new Mesh(undefined, skin); this.neck.castShadow = true
     const tex = patches.clone(); tex.wrapS = tex.wrapT = RepeatWrapping
     this.spots = new Mesh(undefined, new MeshLambertMaterial({ map: tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }))
@@ -92,28 +142,11 @@ class Figure {
     r.traverse(o => { o.userData.seat = seat.index })
   }
 
-  label(text: string, color: string) {
-    const m = this.name.material; m.map?.dispose()
-    let wide = 0
-    m.map = paint(768, 98, g => {
-      g.font = 'bold 44px system-ui'; wide = Math.min(740, g.measureText(text).width + 70)
-      g.fillStyle = '#12151edd'; g.strokeStyle = color; g.lineWidth = 6; g.beginPath(); g.roundRect(384 - wide / 2, 6, wide, 86, 34); g.fill(); g.stroke()
-      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 384, 51, 700)
-    })
-    m.needsUpdate = true; this.name.scale.set(1.575, 0.2, 1)
-  }
-  dispose() {
-    this.root.removeFromParent()
-    this.root.traverse(o => { if ((o instanceof Mesh || o instanceof Sprite) && o.material !== skin && o.material !== paper && o.material !== wood && o.material !== cord) for (const m of [o.material].flat()) { m.map?.dispose(); m.dispose() } })
-    this.neck.geometry.dispose()
-  }
+  label(text: string, color: string) { write(this.name, text, color) }
+  dispose() { discard(this.root); this.neck.geometry.dispose() }
 
   mouth(to: Vector3) { return this.head.getWorldPosition(to) }
-  /** The mask stretches while they speak. Returns whether that changed. */
-  talk(loud: number): boolean {
-    const s = 1 + (options.calm ? 0 : 0.25 * loud); if (this.head.scale.y === s) return false
-    this.head.scale.y = s; return true
-  }
+  talk(loud: number) { return stretch(this.head, loud) }
 
   /** Returns true while moving. */
   update(dt: number, cards: number): boolean {
@@ -144,7 +177,7 @@ class Figure {
     const far = dir.y < -0.05 ? Math.min(9, this.eye.y / -dir.y) : 9
     const look = this.eye.clone().addScaledVector(dir, far).sub(head).normalize()
     const yaw = Math.atan2(-look.x, -look.z), pitch = Math.asin(look.y)
-    this.head.position.copy(head); this.head.quaternion.copy(about(UP, yaw + Math.PI)).multiply(about(X, -pitch))
+    this.head.position.copy(head); this.head.quaternion.copy(facing(yaw, pitch))
     this.name.position.copy(head).add(v(0, 0.66, 0))
 
     const reach = head.distanceTo(CHEST), lift = Math.min(1.5, reach * 0.36)
@@ -178,31 +211,33 @@ export function fan(n: number) { return { step: Math.min(0.46, 2.4 / n), bend: M
 export const tilt = (a: number) => about(Z, a)
 
 export class Figures {
-  readonly all = new Map<number, Figure>()
+  readonly all = new Map<number, Figure | Head>()
   private made = new Map<number, string>(); private labels = new Map<number, string>()
   private scene: Scene; private seats: Seat[]; private rest: Pick<Pose, 'p' | 'q'>[]
   constructor(scene: Scene, seats: Seat[]) {
     this.scene = scene; this.seats = seats
     this.rest = seats.map(s => ({ p: v(0, 0.66, 2.45).applyAxisAngle(UP, s.yaw).add(v(s.x, 0, s.z)), q: about(UP, s.yaw) }))
   }
-  /** Seats exactly these players. `look` changes when the portrait does; a new label alone keeps the figure. */
+  /** Seats exactly these players, and shows these heads of others, who have no seat. `look` changes when the portrait does; a new label alone keeps the figure. */
   seat(players: { seat: number; label: string; color: string; look: string; pic: ImageBitmap | null }[]) {
     for (const [n, f] of this.all) if (!players.some(p => p.seat === n && this.made.get(n) === p.look)) { f.dispose(); this.all.delete(n) }
     for (const p of players) {
       const f = this.all.get(p.seat), label = `${p.label}\n${p.color}`
-      if (!f) { const g = new Figure(this.seats[p.seat], p.label, p.color, p.pic); this.all.set(p.seat, g); this.scene.add(g.root) } else if (this.labels.get(p.seat) !== label) f.label(p.label, p.color)
+      if (!f) { const s = this.seats[p.seat], g = s ? new Figure(s, p.label, p.color, p.pic) : new Head(p.seat, p.label, p.color, p.pic); this.all.set(p.seat, g); this.scene.add(g.root) } else if (this.labels.get(p.seat) !== label) f.label(p.label, p.color)
       this.made.set(p.seat, p.look); this.labels.set(p.seat, label)
     }
   }
   look(seat: number, g: Gaze | null) { const f = this.all.get(seat); if (f) f.goal = g ?? { eye: HOME_EYE.toArray(), yaw: 0, pitch: HOME.pitch } }
-  hold(seat: number): Pick<Pose, 'p' | 'q'> { return this.all.get(seat)?.hold ?? this.rest[seat] }
-  mouth(seat: number, to: Vector3): Vector3 { const f = this.all.get(seat), s = this.seats[seat]; return f ? f.mouth(to) : to.copy(HEAD).applyAxisAngle(UP, s.yaw).add(v(s.x, 0, s.z)) }
+  hold(seat: number): Pick<Pose, 'p' | 'q'> { const f = this.all.get(seat); return f instanceof Figure ? f.hold : this.rest[seat] }
+  mouth(seat: number, to: Vector3): Vector3 { const f = this.all.get(seat), s = this.seats[seat]; return f ? f.mouth(to) : !s ? to.set(0, 3, 0) : to.copy(HEAD).applyAxisAngle(UP, s.yaw).add(v(s.x, 0, s.z)) }
   /** Shows who speaks, and how loud. */
   talk(level: (seat: number) => number): boolean { let changed = false; for (const [seat, f] of this.all) changed = f.talk(level(seat)) || changed; return changed }
-  get roots(): Object3D[] { return [...this.all.values()].map(f => f.root) }
-  update(dt: number, cards: (seat: number) => number): boolean {
+  /** What can be clicked. Heads of those who watch can not, so they are never in the way of a card. */
+  get roots(): Object3D[] { return [...this.all.values()].flatMap(f => (f instanceof Figure ? [f.root] : [])) }
+  /** `eye` is where you look from. */
+  update(dt: number, cards: (seat: number) => number, eye: Vector3): boolean {
     let moving = false
-    for (const [seat, f] of this.all) moving = f.update(dt, cards(seat)) || moving
+    for (const [seat, f] of this.all) moving = f.update(dt, cards(seat), eye) || moving
     return moving
   }
 }

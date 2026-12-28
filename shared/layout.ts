@@ -3,8 +3,6 @@ export const CARD_W = 0.63, CARD_H = 0.88
 /** Twice a real card's thickness, so stacks read well on screen. */
 export const CARD_T = 0.006
 export const MAT_W = 6.1, MAT_D = 3.56, GAP = 0.2
-/** How far from the middle of the table a card can be put down. */
-export const EDGE_X = 20, EDGE_Z = 4.4
 
 export interface Seat { index: number; x: number; z: number; yaw: number }
 
@@ -15,6 +13,18 @@ export function seats(count: number): Seat[] {
     const near = i % 2 === 0
     return { index: i, x: col(Math.floor(i / 2)) * (MAT_W + GAP), z: (near ? 1 : -1) * (MAT_D + GAP) / 2, yaw: near ? 0 : Math.PI }
   })
+}
+
+export interface TableTop { left: number; right: number; /** The right side of the mats, where the shared zones begin. */ mats: number; /** From front to back, with the middle at 0. */ depth: number }
+/** The table top for the players who are here: there are always mats for two, and one for every seat up to the last one taken. */
+export function tableTop(taken: number[], zones: { shared: boolean; x: number }[]): TableTop {
+  const xs = seats(Math.max(2, ...taken.map(s => s + 1))).map(s => s.x), mats = Math.max(...xs) + MAT_W / 2
+  return { left: Math.min(...xs) - MAT_W / 2 - 0.55, right: mats + Math.max(0.55, ...zones.filter(z => z.shared).map(z => z.x + 0.7)), mats, depth: 2 * MAT_D + GAP + 0.9 }
+}
+/** The nearest place where all of a card is on the table, however it is turned there later. */
+export function onTable(t: TableTop, p: { x: number; z: number }): { x: number; z: number } {
+  const half = CARD_H / 2, far = t.depth / 2 - half
+  return { x: Math.max(t.left + half, Math.min(t.right - half, p.x)), z: Math.max(-far, Math.min(far, p.z)) }
 }
 
 /** Seat-local position to table position. Local +z points at the player, +x to their right. */
@@ -50,9 +60,26 @@ export function handOnScreen(n: number, aspect: number) {
     raised: (i: number) => ({ x: Math.max(-side, Math.min(side, (i - (n - 1) / 2) * step)), y: -1 + gap + big / 2, size: big }),
     /** The card whose strip is here. */
     at: (x: number) => Math.max(0, Math.min(n - 1, Math.floor((x + width / 2) / step + (n - 1) / 2))),
+    /** The part of the screen that is your hand, from the bottom edge up: half its width and its top, both from -1 to 1. An open hand reaches higher, so it does not flicker. */
+    area: (open: boolean) => ({ half: Math.min(1, Math.max(0.2, (step * (n - 1) + width) / 2 / aspect + 0.05)), top: open ? -0.42 : -0.66 }),
   }
 }
 
+export interface Box { left: number; top: number; right: number; bottom: number }
+/**
+ * Where the large preview goes, in pixels: on the left, unless it would lie over the card pointed at. Then beside the chat, or below it where
+ * the window is too narrow for that. `height` is what it would like to have. Once `aside` it stays there until the left is clear for a preview
+ * of any height, so going along the hand moves it only once.
+ */
+export function previewPlace(o: { window: { width: number; height: number }; width: number; height: number; card: Box | null; chat: Box; aside: boolean }) {
+  const { window: w, width, card, chat } = o, edge = 12, home = { x: edge, y: 104, aside: false }, tall = (y: number) => w.height - edge - y
+  const clear = (x: number, y: number, height: number) => !card || card.right <= x || card.left >= x + width || card.bottom <= y || card.top >= y + height
+  if (!card || clear(home.x, home.y, o.aside ? Infinity : Math.min(o.height, tall(home.y)))) return home
+  // Beside the chat only if there is room for a card between both places: else a neighbour in the hand would send it on. The corner that resizes the chat stays free.
+  const beside = { x: chat.left - 28 - width, y: home.y, aside: true }, below = { x: w.width - edge - width, y: Math.max(home.y, chat.bottom + 8), aside: true }
+  if (beside.x >= edge + width + card.right - card.left && clear(beside.x, beside.y, Infinity)) return beside
+  return tall(below.y) >= w.height / 2 && clear(below.x, below.y, Infinity) ? below : home
+}
 
 /** The seats in the order a turn goes round the table. */
 export function clockwise(taken: number[]): number[] {

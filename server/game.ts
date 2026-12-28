@@ -2,10 +2,10 @@ import { randomInt, randomUUID } from 'node:crypto'
 import { COLORS, counterName } from '../shared/commands.ts'
 import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
-import { clockwise, EDGE_X, EDGE_Z, seats as allSeats } from '../shared/layout.ts'
+import { clockwise, onTable, seats as allSeats, tableTop } from '../shared/layout.ts'
 import type { Arrow, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
-import { type Ours, slotOf } from '../shared/ours.ts'
-import type { CardFront } from '../shared/types.ts'
+import { homeOf, homePlaces, kindOf, type Ours, slotOf } from '../shared/ours.ts'
+import type { CardFront, CardView } from '../shared/types.ts'
 import { HAND, parsePlace, placeId, SHARED, seatOf, sharedName, TABLE, type Zone, type ZoneSet } from '../shared/zones.ts'
 
 /** A card as printed. Copied into the game, so an update of the plugin does not change a game that is going on. */
@@ -67,6 +67,7 @@ export class Game {
     for (const z of rules.zones) if (z.shared) data.shared[z.key] ??= []
     for (const s of Object.values(data.seats)) { s.damage ??= {}; for (const r of rules.stats.slice(s.stats.length)) s.stats.push(r.initial) }
     if (data.globals.length !== rules.globals.length) data.globals = rules.globals.map(g => g.initial)
+    this.keepOn()
   }
 
   private zone(key: string): Zone { const z = this.rules.zones.find(q => q.key === key); if (!z) throw new Refused('There is no such zone'); return z }
@@ -86,7 +87,7 @@ export class Game {
     // Cards of others that this player held go back to their owners.
     for (const c of this.data.table) if (c.holder === seat) c.holder = c.owner
     if (this.data.turn.seat === seat) this.data.turn.seat = null
-    this.data.arrows = this.data.arrows.filter(a => a.seat !== seat); this.tidy()
+    this.data.arrows = this.data.arrows.filter(a => a.seat !== seat); this.tidy(); this.keepOn()
   }
   /** Takes every card of a player out of the game, wherever it is. */
   private remove(owner: number) {
@@ -120,7 +121,7 @@ export class Game {
       const up = this.sees(viewer, c), print = this.data.prints[c.print], own = !up && this.rules.backs && print.faces.length > 1 ? back(print) : null
       return {
         id: c.id, owner: c.owner, holder: c.holder, up, x: c.x, z: c.z, turn: c.turn, front: up ? front(print) : null,
-        ...(Object.keys(c.counters).length ? { counters: { ...c.counters } } : {}), ...(c.note ? { note: c.note } : {}), ...(c.hover ? { hover: true } : {}), ...(c.still ? { still: true } : {}), ...(c.on ? { on: c.on } : {}), ...(c.under ? { under: true } : {}), ...(own ? { back: own } : {}), ...(up && c.tax !== undefined ? { tax: c.tax } : {}),
+        ...(Object.keys(c.counters).length ? { counters: { ...c.counters } } : {}), ...(c.note ? { note: c.note } : {}), ...(c.hover ? { hover: true } : {}), ...(c.still ? { still: true } : {}), ...(c.on ? { on: c.on } : {}), ...(c.under ? { under: true } : {}), ...(up && this.isToken(c) ? { token: true } : {}), ...(own ? { back: own } : {}), ...(up && c.tax !== undefined ? { tax: c.tax } : {}),
       }
     })
     return { zones, table }
@@ -185,6 +186,12 @@ export class Game {
     // Everybody sees where cards of an open pile end up, so those may keep their names.
     if (!this.isPublic(this.zone(zone))) for (const c of l) c.id = randomUUID()
   }
+  private top() { return tableTop(this.seats, this.rules.zones) }
+  /** Brings in cards that lie past the edge: from games saved when that was possible, or because the table got smaller. */
+  private keepOn() {
+    const top = this.top()
+    for (const c of this.data.table.filter(q => !q.on)) { const p = onTable(top, c); if (p.x !== c.x || p.z !== c.z) { Object.assign(c, p); this.arrange(c) } }
+  }
   /** Lays attached cards under their host, so that the top of each one shows. */
   private arrange(host: GameCard) {
     // The first one under the host is the last one before it in the list.
@@ -192,7 +199,7 @@ export class Game {
     if (!on.length) return
     // Many attached cards move closer together, so they do not reach the other side of the table.
     const peek = this.rules.ours?.peek ?? PEEKS, stages = on.filter(c => c.under).length, step = Math.min(peek, peek * 4 / Math.max(1, on.length - stages))
-    on.forEach((c, i) => { c.x = host.x; c.z = clamp(host.z - k * step * Math.max(0, i + 1 - stages), EDGE_Z) })
+    const top = this.top(); on.forEach((c, i) => Object.assign(c, onTable(top, { x: host.x, z: host.z - k * step * Math.max(0, i + 1 - stages) })))
     const rest = t.filter(c => c.on !== host.id); rest.splice(rest.indexOf(host), 0, ...[...on].reverse())
     this.data.table = rest
   }
@@ -204,7 +211,17 @@ export class Game {
   private root(c: GameCard): GameCard { const h = c.on && this.data.table.find(q => q.id === c.on); return h ? h : c }
   private names(cards: GameCard[], seen: boolean[] = []) { return cards.length === 1 && (seen[0] || this.open(cards[0])) ? this.data.prints[cards[0].print].name : many(cards.length) }
   private sound(cards: GameCard[], otherwise: string) { const p = cards.length === 1 && this.open(cards[0]) ? field(this.data.prints[cards[0].print], 'sound') : ''; return p || otherwise }
-  private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) { cards.forEach((c, i) => { const p = at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 }; c.x = clamp(p.x, EDGE_X); c.z = clamp(p.z, EDGE_Z) }) }
+  private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) { const top = this.top(); cards.forEach((c, i) => Object.assign(c, onTable(top, at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 }))) }
+
+  /** Where cards go that were put on the table without choosing a place: to the one for their kind, if they have one, or else to `spots`.
+   *  Whoever moves a hidden card does not know its kind. Where others see only the back, the place would tell them. */
+  private homes(seat: number, cards: GameCard[], up: boolean | undefined, spots: ({ x: number; z: number } | undefined)[]) {
+    const { ours } = this.rules, rest = cards.map((_, i) => spots[i] ?? spots[0]); if (!ours || !up || this.seat(seat).hidden) return rest
+    const front = (c: GameCard): CardFront => { const p = this.data.prints[c.print]; return { url: '', name: p.name, text: '', ...kindOf(ours, p.fields) } }
+    const views = this.data.table.filter(c => !cards.includes(c)).map((c, index): CardView => ({ ...c, index, faceUp: c.up, front: c.up ? front(c) : null, back: null }))
+    const known = cards.map(c => ({ id: c.id, front: front(c) })), avoid = rest.filter((p, i) => p && !homeOf(ours, known[i])) as { x: number; z: number }[]
+    return homePlaces({ ours, views, me: seat, seat: SEATS[seat] }, known, avoid).map((h, i) => h?.card ?? rest[i])
+  }
 
   /** Forgets printings no card uses any more. */
   private tidy() {
@@ -284,6 +301,7 @@ export class Game {
     const o: Outcome = { log: [], moved: [] }, s = this.seat(seat), d = this.data, say = (text: string, sound?: string) => { o.log.push({ text, ...(sound ? { sound } : {}) }) }
     const label = (key: string) => (key === HAND ? 'their hand' : this.zone(key).shared ? `the ${sharedName(this.zone(key))}` : `their ${this.zone(key).label}`), pileOf = (key: string) => { this.zone(key); return this.pile(seatOf(key, seat), key) }
     const need = (cards: GameCard[]) => { if (!cards.length) throw new Refused('Those are not your cards'); return cards }
+    const laid = (ids: string[]) => { const cards = need(this.mine(seat, ids)).filter(q => q.zone === TABLE); if (!cards.length) throw new Refused('The cards have to be on the table for that'); return cards }
     const draw = (n: number) => {
       const deck = s.piles[this.rules.deck], got = deck.slice(Math.max(0, deck.length - n)).reverse()
       if (!got.length) throw new Refused('There are no cards left to draw')
@@ -316,7 +334,7 @@ export class Game {
         // One after the other, as by hand: of three cards moved to the discard pile, the first one ends lowest.
         const n = Math.min(c.n ?? 1, l.length), rest = [...l], cards = Array.from({ length: n }, () => rest.splice(c.pick === 'top' ? rest.length - 1 : c.pick === 'bottom' ? 0 : randomInt(rest.length), 1)[0])
         const seen = cards.map(q => this.open(q)), which = c.pick === 'top' ? (n > 1 ? 'the top of ' : '') : c.pick === 'bottom' ? 'the bottom of ' : n > 1 ? 'random places in ' : 'a random place in ', names = c.reveal && c.to !== c.from ? reveal(cards, label(c.from)) : ''
-        if (c.to === TABLE) { this.move(cards, TABLE, (t, m) => t.push(...m), o, () => seat); this.put(cards, c.spots ?? []); for (const q of cards) q.up = c.up } else this.move(cards, c.to, (t, m) => (c.at === 'top' ? t.push(...m) : t.unshift(...[...m].reverse())), o, this.home(c.to))
+        if (c.to === TABLE) { this.move(cards, TABLE, (t, m) => t.push(...m), o, () => seat); this.put(cards, this.homes(seat, cards, c.up, c.spots ?? [])); for (const q of cards) q.up = c.up } else this.move(cards, c.to, (t, m) => (c.at === 'top' ? t.push(...m) : t.unshift(...[...m].reverse())), o, this.home(c.to))
         say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`} from ${which}${label(c.from)} to ${c.to === TABLE ? `the table${c.up ? '' : ', face down'}` : `${c.to === this.rules.deck || c.to === c.from ? `the ${c.at} of ` : ''}${label(c.to)}`}`, this.sound(cards, 'pop'))
         break
       }
@@ -342,7 +360,7 @@ export class Game {
         for (const q of cards) if (q.on && !cards.some(h => h.id === q.on)) { q.on = null; q.under = false }
         cards = cards.filter(q => !q.on)
         this.move(cards, TABLE, (l, m) => l.push(...m), o, () => seat)
-        this.put(cards, cards.map(q => at.get(q))); for (const q of cards) q.up = c.up ?? q.up
+        const to = cards.map(q => at.get(q)); this.put(cards, c.home ? this.homes(seat, cards, c.up, to) : to); for (const q of cards) q.up = c.up ?? q.up
         for (const q of cards) if (!q.on) this.arrange(q)
         if (fresh.length) say(`${names ? `reveals and puts ${names}` : `puts ${this.names(fresh, seen)}`} from ${label(origin)} on the table${fresh[0].up ? '' : ' face down'}`, this.sound(fresh, 'pop'))
         else if (turned.length) say(`turns over ${this.names(turned)}`, 'cardflip')
@@ -358,7 +376,7 @@ export class Game {
       case 'turn': { const cards = this.mine(seat, c.ids, TABLE); for (const q of cards) q.turn = c.turn === 'next' ? (q.turn ? 0 : 1) : c.turn; break }
       case 'all': { const t = d.table.filter(q => q.holder === seat && !q.still && !q.on && q.turn !== c.turn); for (const q of t) q.turn = c.turn; if (t.length) say(c.turn ? 'turns all their cards' : 'untaps everything', 'cardrotate'); break }
       case 'counter': {
-        const cards = need(this.mine(seat, c.ids, TABLE)), worth = this.rules.worth[c.color] ?? 1
+        const cards = laid(c.ids), worth = this.rules.worth[c.color] ?? 1
         for (const q of cards) { const n = Math.max(0, Math.min(9999, c.set ?? (q.counters[c.color] ?? 0) + (c.by ?? 0))); if (n) q.counters[c.color] = n; else delete q.counters[c.color] }
         if (cards.length === 1) say(`: ${this.names(cards)} now has ${counterName(this.rules.cardActions, c.color)} ${(cards[0].counters[c.color] ?? 0) * worth}`, 'pop')
         break
@@ -370,11 +388,11 @@ export class Game {
         for (const q of cards) { const old = q.tax ?? 0; q.tax = Math.max(0, Math.min(9999, old + c.by)); if (q.tax !== old) say(`: ${t.label} of ${this.names([q])} is now ${q.tax}`, 'pop') }
         break
       }
-      case 'note': { const cards = need(this.mine(seat, c.ids, TABLE)); for (const q of cards) q.note = c.text; say(c.text ? `writes "${c.text}" on ${this.names(cards)}` : `removes the note from ${this.names(cards)}`, 'cardedit'); break }
-      case 'mark': { const cards = need(this.mine(seat, c.ids, TABLE)), on = c.on ?? !cards[0][c.what]; for (const q of cards) q[c.what] = on; if (c.what === 'still') say(on ? `keeps ${this.names(cards)} as it is when all cards turn` : `lets ${this.names(cards)} turn with the others`); break }
-      case 'clear': { const cards = need(this.mine(seat, c.ids, TABLE)); for (const q of cards) Object.assign(q, { counters: {}, note: '', turn: 0, hover: false, still: false }); say(`clears ${this.names(cards)}`, 'cardclear'); break }
+      case 'note': { const cards = laid(c.ids); for (const q of cards) q.note = c.text; say(c.text ? `writes "${c.text}" on ${this.names(cards)}` : `removes the note from ${this.names(cards)}`, 'cardedit'); break }
+      case 'mark': { const cards = laid(c.ids), on = c.on ?? !cards[0][c.what]; for (const q of cards) q[c.what] = on; if (c.what === 'still') say(on ? `keeps ${this.names(cards)} as it is when all cards turn` : `lets ${this.names(cards)} turn with the others`); break }
+      case 'clear': { const cards = laid(c.ids); for (const q of cards) Object.assign(q, { counters: {}, note: '', turn: 0, hover: false, still: false }); say(`clears ${this.names(cards)}`, 'cardclear'); break }
       case 'clone': {
-        const cards = need(this.mine(seat, c.ids, TABLE)).filter(q => q.up); if (!cards.length) throw new Refused('Only cards lying face up can be copied')
+        const cards = laid(c.ids).filter(q => q.up); if (!cards.length) throw new Refused('Only cards lying face up can be copied')
         if (d.table.length + cards.length > 1000) throw new Refused('The table is full')
         const made = cards.map(q => Object.assign(this.create(seat, q.print, TABLE, true), { up: q.up, counters: { ...q.counters }, note: q.note }))
         this.put(made, c.at); d.table.push(...made); say(`makes a copy of ${this.names(cards)}`, 'spawncard')
@@ -388,8 +406,8 @@ export class Game {
         break
       }
       case 'attach': {
-        const cards = need(this.mine(seat, c.ids, c.to === null ? TABLE : undefined))
-        if (c.to === null) { const hosts = cards.map(q => this.root(q)); for (const q of cards) { q.on = null; q.under = false; q.x = clamp(q.x + 0.35, EDGE_X) } for (const h of hosts) this.arrange(h); break }
+        const cards = c.to === null ? laid(c.ids) : need(this.mine(seat, c.ids))
+        if (c.to === null) { const hosts = cards.map(q => this.root(q)); for (const q of cards) { q.on = null; q.under = false; this.put([q], [{ x: q.x + 0.35, z: q.z }]) } for (const h of hosts) this.arrange(h); break }
         const to = d.table.find(q => q.id === c.to); if (!to) break
         const host = this.root(to), own = cards.filter(q => q !== host); if (!own.length) break
         const fresh = own.filter(q => q.zone !== TABLE); if (fresh.length) { this.move(fresh, TABLE, (l, m) => l.push(...m), o, () => seat); for (const q of fresh) q.up = true }
@@ -410,7 +428,7 @@ export class Game {
         break
       }
       case 'devolve': {
-        const card = this.root(need(this.mine(seat, [c.id], TABLE))[0]), below = d.table.filter(q => q.on === card.id && q.under).at(-1); if (!below) throw new Refused('There is no earlier stage under it')
+        const card = this.root(laid([c.id])[0]), below = d.table.filter(q => q.on === card.id && q.under).at(-1); if (!below) throw new Refused('There is no earlier stage under it')
         const name = this.names([card]), up = this.open(card); Object.assign(below, { on: null, under: false }); this.pass(card, below)
         this.move([card], HAND, (l, m) => l.push(...m), o, this.home(HAND)); this.arrange(below); say(`takes ${up ? name : 'a card'} off ${this.names([below])}`, 'pop')
         break
@@ -540,7 +558,7 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     case 'hand': return str(m.to) && m.to !== HAND && (m.at === 'top' || m.at === 'bottom' || m.at === 'shuffle') ? { do: 'hand', to: m.to, at: m.at } : null
     case 'place': {
       const at = parseSpots(m.moves, 1000), list = m.moves as { id: unknown }[]
-      return at && list.every(q => str(q.id)) && flag(m.up) ? { do: 'place', moves: at.map((p, i) => ({ id: list[i].id as string, ...p })), ...(m.up === undefined ? {} : { up: m.up as boolean }), ...shows, ...(m.free === true ? { free: true } : {}) } : null
+      return at && list.every(q => str(q.id)) && flag(m.up) ? { do: 'place', moves: at.map((p, i) => ({ id: list[i].id as string, ...p })), ...(m.up === undefined ? {} : { up: m.up as boolean }), ...shows, ...(m.free === true ? { free: true } : {}), ...(m.home === true ? { home: true } : {}) } : null
     }
     case 'flip': case 'clear': case 'control': return ids && { do: m.do, ids }
     case 'turn': return ids && (m.turn === 'next' || whole(m.turn, 3, 0)) ? { do: 'turn', ids, turn: m.turn } : null

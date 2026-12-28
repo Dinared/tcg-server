@@ -29,11 +29,11 @@ export function setup(t: TestContext) {
   return { rooms, again: open, dir, ours }
 }
 export class Viewer {
-  got: ToClient[] = []; view: TableView = { zones: {}, table: [] }; key: string | null = null; seat: number | null = null; closed = false
+  got: ToClient[] = []; view: TableView = { zones: {}, table: [] }; key: string | null = null; seat: number | null = null; head: number | null = null; closed = false
   c: ReturnType<Room['join']>; room: Room
-  constructor(room: Room, name: string | null, key: string | null = null) {
+  constructor(room: Room, name: string | null, key: string | null = null, watch = false) {
     this.room = room
-    this.c = room.join({ send: sent => { const m = JSON.parse(JSON.stringify(sent)) as ToClient; this.got.push(m); if (m.t === 'state') this.view = applyState(this.view, m); if (m.t === 'welcome') { this.key = m.key; this.seat = m.you } }, close: () => { this.closed = true } }, key, name ? { name, color: '#112233' } : null)
+    this.c = room.join({ send: sent => { const m = JSON.parse(JSON.stringify(sent)) as ToClient; this.got.push(m); if (m.t === 'state') this.view = applyState(this.view, m); if (m.t === 'welcome') { this.key = m.key; this.seat = m.you; this.head = m.head } }, close: () => { this.closed = true } }, key, name ? { name, color: '#112233' } : null, watch)
   }
   do(m: ToServer) { this.room.receive(this.c!, m as unknown as Record<string, unknown>) }
   take() { const g = this.got; this.got = []; return g }
