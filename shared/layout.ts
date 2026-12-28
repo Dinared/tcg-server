@@ -3,8 +3,6 @@ export const CARD_W = 0.63, CARD_H = 0.88
 /** Twice a real card's thickness, so stacks read well on screen. */
 export const CARD_T = 0.006
 export const MAT_W = 6.1, MAT_D = 3.56, GAP = 0.2
-/** How far from the middle of the table a card can be put down. */
-export const EDGE_X = 20, EDGE_Z = 4.4
 
 export interface Seat { index: number; x: number; z: number; yaw: number }
 
@@ -15,6 +13,18 @@ export function seats(count: number): Seat[] {
     const near = i % 2 === 0
     return { index: i, x: col(Math.floor(i / 2)) * (MAT_W + GAP), z: (near ? 1 : -1) * (MAT_D + GAP) / 2, yaw: near ? 0 : Math.PI }
   })
+}
+
+export interface TableTop { left: number; right: number; /** The right side of the mats, where the shared zones begin. */ mats: number; /** From front to back, with the middle at 0. */ depth: number }
+/** The table top for the players who are here: there are always mats for two, and one for every seat up to the last one taken. */
+export function tableTop(taken: number[], zones: { shared: boolean; x: number }[]): TableTop {
+  const xs = seats(Math.max(2, ...taken.map(s => s + 1))).map(s => s.x), mats = Math.max(...xs) + MAT_W / 2
+  return { left: Math.min(...xs) - MAT_W / 2 - 0.55, right: mats + Math.max(0.55, ...zones.filter(z => z.shared).map(z => z.x + 0.7)), mats, depth: 2 * MAT_D + GAP + 0.9 }
+}
+/** The nearest place where all of a card is on the table, however it is turned there later. */
+export function onTable(t: TableTop, p: { x: number; z: number }): { x: number; z: number } {
+  const half = CARD_H / 2, far = t.depth / 2 - half
+  return { x: Math.max(t.left + half, Math.min(t.right - half, p.x)), z: Math.max(-far, Math.min(far, p.z)) }
 }
 
 /** Seat-local position to table position. Local +z points at the player, +x to their right. */

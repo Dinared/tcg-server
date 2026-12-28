@@ -1,6 +1,6 @@
 import { Plane, Raycaster, Vector2, Vector3 } from 'three'
 import { cardAction, COLORS, counterName, parseScripts } from '../../shared/commands.ts'
-import { CARD_H, CARD_W, EDGE_X, EDGE_Z, toSeat, toTable, type Seat } from '../../shared/layout.ts'
+import { CARD_H, CARD_W, onTable, tableTop, toSeat, toTable, type Seat } from '../../shared/layout.ts'
 import { type Button, dropped, dropPlace, type Field } from '../../shared/ours.ts'
 import type { Point } from '../../shared/messages.ts'
 import type { CardView } from '../../shared/types.ts'
@@ -100,8 +100,8 @@ export function connect(o: Context) {
     const to = drag && cards.under(ray.ray); if (!to || !drag) return
     // A card touched at its corner does not jump, but comes to lie with its middle under the mouse as it moves on.
     const { p } = to; p.addScaledVector(drag.grab, Math.max(0, 1 - Math.hypot(p.x - drag.start.x, p.z - drag.start.z) / CARD_H))
-    // Far away the table runs off to the horizon; the server keeps cards within the same limits.
-    const keep = (q: Vector3) => q.set(Math.max(-EDGE_X, Math.min(EDGE_X, q.x)), q.y, Math.max(-EDGE_Z, Math.min(EDGE_Z, q.z)))
+    // The mouse can point past the edge of the table; the server keeps cards within the same limits.
+    const top = tableTop(game.players.map(q => q.seat), room.zones), keep = (q: Vector3) => Object.assign(q, onTable(top, q))
     keep(p); drag.goal = { p, pile: to.pile ?? cards.pileAt(p) }
     cards.dragged = new Map(drag.ids.map((id, i) => { const q = keep(p.clone().add(drag!.offsets[i])); q.y += FLOAT; return [id, q] }))
   }
