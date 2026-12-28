@@ -50,7 +50,12 @@ and waits in Main 1; Upkeep, Draw and End only wait if the text of a card on the
 A click on a phase itself, and `‹` for the turn before, only go there, to put something right. All of it is listed under `phases` in our plugins.
 
 A Pokémon Trainer that you put from your hand in the place "Trainer" during your turn does what it says, if all of its text is understood: it draws, looks through the deck, heals, switches and so on,
-asks you where there is something to choose, and goes to the discard pile. The others see the card, its coins and whom the game waits for, but not what you choose from. "Do the rest by hand" stops in the middle, and a card that is not understood is yours to carry out as before, which only you are told. Attacks, abilities and Stadiums are not carried out yet.
+asks you where there is something to choose, and goes to the discard pile. The others see the card, its coins and whom the game waits for, but not what you choose from. "Do the rest by hand" stops in the middle, and a card that is not understood is yours to carry out as before, which only you are told. Abilities and Stadiums that you use are not carried out yet.
+
+"Attack" on the bar, "Attack…" on your Active Pokémon or `/attack` asks which attack, and offers those that its Energy pays for. The coin for Confused, the damage with Weakness and Resistance, and what the text says follow by themselves, and then the turn goes on.
+What an attack says about the next turns is remembered, and Tools and abilities that are understood count too. The log says how the damage came about, and names cards in play whose text may change it but is not understood: correct the damage by hand then.
+If the text of the attack is not understood, you do that by hand and go on with the next phase yourself; the printed damage is still done if the text has nothing to do with it. Asleep and Paralyzed Pokémon do not attack, nor does whoever begins in the first turn, and `/allow` lets you do it all the same.
+This works between two players; with more, attacks stay with you.
 
 When a Pokémon has no HP left, its player is asked whether it is Knocked Out, and nothing goes on until then. It goes to the discard pile with all that is attached, the opponent takes as many prizes as its text says,
 and its player chooses a new Active Pokémon. After a slip, take the damage off again and the question is gone; "It has more HP than that" is for cards that raise the HP. The log says who has won.

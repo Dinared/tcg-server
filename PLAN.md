@@ -313,6 +313,7 @@ Whether a Pokémon is Knocked Out is not saved but seen from the table each time
 Whatever has to wait for players is an event gate (`server/rules/gate.ts`): a map of places and ways, checked when it is made, with named guards that say why a way is closed. Only where each player
 is on it is saved with the table. Setting up Pokémon (`plugins/pokemon/setup.ts`) is the first one.
 
+`plugins/pokemon/attack.ts` works out what attacks cost and how much damage they do, and `play.ts` carries them out in the same way as Trainers. If the text is not understood, players do it by hand.
 `plugins/pokemon/play.ts` carries out Trainers from what was read of their text. What is still to do is a list of steps, saved with the table, so a card can wait for an answer like the setup does. A card is carried out
 as a whole or not at all: `can` lists the steps that are known, and one more there, with its part in `carry`, helps every card that has it. Everything goes through what players could do by hand as well (`desk` in `server/game.ts`).
-Next come more steps, such as moving energy, and then attacks and abilities.
+Next come abilities that a player uses, and more wordings.

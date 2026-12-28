@@ -1,0 +1,59 @@
+import { field } from '../../server/cardDb.ts'
+import type { Attack, Kind, Lasting } from './text.ts'
+
+/** What an attack costs and how much damage it does. Only sums: whatever asks or changes something is in play.ts. */
+type Card = { name: string; fields: Record<string, string> }
+export const TYPES: Record<string, string> = { G: 'Grass', R: 'Fire', W: 'Water', L: 'Lightning', P: 'Psychic', F: 'Fighting', D: 'Darkness', M: 'Metal', Y: 'Fairy', N: 'Dragon', C: 'Colorless' }
+const ANY = '*'
+
+/**
+ * What an Energy card provides: for each unit the letters it can be, or `*` for every type. `sure` is false if that depends on something that is not looked at.
+ * `most` is then as much as it ever could, because nobody should be kept from an attack that is allowed.
+ */
+export function provides(p: Card): { units: string[]; most: string[]; sure: boolean } {
+  const { units, sure } = says(p); return { units: units.length ? units : [ANY], most: sure ? units : Array<string>(Math.max(3, units.length)).fill(ANY), sure }
+}
+function says(p: Card): { units: string[]; sure: boolean } {
+  if (!/^Energy - Special/.test(field(p, 'stage'))) { const l = Object.entries(TYPES).find(([, t]) => new RegExp(`\\b${t}\\b.*\\bEnergy`).test(p.name))?.[0]; return l ? { units: [l], sure: true } : { units: [ANY], sure: false } }
+  const text = field(p, 'text'), lines = text.match(/[^.|]*\bprovides?\b[^.|]*/gi) ?? [], [one = ''] = lines, letters = (s: string) => [...s.matchAll(/\[([A-Z])\]/g)].map(m => m[1])
+  const only = Number(/provides? only (\d)|only provides (\d)|provides (\d) (?:Energy|in any)/.exec(one)?.slice(1).find(Boolean) ?? 0), all = letters(one)
+  const units = /every type|all types/.test(one) ? Array<string>(only || 1).fill(ANY) : /in any combination|only \d Energy at a time/.test(one) && all.length ? Array<string>(only || 1).fill(all.join('')) : all
+  return { units, sure: lines.length === 1 && units.length > 0 && !/\b(only (while|if|when)|that (is|isn't)|if|for each)\b/.test(one) }
+}
+export const fitsUnit = (unit: string, type: string) => type === 'C' || unit === ANY || unit.includes(type)
+/** Whether these units pay for a cost. Each is used once, so those that fit least are tried by themselves. */
+export function pays(units: string[], cost: string[]): boolean {
+  if (units.length < cost.length) return false
+  const typed = cost.filter(c => c !== 'C'), pay = (i: number, left: string[]): boolean => i === typed.length || left.some((u, k) => fitsUnit(u, typed[i]) && left.indexOf(u) === k && pay(i + 1, left.toSpliced(k, 1)))
+  return pay(0, units)
+}
+export const units = (energy: Card[], most = false) => energy.flatMap(c => provides(c)[most ? 'most' : 'units'])
+/** How many units of a type there are, or of any. */
+export const countUnits = (l: string[], type?: string) => l.filter(u => !type || type === 'C' || fitsUnit(u, type)).length
+/** Those that an attack does not need. */
+export const spare = (l: string[], cost: string[], type?: string) => Math.max(0, Math.min(l.length - cost.length, countUnits(l, type) - (type ? cost.filter(c => c === type).length : 0)))
+
+const types = (p: Card) => field(p, 'type').split('/').filter(Boolean)
+const against = (says: string, of: string[]) => { const m = /^([A-Za-z/]+) ?([x×+-]) ?(\d+)/.exec(says.trim()); return m && m[1].split('/').some(t => of.includes(t)) ? { sign: m[2], n: Number(m[3]) } : null }
+
+export interface Hit { by: Card; to: Card; n: number; /** Weakness and Resistance only count there. */ active: boolean; ignore: readonly string[]; /** What else changes it: for the one who attacks, and for the one that is hit. */ mine: { effect: Lasting; why: string }[]; theirs: { effect: Lasting; why: string }[] }
+/** Works out the damage in the order of the rules, and says how. */
+export function damage(h: Hit): { n: number; how: string[] } {
+  const how: string[] = []; let { n } = h; if (n <= 0) return { n: 0, how }
+  const change = (by: number, why: string) => { n = Math.max(0, n + by); how.push(`${by < 0 ? '−' : '+'}${Math.abs(by)} ${why}`) }, theirs = h.ignore.includes('effects') ? [] : h.theirs
+  for (const { effect: e, why } of h.mine) if (e.rule === 'deals more') change(e.n, why); else if (e.rule === 'deals less') change(-e.n, why)
+  if (h.active && n) {
+    const of = types(h.by), weak = h.ignore.includes('weakness') || theirs.some(q => q.effect.rule === 'no weakness') ? null : against(field(h.to, 'weakness'), of), strong = h.ignore.includes('resistance') ? null : against(field(h.to, 'resistance'), of)
+    if (weak) if (weak.sign === '+') change(weak.n, 'Weakness'); else { n *= weak.n; how.push(`×${weak.n} Weakness`) }
+    if (strong) change(-strong.n, 'Resistance')
+  }
+  for (const { effect: e, why } of theirs) if (e.rule === 'takes less') change(-e.n, why)
+  const stops = theirs.find(q => q.effect.rule === 'prevent' && q.effect.what !== 'effects'); if (stops) { n = 0; how.push(`prevented by ${stops.why}`) }
+  return { n, how }
+}
+
+/** Texts that seem to change what attacks do. What is not read there is for the players to look at. */
+export const mayMatter = (line: string) => /\bdamage\b/i.test(line) && /\battacks?\b|Weakness|Resistance/i.test(line) && !/damage counters? (on|from)|is Knocked Out/i.test(line)
+/** "[R][C] Name 30+", as it is shown to choose from. */
+export const label = (a: Pick<Attack, 'name' | 'cost' | 'damage'>) => `${a.name}${a.cost.length ? ` ${a.cost.map(c => `[${c}]`).join('')}` : ''}${a.damage ? ` ${a.damage.n}${a.damage.op === 'x' ? '×' : a.damage.op === '-' ? '−' : a.damage.op ?? ''}` : ''}`
+export const energyFits = (k: Partial<Kind>, p: Card) => !k.type || countUnits(provides(p).most, k.type) > 0
