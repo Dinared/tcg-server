@@ -104,7 +104,8 @@ export class Room {
   set grain(t: Texture) { t.wrapS = t.wrapT = RepeatWrapping; t.needsUpdate = true; this.planks.map = t; this.planks.color.set('#fff'); this.planks.needsUpdate = true }
   /**
    * Puts a room around the table: a picture of all directions, twice as wide as high, thrown from `eye` onto walls and a floor. From there it looks
-   * exactly like the picture; from elsewhere the room moves and stays where it is. On the floor our shadows are drawn.
+   * exactly like the picture; from elsewhere the room moves and stays where it is. On the floor our shadows are drawn. With one `eye` for everybody
+   * the room is the same for all, also for those who watch from higher up.
    */
   surround(t: Texture, eye: Vector3) {
     t.mapping = EquirectangularReflectionMapping; t.wrapS = RepeatWrapping; t.generateMipmaps = false; t.minFilter = LinearFilter; t.needsUpdate = true

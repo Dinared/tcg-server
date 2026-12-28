@@ -1,6 +1,6 @@
 import { PCFShadowMap, Vector3, WebGLRenderer } from 'three'
 import { action, parseLine, parseScripts, type Context as Lines, type Local } from '../../shared/commands.ts'
-import { CARD_H, CARD_W, seats as makeSeats, toSeat, toTable, type Seat } from '../../shared/layout.ts'
+import { CARD_H, CARD_W, HOME, seats as makeSeats, toSeat, toTable, type Seat } from '../../shared/layout.ts'
 import { type Button, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, PLAIN, pileButtons, press, vitalsOf } from '../../shared/ours.ts'
 import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToClient, ToServer } from '../../shared/messages.ts'
 import { lifeStat, lostLife, WATCHERS } from '../../shared/messages.ts'
@@ -85,10 +85,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   look()
   const redraw = () => { awake = true }
   loadTexture(new URL('./wood.jpg', import.meta.url).href, undefined, options.quality === 'high' ? 0 : 512).then(t => { room.grain = t; redraw() }, e => console.warn('wood', e))
-  const rest = camera.cam.position.clone()
   // The picture of the room is optional: without one there is a plain floor.
   const [around] = Object.values(import.meta.glob<string>('./surroundings.{png,jpg}', { eager: true, query: '?url', import: 'default' }))
-  if (around) loadTexture(around, undefined, 0).then(t => { room.surround(t, rest); redraw() }, e => console.warn('surroundings', e))
+  if (around) loadTexture(around, undefined, 0).then(t => { room.surround(t, new Vector3(0, HOME.y, 0)); redraw() }, e => console.warn('surroundings', e))
   const holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw, undefined, v => vitalsOf(info.ours, v), info.ours?.vitals?.unit)
   const dice = new Dice(room.scene, (r, seat, text) => {
     const p = game.player(seat); log(text, { name: p?.name ?? '', color: p?.color })
