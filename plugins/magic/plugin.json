@@ -79,6 +79,7 @@
   "holograms": { "stay": ["creature"] },
   "vitals": { "kinds": ["creature"], "power": "Power", "health": "Toughness", "changes": { "green": [1, 1], "red": [-1, -1], "orange": [0, -1] } },
   "drop": { "aura": "attach", "equipment": "attach" },
+  "across": ["aura"],
   "edges": true,
   "bar": [
     { "label": "Draw", "do": { "run": "/draw" } },

@@ -378,6 +378,24 @@ for (const [name, ours, creature, cards] of [['Pokémon', pokemon, 'Squirtle (BS
   // Another one takes it, and clearly away from both it comes off.
   assert.equal(letGo(t, seat, ids[0], 1.36, 0.5), other); for (const [i, [x, z]] of [[0.65, 0.5], [-0.65, 0.5], [0, 1.4], [0, -1.3]].entries()) assert.equal(letGo(t, seat, ids[i], x, z), null)
 })
+for (const seat of [0, 1]) test(`Magic: an aura dropped on a creature of somebody else goes on it, equipment does not, from seat ${seat + 1}`, () => {
+  const t = table(['Rancor', 'Rancor', 'Sword', 'Ring', 'Elf'], seat, magic), other = seat ? seat + 1 : 1; t.game.act(seat, { do: 'draw', n: 5 })
+  t.game.load(other, ['Elf', 'Sword'].map(name => ({ print: { plugin: 'magic', name: `Their ${name}`, set: 'S', faces: [name], fields: FIELDS[name] }, zone: 'Library' }))); t.game.act(other, { do: 'transfer', from: 'Library', to: TABLE, pick: 'top', at: 'top', n: 2, up: true })
+  const elf = t.card('Their Elf'), [aura, aura2] = t.all('Rancor').map(v => v.id), at = toSeat(SEATS[seat], elf.x, elf.z), side = Math.sign(toSeat(SEATS[seat], SEATS[other].x, SEATS[other].z).z)
+  for (const n of ['Sword', 'Ring', 'Elf']) assert.equal(dropped(t.field(), t.card(n).id, elf.x, elf.z), null, n)
+  assert.equal(dropped(t.field(), aura, t.card('Their Sword').x, t.card('Their Sword').z), null, 'no aura on equipment')
+  assert.equal(letGo(t, seat, aura, at.x + 0.1, at.z), elf.id); assert.equal(t.views().find(v => v.id === aura)!.holder, seat); assert.equal(t.card('Their Elf').holder, other)
+  // On the edge of the first one, back on the creature, and off again.
+  const edge = at.z - side * 0.5; assert.equal(dropped(t.field(), t.card('Sword').id, elf.x, toTable(SEATS[seat], 0, edge).z), null); assert.equal(letGo(t, seat, aura2, at.x, edge), elf.id)
+  assert.equal(letGo(t, seat, aura, at.x + 0.1, at.z), elf.id); assert.equal(letGo(t, seat, aura, 0, -1.14), null); assert.equal(letGo(t, seat, aura, at.x, at.z), elf.id)
+  // Equipment gets there with its button only, and then stays when it is dropped back.
+  t.push(t.card('Sword').id, 'Cast'); t.push(t.card('Sword').id, 'Attach to…', elf.id); assert.equal(letGo(t, seat, t.card('Sword').id, at.x, at.z), elf.id)
+})
+test('Pokémon: nothing dropped on a Pokémon of somebody else goes on it', () => {
+  const t = table(['Fire', 'Belt', 'Charmeleon (BS)']); t.game.act(0, { do: 'draw', n: 3 }); t.game.sit(1)
+  t.game.load(1, [{ print: { plugin: 'pokemon', name: 'Charmander (BS)', set: 'BS', faces: ['x'], fields: FIELDS['Charmander (BS)'] }, zone: 'Deck' }]); t.game.act(1, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', up: true })
+  const { x, z } = t.card('Charmander'); for (const n of ['Fire', 'Belt', 'Charmeleon']) assert.equal(dropped(t.field(), t.card(n).id, x, z), null, n)
+})
 for (const seat of [0, 1]) test(`Poison and Burn between turns, from seat ${seat + 1}`, () => {
   const t = table(['Charmander (BS)', 'Squirtle (BS)', 'Fire', 'x'], seat), id = (n: string) => t.card(n).id, white = (n: string) => t.card(n).counters.white ?? 0
   Object.assign(t.game.rules, { phases: ['Draw', 'Main'], cardActions: [['white', 'Damage'], ['blue', 'Poison'], ['red', 'Burn']].map(([color, name]) => ({ kind: 'ADDCOUNTER', color, label: `Add ${name}` })) })
