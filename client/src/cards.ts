@@ -260,7 +260,7 @@ export class CardTable {
 
   /** Puts counters where the plugin wants them, the note at the bottom, and shows the card's own back. */
   private setExtras(c: Card) {
-    const v = c.view, now = v.zone === TABLE ? JSON.stringify([v.counters, v.note, v.still, v.back]) : ''; if (now === c.shown || !now && !c.shown) return
+    const v = c.view, t = this.ours?.tax, tax = t && v.tax && this.zones.get(v.zone)?.label === t.zone ? v.tax : 0, now = v.zone === TABLE || tax ? JSON.stringify([v.counters, v.note, v.still, v.back, tax, tax && v.index]) : ''; if (now === c.shown || !now && !c.shown) return
     const before = c.shown ? JSON.parse(c.shown) as [Record<string, number>] : [{} as Record<string, number>]
     if (c.extras) { c.extras.removeFromParent(); for (const m of c.extras.children as Mesh[]) if (m.geometry === noteGeometry) { (m.material as MeshLambertMaterial).map?.dispose(); (m.material as MeshLambertMaterial).dispose() } c.extras = null }
     c.shown = now; this.dropBack(c); if (!now) return
@@ -290,6 +290,8 @@ export class CardTable {
       const at = own?.at ?? this.spots[color] ?? [0.18 + (row % 4) * 0.21, 0.36 + Math.floor(row++ / 4) * 0.22], m = new Mesh(discGeometry, own?.marker ? marker(own.marker, n) : disc(color, String(n * (this.worth[color] ?? 1))))
       add(m, at[0], at[1], CARD_T / 2 + 0.0175, true); m.userData.fresh = n > was; if (m.userData.fresh) c.drop = 0
     }
+    // Cards beside each other there show little more than their left edge, so each has it a bit lower than the one before.
+    if (tax) add(new Mesh(discGeometry, disc('orange', `+${tax}`)), 0.16, 0.13 + (v.index % 3) * 0.25, CARD_T / 2 + 0.0175, true)
     if (v.note) add(notePaper(v.note), 0.5, 0.9, CARD_T / 2 + 0.003, false)
     if (v.still) add(new Mesh(lockGeometry, lockDisc()), 0.9, 0.08, CARD_T / 2 + 0.01, true)
     if (g.children.length) { c.extras = g; this.scene.add(g) }

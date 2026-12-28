@@ -83,7 +83,7 @@ Pokémon:
 Magic:
   land <card> [tapped]          Play a land from hand
   cast <card> [target] [down]   Cast a spell (or play a card) from hand / command zone
-  commander <card> [tax]        Cast your commander from the command zone
+  commander <card> [free]       Cast your commander from the command zone; free leaves the tax as it is
   tap <card> | untap <card> | untapall
   counter <card> [color] [n]    Add counters (default green +1/+1, 1)
   life <n> | life +<n> | life -<n>
@@ -208,6 +208,7 @@ function magicCardLine(c: MagicCardSummary): string {
   if (c.tapped) bits.push('tapped')
   const cs = Object.entries(c.counters)
   if (cs.length) bits.push(cs.map(([k, v]) => `${k}:${v}`).join(','))
+  if (c.tax) bits.push(`tax ${c.tax}`)
   if (!c.faceUp) bits.push('face down')
   if (c.attached?.length) bits.push(`+ ${c.attached.map(a => `${a.name ?? '?'}${a.tapped ? ' (tapped)' : ''}`).join(', ')}`)
   bits.push(`[${c.id}]`)
@@ -466,8 +467,8 @@ const run: Runner = async (cmd, rest, client, game, sp) => {
       return { value: { notes }, text: notes.join('\n') || 'Cast' }
     }
     case 'commander': {
-      if (!rest[0]) throw new HeadlessError('Usage: commander <card> [tax]')
-      const notes = await mag().castCommander(rest[0], rest.slice(1).some(x => x.toLowerCase() === 'tax'))
+      if (!rest[0]) throw new HeadlessError('Usage: commander <card> [free]')
+      const notes = await mag().castCommander(rest[0], rest.slice(1).some(x => x.toLowerCase() === 'free'))
       return { value: { notes }, text: notes.join('\n') || 'Cast commander' }
     }
     case 'tap': {

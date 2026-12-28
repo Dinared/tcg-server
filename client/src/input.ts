@@ -73,7 +73,7 @@ export function connect(o: Context) {
     if (id !== cards.hovered) { const old = cards.hovered; cards.hovered = id; cards.nudge(old); cards.nudge(id) }
     clearTimeout(hoverTimer)
     const f = c?.view.front ?? null, v = c?.view, limit = room.ours?.limit, on = v && f ? [...cards.cards.values()].filter(q => q.view.on === v.id) : []
-    const about = [...(v?.note ? [`Note: ${v.note}`] : []), ...(v && limit && f?.limit && v.zone === TABLE ? [`${limit.label} ${(v.counters[limit.counter] ?? 0) * (room.worth[limit.counter] ?? 1)} of ${f.limit}`] : []), ...(on.length ? [`With ${on.map(q => q.view.front?.name ?? 'a face-down card').join(', ')}`] : [])].join('\n')
+    const about = [...(v?.note ? [`Note: ${v.note}`] : []), ...(v && limit && f?.limit && v.zone === TABLE ? [`${limit.label} ${(v.counters[limit.counter] ?? 0) * (room.worth[limit.counter] ?? 1)} of ${f.limit}`] : []), ...(v?.tax && room.ours?.tax ? [`${room.ours.tax.label} ${v.tax}`] : []), ...(on.length ? [`With ${on.map(q => q.view.front?.name ?? 'a face-down card').join(', ')}`] : [])].join('\n')
     if (f) hoverTimer = window.setTimeout(() => { if (!press) showPreview(f, about) }, 220); else showPreview(null)
   }
 
@@ -123,10 +123,10 @@ export function connect(o: Context) {
     if (from.zone === TABLE) game.place(moves); else play(moves, from.faceUp)
   }
   /** Puts new cards on the table and runs what their scripts say about being played. */
-  function play(moves: { id: string; x: number; z: number }[], up: boolean) {
+  function play(moves: { id: string; x: number; z: number }[], up: boolean, free = false) {
     // Only once they lie there: a script may need to know what is on the table.
     if (up && options.auto) for (const m of moves) for (const s of parseScripts(cards.cards.get(m.id)?.view.front?.script)) if (s.auto) waiting.push({ id: m.id, line: s.line, until: Date.now() + 5000 })
-    game.place(moves, up)
+    game.place(moves, up, false, free)
   }
   let waiting: { id: string; line: string; until: number }[] = []
   function arrived() {
@@ -263,6 +263,7 @@ export function connect(o: Context) {
       if (a.kind === 'ADDCOUNTER' || a.kind === 'REMOVECOUNTER') items.push(row(a.color ?? 'white', counterName(acts, a.color ?? 'white')))
       else items.push([a.label, a.kind === 'EDITNOTE' ? () => note(ids) : () => o.steps(cardAction(a, context(ids))), keys[a.kind]])
     }
+    const tax = room.ours?.tax; if (tax && v.tax !== undefined) items.push({ label: tax.label, minus: () => game.send({ do: 'tax', ids: [v.id], by: -tax.by }), plus: () => game.send({ do: 'tax', ids: [v.id], by: tax.by }) })
     const more: MenuItem[] = [], add = (kind: string, label: string, f: () => void = () => doTo(kind, ids), key?: string) => { if (!seen.has(kind)) more.push([label, f, key]) }
     if (!seen.has('TURNOVER')) items.push(['Turn over', () => game.flip(ids), 'F'])
     if (!seen.has('MAKERIGHT90DEGREES')) items.push(['Tap / untap', () => game.turn(ids, 'next'), 'T'])

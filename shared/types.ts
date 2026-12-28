@@ -16,6 +16,8 @@ export interface CardView {
   note: string; hover: boolean; still: boolean; on: string | null
   /** An earlier stage, exactly under the card it is attached to. */
   under?: boolean
+  /** What `tax` of our plugin counts, once it was used. */
+  tax?: number
   front: CardFront | null
   /** Picture of its own back, for cards that have one. */
   back: string | null

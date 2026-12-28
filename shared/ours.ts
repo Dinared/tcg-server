@@ -14,7 +14,9 @@ export interface Grid { columns: number; rows: number; step: [number, number] }
 /** What a button does. Zones go by their Lackey label. */
 export type Play =
   /** `home` is the slot for the kind of the card. */
-  | { place: string; down?: boolean; tapped?: boolean }
+  | { place: string; down?: boolean; tapped?: boolean; /** Leaves the tax as it is. */ free?: true }
+  /** Corrects the tax of the card by this much. */
+  | { tax: number }
   /** To the card in a slot, or to one the player clicks. */
   | { attach: string }
   | { evolve: 'match' | 'pick' } | { devolve: true }
@@ -59,6 +61,8 @@ export interface Ours {
   stats?: { label: string; initial: number }[]
   /** Damage counted for each opponent. It also goes off `stat`. */
   versus?: { label: string; limit: number; stat: string }
+  /** What a card costs more for each time its player put it from this zone on the table. Every card keeps its own. */
+  tax?: { label: string; zone: string; by: number }
   /** A number printed on the card that a counter is compared with. */
   limit?: { field: string; counter: string; label: string }
   /** Size of a coin, 1 being the ordinary one. */
@@ -69,6 +73,11 @@ export interface Ours {
   bar: Button[]
   /** What dropping a card of this kind onto one of your own cards does. */
   drop: Record<string, 'attach' | 'evolve'>
+}
+/** Throws when `tax` is not what the game can work with. */
+export function checkTax(o: Ours) {
+  const t = o.tax; if (t === undefined) return
+  if (!t || typeof t.label !== 'string' || !t.label || typeof t.zone !== 'string' || !Object.hasOwn(o.zones, t.zone) || !Number.isInteger(t.by) || t.by < 1 || t.by > 9999) throw new Error('"tax" needs a label, one of the zones, and a whole number from 1')
 }
 /** Fields go by any spelling of capitals. */
 export function kindOf(o: Ours, fields: Record<string, string>): { kind?: string; from?: string; limit?: number; tags?: string[] } {
@@ -196,7 +205,8 @@ export function perform(play: Play, f: Field, id: string | null): Done {
   if ('tidy' in play) { const moves = tidy(f); return moves.length ? done([{ do: 'place', moves }]) : done([], 'There is nothing to tidy up') }
   if (!v) return done([])
   if ('flip' in play) return done([{ do: 'flip', ids: [v.id] }])
-  if ('place' in play) { const key = play.place === 'home' ? homeOf(f.ours, v) : play.place; if (!key) return done([]); const p = freePlace(f, key, play.down || play.tapped ? undefined : v); return done([{ do: 'place', moves: [{ id: v.id, x: p.x, z: p.z }], up: !play.down }, ...(play.tapped ? [{ do: 'turn' as const, ids: [v.id], turn: 1 }] : [])], ...(p.full ? [p.full] : [])) }
+  if ('tax' in play) return done([{ do: 'tax', ids: [v.id], by: play.tax }])
+  if ('place' in play) { const key = play.place === 'home' ? homeOf(f.ours, v) : play.place; if (!key) return done([]); const p = freePlace(f, key, play.down || play.tapped ? undefined : v); return done([{ do: 'place', moves: [{ id: v.id, x: p.x, z: p.z }], up: !play.down, ...(play.free ? { free: true } : {}) }, ...(play.tapped ? [{ do: 'turn' as const, ids: [v.id], turn: 1 }] : [])], ...(p.full ? [p.full] : [])) }
   if ('to' in play) { const z = zoneKey(f, play.to); if (z) {
     // Equipment, for example, stays behind.
     const stay = f.views.filter(q => q.on === v.id && q.holder === f.me && f.ours.stays?.includes(q.front?.kind ?? '')), moves: { id: string; x: number; z: number }[] = []
