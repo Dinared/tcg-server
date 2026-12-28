@@ -72,8 +72,8 @@ test('turns skip players who are out, until they come back or a new game begins'
   type('/out', [], d); d.do({ do: 'leave' }); assert.equal(new Viewer(room, 'Eve').seat, 3); assert.ok(!data.seats[3].out)
 })
 test('who is out is saved with the table, and running out of life only makes the page ask', t => {
-  const { type, rooms, again, room, a, data, info } = table(t); type('/out 2'); rooms.close(); const back = new Viewer(again().get(room.id)!, null, a.key), m = back.got.findLast(q => q.t === 'table')!; assert.deepEqual(m.t === 'table' && m.info.out, [1])
-  type('/p1=0'); assert.ok(!data.seats[0].out)
+  const { type, rooms, again, room, a, data, info } = table(t); type('/out 2'); type('/p1=0'); assert.ok(!data.seats[0].out)
+  rooms.close(); const back = new Viewer(again().get(room.id)!, null, a.key), m = back.got.findLast(q => q.t === 'table')!; assert.deepEqual(m.t === 'table' && m.info.out, [1])
   assert.ok(lostLife(info, [3, 0], [0, 0]) && lostLife(info, [3, 0], [-2, 0])); assert.ok(!lostLife(info, undefined, [0, 0]) && !lostLife(info, [0, 0], [-1, 0]) && !lostLife(info, [3, 5], [3, 0]))
   const ours = { versus: { label: 'Damage', limit: 21, stat: 'Poison' } } as unknown as RoomInfo['ours']; assert.ok(lostLife({ ...info, ours }, [3, 5], [3, 0])); assert.ok(!lostLife({ stats: ['Coins'], ours: null }, [1], [0]))
 })
@@ -257,11 +257,12 @@ test('cards made while the cards on the table are hidden stay nameless', t => {
   a.do({ do: 'hide' }); const watcher = new Viewer(room, null); for (const v of [...all, watcher]) v.take()
   type('/spawn TokSecret'); assert.equal(said(b), 'makes a card'); assert.ok(!links()); type('/spawnx3 NoSecret'); assert.equal(said(b), 'makes 3 cards')
   a.do({ do: 'clone', ids: [a.view.table.at(-1)!.id], at: [{ x: 1, z: 1 }] }); assert.equal(said(b), 'makes a copy of a card')
-  assert.equal(a.view.table.at(-1)!.front!.name, 'NoSecret', 'its owner sees it'); rooms.close(); const back = again().get(room.id)!
-  for (const v of [b, all[2], watcher, new Viewer(back, null), new Viewer(back, null, b.key)]) assert.ok(!JSON.stringify(v.got).includes('Secret'))
-  assert.ok(!JSON.stringify(back.saved.log).includes('Secret'))
+  assert.equal(a.view.table.at(-1)!.front!.name, 'NoSecret', 'its owner sees it')
   // The hidden cards of somebody else change nothing.
   b.do({ do: 'spawn', name: 'Tok', at: [{ x: 0, z: 0 }] }); assert.equal(said(b), 'makes Tok')
+  rooms.close(); const back = again().get(room.id)!
+  for (const v of [b, all[2], watcher, new Viewer(back, null), new Viewer(back, null, b.key)]) assert.ok(!JSON.stringify(v.got).includes('Secret'))
+  assert.ok(!JSON.stringify(back.saved.log).includes('Secret'))
 })
 test('the log names every place that cards come from', t => {
   const { a, b, said, play } = table(t), side = () => (a.pile('Side') as { id: string }[])[0].id, shown = () => b.got.flatMap(m => (m.t === 'shown' ? [m.from] : [])).at(-1)

@@ -79,6 +79,7 @@ test('the place of your hand covers its cards, stays on the screen and is there 
     const hand = handOnScreen(n, aspect), shut = hand.area(false), open = hand.area(true), note = `${n} cards at ${aspect}`
     assert.ok(shut.half >= 0.2 && shut.half <= 1, note); assert.ok(shut.half === 1 || shut.half * aspect > (hand.step * (n - 1) + hand.width) / 2, note)
     assert.equal(open.half, shut.half, note); assert.ok(open.top > shut.top && shut.top > -1, note)
+    for (const rest of [0, 0.2, 0.5, 1]) { const over = hand.area(false, rest).top - (hand.height(rest) + hand.size / 2); assert.ok(over > 0 && over < 0.01, `${note}, ${rest} up: it ends just above the cards`); assert.ok(hand.area(false, rest).top < open.top, note) }
   }
 })
 

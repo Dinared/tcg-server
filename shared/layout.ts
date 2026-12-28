@@ -62,14 +62,16 @@ export function handOnScreen(n: number, aspect: number) {
   const size = 0.6, wide = CARD_W / CARD_H, width = size * wide, step = Math.min(width * 0.94, 1.3 * aspect / n), gap = 0.016
   // The raised card is larger, but in a narrow window no wider than fits.
   const big = Math.min(0.87, (aspect - gap) * 2 / wide), side = Math.max(0, aspect - gap - big * wide / 2)
+  /** The middle of the cards when the hand is this far up: 0 is tucked away, 1 all the way up. */
+  const height = (raise: number) => -1 + size * (0.42 * raise - 0.3 * (1 - raise))
   return {
-    size, width, step,
+    size, width, step, height,
     /** The card you point at, all of it in view, also at the ends of a big hand. */
     raised: (i: number) => ({ x: Math.max(-side, Math.min(side, (i - (n - 1) / 2) * step)), y: -1 + gap + big / 2, size: big }),
     /** The card whose strip is here. */
     at: (x: number) => Math.max(0, Math.min(n - 1, Math.floor((x + width / 2) / step + (n - 1) / 2))),
-    /** The part of the screen that is your hand, from the bottom edge up: half its width and its top, both from -1 to 1. An open hand reaches higher, so it does not flicker. */
-    area: (open: boolean) => ({ half: Math.min(1, Math.max(0.2, (step * (n - 1) + width) / 2 / aspect + 0.05)), top: open ? -0.42 : -0.66 }),
+    /** The part of the screen that is your hand, from the bottom edge up: half its width and its top, both from -1 to 1. An open hand reaches higher, so it does not flicker; a shut one ends just above its cards, which `rest` this far up. */
+    area: (open: boolean, rest = 0.5) => ({ half: Math.min(1, Math.max(0.2, (step * (n - 1) + width) / 2 / aspect + 0.05)), top: open ? -0.42 : height(rest) + size / 2 + 0.004 }),
   }
 }
 

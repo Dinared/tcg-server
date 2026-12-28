@@ -353,7 +353,7 @@ export function connect(o: Context) {
 
   return {
     /** Your hand rises when you point at it and tucks away when you look up at the others. */
-    raiseGoal: () => (handOpen || (cards.focus && cards.cards.get(cards.focus)?.view.zone === HAND) ? 1 : 0.5 * Math.max(0, Math.min(1, (-0.12 - camera.pitch) / 0.2))),
+    raiseGoal: () => (handOpen ? 1 : cards.rest),
     arrived, pickCard,
     follow: () => { aim(at.x, at.y); if (drag) moveDrag() },
     play,

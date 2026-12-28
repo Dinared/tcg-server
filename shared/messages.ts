@@ -93,6 +93,10 @@ export interface PlayerInfo extends Profile { seat: number; /** Another one afte
 /** Somebody who watches, as a head that flies around. `seat` tells them apart from players wherever a message has a seat; it starts at `WATCHERS`. */
 export interface WatcherInfo extends Profile { seat: number; /** Stays the same when the same browser comes back. */ id: string; portrait: string | null }
 export const WATCHERS = 100
+/** Somebody who watches without a profile. `n` only tells them apart: the first one is 1. */
+export interface UnnamedInfo { /** Another one each time they come, so it says nothing about them. */ id: string; n: number }
+/** What they are called. */
+export const unnamed = (n: number) => `Unnamed ${n}`
 export interface SavedGame { name: string; at: number; by: string; players: string[] }
 export interface SeenCard { id: string; front: CardFront; /** Whose card it is, in a shared zone. */ owner?: number; /** What `tax` of our plugin counts, once it was used. */ tax?: number }
 export interface TableCard {
@@ -125,7 +129,7 @@ export interface VoiceServer { urls: string; username?: string; credential?: str
 export type ToClient =
   | { t: 'welcome'; room: RoomInfo; you: number | null; /** Your number among those who watch, if you have a name. */ head: number | null; /** Proves who you are when you come back. */ key: string | null }
   | StateMessage
-  | { t: 'players'; players: PlayerInfo[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; host: number | null; /** New people need a password. */ locked: boolean; /** Nobody may watch. */ playersOnly: boolean }
+  | { t: 'players'; players: PlayerInfo[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; /** The others, without a name. */ unnamed: UnnamedInfo[]; host: number | null; /** New people need a password. */ locked: boolean; /** Nobody may watch. */ playersOnly: boolean }
   | { t: 'log'; lines: LogLine[]; full?: boolean }
   | { t: 'gaze'; seat: number; gaze: Gaze }
   /** Two faces touched. After a hard one both go back to where they started. */
