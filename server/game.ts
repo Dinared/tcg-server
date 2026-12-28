@@ -871,6 +871,13 @@ export class Game {
         if (free) { delete d.allow; say('uses it without the limits of the rules') }
         d.effect = e; this.goOnWith(o); break
       }
+      case 'retreat': {
+        this.free(); const code = this.code?.cards; if (!code?.retreat || !this.rules.ours?.texts) throw new Refused('This is done by hand in this game')
+        if (d.turn.seat !== seat) throw new Refused('It is not your turn'); if (s.hidden) throw new Refused('Show your cards on the table first')
+        const free = d.allow === seat, e = code.retreat(seat, randomInt(1e6), free, this.desk(o)); if (typeof e === 'string') throw new Refused(`${e}${free ? '' : '. If a card says otherwise, /allow lets you do it all the same, and you pay for it by hand'}`)
+        if (free) { delete d.allow; say('retreats without the limits of the rules') }
+        d.effect = e; this.goOnWith(o); break
+      }
       case 'byhand': this.stopSetup(o); break
       case 'allow': if (!this.books.play.rules.length) throw new Refused('This game has no limits'); d.allow = seat; say('may play one card more than the rules allow'); break
       case 'peek': {
@@ -973,7 +980,7 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     case 'turnto': case 'phase': return whole(m.n, 9999, 0) ? { do: m.do, n: m.n } : m.by === 1 || m.by === -1 ? { do: m.do, by: m.by } : null
     case 'out': return typeof m.on === 'boolean' && (m.seat === undefined || whole(m.seat, 9, 0)) ? { do: 'out', on: m.on, ...(m.seat === undefined ? {} : { seat: m.seat }) } : null
     case 'answer': return whole(m.step, 1e9, 0) && str(m.port) && (m.value === undefined || whole(m.value, 9999, 0)) && (m.ids === undefined || ids) ? { do: 'answer', step: m.step, port: m.port, ...(ids ? { ids } : {}), ...(m.value === undefined ? {} : { value: m.value }) } : null
-    case 'byhand': case 'allow': case 'attack': return { do: m.do }
+    case 'byhand': case 'allow': case 'attack': case 'retreat': return { do: m.do }
     case 'ability': return m.id === undefined ? { do: 'ability' } : str(m.id) ? { do: 'ability', id: m.id } : null
     case 'peek': return str(m.id) ? { do: 'peek', id: m.id } : null
     case 'show': {

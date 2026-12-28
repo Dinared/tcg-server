@@ -27,6 +27,8 @@ export interface GameCode {
     attack?(seat: number, first: number, free: boolean, t: PlayTable): Carried | string
     /** Begins with what a card in play lets its player do, or with a question if there is more than one or no `id`. */
     ability?(seat: number, id: string | null, first: number, free: boolean, t: PlayTable): Carried | string
+    /** Takes the card in the place in front back, for what that costs, or says why it cannot. */
+    retreat?(seat: number, first: number, free: boolean, t: PlayTable): Carried | string
     /** What a card does because it was just played from the hand: begins with that, or says that the player has to do it. */
     arrives?(card: GameCard, how: 'bench' | 'evolve', first: number, t: PlayTable): Carried | { byHand: string } | null
     /** The label of the zone where a card goes afterwards, if that is not the discard pile. */
