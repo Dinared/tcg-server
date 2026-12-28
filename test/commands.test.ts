@@ -254,3 +254,15 @@ test('cards made while the cards on the table are hidden stay nameless', t => {
   // The hidden cards of somebody else change nothing.
   b.do({ do: 'spawn', name: 'Tok', at: [{ x: 0, z: 0 }] }); assert.equal(said(b), 'makes Tok')
 })
+test('the log names every place that cards come from', t => {
+  const { a, b, said, play } = table(t), side = () => (a.pile('Side') as { id: string }[])[0].id, shown = () => b.got.flatMap(m => (m.t === 'shown' ? [m.from] : [])).at(-1)
+  const both = (up: boolean, reveal = false) => { a.do({ do: 'draw', n: 1 }); b.take(); a.do({ do: 'place', moves: [a.hand().at(-1)!.id, '~0.3.Deck'].map(id => ({ id, x: 0, z: 0 })), up, ...(reveal ? { reveal } : {}) }) }
+  both(true); assert.equal(said(b), 'puts 2 cards from their hand and their Deck on the table')
+  both(false); assert.equal(said(b), 'puts 2 cards from their hand and their Deck on the table face down'); assert.ok(!/card\d+end/.test(JSON.stringify(b.got.filter(m => m.t === 'log'))))
+  both(true, true); assert.match(said(b), /^reveals and puts Acard\d+end, Acard\d+end from their hand and their Deck on the table$/); assert.equal(shown(), 'their hand and their Deck')
+  a.do({ do: 'draw', n: 2 }); a.do({ do: 'place', moves: a.hand().map(c => ({ id: c.id, x: 0, z: 0 })), up: true }); assert.equal(said(b), 'puts 2 cards from their hand on the table')
+  // Into a pile: several places are left out of the log, and what is shown names them all.
+  a.do({ do: 'draw', n: 1 }); a.do({ do: 'pile', ids: [a.hand()[0].id, side()], zone: 'Discard', at: 'top', reveal: true }); assert.match(said(b), /^reveals and moves \w+, \w+ to their Discard$/); assert.equal(shown(), 'their hand and their Side')
+  a.do({ do: 'pile', ids: [play().id], zone: 'Discard', at: 'top', reveal: true }); assert.equal(shown(), 'the table')
+  const [up, down] = [play(), play(a, false)]; a.do({ do: 'flip', ids: [up.id, down.id] }); assert.equal(said(b), 'turns 2 cards over, some of them face up'); a.do({ do: 'flip', ids: [down.id] }); a.do({ do: 'flip', ids: [up.id, down.id] }); assert.equal(said(b), 'turns 2 cards face up')
+})

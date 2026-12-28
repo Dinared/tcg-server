@@ -315,6 +315,8 @@ export class Game {
   act(seat: number, c: Command): Outcome {
     const o: Outcome = { log: [], moved: [] }, s = this.seat(seat), d = this.data, say = (text: string, sound?: string) => { o.log.push(this.line(text, sound)) }; this.told = []
     const label = (key: string) => (key === HAND ? 'their hand' : this.zone(key).shared ? `the ${sharedName(this.zone(key))}` : `their ${this.zone(key).label}`), pileOf = (key: string) => { this.zone(key); return this.pile(seatOf(key, seat), key) }
+    /** Every place these cards are in now. Where a card comes from is no secret: `moves` tells it to everybody. */
+    const places = (cards: GameCard[]) => [...new Set(cards.map(q => (q.zone === TABLE ? 'the table' : label(q.zone))))].join(' and ')
     const need = (cards: GameCard[]) => { if (!cards.length) throw new Refused('Those are not your cards'); return cards }
     const laid = (ids: string[]) => { const cards = need(this.mine(seat, ids)).filter(q => q.zone === TABLE); if (!cards.length) throw new Refused('The cards have to be on the table for that'); return cards }
     const draw = (n: number) => {
@@ -341,7 +343,7 @@ export class Game {
           if (stay.length) say(`leaves ${this.names(stay)} in place, because tokens and cards of others do not go to ${label(c.zone)}`)
           cards = cards.filter(q => !stay.includes(q)); if (!cards.length) break
         }
-        const seen = cards.map(q => this.open(q)), from = new Set(cards.map(q => q.zone)), names = c.reveal && !from.has(c.zone) ? reveal(cards, label([...from].find(z => z !== TABLE) ?? c.zone)) : ''
+        const seen = cards.map(q => this.open(q)), from = new Set(cards.map(q => q.zone)), names = c.reveal && !from.has(c.zone) ? reveal(cards, places(cards)) : ''
         this.move(cards, c.zone, (l, m) => l.splice(c.at === 'top' ? l.length : c.at === 'bottom' ? 0 : Math.min(c.at, l.length), 0, ...m), o, this.home(c.zone))
         if (from.size > 1 || !from.has(c.zone)) {
           const where = from.size === 1 && !from.has(TABLE) ? ` from ${label([...from][0])}` : ''
@@ -376,14 +378,14 @@ export class Game {
       case 'place': {
         const at = new Map(c.moves.map(m => [this.find(seat, m.id), m])); at.delete(undefined)
         let cards = [...at.keys()] as GameCard[]; if (!cards.length) break
-        const fresh = cards.filter(q => q.zone !== TABLE), origin = fresh[0]?.zone ?? TABLE, seen = fresh.map(q => this.open(q)), turned = cards.filter(q => q.zone === TABLE && c.up !== undefined && q.up !== c.up), names = c.reveal && fresh.length ? reveal(fresh, label(origin)) : ''
+        const fresh = cards.filter(q => q.zone !== TABLE), origin = places(fresh), seen = fresh.map(q => this.open(q)), turned = cards.filter(q => q.zone === TABLE && c.up !== undefined && q.up !== c.up), names = c.reveal && fresh.length ? reveal(fresh, origin) : ''
         // Dragged away from its host, a card comes off; moved together with it, it stays.
         for (const q of cards) if (q.on && !cards.some(h => h.id === q.on)) { q.on = null; q.under = false }
         cards = cards.filter(q => !q.on)
         this.move(cards, TABLE, (l, m) => l.push(...m), o, () => seat)
         const to = cards.map(q => at.get(q)); this.put(cards, c.home ? this.homes(seat, cards, c.up, to, o) : to); for (const q of cards) q.up = c.up ?? q.up
         for (const q of cards) if (!q.on) this.arrange(q)
-        if (fresh.length) say(`${names ? `reveals and puts ${names}` : `puts ${this.names(fresh, seen)}`} from ${label(origin)} on the table${fresh[0].up ? '' : ' face down'}`, this.sound(fresh, 'pop'))
+        if (fresh.length) say(`${names ? `reveals and puts ${names}` : `puts ${this.names(fresh, seen)}`} from ${origin} on the table${fresh[0].up ? '' : ' face down'}`, this.sound(fresh, 'pop'))
         else if (turned.length) say(`turns over ${this.names(turned)}`, 'cardflip')
         break
       }
@@ -391,7 +393,7 @@ export class Game {
         const cards = this.mine(seat, c.ids, TABLE); if (!cards.length) break
         const seen = cards.map(q => this.open(q))
         for (const q of cards) q.up = !q.up
-        say(`turns ${this.names(cards, seen)} face ${cards[0].up ? 'up' : 'down'}`, 'cardflip')
+        say(`turns ${this.names(cards, seen)} ${cards.some(q => q.up !== cards[0].up) ? 'over, some of them face up' : cards[0].up ? 'face up' : 'face down'}`, 'cardflip')
         break
       }
       case 'turn': { const cards = this.mine(seat, c.ids, TABLE); for (const q of cards) q.turn = c.turn === 'next' ? (q.turn ? 0 : 1) : c.turn; break }
