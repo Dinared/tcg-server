@@ -284,6 +284,7 @@ export class Game {
     const o: Outcome = { log: [], moved: [] }, s = this.seat(seat), d = this.data, say = (text: string, sound?: string) => { o.log.push({ text, ...(sound ? { sound } : {}) }) }
     const label = (key: string) => (key === HAND ? 'their hand' : this.zone(key).shared ? `the ${sharedName(this.zone(key))}` : `their ${this.zone(key).label}`), pileOf = (key: string) => { this.zone(key); return this.pile(seatOf(key, seat), key) }
     const need = (cards: GameCard[]) => { if (!cards.length) throw new Refused('Those are not your cards'); return cards }
+    const laid = (ids: string[]) => { const cards = need(this.mine(seat, ids)).filter(q => q.zone === TABLE); if (!cards.length) throw new Refused('The cards have to be on the table for that'); return cards }
     const draw = (n: number) => {
       const deck = s.piles[this.rules.deck], got = deck.slice(Math.max(0, deck.length - n)).reverse()
       if (!got.length) throw new Refused('There are no cards left to draw')
@@ -358,7 +359,7 @@ export class Game {
       case 'turn': { const cards = this.mine(seat, c.ids, TABLE); for (const q of cards) q.turn = c.turn === 'next' ? (q.turn ? 0 : 1) : c.turn; break }
       case 'all': { const t = d.table.filter(q => q.holder === seat && !q.still && !q.on && q.turn !== c.turn); for (const q of t) q.turn = c.turn; if (t.length) say(c.turn ? 'turns all their cards' : 'untaps everything', 'cardrotate'); break }
       case 'counter': {
-        const cards = need(this.mine(seat, c.ids, TABLE)), worth = this.rules.worth[c.color] ?? 1
+        const cards = laid(c.ids), worth = this.rules.worth[c.color] ?? 1
         for (const q of cards) { const n = Math.max(0, Math.min(9999, c.set ?? (q.counters[c.color] ?? 0) + (c.by ?? 0))); if (n) q.counters[c.color] = n; else delete q.counters[c.color] }
         if (cards.length === 1) say(`: ${this.names(cards)} now has ${counterName(this.rules.cardActions, c.color)} ${(cards[0].counters[c.color] ?? 0) * worth}`, 'pop')
         break
@@ -370,11 +371,11 @@ export class Game {
         for (const q of cards) { const old = q.tax ?? 0; q.tax = Math.max(0, Math.min(9999, old + c.by)); if (q.tax !== old) say(`: ${t.label} of ${this.names([q])} is now ${q.tax}`, 'pop') }
         break
       }
-      case 'note': { const cards = need(this.mine(seat, c.ids, TABLE)); for (const q of cards) q.note = c.text; say(c.text ? `writes "${c.text}" on ${this.names(cards)}` : `removes the note from ${this.names(cards)}`, 'cardedit'); break }
-      case 'mark': { const cards = need(this.mine(seat, c.ids, TABLE)), on = c.on ?? !cards[0][c.what]; for (const q of cards) q[c.what] = on; if (c.what === 'still') say(on ? `keeps ${this.names(cards)} as it is when all cards turn` : `lets ${this.names(cards)} turn with the others`); break }
-      case 'clear': { const cards = need(this.mine(seat, c.ids, TABLE)); for (const q of cards) Object.assign(q, { counters: {}, note: '', turn: 0, hover: false, still: false }); say(`clears ${this.names(cards)}`, 'cardclear'); break }
+      case 'note': { const cards = laid(c.ids); for (const q of cards) q.note = c.text; say(c.text ? `writes "${c.text}" on ${this.names(cards)}` : `removes the note from ${this.names(cards)}`, 'cardedit'); break }
+      case 'mark': { const cards = laid(c.ids), on = c.on ?? !cards[0][c.what]; for (const q of cards) q[c.what] = on; if (c.what === 'still') say(on ? `keeps ${this.names(cards)} as it is when all cards turn` : `lets ${this.names(cards)} turn with the others`); break }
+      case 'clear': { const cards = laid(c.ids); for (const q of cards) Object.assign(q, { counters: {}, note: '', turn: 0, hover: false, still: false }); say(`clears ${this.names(cards)}`, 'cardclear'); break }
       case 'clone': {
-        const cards = need(this.mine(seat, c.ids, TABLE)).filter(q => q.up); if (!cards.length) throw new Refused('Only cards lying face up can be copied')
+        const cards = laid(c.ids).filter(q => q.up); if (!cards.length) throw new Refused('Only cards lying face up can be copied')
         if (d.table.length + cards.length > 1000) throw new Refused('The table is full')
         const made = cards.map(q => Object.assign(this.create(seat, q.print, TABLE, true), { up: q.up, counters: { ...q.counters }, note: q.note }))
         this.put(made, c.at); d.table.push(...made); say(`makes a copy of ${this.names(cards)}`, 'spawncard')
@@ -388,7 +389,7 @@ export class Game {
         break
       }
       case 'attach': {
-        const cards = need(this.mine(seat, c.ids, c.to === null ? TABLE : undefined))
+        const cards = c.to === null ? laid(c.ids) : need(this.mine(seat, c.ids))
         if (c.to === null) { const hosts = cards.map(q => this.root(q)); for (const q of cards) { q.on = null; q.under = false; q.x = clamp(q.x + 0.35, EDGE_X) } for (const h of hosts) this.arrange(h); break }
         const to = d.table.find(q => q.id === c.to); if (!to) break
         const host = this.root(to), own = cards.filter(q => q !== host); if (!own.length) break
@@ -410,7 +411,7 @@ export class Game {
         break
       }
       case 'devolve': {
-        const card = this.root(need(this.mine(seat, [c.id], TABLE))[0]), below = d.table.filter(q => q.on === card.id && q.under).at(-1); if (!below) throw new Refused('There is no earlier stage under it')
+        const card = this.root(laid([c.id])[0]), below = d.table.filter(q => q.on === card.id && q.under).at(-1); if (!below) throw new Refused('There is no earlier stage under it')
         const name = this.names([card]), up = this.open(card); Object.assign(below, { on: null, under: false }); this.pass(card, below)
         this.move([card], HAND, (l, m) => l.push(...m), o, this.home(HAND)); this.arrange(below); say(`takes ${up ? name : 'a card'} off ${this.names([below])}`, 'pop')
         break
