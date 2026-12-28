@@ -272,6 +272,16 @@ test('Magic: a place somebody chose stays, and a card that others see from behin
   t.game.act(0, { do: 'hide' }); t.game.act(0, { do: 'place', moves: [{ id: top(), ...FREE }], up: true, home: true }); assert.deepEqual(last(), FREE)
   t.game.act(0, { do: 'transfer', from: 'Library', to: TABLE, pick: 'top', at: 'top', up: true, spots: [FREE] }); assert.deepEqual(last(), FREE)
 })
+test('Magic: a full row is told once when the server chose the place, and only for cards that go to it', () => {
+  const t = table([...Array(16).fill('Elf'), 'Forest'], 0, magic), n = () => t.game.data.seats[0].piles.Library.length, take = (n: number, up = true) => t.game.act(0, { do: 'transfer', from: 'Library', to: TABLE, pick: 'top', at: 'top', n, up, spots: at(n) })
+  t.game.act(0, { do: 'draw', n: 1 }); const known = t.card('Elf').id; assert.deepEqual(take(6).notes, [])
+  // A card from the hand and two from the library: one row, one note.
+  const o = t.game.act(0, { do: 'place', moves: [known, `~0.${n() - 1}.Library`, `~0.${n() - 2}.Library`].map(id => ({ id, ...FREE })), up: true, home: true })
+  assert.deepEqual(o.notes, ['The row of creatures is full. "Tidy up" makes room']); assert.ok(!/full/.test(JSON.stringify(o.log)))
+  assert.deepEqual(take(2).notes, o.notes); assert.ok(!take(1, false).notes?.length)
+  t.game.act(0, { do: 'hide' }); assert.ok(!take(1).notes?.length); t.game.act(0, { do: 'hide' })
+  t.game.act(0, { do: 'pile', ids: ['~0.0.Library'], zone: 'Library', at: 'top' }); assert.deepEqual(take(1).notes, []); assert.equal(t.slot('Forest'), 'lands')
+})
 test('hidden cards without a place for their kind go to the free places, also in games without rows', () => {
   const t = table(['Fire', 'Squirtle (BS)', 'Fire', 'Potion']); t.game.act(0, { do: 'transfer', from: 'Deck', to: TABLE, pick: 'top', at: 'top', n: 4, up: true, spots: at(4) })
   assert.deepEqual([t.slot('Squirtle'), t.slot('Potion')], ['bench', 'play']); assert.deepEqual(t.game.data.table.filter((_, i) => i % 2 === 0).map(c => c.x), [at(4)[0].x, at(4)[2].x])
