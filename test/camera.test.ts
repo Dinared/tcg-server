@@ -59,3 +59,11 @@ test('the raised card of your hand is all in view, and rises where you point', (
     }
   }
 })
+
+test('the place of your hand covers its cards, stays on the screen and is there without cards', () => {
+  for (const aspect of [0.3, 0.5, 1, 16 / 9, 3.5]) for (const n of [1, 2, 7, 20, 60]) {
+    const hand = handOnScreen(n, aspect), shut = hand.area(false), open = hand.area(true), note = `${n} cards at ${aspect}`
+    assert.ok(shut.half >= 0.2 && shut.half <= 1, note); assert.ok(shut.half === 1 || shut.half * aspect > (hand.step * (n - 1) + hand.width) / 2, note)
+    assert.equal(open.half, shut.half, note); assert.ok(open.top > shut.top && shut.top > -1, note)
+  }
+})

@@ -19,6 +19,8 @@ export interface CardView {
   /** What `tax` of our plugin counts, once it was used. */
   tax?: number
   front: CardFront | null
+  /** It is gone when it leaves the table. */
+  token?: boolean
   /** Picture of its own back, for cards that have one. */
   back: string | null
 }

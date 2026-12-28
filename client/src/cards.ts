@@ -371,11 +371,11 @@ export class CardTable {
     return 'world'
   }
 
-  /** Is this point of the screen (-1..1) on your hand? An open hand reaches higher, so it does not flicker. */
-  overHand(x: number, y: number, open: boolean): boolean {
-    const { step, width } = this.hand(), half = Math.max(0.2, (step * Math.max(0, this.handSize(this.me) - 1) + width) / 2 / this.cam.aspect + 0.05)
-    return Math.abs(x) < half && y < (open ? -0.42 : -0.66)
-  }
+  handArea(open: boolean) { return this.hand().area(open) }
+  /** Is this point of the screen (-1..1) on your hand? */
+  overHand(x: number, y: number, open: boolean): boolean { const { half, top } = this.handArea(open); return Math.abs(x) < half && y < top }
+  /** Nothing in your hand can be seen, because it has no cards or you are dragging all of them. */
+  get handBare() { for (const c of this.cards.values()) if (c.view.holder === this.me && c.view.zone === HAND && !this.dragged.has(c.view.id)) return false; return true }
   /** The card of your hand at this place of the screen. It goes by the strip each card shows, so the raised card does not get in the way of its neighbours. */
   handAt(x: number): Card | null {
     if (!this.handSize(this.me)) return null

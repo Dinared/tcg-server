@@ -99,6 +99,11 @@ export function selectionBox(x0: number, y0: number, x1: number, y1: number) {
   Object.assign(b.style, { left: `${Math.min(x0, x1)}px`, top: `${Math.min(y0, y1)}px`, width: `${Math.abs(x1 - x0)}px`, height: `${Math.abs(y1 - y0)}px` })
 }
 export const hideBox = () => { $('box').hidden = true }
+/** Where an empty hand takes the cards you drag, as `handOnScreen` gives it. `over` while they would go there. */
+export function showHandPlace(area: { half: number; top: number } | null, over = false) {
+  const b = $('handplace'); b.hidden = !area; if (!area) return
+  b.classList.toggle('over', over); Object.assign(b.style, { left: `${(1 - area.half) * 50}%`, width: `${area.half * 100}%`, height: `${(area.top + 1) * 50}%` })
+}
 
 /** Asks for a text or number. Nothing happens when the window is closed. */
 export function ask(title: string, value: string, done: (text: string) => void, more: Record<string, unknown> = {}): HTMLDialogElement {
