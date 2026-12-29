@@ -816,13 +816,14 @@ export class Game {
     const desk = () => this.desk({ log: [], moved: [] })
     const onto = c.do === 'attach' && c.to ? d.table.find(q => q.id === c.to) : undefined, to = onto && this.root(onto)
     const together = to ? this.code?.cards?.together?.(this.mine(seat, c.do === 'attach' ? c.ids : []).filter(q => q.zone === HAND), to, desk()) ?? null : null
+    const allowance = this.code?.cards?.allowance?.(seat, desk())
     const one = (q: GameCard, as: CardPlayed['as'], host: GameCard | null = null, lies: string[] = []): CardPlayed => {
       const on = host && (extra.get(host.id) ?? d.table.filter(a => a.on === host.id && !a.under).map(kind)); if (host) extra.set(host.id, [...on!, kind(q)])
       const again = host && as === 'attach' ? [...new Set([...(this.code?.cards?.twice?.(host, desk()) ? went.flatMap(w => (w.on === host.id ? [w.what] : [])) : []), ...(q.zone === HAND && together ? together : [])])] : []
-      const early = host && as === 'evolve' && this.code?.cards?.evolves?.(host, desk())
+      const early = host && as === 'evolve' && this.code?.cards?.evolves?.(host, desk(), q)
       const s: CardPlayed = {
         seat, name: print(q).name, fields: print(q).fields, kind: kind(q), from: kindOf(ours, print(q).fields).from ?? null, as, fresh: q.zone === HAND, lies, own: turn.seat === seat, first: turn.n <= alive, begins: turn.n === 1 && alive > 1,
-        onto: host && { ...(m => (m === null ? {} : { most: m }))(this.code?.cards?.holds?.(host, kind(q), desk()) ?? null), name: print(host).name, fields: print(host).fields, fresh: host.since === turn.n, has: on!, ...(again.length ? { again } : {}), ...(early ? { early: true as const } : {}) }, busy: this.pending(), inPlay, ...(maxInPlay === undefined ? {} : { maxInPlay }), played: { ...played }, why: [], counts: [],
+        onto: host && { ...(m => (m === null ? {} : { most: m }))(this.code?.cards?.holds?.(host, kind(q), desk()) ?? null), name: print(host).name, fields: print(host).fields, fresh: host.since === turn.n, has: on!, ...(again.length ? { again } : {}), ...(early ? { early: true as const } : {}) }, busy: this.pending(), inPlay, ...(maxInPlay === undefined ? {} : { maxInPlay }), played: { ...played }, ...(allowance && Object.keys(allowance).length ? { allowance } : {}), why: [], counts: [],
       }
       this.books.play.run(s, this.trace, () => `${s.name} of seat ${seat + 1}`); for (const k of s.counts) { played[k] = (played[k] ?? 0) + 1; if (host && as === 'attach') went.push({ on: host.id, what: k }) } if (as === 'put') inPlay++; return s
     }

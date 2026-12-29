@@ -53,8 +53,10 @@ export interface GameCode {
     twice?(c: GameCard, t: PlayTable): boolean
     /** The limits that let cards of one command be attached together beyond the count, or null. */
     together?(cards: GameCard[], to: GameCard, t: PlayTable): string[] | null
-    /** Whether a text lets this card evolve now, in its first turn or in the turn it came into play. */
-    evolves?(c: GameCard, t: PlayTable): boolean
+    /** How many cards of a limited kind a player may play in a turn, if cards say more than the usual rule does. */
+    allowance?(seat: number, t: PlayTable): Record<string, number> | undefined
+    /** Whether a text lets this card evolve now, in its first turn or in the turn it came into play. `to` is what it would evolve into. */
+    evolves?(c: GameCard, t: PlayTable, to?: GameCard): boolean
     /** Whether a card goes to the hand of its player when it is discarded from play. */
     returns?(p: Print): boolean
     /** Why somebody cannot play a card from the hand now because of what other cards say, or null. */
