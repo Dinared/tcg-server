@@ -116,7 +116,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'as many as': return amount(q.n, s) && can(q.steps, s)
       case 'use effect': case 'copy from pile': return !s.by && !!s.attack && known(q.of) && (q.do !== 'copy from pile' || q.top === undefined || q.from.zone === 'deck')
       case 'trim hand': return !s.by && q.who === 'opponent'
-      case 'show cards': return !s.by && picks(q.take); case 'shuffle shown': case 'win': case 'look at prize': return !s.by; case 'take prize': return true
+      case 'point out': case 'show cards': return !s.by && picks(q.take); case 'shuffle shown': case 'win': case 'look at prize': return !s.by; case 'take prize': return true
       case 'add prize': {
         if (!reach(q.from.who, s)) return false
         if (q.from.zone === 'deck') return q.n === undefined || amount(q.n, s)
@@ -1164,6 +1164,8 @@ function crowd(e: Effect, seat: number, left: number, t: PlayTable) { const benc
 const reveals = (seat: number, l: GameCard[], t: PlayTable) => t.say(seat, l.length ? `reveals ${l.map(c => plain(t, c)).join(', ')} from the top of their deck` : 'has no cards in their deck')
 /** Whether this shows the cards that were looked at, or needs nobody to see them. If not, they are shown before it. */
 const sees = (s: Todo | undefined): boolean => !!s && (s.do === 'rest' || 'from' in s && s.from === 'looked' || s.do === 'may' && s.steps.length === 1 && sees(s.steps[0]))
+/** The names of the cards chosen from a discard pile, for whoever is asked about them. */
+const chosenOnes = (e: Effect, seat: number, t: PlayTable) => t.pile(seat, 'discard').filter(c => e.looked.includes(c.id)).map(c => plain(t, c)).join(' and ') || 'no card'
 /** The question the first thing to do needs an answer to, or null if it needs none. */
 export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
   const q = e.todo[0]; if (!q) return null
@@ -1171,7 +1173,8 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
   const from = (p: Pick, place: Place | 'looked', what: string, limit?: number) => { const o = options(e, q, p, place, t, limit); return !o.most && !o.hidden || !o.all.length || !o.hidden && o.least === o.most && o.ok.length === o.most ? null : choose(q.as, count(o.least, o.most, what), [...o.ok.map(card => ({ card, ok: true })), ...(o.hidden ? o.all.filter(c => !o.ok.includes(c)).map(card => ({ card, ok: false })) : [])], o.least, o.most) }
   const on = (m: Mon) => { const all = targets(e, m, t), cap = 'side' in m && m.most ? number(e, { each: 1, per: m.most }, t) : Infinity, n = 'pick' in m && typeof m.pick === 'number' ? Math.min(m.pick, cap) : cap, few = 'upTo' in m && !!m.upTo, most = Math.min(n, all.length); return q.ids || !all.length || (few ? !most : all.length <= n) ? null : choose(q.as, count(few ? 0 : n, most, 'Pokémon'), all.map(card => ({ card, ok: true })), few ? 0 : n, most) }
   switch (s.do) {
-    case 'may': return { seat: s.by === 'opponent' ? opponents(e, t)[0] : q.as, text: s.by ? 'Do you agree?' : 'Do you want to?', choices: [{ port: 'yes', label: 'Yes' }, { port: 'no', label: 'No' }] }
+    case 'may': return { seat: s.by === 'opponent' ? opponents(e, t)[0] : q.as, text: s.by ? `Do you agree?${s.steps.some(q => 'from' in q && q.from === 'looked') ? ` It is about ${chosenOnes(e, q.as, t)}.` : ''}` : 'Do you want to?', choices: [{ port: 'yes', label: 'Yes' }, { port: 'no', label: 'No' }] }
+    case 'point out': return from(s.take[0], { zone: 'discard', who: 'you' }, 'from your discard pile')
     case 'show cards': return from(s.take[0], { zone: 'hand', who: 'you' }, 'from your hand to reveal')
     case 'lose': { if (s.random) return null; const { ok, least, most } = outside(e, s, t); return !most || least === most && ok.length === most ? null : choose(q.as, count(least, most, 'for the Lost Zone'), ok.map(card => ({ card, ok: true })), least, most) }
     case 'use effect': { const ok = there(e, s.from, [s.of], t); return ok.length <= 1 ? null : choose(q.as, 'Choose the card whose effect you use.', ok.map(card => ({ card, ok: true })), 1, 1) }
@@ -1800,6 +1803,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'fall to hand': { const [c] = targets(e, { who: 'this' }, t); if (!c) break; const seat = c.holder, ids = [c.id, ...t.attached(c).filter(q => q.under).map(q => q.id)]; t.beat(c); t.move(seat, ids, 'hand'); break }
     case 'give back': { const c = t.pile(e.seat, 'discard').find(q => q.id === s.id), to = s.on && t.mons(e.seat).find(m => m.card.id === s.on); if (c && s.on === undefined) t.move(e.seat, [c.id], 'hand'); else if (c && to) t.attach(e.seat, [c.id], s.on!); break }
     case 'as many as': { const n = number(e, s.n, t, as); if (!n) did(false); else e.todo.unshift(...entries(as, filled(s.steps, n))); break }
+    case 'point out': e.looked = cards(s.take[0], { zone: 'discard', who: 'you' }); did(e.looked.length > 0); t.say(as, `chooses ${chosenOnes(e, as, t)} from their discard pile`); break
     case 'show cards': { const ids = cards(s.take[0], { zone: 'hand', who: 'you' }); did(ids.length > 0); (e.displayed ??= []).push(...ids); if (ids.length) t.expose(as, 'hand', ids); break }
     case 'shuffle shown': { const ids = t.pile(as, 'hand').filter(c => e.displayed?.includes(c.id)).map(c => c.id); if (ids.length) { t.move(as, ids, 'deck'); t.shuffle(as) } break }
     case 'trim hand': { const n = t.pile(theirs, 'hand').length - s.to; if (n <= 0) { did(false); break } e.todo.unshift({ as, step: { do: 'discard', take: [{ n, of: [{ is: 'card' }] }], from: { zone: 'hand', who: 'opponent' }, ...(s.random ? { random: true } : {}), ...(s.seen ? { seen: true } : {}), ...(s.into ? { into: s.into } : {}) } }); break }

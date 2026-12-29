@@ -86,9 +86,9 @@ test('ashen bargain lets the opponent choose whether each takes a Prize or you d
 
 test('a picked card from the discard pile is only taken if the opponent agrees', t => {
   for (const yes of [true, false]) {
-    const g = match(t, ['Plain'], ['Plain'], { hand: ['AskPick'], deck: ['Next', 'Next', 'Next'] }); g.add(['Cheer'], 0, 'Discard'); g.play('AskPick')
-    assert.ok(g.q(1)); assert.ok(!g.q(0)); g.answer(yes ? 'yes' : 'no', 1)
-    assert.equal(g.hand().includes('Cheer'), yes); assert.equal(g.gone().includes('Cheer'), !yes); assert.equal(g.hand().filter(n => n === 'Next').length, yes ? 0 : 3)
+    const g = match(t, ['Plain'], ['Plain'], { hand: ['AskPick'], deck: ['Next', 'Next', 'Next'] }); g.add(['Cheer', 'Gadget'], 0, 'Discard'); g.play('AskPick')
+    assert.ok(!g.q(1), 'nobody is asked before the card is chosen'); g.pick(['Cheer']); assert.ok(!g.q(0)); assert.match(JSON.stringify(g.q(1)), /It is about Cheer/); assert.match(g.log(1), /chooses Cheer from their discard pile/); g.answer(yes ? 'yes' : 'no', 1)
+    assert.equal(g.hand().includes('Cheer'), yes); assert.equal(g.gone().includes('Cheer'), !yes); assert.ok(g.gone().includes('Gadget')); assert.equal(g.hand().filter(n => n === 'Next').length, yes ? 0 : 3)
   }
 })
 
@@ -101,10 +101,11 @@ test('a plea asks the opponent before drawing or dealing damage', t => {
 
 test('two cards of the discard pile go to the hand only when the opponent allows it, else damage', t => {
   for (const yes of [true, false]) {
-    const g = match(t, ['PleaTwo'], ['Plain'], { on: { a: ['Fire Energy'] } }); g.add(['Cheer', 'Gadget', 'Next'], 0, 'Discard'); g.go('Plea Two'); g.answer(yes ? 'yes' : 'no', 1)
-    if (yes) g.pick(['Cheer', 'Gadget']); assert.ok(!g.q()); assert.equal(g.hand().includes('Cheer'), yes); assert.equal(g.hand().includes('Gadget'), yes); assert.equal(g.gone().includes('Cheer'), !yes); assert.equal(g.harm('Plain'), yes ? 0 : 80)
+    const g = match(t, ['PleaTwo'], ['Plain'], { on: { a: ['Fire Energy'] } }); g.add(['Cheer', 'Gadget', 'Next'], 0, 'Discard'); g.go('Plea Two'); assert.ok(!g.q(1)); g.pick(['Cheer', 'Gadget']); assert.match(JSON.stringify(g.q(1)), /Cheer and Gadget|Gadget and Cheer/); g.answer(yes ? 'yes' : 'no', 1)
+    assert.ok(!g.q()); assert.equal(g.hand().includes('Cheer'), yes); assert.equal(g.hand().includes('Gadget'), yes); assert.equal(g.gone().includes('Cheer'), !yes); assert.equal(g.harm('Plain'), yes ? 0 : 80)
   }
   const few = match(t, ['PleaTwo'], ['Plain'], { on: { a: ['Fire Energy'] } }); few.add(['Cheer'], 0, 'Discard'); few.go('Plea Two'); few.answer('yes', 1); assert.ok(!few.q()); assert.ok(few.hand().includes('Cheer'))
+  const none = match(t, ['PleaTwo'], ['Plain'], { on: { a: ['Fire Energy'] } }); none.go('Plea Two'); none.answer('no', 1); assert.equal(none.harm('Plain'), 80, 'the opponent is asked even if there is no card')
 })
 
 test('a power asks the opponent to take a Prize, and only then you take one', t => {
