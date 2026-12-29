@@ -172,7 +172,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'exchange': return !s.by && (!!s.ability || !!s.attack)
       case 'draw': return amount(q.n, s) && (!q.or || amount(q.or.n, s) && tests(q.or.if, s))
       // Whoever plays a card does what it says, unless they were asked whether they want to.
-      case 'if': return ('used' in q.test && !s.by && !live(s) && !s.hurt && !steps.slice(0, i).some(l => l.do === 'may') || tests(q.test, s)) && can(q.steps, s)
+      case 'if': return ('used' in q.test && !s.by && !live(s) && !s.hurt && !steps.slice(0, i).some(l => l.do === 'may') || tests(q.test, s)) && can(q.steps, s) && (!q.else || can(q.else, s))
       case 'may': return (!q.by || !s.by) && can(q.steps, s) && (!q.otherwise || can(q.otherwise, s))
       case 'by': return !s.by && can(q.steps, { ...s, by: true, ...(q.who === 'opponent' ? { foe: true as const } : {}) })
       case 'repeat': return amount(q.n, s) && can(q.steps, s)
@@ -1492,6 +1492,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'if': {
       if (holdsTrue(e, s.test, t)) e.todo.unshift(...entries(as, s.steps))
       // "If heads, do this. If you do, do that": with tails nothing was done.
+      else if (s.else) e.todo.unshift(...entries(as, s.else))
       else if ('coins' in s.test) did(false); break
     }
     case 'each': { const l = on(s.on), apart = JSON.stringify(s.steps).includes('"did"'); did(false); e.todo.unshift(...l.flatMap(c => entries(as, put(s.steps, 'that', { who: 'one', id: c.id }))).map((x, i) => (i && !apart ? { ...x, more: true as const } : x))); break }
