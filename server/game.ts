@@ -38,7 +38,7 @@ export interface GameCard {
   /** What a condition that depends on turns does, as long as it is turned like this: how many coins end it, how much it hurts, and whether all tails beat it. */ deep?: { turn: number; coins?: number; hurt?: number; ko?: boolean }
   /** The card it is attached to. */
   on: string | null
-  /** An earlier stage: it lies exactly under the card it is attached to. */
+  /** An earlier stage, or the other half of a card: it lies exactly under the card it is attached to. */
   under?: boolean
   /** Made during the game. Tokens are gone once they leave the table. */
   made: boolean
@@ -217,7 +217,16 @@ export class Game {
     for (const c of this.data.table) if (c.on && !here.has(c.on)) { c.on = null; c.under = false }
     this.data.arrows = this.data.arrows.filter(a => !lost(a.from) && !lost(a.to))
   }
+  /** The other half of a card in a shared zone goes wherever that one goes. */
+  private halves(cards: GameCard[]) {
+    return [...new Set(cards.flatMap(c => { if (c.zone === TABLE || c.holder !== SHARED) return [c]; const l = this.list(c), top = l.find(q => q.id === c.on) ?? c; return [...l.filter(q => q.on === top.id), top] }))]
+  }
+  /** The half that lies on top, if this one lies under it in a shared zone. */
+  private upper = (c: GameCard) => (c.zone === TABLE ? c : this.list(c).find(q => q.id === c.on) ?? c)
+  /** The card that comes into play with this one, from the same hand or because it lies under it. */
+  private mate(c: GameCard, among: GameCard[]) { const print = (q: GameCard) => this.data.prints[q.print]; return among[this.code?.cards?.mate?.(print(c), among.map(print)) ?? -1] }
   private move(cards: GameCard[], to: string, into: (list: GameCard[], cards: GameCard[]) => void, o: Outcome, holder: (c: GameCard) => number) {
+    cards = this.halves(cards); const tied = cards.filter(c => c.zone !== TABLE && c.on).map(c => [c, c.on] as const)
     const from = cards.map((c): Origin => { const l = this.list(c); return { id: c.id, seat: c.holder, zone: c.zone, index: l.indexOf(c), size: l.length } })
     for (const c of cards) { const l = this.list(c); l.splice(l.indexOf(c), 1) }
     const target = to === TABLE ? null : this.zone(to), groups = new Map<number, GameCard[]>()
@@ -232,6 +241,7 @@ export class Game {
       }
       const g = groups.get(seat) ?? []; groups.set(seat, [...g, c]); o.moved.push({ card: c, from: from[i], order: g.length })
     })
+    if (target ? this.inPlay(target) : true) for (const [c, on] of tied) { c.on = on; c.under = true; if (!target) c.up = true }
     if (target) for (const [seat, g] of groups) into(this.pile(seat, to), g); else into(this.data.table, cards)
     if (target) this.loose()
   }
@@ -562,7 +572,7 @@ export class Game {
         else { this.mix(seat, deck); o.shuffled = `${seat}/${deck}`; o.log.push({ ...this.line(`shuffles their ${this.zone(zone).label} into their deck`, 'shuffle'), seat }) }
         return count
       },
-      attached: c => d.table.filter(q => q.on === c.id), host: c => this.root(c), all: () => [...d.table.filter(c => this.open(c)), ...this.piles().flatMap(([, z, l]) => (this.inPlay(z) ? l : []))],
+      attached: c => d.table.filter(q => q.on === c.id), host: c => this.root(c), all: () => [...d.table.filter(c => this.open(c)), ...this.piles().flatMap(([, z, l]) => (this.inPlay(z) ? l.filter(c => !c.under) : []))],
       has: (c, w) => { const by = x[w as keyof typeof x]; return typeof by === 'number' ? c.turn === by : !!c.counters[by] },
       hurt: (c, n, how, by) => { const worth = this.rules.worth[x.damage] ?? 1, now = Math.min(9999, (c.counters[x.damage] ?? 0) + Math.round(n / worth)); if (now) c.counters[x.damage] = now; o.log.push({ ...this.line(`: ${this.names([c])} takes ${n} damage${how ? ` (${how})` : ''} and now has ${now * worth}`, 'pop'), seat: c.holder }); if (by) c.struck = { by: by.id, turn: d.turn.n, damage: now * worth, n: n + (c.struck?.turn === d.turn.n && c.struck.by === by.id ? c.struck.n ?? 0 : 0) } },
       grew: c => c.grown === d.turn.n, noted: (seat, ago) => (d.noted ?? []).filter(q => q.seat === seat && q.turn === d.turn.n - ago).map(q => q.what), note: (seat, what) => { const keep = new Set([d.turn.n, ...Object.values(d.last ?? {})]); d.noted = [...(d.noted ?? []).filter(q => keep.has(q.turn)), { seat, turn: d.turn.n, what }] },
@@ -836,7 +846,7 @@ export class Game {
       case 'place': return c.up ? hand(c.moves.map(m => m.id)).map(q => one(q, 'put')) : []
       case 'attach': { const to = d.table.find(q => q.id === c.to), host = to && this.root(to); return host ? this.mine(seat, c.ids).filter(q => q !== host && q.on !== host.id && [HAND, TABLE].includes(q.zone)).map(q => one(q, 'attach', host)) : [] }
       case 'evolve': { const to = d.table.find(q => q.id === c.on), host = to && this.root(to); return host?.holder === seat ? hand([c.id]).map(q => one(q, 'evolve', host)) : [] }
-      case 'pile': { const z = this.rules.zones.find(q => q.key === c.zone); return z && this.inPlay(z) ? hand(c.ids).map(q => one(q, 'share', null, d.shared[z.key].map(a => print(a).name))) : [] }
+      case 'pile': { const z = this.rules.zones.find(q => q.key === c.zone); const cs = hand(c.ids), pair = cs.length === 2 && this.mate(cs[0], [cs[1]]); return z && this.inPlay(z) ? (pair ? [cs[0]] : cs).map(q => one(q, 'share', null, d.shared[z.key].map(a => print(a).name))) : [] }
       default: return []
     }
   }
@@ -891,6 +901,9 @@ export class Game {
       }
       case 'pile': {
         this.zone(c.zone); let cards = this.mine(seat, c.ids); if (!cards.length) break
+        // Two halves of a card in play are played as one, whichever of them it was.
+        const whole = this.inPlay(this.zone(c.zone)) ? (cards.length === 2 && this.mate(cards[0], [cards[1]]) ? cards[0] : cards.length === 1 && cards[0].zone !== c.zone ? cards[0] : undefined) : undefined
+        const half = whole && (cards[1] ?? this.mate(whole, whole.zone === TABLE ? d.table.filter(q => q.on === whole.id && q.under) : s.piles[HAND].filter(q => q !== whole))); if (whole && half) cards = [half, whole]
         if (c.old !== undefined) { const there = pileOf(c.zone).filter(q => !cards.includes(q)); this.zone(c.old); if (there.length) this.also(o, seat, { do: 'pile', ids: there.map(q => q.id), zone: c.old, at: 'top' }) }
         if (c.all) cards = [...new Set(cards.flatMap(q => [q, ...(q.zone === TABLE ? d.table.filter(a => a.on === q.id) : [])]))]
         if (c.mine) {
@@ -900,7 +913,7 @@ export class Game {
           cards = cards.filter(q => !stay.includes(q)); if (!cards.length) break
         }
         const seen = cards.map(q => this.open(q)), from = new Set(cards.map(q => q.zone)), names = c.reveal && !from.has(c.zone) ? reveal(cards, places(cards)) : ''
-        this.move(cards, c.zone, (l, m) => l.splice(c.at === 'top' ? l.length : c.at === 'bottom' ? 0 : Math.min(c.at, l.length), 0, ...m), o, this.home(c.zone))
+        this.move(cards, c.zone, (l, m) => l.splice(c.at === 'top' ? l.length : c.at === 'bottom' ? 0 : Math.min(c.at, l.length), 0, ...m), o, this.home(c.zone)); if (whole && half) { half.on = whole.id; half.under = true }
         if (from.size > 1 || !from.has(c.zone)) {
           const where = from.size === 1 && !from.has(TABLE) ? ` from ${label([...from][0])}` : ''
           say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`}${where} to ${c.zone === this.rules.deck && typeof c.at === 'string' ? `the ${c.at} of ` : ''}${label(c.zone)}`, 'pop')
@@ -911,9 +924,9 @@ export class Game {
         const l = pileOf(c.from); if (c.to !== TABLE) this.zone(c.to)
         if (!l.length) throw new Refused(`There are no cards in ${label(c.from).replace('their', 'your')}`)
         // One after the other, as by hand: of three cards moved to the discard pile, the first one ends lowest.
-        const n = Math.min(c.n ?? 1, l.length), rest = [...l], cards = Array.from({ length: n }, () => rest.splice(c.pick === 'top' ? rest.length - 1 : c.pick === 'bottom' ? 0 : randomInt(rest.length), 1)[0])
+        const n = Math.min(c.n ?? 1, l.length), rest = [...l], cards = [...new Set(Array.from({ length: n }, () => this.upper(rest.splice(c.pick === 'top' ? rest.length - 1 : c.pick === 'bottom' ? 0 : randomInt(rest.length), 1)[0])))]
         const seen = cards.map(q => this.open(q)), which = c.pick === 'top' ? (n > 1 ? 'the top of ' : '') : c.pick === 'bottom' ? 'the bottom of ' : n > 1 ? 'random places in ' : 'a random place in ', names = c.reveal && c.to !== c.from ? reveal(cards, label(c.from)) : ''
-        if (c.to === TABLE) { this.move(cards, TABLE, (t, m) => t.push(...m), o, () => seat); this.put(cards, this.homes(seat, cards, c.up, c.spots ?? [], o)); for (const q of cards) q.up = c.up } else this.move(cards, c.to, (t, m) => (c.at === 'top' ? t.push(...m) : t.unshift(...[...m].reverse())), o, this.home(c.to))
+        if (c.to === TABLE) { this.move(cards, TABLE, (t, m) => t.push(...m), o, () => seat); this.put(cards, this.homes(seat, cards, c.up, c.spots ?? [], o)); for (const q of cards) { q.up = c.up; this.arrange(q) } } else this.move(cards, c.to, (t, m) => (c.at === 'top' ? t.push(...m) : t.unshift(...[...m].reverse())), o, this.home(c.to))
         say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`} from ${which}${label(c.from)} to ${c.to === TABLE ? `the table${side(c.up, ', face down')}` : `${c.to === this.rules.deck || c.to === c.from ? `the ${c.at} of ` : ''}${label(c.to)}`}`, this.sound(cards, 'pop'))
         break
       }
@@ -932,7 +945,7 @@ export class Game {
         break
       }
       case 'place': {
-        const at = new Map(c.moves.map(m => [this.find(seat, m.id), m])); at.delete(undefined)
+        const at = new Map(c.moves.map(m => { const q = this.find(seat, m.id); return [q && this.upper(q), m] })); at.delete(undefined)
         let cards = [...at.keys()] as GameCard[]; if (!cards.length) break
         const fresh = cards.filter(q => q.zone !== TABLE), origin = places(fresh), seen = fresh.map(q => this.open(q)), turned = cards.filter(q => q.zone === TABLE && c.up !== undefined && q.up !== c.up), names = c.reveal && fresh.length ? reveal(fresh, origin) : ''
         // Dragged away from its host, a card comes off; moved together with it, it stays.

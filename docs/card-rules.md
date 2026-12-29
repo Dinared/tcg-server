@@ -5,11 +5,11 @@ Made by `node tools/cardrules.ts` on 2026-12-29. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 20,443 of 21,284 | 96% |
-| Whole cards with regulation mark G or later | 5,006 of 5,072 | 98% |
-| Attacks | 28,884 of 29,262 | 98% |
-| Abilities, Poké-Powers and Poké-Bodies | 4,028 of 4,336 | 92% |
-| Everything else, such as Trainers | 3,047 of 3,247 | 93% |
+| **Whole cards** | 20,454 of 21,284 | 96% |
+| Whole cards with regulation mark G or later | 5,017 of 5,072 | 98% |
+| Attacks | 28,889 of 29,262 | 98% |
+| Abilities, Poké-Powers and Poké-Bodies | 4,029 of 4,336 | 92% |
+| Everything else, such as Trainers | 3,047 of 3,241 | 94% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
 
@@ -22,7 +22,6 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 
 | Lines | Stopped at | Example |
 |---|---|---|
-| 6 | cannot play this card by itself. You must | DLR_094 |
 | 6 | which way this card faces before you play | BKT_145 |
 | 5 | drew this Pokemon from your deck at the | RCL_008 |
 | 4 | in your hand when you are setting up | STS_096 |
@@ -36,7 +35,6 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 3 | face down in front of you and tell | G1_097 |
 | 3 | face down in front of you. Your opponent | G2_111 |
 | 3 | M Alakazam-EX from your hand to evolve this | FCO_025 |
-| 3 | more cards. | SCR_024 |
 | 3 | this Pokemon and attach this Pokemon to N | MT_065 |
 | 3 | this Pokemon. | CG_021 |
 | 3 | you returned. | MA_006 |
@@ -62,3 +60,5 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 2 | effects of attacks on you and each of | UNM_190 |
 | 2 | Energy cards attached to it to your hand. | G2_096 |
 | 2 | Energy cards attached to them. Choose N of | AQ_022 |
+| 2 | go second, and if this Pokemon is in | CES_052 |
+| 2 | hand without looking and put them face down | DP_120 |

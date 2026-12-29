@@ -974,11 +974,13 @@ function forbids(f: Lasting, by: number, seat: number, card: { name: string; fie
   const front = t.mons(to.holder).find(m => m.card.id === to.id)?.slot === 'active', evolves = IS.pokemon(field(card, 'stage'), field(card, 'hp')); if (f.at && front !== (f.at === 'active')) return false
   return f.rule === 'cannot evolve' ? evolves : !evolves && (!f.here || to.id === from?.id) && f.of.some(k => isFuel(k, card))
 }
+/** Which of these cards is the other half of a Stadium, or -1. */
+export const mate = (card: { name: string; fields: Record<string, string> }, among: { name: string }[]) => (textOf(card).lines.some(l => l.kind === 'rule' && l.rule === 'halves') ? among.findIndex(c => other(c.name, card.name)) : -1)
 /** Why somebody cannot play a card from the hand now, or null. `to` is what it would be attached to. */
 export function bars(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, to?: GameCard): string | null {
   if (to && !suits(textOf(card).lines, to, t, seat, card)) return `${card.name.replace(/ \([^()]*\)$/, '')} can't be attached to ${plain(t, to)}, by what it says`
   if (to) for (const l of textOf(card).lines) if (l.kind === 'not on' && fitsNow(l.of, to, t) && (capacity(to, t) || Infinity) - harm(t, to) <= l.left) return `${card.name.replace(/ \([^()]*\)$/, '')} can't be attached to ${plain(t, to)}, by what it says`
-  if (!to && textOf(card).lines.some(l => l.kind === 'ability' && l.steps?.some(s => s.do === 'combine' && s.from === 'hand')) && !t.pile(seat, 'hand').some(c => other(t.print(c).name, card.name))) return `${card.name.replace(/ \([^()]*\)$/, '')} can only be played with its other half`
+  if (!to && textOf(card).lines.some(l => l.kind === 'rule' && l.rule === 'halves' || l.kind === 'ability' && l.steps?.some(s => s.do === 'combine' && s.from === 'hand')) && !t.pile(seat, 'hand').some(c => other(t.print(c).name, card.name))) return `${card.name.replace(/ \([^()]*\)$/, '')} can only be played with its other half`
   const way = textOf(card).lines.flatMap(l => (l.kind === 'ability' && l.always?.rule === 'comes only by' ? [l.always.way] : []))[0]; if (way) return `${card.name.replace(/ \([^()]*\)$/, '')} only comes into play by ${way}`
   const barred = benchBar(t, seat, card); if (barred) return barred
   const stops = (f: Lasting, by: number, from?: GameCard) => (f.rule === 'cannot play' ? (f.who === 'both' || by !== seat) && f.of.some(k => fits(k, card)) : forbids(f, by, seat, card, from, t, to)), says = (why: string) => `${why} keeps you from playing ${card.name.replace(/ \([^()]*\)$/, '')}`
