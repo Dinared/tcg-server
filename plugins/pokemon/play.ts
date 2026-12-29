@@ -669,6 +669,8 @@ function offered(e: Effect, q: Entry, s: Extract<Todo, { do: 'sifted' }>, t: Pla
 function crowd(e: Effect, seat: number, left: number, t: PlayTable) { const bench = t.mons(seat).filter(m => m.slot !== 'active').map(m => m.card), all = bench.filter(c => !safe(e, c, t)); return { all, n: Math.min(all.length, bench.length - left) } }
 /** Shows cards to everybody by their names, as their text says. */
 const reveals = (seat: number, l: GameCard[], t: PlayTable) => t.say(seat, l.length ? `reveals ${l.map(c => plain(t, c)).join(', ')} from the top of their deck` : 'has no cards in their deck')
+/** Whether this shows the cards that were looked at, or needs nobody to see them. If not, they are shown before it. */
+const sees = (s: Todo | undefined): boolean => !!s && (s.do === 'rest' || 'from' in s && s.from === 'looked' || s.do === 'may' && s.steps.length === 1 && sees(s.steps[0]))
 /** The question the first thing to do needs an answer to, or null if it needs none. */
 export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
   const q = e.todo[0]; if (!q) return null
@@ -690,6 +692,10 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     case 'choose': {
       const parts = e.text.split(/(?:^|[.:]) - /).slice(1), name = (i: number) => (s.names?.[i] ? s.names[i] : parts.length === s.of.length ? parts[i].replace(/\.$/, '') : `Choice ${i + 1}`)
       return { seat: q.as, text: 'What do you choose?', choices: subsets(s.of.length, s.n, !!s.orMore).map(b => ({ port: 'choose', value: b, label: s.orMore && b === 2 ** s.of.length - 1 ? s.of.length === 2 ? 'Both' : 'All' : s.of.flatMap((_, i) => (b >> i & 1 ? [name(i)] : [])).join(' and ') })) }
+    }
+    case 'look': {
+      const l = q.ids || s.open || sees(e.todo[1]?.step) ? [] : t.pile(q.as, 'deck').slice(-s.top).reverse(); if (!l.length) return null
+      return { seat: q.as, text: l.length === 1 ? 'This is the card.' : 'These are the cards, the top one first.', cards: l.map(card => ({ card, ok: false })), least: 0, most: 0, choices: [{ port: PICK, label: 'Done' }] }
     }
     case 'order': return choose(q.as, s.done.length ? 'Which card comes next?' : 'Which card comes on top?', s.left.flatMap(id => { const card = t.pile(s.of, 'deck').find(c => c.id === id); return card ? [{ card, ok: true }] : [] }), 1, 1)
     case 'take': if (s.every) return null; return from(s.take[0], s.from, s.from === 'looked' ? 'of these cards' : `from your ${s.from.zone === 'discard' ? 'discard pile' : s.from.zone}`, 'zone' in s.to && s.to.zone === 'bench' ? t.room(q.as) : undefined)
