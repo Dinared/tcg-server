@@ -173,6 +173,7 @@ test('a turn does not end when its active ability says so', t => {
   const g = match(t, ['Order'], ['Plain'], {}, ['Finish']); g.play('Finish'); assert.equal(g.data.turn.seat, 0)
   const h = match(t, ['Extend'], ['Plain'], {}, ['Finish']); h.play('Finish'); assert.equal(h.data.turn.seat, 0)
   const i = match(t, ['Plain', 'Order'], ['Plain'], {}, ['Finish']); i.play('Finish'); assert.equal(i.data.turn.seat, 1)
+  const j = match(t, ['Plain'], ['Extend'], {}, ['Finish']); j.play('Finish'); assert.equal(j.data.turn.seat, 1, 'that of the opponent does not count')
 })
 
 test('healing is doubled for both sides by a stadium', t => {

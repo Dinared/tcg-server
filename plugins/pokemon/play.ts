@@ -847,10 +847,10 @@ const healing = (c: GameCard, n: number | 'all', t: PlayTable) => (n !== 'all' &
 export const twice = (c: GameCard, t: PlayTable) => rules(c, t, 'feeds twice').length > 0
 /** Whether a text lets this card evolve now, in its first turn or in the turn it came into play, and if it is into `next`, into that one. */
 export const evolves = (c: GameCard, t: PlayTable, next?: GameCard) => lasting(blankOf(c), c, t, ['evolves at once']).some(({ effect: f }) => f.rule === 'evolves at once' && (!f.notFirst || !t.early()) && (!f.into || !next || fitsNow(f.into, next, t)))
-/** Whether a card in play lets its player's turn go on, though the card with this name would end it. */
-const turnGoesOn = (name: string, t: PlayTable) => {
+/** Whether a card this player has in play lets their turn go on, though the card with this name would end it. */
+const turnGoesOn = (name: string, seat: number, t: PlayTable) => {
   const want = name.toLowerCase()
-  return t.all().some(c => !c.under && lasting(blankOf(c), c, t, ['turn goes on']).some(({ effect: f }) => f.rule === 'turn goes on' && (f.played ?? '').toLowerCase() === want))
+  return t.all().some(c => !c.under && c.holder === seat && lasting(blankOf(c), c, t, ['turn goes on']).some(({ effect: f }) => f.rule === 'turn goes on' && (f.played ?? '').toLowerCase() === want))
 }
 /** Which limits let several cards of one command be attached together beyond the count, or null. */
 export function together(cards: GameCard[], to: GameCard, t: PlayTable): string[] | null {
@@ -1603,7 +1603,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'order': { const [id] = chosen ?? s.left, done = [...s.done, id], left = s.left.filter(c => c !== id); if (left.length > 1) e.todo.unshift({ as, step: { ...s, left, done } }); else if (s.bottom) t.move(s.of, [...done, ...left], 'bottom'); else t.sort(s.of, [...done, ...left]); break }
     case 'end turn': {
       const card = t.all().find(c => c.id === e.card), name = card ? plain(t, card) : e.name.replace(/ \([^()]*\)$/, '')
-      if (!turnGoesOn(name, t)) e.ends = true; else t.say(as, `: the turn goes on, by what is in play`); break
+      if (!turnGoesOn(name, as, t)) e.ends = true; else t.say(as, `: the turn goes on, by what is in play`); break
     }
     case 'end after draw': { const seat = s.who === 'opponent' || s.who === 'them' ? opponents(e, t)[0] : as; if (seat !== undefined) t.endAfterDraw(seat); break }
     case 'another turn': t.anotherTurn(!!s.skip); break
@@ -2219,7 +2219,7 @@ const STOPS = /(have|has|lose|loses) no (Abilities|Poke-P)|can't use any (Abilit
 const stoppers = (t: PlayTable, but?: string) => [...new Set(t.all().filter(c => !c.under && c.id !== but && linesOf(t, c).some((l, i) => STOPS.test(l) && text(t, c).lines[i].kind === 'manual' && !always(c, t).some(q => q.text === i))).map(c => plain(t, c)))]
 /** From here on it is used, whatever comes of it. */
 function employ(e: Effect, p: Power, t: PlayTable) {
-  const { line: l, card } = p, name = plain(t, card); Object.assign(e, { by: card.id, card: card.id, name: l.name, text: p.text, did: true, ...(l.label === STADIUM ? {} : { power: true }), ...(l.endsTurn && !turnGoesOn(l.name, t) ? { ends: true } : {}) })
+  const { line: l, card } = p, name = plain(t, card); Object.assign(e, { by: card.id, card: card.id, name: l.name, text: p.text, did: true, ...(l.label === STADIUM ? {} : { power: true }), ...(l.endsTurn && !turnGoesOn(l.name, e.seat, t) ? { ends: true } : {}) })
   if (l.use === 'once') t.use(once(p)); if (l.oncePerName) t.use(sort(e, p)); if (l.perGame) t.mean(e.seat, l.perGame)
   t.say(e.seat, l.label === STADIUM ? `uses ${name}` : `: ${name} uses ${l.name}`); const look = p.line.label === STADIUM ? [] : stoppers(t, card.id); if (look.length) t.say(e.seat, `: look at ${look.join(' and ')}, whose text may not allow that`)
   e.todo.unshift(...entries(e.seat, l.cost ?? []), ...entries(e.seat, unwrap(l.steps!)))
