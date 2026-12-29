@@ -86,8 +86,8 @@ function counts(c: Count, s: Scene): boolean {
 const aside = (t: Test, s: Scene) => 'prizesTogether' in t || !s.by && ('milled' in t && t.milled.every(known) || 'turned' in t && t.turned.every(known) || 'prizesUp' in t || 'found' in t && t.found.every(known) || 'lostCards' in t && known(t.of))
 const tests = (t: Test, s: Scene): boolean => 'sameType' in t ? !s.by && mon(t.on, s) && mon(t.sameType, s) && known(t.of) : aside(t, s) ? true : 'lastAttack' in t || 'retreated' in t ? !s.by && mon(t.on, s) : 'guessed' in t || 'picked' in t ? !s.by : 'discardedByAttack' in t ? !s.by && mon(t.on, s) && t.discardedByAttack.every(known) : 'burnt' in t ? !s.by : 'colours' in t ? !s.by && mon(t.on, s) : 'freePlaces' in t ? !s.by : 'onBench' in t ? !s.by : 'under' in t || 'skilled' in t || 'fresh' in t ? !s.by && mon(t.on, s) : 'fuelled' in t ? !s.by && mon(t.on, s) && known(t.fuelled) && !t.fuelled.fed : 'before' in t ? !s.by : 'everyone' in t ? !s.by && (!t.of || known(t.of)) : 'crowd' in t ? !s.by : 'stuckLike' in t ? !s.by && mon(t.on, s) : 'inPlay' in t && t.of?.same ? live(s) && !s.by : 'groundLike' in t || 'foesGround' in t ? !s.by : 'recent' in t ? !s.by && (t.recent === 'this' ? live(s) : known(t.recent)) : 'life' in t ? !s.by && mon(t.on, s) && single(t.than, s) : 'grew' in t || 'resists' in t || 'fare' in t ? !s.by && mon(t.on, s) : 'threw' in t ? !s.by && t.threw.every(known) : 'gone' in t || 'paid' in t || 'spent' in t ? !s.by : 'field' in t ? !s.by && known(t.field) : 'compare' in t ? !s.by && t.compare.every(c => counts(c, s)) : 'weak' in t || 'carries' in t || 'attached' in t ? !s.by && mon(t.on, s) && (!('carries' in t) || known(t.carries)) && (!('attached' in t) || known(t.attached)) : 'not' in t ? tests(t.not, s) : 'both' in t ? t.both.every(q => tests(q, s)) : 'coins' in t || 'heads' in t || 'deck' in t && !s.by || 'struck' in t && !!s.attack || 'did' in t || 'stadium' in t || 'early' in t || !s.by && ('lost' in t && (!t.of || known(t.of)) || 'cards' in t && t.zone.who === 'you' && t.zone.zone === 'discard' && known(t.of) || 'ground' in t || 'beaten' in t && !!s.attack || 'prizes' in t || 'hands' in t || 'hand' in t || 'have' in t || 'inPlay' in t && (!t.of || known(t.of)) || 'all' in t && known(t.all) || 'benched' in t || 'energyInPlay' in t || 'played' in t && known(t.played)) || !!s.ability && 'used' in t || !s.by && (('on' in t && mon(t.on, s) && (!('is' in t) || t.is.every(known)) && ('at' in t || 'has' in t || 'is' in t || 'hp' in t || 'units' in t || 'without' in t || 'was' in t || 'counters' in t || 'fuel' in t || 'stuck' in t || 'others' in t && !!s.ability)) || 'extraEnergy' in t && !!s.attack)
 const LASTS: Lasting['rule'][] = ['no healing', 'no retreat', 'no attack', 'no weakness', 'no conditions', 'attacks need heads', 'takes less', 'deals less', 'deals more', 'prevent', 'prevent on heads', 'prizes', 'strikes back', 'retreat changes', 'cost changes', 'ignores effects', 'free retreat', 'hurts later', 'types', 'energy is']
-LASTS.push('base is', 'attacks need all heads', 'not fed', 'not evolved', 'bites when fed', 'halved', 'pays back', 'takes along', 'falls when hit', 'befalls', 'survives', 'lost', 'hp like', 'no abilities', 'weakness is', 'no card effects', 'costs nothing')
-const lasts = (e: Lasting, s: Scene) => e.rule === 'prizes face up' ? true : 'from' in e && e.rule === 'falls when hit' && !e.from?.every(known) || e.rule === 'no card effects' && !e.of.every(known) ? false : e.rule === 'treat as tails' ? e.who === 'opponent' || e.who === 'you' || e.who === 'both' : e.rule === 'cannot play' ? e.who === 'opponent' && e.of.every(known) : e.rule === 'cannot evolve' || e.rule === 'cannot attach' ? e.who === 'opponent' && !('here' in e && e.here) && (e.rule === 'cannot evolve' || e.of.every(known)) : LASTS.includes(e.rule) && 'on' in e && mon(e.on, s) && !(e.rule === 'deals more' && e.to && !mon(e.to, s)) && !(e.rule === 'prevent' && e.from && !e.from.every(known)) && (!('n' in e) || e.n === 'none' || amount(e.n, s))
+LASTS.push('base is', 'attacks need all heads', 'not fed', 'not evolved', 'bites when fed', 'halved', 'pays back', 'takes along', 'falls when hit', 'befalls', 'survives', 'lost', 'hp like', 'no abilities', 'weakness is', 'no card effects', 'costs nothing', 'evolves at once', 'free attach')
+const lasts = (e: Lasting, s: Scene) => e.rule === 'prizes face up' ? true : 'from' in e && e.rule === 'falls when hit' && !e.from?.every(known) || e.rule === 'no card effects' && !e.of.every(known) ? false : e.rule === 'treat as tails' ? e.who === 'opponent' || e.who === 'you' || e.who === 'both' : e.rule === 'cannot play' ? e.who === 'opponent' && e.of.every(known) : e.rule === 'cannot evolve' || e.rule === 'cannot attach' ? e.who === 'opponent' && !('here' in e && e.here) && (e.rule === 'cannot evolve' || e.of.every(known)) : e.rule === 'free attach' ? mon(e.on, s) && e.of.every(known) && e.n > 0 : LASTS.includes(e.rule) && 'on' in e && mon(e.on, s) && !(e.rule === 'deals more' && e.to && !mon(e.to, s)) && !(e.rule === 'prevent' && e.from && !e.from.every(known)) && (!('n' in e) || e.n === 'none' || amount(e.n, s))
 LASTS.push('retreat costs', 'adds damage', 'afflicts', 'gx again', 'no abilities', 'keeps conditions', 'condition coins', 'condition recovery')
 /** Steps of Trainers, and more that can be done with the others. */
 function more(q: Step, s: Scene): boolean {
@@ -352,8 +352,10 @@ function instead(t: PlayTable, c: GameCard): string[] | null {
 /** An attached card does something for the one it is on. */
 const tie = (c: GameCard, t: PlayTable, first = 0): Effect => ({ ...blank(c.holder, c, plain(t, c), first), by: t.host(c).id })
 function unitsOn(t: PlayTable, c: GameCard, most = false): string[] {
-  const l = energy(t, c).flatMap(q => given(t, q)[most ? 'most' : 'units']); if (!l.length) return l
-  const [as] = lasting(blankOf(c), c, t, ['energy is']).map(q => q.effect); return as?.rule === 'energy is' ? l.map(() => as.types[0]) : l
+  const cards = energy(t, c), l = cards.flatMap(q => given(t, q)[most ? 'most' : 'units']); if (!l.length) return l
+  const [as] = lasting(blankOf(c), c, t, ['energy is']).map(q => q.effect); if (as?.rule !== 'energy is') return l
+  if (!as.type) return l.map(() => as.types[0])
+  return cards.flatMap(q => { const u = given(t, q)[most ? 'most' : 'units']; return fits({ is: 'energy', type: as.type }, t.print(q)) ? u.map(() => as.types[0]) : u })
 }
 const blankOf = (c: GameCard): Effect => ({ ...blank(c.holder, c, '', 0), by: c.id })
 /** While it is worked out who has abilities, everybody has the types that are printed, and abilities that guard against others work: otherwise one would wait for the other. */
@@ -735,6 +737,14 @@ const anyway = (c: GameCard, what: 'attack' | 'retreat', t: PlayTable) => rules(
 const healing = (c: GameCard, n: number | 'all', t: PlayTable) => (n !== 'all' && rules(c, t, 'heals double').length ? n * 2 : n)
 /** Whether a second card of Energy can be attached to it in one turn. */
 export const twice = (c: GameCard, t: PlayTable) => rules(c, t, 'feeds twice').length > 0
+/** Whether a text lets this card evolve now, in its first turn or in the turn it came into play. */
+export const evolves = (c: GameCard, t: PlayTable) => lasting(blankOf(c), c, t, ['evolves at once']).length > 0
+/** Which limits let several cards of one command be attached together beyond the count, or null. */
+export function together(cards: GameCard[], to: GameCard, t: PlayTable): string[] | null {
+  if (cards.length < 2 || cards.some(c => c.holder !== to.holder)) return null
+  for (const { effect: f } of lasting(blankOf(to), to, t, ['free attach'])) if (f.rule === 'free attach' && f.n === cards.length && cards.every(c => f.of.some(k => fits(k, t.print(c))))) return ['Energy']
+  return null
+}
 /** Whether it goes to the hand when it is discarded from play. */
 export const returns = (p: { name: string; fields: Record<string, string> }) => textOf(p).lines.some(l => l.kind === 'returns')
 /** An attached card goes to the discard pile by itself. */
@@ -1517,7 +1527,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
       for (const c of on(f.on)) {
       if (safe(e, c, t)) { t.say(c.holder, `: ${plain(t, c)} is not affected`); continue }
       // Two turns on it is the turn of the same player again.
-      t.mark(c, after, { ...effect, on: { who: 'this' } }); t.say(c.holder, `: ${plain(t, c)} ${SAYS(effect as Lasting)} ${s.until === 'it leaves' ? 'until it leaves its place' : s.until === 'end of turn' ? 'this turn' : s.until === 'your next turn' ? 'in the next turn of whoever attacked' : 'in the next turn'}`)
+      t.mark(c, after, { ...effect, on: { who: 'this' } }, s.follows); t.say(c.holder, `: ${plain(t, c)} ${SAYS(effect as Lasting)} ${s.until === 'it leaves' ? 'until it leaves its place' : s.until === 'end of turn' ? 'this turn' : s.until === 'your next turn' ? 'in the next turn of whoever attacked' : 'in the next turn'}`)
       } break
     }
     case 'as basic': {
@@ -1866,7 +1876,7 @@ export function ability(seat: number, id: string | null, first: number, free: bo
   const hand = cards.filter(q => text(t, q).lines.some((l, i) => !usable(l) && ASKS.test(linesOf(t, q)[i]))); return hand.length ? `Do what ${hand.map(q => plain(t, q)).join(' and ')} says by hand` : `${id ? plain(t, c) : 'Your Pokémon'} ${id ? 'has' : 'have'} no ability that you use`
 }
 /** Whether it is about this Energy on this Pokémon. */
-const feeds = ({ fed }: Ability, card: GameCard, by: GameCard, host: GameCard, t: PlayTable) => !!fed && (!fed.laid || t.laid(by)) && (fed.any || host.id === card.id) && (host.holder === card.holder) === (fed.by === 'you') && (fed.by === 'you') === (t.whose() === card.holder) && fed.of.some(({ type, ...k }) => fits(k, t.print(by)) && (!type || countUnits(given(t, by).most, type) > 0))
+const feeds = ({ fed }: Ability, card: GameCard, by: GameCard, host: GameCard, t: PlayTable) => !!fed && (!fed.laid || t.laid(by)) && (fed.any || host.id === card.id) && (fed.anySide || (host.holder === card.holder) === (fed.by === 'you')) && (fed.by === 'you') === (t.whose() === card.holder) && fed.of.some(({ type, ...k }) => fits(k, t.print(by)) && (!type || countUnits(given(t, by).most, type) > 0))
 /** How many cards of a kind can be attached to it, if a text says so. */
 export function holds(c: GameCard, kind: string, t: PlayTable): number | null {
   return kind === 'tool' ? lasting(blankOf(c), c, t, ['tools']).reduce<number | null>((n, { effect: f }) => (f.rule === 'tools' ? Math.max(n ?? 0, f.n) : n), null) : null

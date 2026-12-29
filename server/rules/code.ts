@@ -51,6 +51,10 @@ export interface GameCode {
     holds?(c: GameCard, kind: string, t: PlayTable): number | null
     /** Whether a limit lets one more card be attached to a card that got one of that sort this turn. */
     twice?(c: GameCard, t: PlayTable): boolean
+    /** The limits that let cards of one command be attached together beyond the count, or null. */
+    together?(cards: GameCard[], to: GameCard, t: PlayTable): string[] | null
+    /** Whether a text lets this card evolve now, in its first turn or in the turn it came into play. */
+    evolves?(c: GameCard, t: PlayTable): boolean
     /** Whether a card goes to the hand of its player when it is discarded from play. */
     returns?(p: Print): boolean
     /** Why somebody cannot play a card from the hand now because of what other cards say, or null. */
@@ -115,7 +119,7 @@ export interface PlayTable {
   /** It is somebody's first turn. */ early(): boolean; /** It came into play or evolved this turn. */ fresh(c: GameCard): boolean; /** The names it evolves from, in small letters. */ from(c: GameCard): string[]; /** The same for any card with this name. */ before(name: string): string[]
   /** What is attached to it; earlier stages lie under it. */ attached(c: GameCard): GameCard[]; host(c: GameCard): GameCard; /** Every card in play that everybody can read, attached ones and piles for everybody too. */ all(): GameCard[]
   /** Whether it has a condition, by its name in `texts`. */ has(c: GameCard, which: string): boolean; /** `by` is whose attack it was. */ hurt(c: GameCard, n: number, how?: string, by?: GameCard): void
-  /** What lasts for a turn on a card in play. It ends when the card leaves its place. */ marks(c: GameCard): unknown[]; /** `after` so many turns from now, or null for as long as it stays in its place. */ mark(c: GameCard, after: number | null, effect: unknown): void
+  /** What lasts for a turn on a card in play. It ends when the card leaves its place, unless it follows it. */ marks(c: GameCard): unknown[]; /** `after` so many turns from now, or null for as long as it stays in its place. With `follows` it stays on the card when it moves to another place. */ mark(c: GameCard, after: number | null, effect: unknown, follows?: boolean): void
   /** The same for no card in particular, so that it is also true for those that come later. `by` is the card that said so. */ standing(): { seat: number; by?: string; why: string; effect: unknown }[]; stand(seat: number, /** Or null for the rest of the game. */ after: number | null, effect: unknown, why: string, by?: string): void
   /** How many prizes a player still has, and how many they have taken. */ prizes(seat: number): { left: number; taken: number }
   /** Whoever began is in the first turn of all. */ opening(): boolean; /** Something that can be done once in a game: whether it was, and that it is now. */ done(seat: number, what: string): boolean; mean(seat: number, what: string): void; /** The same for one turn, whoever it was. */ used(what: string): boolean; use(what: string): void
