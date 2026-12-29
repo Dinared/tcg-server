@@ -20,6 +20,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Dear: mon('[C][C] Dear: 40 damage.'), Venom: mon("[C] Venom: 30 damage. If your opponent's Active Pokemon is affected by a Special Condition, discard an Energy attached to that Pokemon."),
   Dive: mon(`[C] Dive: Choose 1 of your opponent's Pokemon. This attack does 20 damage to that Pokemon. ${PLAIN} Flip a coin. If heads, your opponent discards 1 Energy card, if any, attached to that Pokemon.`),
   Noise: mon(`[C] Noise: Flip 3 coins. This attack does 10 damage times the number of heads to each of your opponent's Pokemon. ${PLAIN}`), Sniff: mon('[C] Sniff: Flip 3 coins. Put a number of cards up to the number of heads from your discard pile into your hand.'),
+  Snap: mon(`[C] Snap: 40 damage. Flip a coin. If heads, Snap does 40 damage to itself and 10 damage to each Pokemon on each player's Bench. ${PLAIN} Flip a coin. If tails, this attack does nothing (not even damage).`),
 }
 /** A match whose coins show what is given, the last one again and again. `asked` keeps whom was asked what. */
 const match = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, coins: boolean[] = [true]) => {
@@ -91,5 +92,17 @@ test('heads say how many cards may be taken', t => {
   for (const [coins, most] of [[[false], undefined], [[true, false, true], 2], [[true], 3]] as const) {
     const g = match(t, ['Sniff'], ['Plain'], {}, [...coins]); g.room.game.add(0, Array.from({ length: 5 }, () => ({ plugin: 'pokemon', name: 'Plain', set: '', faces: ['x'], fields: CARDS.Plain })), 'Discard', 'x')
     g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); if (g.q()?.choices[0]?.port === 'attack') g.answer(g.a); assert.equal(g.q()?.most, most)
+  }
+})
+test('the second coin tail cancels the whole attack', t => {
+  const cases = [
+    [[true, true], [40, 40, 10, 10]],
+    [[true, false], [0, 0, 0, 0]],
+    [[false, true], [40, 0, 0, 0]],
+    [[false, false], [0, 0, 0, 0]],
+  ] as const
+  for (const [coins, out] of cases) {
+    const g = match(t, ['Snap', 'Next'], ['Plain', 'Soft'], {}, [...coins]); g.go()
+    assert.deepEqual([g.harm('Plain'), g.harm('Snap', 0), g.harm('Next', 0), g.harm('Soft')], [...out], coins.join(','))
   }
 })

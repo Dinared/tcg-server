@@ -283,7 +283,8 @@ export class HeadlessClient {
         }
       } else {
         cards.forEach((c, i) => {
-          out.push({ id: c.id, owner, holder: owner, zone, index: i, faceUp: true, front: c.front, ...still, tax: c.tax })
+          if (c) out.push({ id: c.id, owner, holder: owner, zone, index: i, faceUp: true, front: c.front, ...still, tax: c.tax })
+          else out.push({ id: placeId(owner, zone, i), owner, holder: owner, zone, index: i, faceUp: false, front: null, ...still })
         })
       }
     }

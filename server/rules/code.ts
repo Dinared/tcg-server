@@ -33,8 +33,10 @@ export interface GameCode {
     limit?(c: GameCard, t: PlayTable): number
     /** How many prizes are taken for a card, if `n` go by its own text. `by` is the one whose attack beat it, if one did. */
     spoils?(c: GameCard, by: GameCard | null, n: number, t: PlayTable): number
-    /** What was said to happen at the end of a turn, before anything between turns. */
-    ending?(t: PlayTable): void
+    /** Where a beaten card in play and what is attached to it go, if not to the discard pile. Unset means the discard pile. */
+    departs?(c: GameCard, by: GameCard | null, t: PlayTable): { card?: 'discard' | 'lost'; attached?: 'discard' | 'lost' } | null
+    /** What was said to happen at the end of a turn, before anything between turns. Returns what waits for the players, if anything. */
+    ending?(t: PlayTable): Carried | void
     /** What cards in play do between turns by themselves. */
     between?(t: PlayTable): void
     /** What a card does because it was just played from the hand: begins with that, or says that the player has to do it. */
@@ -104,7 +106,7 @@ export interface PlayTable {
   /** How many prizes a player still has, and how many they have taken. */ prizes(seat: number): { left: number; taken: number }
   /** Whoever began is in the first turn of all. */ opening(): boolean; /** Something that can be done once in a game: whether it was, and that it is now. */ done(seat: number, what: string): boolean; mean(seat: number, what: string): void; /** The same for one turn, whoever it was. */ used(what: string): boolean; use(what: string): void
   /** Cards of theirs that were beaten in the turn before this one, and whether an attack did it. */ lost(seat: number): { print: Print; attack: boolean }[]; /** A card in play is beaten, however much it can still take. */ beat(c: GameCard): void; /** Moves damage. */ carry(from: GameCard, to: GameCard, n: number): void
-  /** Takes a card with all that is on it out of play. */ leave(c: GameCard, to: 'deck' | 'hand' | 'discard', /** What is on it is discarded. */ alone?: boolean): void
+  /** Takes a card with all that is on it out of play, to the top or bottom of a deck, or another zone. */ leave(c: GameCard, to: 'deck' | 'bottom' | 'hand' | 'discard' | 'lost', /** What is on it is discarded. */ alone?: boolean): void
   /** A card from the deck, the hand or the discard pile takes the place of one in play, with all that is on it, and that one is there instead, by the same id. */ exchange(c: GameCard, id: string): void; /** Something may happen for this card once nothing else is carried out. */ later(c: GameCard, how: 'beaten', by: GameCard): void
   move(seat: number, ids: string[], to: 'deck' | 'bottom' | 'hand' | 'discard' | /** Out of the game, see `lost`. */ 'lost', reveal?: boolean): void
   /** The cards that lie on top of the deck, the first one on top. Tells nobody. */ sort(seat: number, ids: string[]): void; /** Shuffles all but these cards of the deck, which lie on top of it then. */ stack(seat: number, ids: string[]): void
@@ -113,12 +115,18 @@ export interface PlayTable {
   heal(c: GameCard, n: number | 'all'): void; cure(c: GameCard, /** Only this one. */ which?: string): void; /** The top stage goes to its player, and the one below is there again. Its id, or null if there was none. */ devolve(c: GameCard, to: 'hand' | 'deck'): string | null; /** One of the conditions named in `texts`. */ afflict(c: GameCard, which: string, /** Damage between turns, if it is not as much as usual. */ n?: number, /** So many coins have to show heads before it is over, if it is over by a coin. */ coins?: number): void
   /** What happened to a card in this turn: it came from the bench to the front, or was healed. */ rose(c: GameCard): boolean; healed(c: GameCard): boolean; /** Damage from an attack in the turn before this one. */ hitBefore(c: GameCard): number; /** Whether something was played this turn that a limit counts, by its name. */ played(what: string): boolean; /** The cards that were played this turn, by whoever's turn it is. */ sent(): Print[]
   /** It was put on an earlier stage this turn. */ grew(c: GameCard): boolean; /** Remembers what a player did in this turn, and tells what they did so many turns ago. Both are forgotten after a round. */ note(seat: number, what: unknown): void; noted(seat: number, ago: number): unknown[]
-  /** Flips coins that everybody sees: so many, or until tails. How many were heads. */
-  flip(seat: number, n: number | 'until tails', why: string): { coins: number; heads: number }
+  /** Flips coins that everybody sees: so many, or until tails. How many were heads. `as` is what a card makes them show. */
+  flip(seat: number, n: number | 'until tails', why: string, as?: 'heads' | 'tails'): { coins: number; heads: number }
   /** Cards of a player in the zone with this label, and how they get there: some of them, or one in play with all that is on it. */
   lying(seat: number, label: string): GameCard[]; banish(c: GameCard, label: string): void
+  /** Turns cards in a zone of a player face up, all of them or only those with these ids, and gives back those that were turned. */
+  turnUp(seat: number, label: string, ids?: string[]): GameCard[]
   /** Everybody sees these cards of somebody's deck or hand, which stay where they are. */ expose(seat: number, zone: 'deck' | 'hand', ids: string[]): void
   /** Prizes that a player gets without having beaten a card. */ prize(seat: number, n: number): void
+  /** Puts cards of a player face down as their Prize cards. Returns how many moved. */ addPrizes(seat: number, ids: string[]): number
+  /** Puts the top cards of a player's deck face down as their Prize cards. Returns how many moved. */ topToPrizes(seat: number, n: number): number
+  /** Puts so many, or all, Prize cards of a player into their hand. Returns how many moved. */ prizesToHand(seat: number, n: number | 'all'): number
+  /** Shuffles all Prize cards of a player into their deck, or puts them on the bottom. Returns how many moved. */ prizesToDeck(seat: number, to: 'deck' | 'bottom'): number
   /** A prize that lies face down and the top card of the deck change places, and nobody sees either. Whether there were two such cards. */ tradePrize(seat: number): boolean
   /** Its player attached it this turn by themselves, and no text did. */ laid(c: GameCard): boolean
   say(seat: number, text: string): void

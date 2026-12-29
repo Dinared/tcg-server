@@ -121,8 +121,9 @@ export class RemoteGame {
     for (const [key, cards] of Object.entries(this.view.zones)) {
       const cut = key.indexOf('/'), owner = Number(key.slice(0, cut)), zone = key.slice(cut + 1)
       if (typeof cards === 'number') { for (let i = 0; i < cards; i++) out.push({ id: placeId(owner, zone, i), owner, holder: owner, zone, index: i, faceUp: false, front: null, ...still }) } else {
-        // Only the top of a pile can be seen, so only those need a picture.
-        cards.forEach((c, i) => out.push({ id: c.id, owner: c.owner ?? owner, holder: owner, zone, index: i, faceUp: true, front: zone === HAND || i >= cards.length - 3 ? c.front : null, ...still, tax: c.tax }))
+        // Only the top of a pile (or all that face up in a grid) can be seen, so only those need a picture.
+        const grid = this.room?.zones.find(z => z.key === zone)?.grid
+        cards.forEach((c, i) => c ? out.push({ id: c.id, owner: c.owner ?? owner, holder: owner, zone, index: i, faceUp: true, front: zone === HAND || grid || i >= cards.length - 3 ? c.front : null, ...still, tax: c.tax }) : out.push({ id: placeId(owner, zone, i), owner, holder: owner, zone, index: i, faceUp: false, front: null, ...still }))
       }
     }
     this.view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, holder: c.holder, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, counters: c.counters ?? {}, note: c.note ?? '', hover: !!c.hover, still: !!c.still, on: c.on ?? null, under: !!c.under, front: c.front, back: c.back ?? null, tax: c.tax, token: c.token }))
@@ -132,10 +133,10 @@ export class RemoteGame {
   person(seat: number) { return this.player(seat) ?? this.watchers.find(w => w.seat === seat) }
   player(seat: number) { return this.players.find(p => p.seat === seat) }
   zone(key: string) { return this.room.zones.find(z => z.key === key) }
-  /** The cards of a pile this player may see, or null. */
-  open(seat: number, zone: string): SeenCard[] | null { const z = this.view.zones[`${seat}/${zone}`]; return Array.isArray(z) ? z : null }
+  /** The cards of a pile this player may see, or null if some of them lie face down. */
+  open(seat: number, zone: string): SeenCard[] | null { const z = this.view.zones[`${seat}/${zone}`]; return Array.isArray(z) && z.every(c => c) ? z as SeenCard[] : null }
   count(seat: number, zone: string): number { const z = this.view.zones[`${seat}/${zone}`]; return typeof z === 'number' ? z : z?.length ?? 0 }
-  top(zone: string): string | undefined { const seat = seatOf(zone, this.me), z = this.view.zones[`${seat}/${zone}`]; return typeof z === 'number' ? (z ? placeId(seat, zone, z - 1) : undefined) : z?.at(-1)?.id }
+  top(zone: string): string | undefined { const seat = seatOf(zone, this.me), z = this.view.zones[`${seat}/${zone}`]; if (typeof z === 'number') return z ? placeId(seat, zone, z - 1) : undefined; const top = z?.at(-1); return top ? top.id : z?.length ? placeId(seat, zone, z.length - 1) : undefined }
 
   draw(n = 1) { this.do({ do: 'draw', n }) }
   /** May this player move the card? */

@@ -20,6 +20,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Frigid: body("Your opponent's Pokemon that have 40 HP or less remaining can't attack."), Lonely: body("As long as you have fewer Pokemon in play than your opponent, they can't play any Item cards from their hand."), Trinket: { Stage: 'Trainer - Item', Text: 'Draw a card.' }, Holder: body(`${FRONT} your opponent's Pokemon can't retreat.`),
   Hush: body(`Each Pokemon that has any damage counters on it ${BOTH} can't use any Poke-Powers.`), Power: mon('Poke-Power: Gift. Once during your turn (before your attack), you may draw a card. | [C] Tap: 50 damage.'), Healthy: body('Your Pokemon recover from all Special Conditions and can\'t be affected by any Special Conditions.'),
   Hero: body('Put this Pokemon into play only with the effect of Shell\'s Change Ability.'), Crowd: body(`${FRONT} each of this Pokemon's attacks does 30 more damage to the Defending Pokemon ${BEFORE}.`), Embers: body("During Pokemon Checkup, put 4 damage counters on your opponent's Burned Pokemon instead of 2."), Tangle: body('If this Pokemon is Confused and is damaged by an attack, flip a coin. If heads, prevent that damage.'),
+  Bloom: mon(undefined, { Type: 'Grass', HP: '80' }), 'Bloom LV.X': body('Each of your [G] Pokemon (excluding any Bloom) gets +40 HP.', { Type: 'Grass', HP: '100' }), Bud: mon(undefined, { Type: 'Grass', HP: '80' }), Blow: mon('[C] Blow: 100 damage.'),
 }
 const match = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = [], coin = true) => {
   const g = duel(t, CARDS, anns, bobs, on, hand), { game } = g.room; game.coin = () => coin
@@ -95,4 +96,9 @@ test('an attack may miss a confused Pokémon', t => {
 })
 test('more damage counters between turns for a condition', t => {
   for (const [who, left] of [['Embers', 90], ['Next', 70]] as const) { const g = match(t, [who], ['Plain']); g.card('Plain', 1).counters.red = 1; g.hit(); assert.equal(g.harm('Plain'), left, who) }
+})
+test('a Level-Up card has the short name of its Pokemon', t => {
+  const g = match(t, ['Blow'], ['Bloom', 'Bloom LV.X']); g.hit(); assert.ok(g.q(g.b), 'a plain Bloom is excluded, so it is Knocked Out')
+  const h = match(t, ['Blow'], ['Bloom LV.X', 'Bloom']); h.hit(); assert.ok(h.q(h.b), 'Bloom LV.X is excluded as well')
+  const i = match(t, ['Blow'], ['Bud', 'Bloom LV.X']); i.hit(); assert.equal(i.harm('Bud'), 100); assert.ok(!i.q(i.b), 'another Grass Pokemon gets the HP bonus and survives')
 })
