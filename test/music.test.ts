@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { AFTER, FAST, FULL, Medley, MESH, mood, Score, type Tone, type Track } from '../client/src/music.ts'
-import { chordsOf, NEUTRAL, read, themeFor, themeOf, THEMES, trackOf, tuneOf } from '../client/src/themes.ts'
+import { chordsOf, NEUTRAL, OWN, read, themeFor, themeOf, THEMES, trackOf, tuneOf } from '../client/src/themes.ts'
 import { Music } from '../server/music.ts'
 import { ACTIVE, BENCH, table } from './course.ts'
 import { readOurs } from '../server/ours.ts'
@@ -36,7 +36,7 @@ test('an attack that ends the turn at once is still heard for a while', () => {
   const s = new Score(track(400)); s.attack(); assert.equal(s.over, false); hear(s, AFTER - 1); assert.deepEqual([s.mix, s.over], [1, false]); hear(s, 1); assert.equal(s.over, true); hear(s, 9); assert.equal(s.mix, 0)
 })
 test('calm music begins at about 99 beats a minute and gets faster with what is on the field, the first cards most', () => {
-  for (const t of Object.values(THEMES)) { const { bpm } = hear(new Score({ ...track(), bpm: t.bpm }), 1); assert.ok(bpm >= 92 && bpm <= 107, `${t.name} ${bpm}`) }
+  for (const t of [...Object.values(THEMES), ...Object.values(OWN)]) { const { bpm } = hear(new Score({ ...track(), bpm: t.bpm }), 1); assert.ok(bpm >= 92 && bpm <= 107, `${t.name} ${bpm}`) }
   const at = (n: number) => { const s = new Score({ ...track(400), bpm: 164 }); s.heat = n / FULL; return hear(s, 1).bpm }; assert.equal(Math.round(at(0)), 99); assert.ok(at(2) - at(0) > 1.5 * (at(FULL) - at(FULL - 2))); assert.ok(Math.abs(at(FULL) - 164 * FAST) < 0.01)
   const s = new Score({ ...track(400), bpm: 164 }); hear(s, 1); s.heat = 1; const soon = hear(s, 4).bpm; assert.ok(soon > 100 && soon < 140, `not in one go: ${soon}`)
 })
@@ -57,6 +57,13 @@ test('the Active Pokemon gives the melody and the bench the rest, the most commo
   const of = (front: string | null, ...bench: string[]) => { const l = typesOf(rules, front === null ? undefined : card(front), bench.map(card)); return l.length ? themeFor(l) : '' }
   assert.equal(of('Fire'), 'fire'); assert.equal(of('Fire', 'Fire', 'Fire'), 'fire'); assert.equal(of('Fire', 'Water'), 'fire+water'); assert.equal(of('Fire', 'Water', 'Water', 'Fire'), 'fire+water+fire', 'however few it is on the field'); assert.equal(of('Water', 'Fire', 'Fire'), 'water+fire')
   assert.equal(of('Fire', 'Metal', 'Grass', 'Water', 'Water', 'Psychic'), 'fire+water+grass+psychic', 'three of the bench at most'); assert.equal(of('Fire/Metal', 'Water/Grass', 'Grass'), 'fire+grass+water'); assert.equal(of('', 'Water'), 'water'); assert.equal(of(null, 'Water'), '')
+})
+test('some Pokemon have themes of their own, which go on when they evolve', () => {
+  const rules = readOurs(join(import.meta.dirname, '../plugins')).get('pokemon')!.themes!, card = (name: string, Type = 'Grass') => ({ plugin: 'pokemon', name, set: '', faces: [], fields: { Type } }), of = (...names: string[]) => { const [front, ...bench] = names.map(n => card(n)); return typesOf(rules, front, bench).join() }
+  assert.deepEqual(rules.names, Object.keys(OWN)); for (const [n, own] of [['Caterpie (RCL)', 'caterpie'], ['Butterfree VMAX (DAA)', 'butterfree'], ['Venomoth-GX (UNM)', 'venomoth'], ["Sabrina's Venonat (G1)", 'venonat'], ['Cascoon (RS)', 'grass'], ['Dustox (RS)', 'grass']]) assert.equal(of(n), own)
+  assert.equal(of('Oddish', 'Metapod', 'Metapod', 'Oddish'), 'grass,metapod,grass', 'on the bench as well')
+  for (const [id, t] of Object.entries(OWN)) { const first = OWN[t.line!]; assert.deepEqual([t.key, t.scale, t.a.chords, t.b.chords, t.c.chords], [first.key, first.scale, first.a.chords, first.b.chords, first.c.chords], id); assert.notEqual(t === first ? '' : t.a.tune, first.a.tune) }
+  assert.equal(tuneOf('caterpie'), tuneOf('butterfree+fire')); assert.notEqual(tuneOf('caterpie'), tuneOf('venonat')); assert.notEqual(tuneOf('caterpie'), tuneOf('grass'))
 })
 test('with another bench the melody goes on where it was, also in a fight', () => {
   const made = (id: string): Track => ({ ...trackOf(themeOf(id)!), tune: tuneOf(id) }), a = made('fire'), b = made('fire+water'), m = new Medley(); m.cross(a); hear(m, 20); m.now!.fighting = true; hear(m, 5); const { beat } = m.now!
@@ -79,7 +86,7 @@ test('Energy and evolutions of everybody count, and only the Active Pokemon of t
 })
 test('there is a theme for each type, and all bars are whole and in time', () => {
   assert.deepEqual(Object.keys(THEMES), ['grass', 'fire', 'water', 'lightning', 'psychic', 'fighting', 'darkness', 'metal', 'fairy', 'dragon', 'colorless'])
-  for (const [id, t] of [...Object.entries(THEMES), [NEUTRAL, themeOf(NEUTRAL)!] as const]) {
+  for (const [id, t] of [...Object.entries(THEMES), ...Object.entries(OWN), [NEUTRAL, themeOf(NEUTRAL)!] as const]) {
     for (const p of [t.a, t.b, t.c]) assert.deepEqual([p.tune.split('|').length, chordsOf(t, p).length], [8, 8], id)
     const k = trackOf(t); assert.equal(k.len, 128); for (const e of [...k.idle, ...k.combat]) assert.ok(e[1] >= 0 && e[1] + e[2] <= k.len + 0.01 && e[2] > 0 && Number.isFinite(e[3]) && e[4] > 0 && e[4] <= 1, `${id} ${e}`)
     // It is the same tune, note for note.

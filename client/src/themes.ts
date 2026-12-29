@@ -5,6 +5,8 @@ import type { Tone, Track } from './music.ts'
  * `.` a rest. Each is an eighth long, every `-` adds another, and `/` makes it a sixteenth. `|` ends a bar.
  */
 interface Theme {
+  /** All of one line of evolutions have the same here, and the same key and chords: their melodies are stages of one, so the music goes on when they evolve. */
+  line?: string
   name: string; bpm: number; /** Step 1, as MIDI counts notes. */ key: number; scale: number[]
   /** Played one after the other as A B A C, eight bars each. */
   a: Part; b: Part; c: Part
@@ -78,6 +80,51 @@ export const THEMES: Record<string, Theme> = {
     c: { chords: '7 4 1 1 7 4 5 5', tune: "4'/ 4'/ 2' 7 2' 4'--- | 6'- 4'- 1'--- | 5'/ 5'/ 3' 1' 3' 5'--- | 1' 3' 5' 3' 1'--- | 7- 2'- 4'- 7'- | 6'-- 4' 1'--- | 2' 7 5 7 2'- 5'- | 7 . 2' . 5'--- " } },
 }
 
+/** Themes that only certain Pokémon have, in place of that of their type. The names are those in plugin.json. */
+export const OWN: Record<string, Theme> = {
+  caterpie: { name: 'Caterpie', line: 'caterpie', bpm: 140, key: 67, scale: MAJOR, warm: true, bass: '0..02..00.0.2..2', harm: '.11.2.12.11.2.12',
+    drums: ['x..x....x..x....', '....x.......x..x', 'x.xxx.xxx.xxx.xx'],
+    a: { chords: '1 4 1 5 1 4 5 1', tune: "1 2 3 . 1 2 3 . | 4- 6 4- . 1'- | 5 3 1 . 5 3 1 . | 2- 5- 2- . . | 1 2 3 . 3 4 5 . | 6- 1' 6- . 4- | 7 5 2 . 2 5 7 . | 1'- 5- 1---" },
+    b: { chords: '6 4 1 5 6 4 2 5', tune: "6- 1'- 3 . 6 . | 4- 6- 1'- . . | 5 . 3 . 5 . 1' . | 2- 5- 7- . . | 6 5 6 1' 6- 3- | 4- 1'- 6- 4- | 2 3 4 6 4- 2- | 5--- 7 . 2' ." },
+    c: { chords: '4 5 6 3 4 2 5 1', tune: "1'- 6 . 4- 6- | 2'- 7 . 5- 7- | 3'- 1' . 6- 1'- | 7- 5 . 3--- | 1' 6 4 6 1'- 4'- | 2'- 6- 4--- | 7 2' 5 7 2'- 7- | 1'- 5- 1---" } },
+  metapod: { name: 'Metapod', line: 'caterpie', bpm: 136, key: 67, scale: MAJOR, duty: 0.5, bass: '0.000.000.000.00', harm: '0..02..23..32..2',
+    drums: ['x..xx...x..xx...', '....x.......x..x', 'x.xxx.xxx.xxx.xx'],
+    a: { chords: '1 4 1 5 1 4 5 1', tune: "1--- 3--- | 4----- 6- | 5--- 3--- | 2------- | 1--- 3- 5- | 6----- 4- | 7--- 2'--- | 1'-------" },
+    b: { chords: '6 4 1 5 6 4 2 5', tune: "6--- 3--- | 4--- 1'--- | 5----- 3- | 2--- 5--- | 6--- 1'--- | 4----- 6- | 2--- 4--- | 5-------" },
+    c: { chords: '4 5 6 3 4 2 5 1', tune: "1'--- 6--- | 2'--- 7--- | 3'----- 1'- | 7--- 3--- | 1'--- 4'--- | 2'----- 6- | 7--- 5--- | 1'-------" } },
+  butterfree: { name: 'Butterfree', line: 'caterpie', bpm: 162, key: 67, scale: MAJOR, warm: true, bass: '0..02.3.0..02.32', harm: '0123212301232123',
+    drums: ['x..x..x.x..x..x.', '....x.......x..x', 'x.xxx.xxx.xxx.xx'],
+    a: { chords: '1 4 1 5 1 4 5 1', tune: "1' 2' 3'- 5'- 3'- | 4'-- 6' 4'- 1'- | 5'- 3' 1' 5- 1'- | 2'--- 5'- 2'- | 1' 2' 3'- 5'- 1''- | 6'-- 1'' 6'- 4'- | 5' 7' 5' 2' 7- 2'- | 1'--- 5- 1'-" },
+    b: { chords: '6 4 1 5 6 4 2 5', tune: "3'-- 1' 6- 1'- | 4'-- 1' 6- 1'- | 5'-- 3' 1'- 3'- | 2'- 5'- 7'--- | 6'- 3'- 1'- 3'- | 4' 6' 1'' 6' 4'--- | 6'-- 4' 2'- 4'- | 5'--- 2'- 7-" },
+    c: { chords: '4 5 6 3 4 2 5 1', tune: "6'-- 1'' 6'- 4'- | 5'-- 7' 5'- 2'- | 1''-- 6' 3'- 1'- | 7' 5' 3' 5' 7'--- | 6'- 4'- 1'- 4'- | 2' 4' 6' 4' 2'--- | 5'- 7'- 2'- 5'- | 1'--- 3' 5' 1''-" } },
+  venonat: { name: 'Venonat', line: 'venonat', bpm: 142, key: 62, scale: DORIAN, duty: 0.125, bass: '0..0..0.2..2..2.', harm: '0..23.3.0..23.32',
+    drums: ['x..x..x....x....', '....x.......x.xx', 'xx.xx.xxxx.xx.xx'],
+    a: { chords: '1 4 1 7 1 4 7 1', tune: "1 . 1 5 . 5 4 3 | 4 . 4 6 . 6 5 4 | 3 . 1 5 . 3 1- | 2- 4 7 4--- | 1 . 1 5 . 5 7 5 | 6 . 4 1' . 6 4- | 7 4 2 4 7- 2- | 1--- . . 5-" },
+    b: { chords: '3 7 4 1 3 7 4 5', tune: "3- 5 . 7 . 5- | 4- 7 . 2' . 7- | 6 4 6 1' 6- 4- | 5- 3- 1--- | 7 . 5 . 3' . 7 . | 2' . 7 . 4' . 2' . | 1' 6 4 6 1'--- | 7- 5- 2- 5-" },
+    c: { chords: '4 7 1 3 4 7 5 1', tune: "1' . 1' 6 4- 6- | 2' . 2' 7 4- 7- | 3' . 3' 1' 5- 1'- | 7- 5- 3--- | 4'- 1'- 6- 4- | 2'- 7- 4--- | 5 7 2' 7 5- 2- | 1--- 5- 1'-" } },
+  venomoth: { name: 'Venomoth', line: 'venonat', bpm: 158, key: 62, scale: DORIAN, duty: 0.25, bass: '0..0..0.2..2..3.', harm: '0123012301230123',
+    drums: ['x..x..x...x..x..', '....x..x....x.xx', 'xxx.xxx.xxx.xxx.'],
+    a: { chords: '1 4 1 7 1 4 7 1', tune: "1' 1' 5'- 5' 4' 3'- | 4' 4' 6'- 6' 5' 4'- | 5'-- 4' 3'- 1'- | 2' 4' 7' 4' 2'--- | 1' 1' 5'- 7' 5' 3'- | 6'-- 4' 1'- 4'- | 7' 4' 2' 4' 7'- 2'- | 1'--- 5'---" },
+    b: { chords: '3 7 4 1 3 7 4 5', tune: "7'-- 5' 3'- 5'- | 7'-- 4' 2'- 4'- | 6' 4' 1' 4' 6'--- | 5'- 3'- 1'--- | 3'-- 5' 7'--- | 2'-- 4' 7'--- | 6'- 4'- 1'- 4'- | 2'- 5'- 7'- 5'-" },
+    c: { chords: '4 7 1 3 4 7 5 1', tune: "4'/ 6'/ 4' 1' 6 4'--- | 4'/ 7'/ 4' 2' 7 4'--- | 5'/ 1''/ 5' 3' 1' 5'--- | 7'- 5'- 3'- 5'- | 6'-- 4' 1'- 6'- | 7'-- 4' 2'- 7- | 5' 7' 2'' 7' 5'- 2'- | 1'--- 5'- 1''-" } },
+  wurmple: { name: 'Wurmple', line: 'wurmple', bpm: 144, key: 62, scale: MAJOR, warm: true, bass: '0..0..0..0..2..2', harm: '.112.112.112.12.',
+    drums: ['x..x..x..x..x...', '....x.......x..x', 'x.xxx.xxx.xxx.xx'],
+    a: { chords: '1 5 6 4 1 5 4 5', tune: "3-- 3-- 5- | 2-- 2-- 5- | 1-- 3-- 6- | 4-- 6-- 4- | 3-- 5-- 1'- | 7-- 5-- 2- | 4-- 6-- 1'- | 7-- 5--- ." },
+    b: { chords: '6 3 4 1 6 3 2 5', tune: "6-- 1'-- 6- | 5-- 3-- 7- | 6-- 4-- 1'- | 5-- 3-- 1- | 1'-- 6-- 3- | 7-- 5-- 3- | 2-- 4-- 6- | 5-- 7-- 2'-" },
+    c: { chords: '4 5 3 6 4 5 1 5', tune: "6-- 4-- 6- | 7-- 5-- 7- | 5-- 3-- 7- | 6-- 1'-- 3'- | 1'-- 6-- 4- | 2'-- 7-- 5- | 3'-- 1'-- 5- | 2'-- 7-- 5-" } },
+  silcoon: { name: 'Silcoon', line: 'wurmple', bpm: 138, key: 62, scale: MAJOR, duty: 0.5, warm: true, bass: '0.......0.....2.', harm: '0123210101232101',
+    drums: ['x.......x.....x.', '............x...', '..x...x...x...x.'],
+    a: { chords: '1 5 6 4 1 5 4 5', tune: "3--- 5--- | 2----- 5- | 3--- 6--- | 4----- 6- | 5--- 1'--- | 7----- 5- | 6--- 4--- | 5-------" },
+    b: { chords: '6 3 4 1 6 3 2 5', tune: "6--- 1'--- | 7--- 5--- | 6----- 4- | 5--- 3--- | 3'--- 1'--- | 7----- 3- | 4--- 6--- | 7--- 2'---" },
+    c: { chords: '4 5 3 6 4 5 1 5', tune: "1'--- 6--- | 2'--- 7--- | 3'----- 7- | 1'--- 6--- | 4'--- 1'--- | 2'--- 5'--- | 3'----- 1'- | 2'-------" } },
+  beautifly: { name: 'Beautifly', line: 'wurmple', bpm: 166, key: 62, scale: MAJOR, duty: 0.25, bass: '0..0..3.0..0..2.', harm: '0132013201320132',
+    drums: ['x..x..x.x..x..x.', '....x.......x.x.', 'x.xxx.xxx.xxx.xx'],
+    a: { chords: '1 5 6 4 1 5 4 5', tune: "3' 5'- 3'- 5' 1''- | 2' 5'- 2'- 5' 7'- | 3' 6'- 3'- 1' 6- | 4' 6'- 4'- 6' 1''- | 5'-- 3'-- 1'- | 7'-- 5'-- 2'- | 6' 4' 1' 4' 6'--- | 5'- 7'- 2'-- ." },
+    b: { chords: '6 3 4 1 6 3 2 5', tune: "1''-- 6'-- 3'- | 7'-- 5'-- 3'- | 6'-- 4'-- 1'- | 5' 3' 1' 3' 5'--- | 6'- 3'- 1'- 6- | 7'- 5'- 3'- 7- | 4'-- 2'-- 6- | 5'-- 7'-- 2''-" },
+    c: { chords: '4 5 3 6 4 5 1 5', tune: "1''/ 6'/ 4' 1' 4' 6'- 4'- | 2''/ 7'/ 5' 2' 5' 7'- 5'- | 7'-- 5'-- 3'- | 6'-- 1''-- 6'- | 4'- 6'- 1''--- | 5'- 7'- 2''--- | 3' 5' 1'' 5' 3'--- | 2'- 5'- 7'- 5'-" } },
+}
+const themeNamed = (id: string): Theme | null => (Object.hasOwn(THEMES, id) ? THEMES[id] : Object.hasOwn(OWN, id) ? OWN[id] : null)
+
 /** Plays until the Pokémon of whoever has the turn have been seen, and tells nothing about their deck: open chords, and a melody that asks more than it answers. */
 export const NEUTRAL = 'neutral'
 const WAITING: Theme = { name: 'Before the match', bpm: 140, key: 60, scale: LYDIAN, warm: true, duty: 0.5, bass: '0.....2.3.....2.', harm: '0.2.3.2.0.2.3.2.',
@@ -141,12 +188,12 @@ export function trackOf(t: Theme): Track {
 const AND = '+'
 /** The theme for a Pokémon in front of the first type and a bench of the others. */
 export const themeFor = ([front, ...bench]: string[]) => (bench.every(t => t === front) ? front : [front, ...bench].join(AND))
-/** Whose melody it has. */
-export const tuneOf = (id: string) => id.split(AND)[0]
+/** Whose melody it has. That of one line of evolutions counts as the same. */
+export const tuneOf = (id: string) => { const first = id.split(AND)[0]; return themeNamed(first)?.line ?? first }
 /** One theme, or several in one: the melody and its chords are those of the first, and the others share out how it is played. */
 export function themeOf(id: string): Theme | null {
   if (id === NEUTRAL) return WAITING
-  const all = id.split(AND).map(t => (Object.hasOwn(THEMES, t) ? THEMES[t] : null)); if (!all.every(t => t !== null)) return null
+  const all = id.split(AND).map(themeNamed); if (!all.every(t => t !== null)) return null
   const [tune, second = tune, third = second, fourth = third] = all
   return { ...tune, name: all.map(t => t.name).join(' and '), bpm: second.bpm, drums: second.drums, bass: third.bass, harm: fourth.harm, duty: fourth.duty, warm: fourth.warm }
 }
