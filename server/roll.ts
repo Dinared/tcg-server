@@ -30,13 +30,29 @@ function simulate(req: RollRequest): { landed: Face[]; frames: number[][] } | nu
     }
     for (const p of req.piles) if (p.h > 0.02) wall(CARD_W / 2, p.h / 2, CARD_H / 2, p.x, p.h / 2, p.z)
 
+    // Coins stand in rows between the card piles, with room for each one so they do not jump apart.
+    const coinCount = req.dice.filter(k => k === 'coin').length
+    const coinR = COIN_R * big, coinLane = Math.max(coinR + 0.1, MAT_W / 2 - 0.4 - CARD_W / 2 - coinR - 0.05)
+    const coinMin = 2 * coinR + 0.05, coinMaxCols = Math.max(1, Math.floor(2 * coinLane / coinMin) + 1)
+    const coinRows = Math.max(1, Math.ceil(coinCount / coinMaxCols)), coinCols = Math.ceil(coinCount / coinRows)
+    const coinStep = coinCols > 1 ? Math.max(coinMin, Math.min(0.45 * big, 2 * coinLane / (coinCols - 1))) : 0
+    const coinJit = coinCols > 1 ? Math.min(0.08 * big, Math.max(0, (coinStep - 2 * coinR) * 0.3)) : 0
+    let coinIndex = 0
     const bodies = req.dice.map((kind, i) => {
-      const spread = (i - (req.dice.length - 1) / 2) * (kind === 'coin' ? Math.min(0.45 * big, 4.6 / req.dice.length) : 0.45)
       const q = new Quaternion(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize()
       const isCoin = kind === 'coin'
+      let localX: number, localZ: number
+      if (isCoin) {
+        const row = Math.floor(coinIndex / coinCols), j = coinIndex++ - row * coinCols, inRow = Math.min(coinCols, coinCount - row * coinCols)
+        localX = (j - (inRow - 1) / 2) * coinStep + (coinJit ? rnd(-coinJit, coinJit) : 0)
+        localZ = MAT_D / 2 - Math.max(0.35, coinR + 0.1) - row * (2 * coinR + 0.1) + (coinJit ? rnd(-coinJit, coinJit) : 0)
+      } else {
+        localX = (i - (req.dice.length - 1) / 2) * 0.45 + rnd(-0.5, 0.1)
+        localZ = MAT_D / 2 - 0.35
+      }
       const spin = isCoin ? 22 : 26
       const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
-        .setTranslation(seat.x + k * (spread + rnd(-0.5, 0.1)), rnd(0.7, 1), seat.z + k * (MAT_D / 2 - (kind === 'coin' ? Math.max(0.35, COIN_R * big + 0.1) : 0.35)))
+        .setTranslation(seat.x + k * localX, rnd(0.7, 1), seat.z + k * localZ)
         .setRotation(isCoin ? { x: 0, y: 0, z: 0, w: 1 } : q)
         .setLinvel(k * rnd(-1.2, 1.2), isCoin ? rnd(6, 7.5) : rnd(1.5, 3), -k * (isCoin ? rnd(2.6, 4.2) : rnd(4.5, 7)))
         // A coin spins end over end, dice tumble any way.
@@ -80,9 +96,9 @@ export function diceFor(sides: number, values: number[]): Drawn[] {
 /** The results are drawn first; the simulated throw is then relabelled to show them. */
 export function roll(req: Omit<RollRequest, 'dice'> & { dice: Drawn[] }): RollResult {
   const kinds = { ...req, dice: req.dice.map(d => d.kind) }
-  for (let tries = 0; tries < 80; tries++) {
+  for (let tries = 0; tries < 200; tries++) {
     const r = simulate(kinds)
     if (r) return { ...(req.coin ? { coin: req.coin } : {}), fps: FPS, frames: r.frames, dice: req.dice.map((d, i) => ({ ...d, turn: relabel(d.kind, r.landed[i], d.value).toArray() })) }
   }
-  throw new Error('no clean throw in 80 tries')
+  throw new Error('no clean throw in 200 tries')
 }

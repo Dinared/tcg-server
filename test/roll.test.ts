@@ -37,6 +37,7 @@ for (const kind of ['d3', 'd4', 'd6', 'd8', 'd10', 'tens', 'd12', 'd20', 'coin']
   assert.equal(seen.size, values.length); assert.ok(longest < 4.1, `${longest} s`)
 })
 test('ten dice of any kind fit on a mat', () => { for (const k of ['d4', 'd10', 'any', 'coin'] as DieKind[]) assert.equal(roll({ dice: Array.from({ length: MOST_DICE }, () => ({ kind: k, value: 1, label: '1' })), seat: 1, seats: 10, piles: [] }).dice.length, 10) })
+test('ten large coins fit on a mat', () => { const dice = Array.from({ length: MOST_DICE }, () => ({ kind: 'coin' as const, value: 1, label: '1' })); assert.equal(roll({ dice, seat: 0, seats: 10, piles: [], coin: 2 }).dice.length, 10) })
 test('drawn numbers are fair and shown by the right dice', () => {
   for (const sides of [2, 3, 6, 7, 10, 100]) {
     const { values } = draw(sides, 20000), n = new Map<number, number>(); for (const v of values) n.set(v, (n.get(v) ?? 0) + 1)
