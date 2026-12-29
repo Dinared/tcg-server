@@ -95,7 +95,7 @@ export type Step =
   | { /** The cards that were looked at stay where they are. */ do: 'leave on top' } | { /** It is of the types of that one for this turn. */ do: 'copy types'; of: Mon } | { /** All but so many on the Bench are discarded. */ do: 'keep benched'; n: number }
   | { do: 'flip'; coins: Amount | 'until tails' } | { /** For one Pokémon after the other, which is `that` in the steps. */ do: 'each'; on: Mon; steps: Step[] }
   | { do: 'if'; test: Test; steps: Step[] } | { do: 'may'; steps: Step[] } | { do: 'by'; who: 'opponent' | 'each'; steps: Step[] }
-  | { do: 'choose'; n: number; orMore?: true; of: Step[][]; /** What to call them, if the card has no list. */ names?: string[] } | { /** So many times. */ do: 'repeat'; n: Amount; steps: Step[] }
+  | { do: 'choose'; n: number; orMore?: true; /** Those that were chosen so far, a bit for each. */ got?: number; of: Step[][]; /** What to call them, if the card has no list. */ names?: string[] } | { /** So many times. */ do: 'repeat'; n: Amount; steps: Step[] }
   /** Changes what the attack does to the Active Pokémon: instead of, or on top of, the printed damage. */
   | { do: 'base' | 'more' | 'less'; n: Amount; most?: number } | { do: 'nothing' }
   | { do: 'damage'; n: Amount; to: Mon; /** Weakness and Resistance count only for the Active Pokémon. */ bench?: 'plain'; /** They count for all of them. */ apply?: true; }
