@@ -72,9 +72,11 @@ export function damage(h: Hit): { n: number; how: string[] } {
   const how: string[] = []; let { n } = h; if (n <= 0) return { n: 0, how }
   if (h.mine.some(q => q.effect.rule === 'ignores resistance') || h.theirs.some(q => q.effect.rule === 'no resistance')) h = { ...h, ignore: [...h.ignore, 'resistance'] }
   const change = (by: number, why: string) => { n = Math.max(0, n + by); how.push(`${by < 0 ? '−' : '+'}${Math.abs(by)} ${why}`) }, theirs = h.ignore.includes('effects') ? [] : h.theirs
+  const inRange = (e: Extract<Lasting, { rule: 'takes less' | 'deals less' }>) => (!('least' in e) || e.least === undefined || n >= e.least) && (!('most' in e) || e.most === undefined || n <= e.most)
+  const reduces = (e: Extract<Lasting, { rule: 'takes less' | 'deals less' }>, why: string) => { if ('becomes' in e && e.becomes !== undefined) { n = e.becomes; how.push(`${n} ${why}`) } else change(-sure(e.n), why) }
   const ignoresWeakness = (q: { effect: Lasting }) => q.effect.rule === 'no weakness' && (!q.effect.weak || types(h.by).includes(TYPES[q.effect.weak]))
   // Some of what makes it less comes first, and is multiplied with the rest then.
-  for (const { effect: e, why } of theirs) if (e.rule === 'takes less' && e.early) change(-sure(e.n), why)
+  for (const { effect: e, why } of theirs) if (e.rule === 'takes less' && e.early && inRange(e)) reduces(e, why)
   for (const { effect: e, why } of h.mine) if ('late' in e && e.late) continue; else if (e.rule === 'deals more') change(sure(e.n), why); else if (e.rule === 'deals less') change(-sure(e.n), why)
   if (h.active && n) {
     const of = types(h.by), texts = (rule: Lasting['rule']) => theirs.flatMap(q => (q.effect.rule === rule ? [q.effect] : []))
@@ -88,7 +90,7 @@ export function damage(h: Hit): { n: number; how: string[] } {
   }
   if (n) for (const { effect: e, why } of h.mine) if (e.rule === 'deals more' && e.late) change(sure(e.n), why); else if (e.rule === 'deals less' && e.late) change(-sure(e.n), why)
   if (h.active && n) for (const { effect: e, why } of h.mine) if (e.rule === 'adds damage') change(sure(e.n), why)
-  for (const { effect: e, why } of theirs) if (e.rule === 'takes less' && !e.early && (n || sure(e.n) > 0)) change(-sure(e.n), why)
+  for (const { effect: e, why } of theirs) if (e.rule === 'takes less' && !e.early && (n || sure(e.n) > 0) && inRange(e)) reduces(e, why)
   if (n && theirs.some(q => q.effect.rule === 'halved')) { n = Math.floor(n / 20) * 10; how.push('half of it') }
   const stops = theirs.find(q => q.effect.rule === 'prevent' && q.effect.what !== 'effects' && n <= (q.effect.most ?? n) && n >= (q.effect.least ?? n) && (!q.effect.exact || q.effect.exact.includes(n))); if (stops && n) { n = 0; how.push(`prevented by ${stops.why}`) }
   return { n, how }
