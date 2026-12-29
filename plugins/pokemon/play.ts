@@ -9,7 +9,7 @@ import { type Amount, type Attack, BASICS, cardName, type Count, type Kind, type
  * Carries out what a card says, step by step. What is still to do is plain data that is saved with the table, so a card can wait for a player
  * for as long as it takes. A card with a single step that is not known here is left to the players as a whole: half a card is worse than none.
  */
-type Todo = Step | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string } | { do: 'leap'; id: string } | { /** Attacks of the cards revealed on top of a deck. */ do: 'copied'; ids: string[]; of: Kind; from: Place } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom'; every?: true }
+type Todo = Step | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string } | { do: 'leap'; id: string; early?: true } | { /** Attacks of the cards revealed on top of a deck. */ do: 'copied'; ids: string[]; of: Kind; from: Place } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom'; every?: true }
 interface Entry { /** Who does it. */ as: number; step: Todo; /** Pokémon that were chosen for it. */ ids?: string[]; /** It belongs to the one before: "if you do" is about both. */ more?: true; /** It may be done for less, or not at all. */ free?: true }
 /** What was moved or paid while it is carried out. */
 export interface Effect { /** How many cards were just moved. */ put?: number; /** What can be paid on top was paid. */ paid?: boolean; /** What was just put onto the Bench. */ benched?: string; /** The cards just put onto the Bench, for what follows. */ justBenched?: string[] }
@@ -254,9 +254,9 @@ const aimed = (v: unknown) => ['opponent', 'defending', 'equal', 'you are behind
 /** Whether a text keeps this Pokémon from evolving with a card from the hand. */
 const stuckAt = (seat: number, c: GameCard, t: PlayTable) => !!bars(seat, { name: '', fields: { Stage: 'Stage 1 - ', HP: '1' } }, t, c)
 /** Stage 2 cards in the hand, with the Basic Pokémon in play that each can go on now. */
-function leaps(t: PlayTable, seat: number): { card: GameCard; onto: GameCard[] }[] {
-  if (t.early()) return []
-  const stage = (c: GameCard) => field(t.print(c), 'stage'), plain = (c: GameCard) => t.print(c).name.replace(/ \([^()]*\)$/, '').trim().toLowerCase(), hosts = t.mons(seat).map(m => m.card).filter(c => !t.fresh(c) && STAGES.basic.test(stage(c)) && !stuckAt(seat, c, t))
+function leaps(t: PlayTable, seat: number, early = false): { card: GameCard; onto: GameCard[] }[] {
+  if (t.early() && !early) return []
+  const stage = (c: GameCard) => field(t.print(c), 'stage'), plain = (c: GameCard) => t.print(c).name.replace(/ \([^()]*\)$/, '').trim().toLowerCase(), hosts = t.mons(seat).map(m => m.card).filter(c => (early || !t.fresh(c)) && STAGES.basic.test(stage(c)) && !stuckAt(seat, c, t))
   return t.pile(seat, 'hand').flatMap(card => { const first = STAGES.stage2.test(stage(card)) ? t.from(card).flatMap(t.before) : [], onto = mayEnter(t, seat, card) ? hosts.filter(h => first.includes(plain(h))) : []; return onto.length ? [{ card, onto }] : [] })
 }
 /** The cards one can choose from, and how many it takes. */
@@ -1158,7 +1158,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
   const q = e.todo[0]; if (!q) return null
   const s = q.step, choose = (seat: number, hint: string, cards: PlayQuestion['cards'], least: number, most: number): PlayQuestion => ({ seat, text: hint, cards, least, most, choices: [{ port: PICK, label: least ? 'Choose' : 'Done' }] })
   const from = (p: Pick, place: Place | 'looked', what: string, limit?: number) => { const o = options(e, q, p, place, t, limit); return !o.most && !o.hidden || !o.all.length || !o.hidden && o.least === o.most && o.ok.length === o.most ? null : choose(q.as, count(o.least, o.most, what), [...o.ok.map(card => ({ card, ok: true })), ...(o.hidden ? o.all.filter(c => !o.ok.includes(c)).map(card => ({ card, ok: false })) : [])], o.least, o.most) }
-  const on = (m: Mon) => { const all = targets(e, m, t), cap = 'side' in m && m.most ? number(e, { each: 1, per: m.most }, t) : Infinity, n = 'pick' in m && typeof m.pick === 'number' ? Math.min(m.pick, cap) : cap, few = 'upTo' in m && !!m.upTo, most = Math.min(n, all.length); return q.ids || !all.length || !few && all.length <= n ? null : choose(q.as, count(few ? 0 : n, most, 'Pokémon'), all.map(card => ({ card, ok: true })), few ? 0 : n, most) }
+  const on = (m: Mon) => { const all = targets(e, m, t), cap = 'side' in m && m.most ? number(e, { each: 1, per: m.most }, t) : Infinity, n = 'pick' in m && typeof m.pick === 'number' ? Math.min(m.pick, cap) : cap, few = 'upTo' in m && !!m.upTo, most = Math.min(n, all.length); return q.ids || !all.length || (few ? !most : all.length <= n) ? null : choose(q.as, count(few ? 0 : n, most, 'Pokémon'), all.map(card => ({ card, ok: true })), few ? 0 : n, most) }
   switch (s.do) {
     case 'may': return { seat: s.by === 'opponent' ? opponents(e, t)[0] : q.as, text: s.by ? 'Do you agree?' : 'Do you want to?', choices: [{ port: 'yes', label: 'Yes' }, { port: 'no', label: 'No' }] }
     case 'show cards': return from(s.take[0], { zone: 'hand', who: 'you' }, 'from your hand to reveal')
@@ -1252,7 +1252,13 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     case 'discard': /* The opponent chooses from their own hand, once it is their step. */ return s.random || s.from.who === 'opponent' && !s.seen ? null : from(s.take[0], s.from, s.seen ? 'to discard' : 'from your hand to discard')
     case 'condition': if (s.which === 'chosen') return { seat: q.as, text: 'Which Special Condition?', choices: SPECIAL.map((w, value) => ({ port: 'special', value, label: `${w[0].toUpperCase()}${w.slice(1)}` })) }; return on(s.on)
     case 'cure': { const [c] = s.one ? targets(e, s.on, t) : [], has = c ? SPECIAL.filter(w => t.has(c, w)) : []; if (has.length > 1) return { seat: q.as, text: 'Which Special Condition goes away?', choices: has.map(w => ({ port: 'special', value: SPECIAL.indexOf(w), label: `${w[0].toUpperCase()}${w.slice(1)}` })) }; return on(s.on) }
-    case 'heal': case 'each': case 'cure only': case 'knock out': case 'devolve': return on(s.on)
+    case 'heal': case 'each': case 'cure only': case 'knock out': return on(s.on)
+    case 'devolve': {
+      const ask = on(s.on); if (ask) return ask
+      if (s.n !== 'any') return null
+      const [c] = targets(e, s.on, t).filter(c => !q.ids || q.ids.includes(c.id)), most = c ? underCount(t, c) : 0
+      return most ? { seat: q.as, text: 'How many Evolution cards?', choices: Array.from({ length: most + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) } : null
+    }
     case 'heal amount': case 'trade counters': return null
     case 'discard pokemon': return on(s.on)
     case 'counters up to': { const [c] = targets(e, s.on, t); if (s.put !== undefined || !c) return null; const max = s.n === 'any' ? Math.max(0, Math.floor((capacity(c, t) - harm(t, c)) / 10)) : s.n; return { seat: q.as, text: 'How many damage counters?', choices: Array.from({ length: max + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) } }
@@ -1280,8 +1286,8 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     case 'pick up': { if (!Array.isArray(s.take)) return on(s.take); const o = toStrip(e, t, s.from!, s.take[0]); return !o.ok.length || o.least === o.ok.length ? null : choose(q.as, count(o.least, o.most, 'to take'), o.ok.map(card => ({ card, ok: true, on: placed(t, t.host(card)) })), o.least, o.most) }
     case 'attack': return { seat: q.as, text: 'Which attack?', choices: [...attacks(e, t).map((a, value) => ({ port: 'attack', value, label: a.by ? `${label(a)} – ${placed(t, t.all().find(c => c.id === a.by)!)}` : label(a) })), { port: 'no', label: 'No attack' }] }
     case 'attach': { const all = goals(e, s.to, s.not, t), [one, two] = s.ids.flatMap(id => [t.all(), t.pile(q.as, 'hand'), t.pile(q.as, 'deck'), t.pile(q.as, 'discard')].flatMap(l => l.filter(c => c.id === id))); return q.ids || all.length <= 1 ? null : choose(q.as, one && !two ? `Choose the Pokémon for ${plain(t, one)}.` : count(1, 1, 'Pokémon'), all.map(card => ({ card, ok: true })), 1, 1) }
-    case 'skip stage': { const all = leaps(t, q.as); return all.length <= 1 ? null : choose(q.as, 'Choose the Stage 2 card from your hand.', all.map(l => ({ card: l.card, ok: true })), 1, 1) }
-    case 'leap': { const all = leaps(t, q.as).find(l => l.card.id === s.id)?.onto ?? []; return q.ids || all.length <= 1 ? null : choose(q.as, 'Choose the Pokémon that evolves.', all.map(card => ({ card, ok: true })), 1, 1) }
+    case 'skip stage': { const all = leaps(t, q.as, !!s.early); return all.length <= 1 ? null : choose(q.as, 'Choose the Stage 2 card from your hand.', all.map(l => ({ card: l.card, ok: true })), 1, 1) }
+    case 'leap': { const all = leaps(t, q.as, !!s.early).find(l => l.card.id === s.id)?.onto ?? []; return q.ids || all.length <= 1 ? null : choose(q.as, 'Choose the Pokémon that evolves.', all.map(card => ({ card, ok: true })), 1, 1) }
     case 'switch': {
       if (s.what === 'this up') return null
       const [side, by] = [s.who, s.by].map(w => (w === 'you' ? e.seat : opponents(e, t)[0])), { active, all } = swaps(e, s, t)
@@ -1305,6 +1311,8 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     default: return null
   }
 }
+/** How many stages lie under a Pokémon in play. */
+const underCount = (t: PlayTable, c: GameCard) => { let n = 0, x = c; for (;;) { const b = t.attached(x).filter(q => q.under).at(-1); if (!b) return n; n++; x = b } }
 /** Who can still be chosen, and how often. */
 const shots = (e: Effect, s: Step & { do: 'volley' }, t: PlayTable) => ({ all: targets(e, s.on, t).filter(c => !s.apart || !s.at?.includes(c.id)), left: Math.min(60, number(e, s.times, t)) - (s.at?.length ?? 0) })
 /** How many damage counters can be removed from the one that was chosen. */
@@ -1344,7 +1352,7 @@ export function begin(card: { seat: number; id: string; name: string; text: stri
   const price = [...entries(card.seat, cost), ...(steps[0]?.do === 'discard' && steps[1]?.do === 'if' ? entries(card.seat, steps.slice(0, 1)) : [])]
   for (const { step: s, ...q } of price) if ((s.do === 'discard' || s.do === 'take' || s.do === 'shuffle in') && s.take && typeof s.from === 'object' && s.from.zone === 'hand' && !s.take[0].upTo && options(e, { ...q, step: s }, s.take[0], s.from, t).ok.length < (typeof s.take[0].n === 'number' ? s.take[0].n : 0)) return s.do === 'discard' ? 'you do not have the cards to discard for it' : 'you do not have the cards for it in your hand'
   if (steps[0]?.do === 'plant' && steps[0].who === 'you' && !seeds(e, steps[0], t).most) return t.room(card.seat) ? 'you have no Basic Pokémon in your hand' : 'your Bench is full'
-  if (steps[0]?.do === 'skip stage' && !leaps(t, card.seat).length) return 'no Stage 2 card in your hand can go on a Basic Pokémon that was in play before this turn'
+  if (steps[0]?.do === 'skip stage' && !leaps(t, card.seat, !!steps[0].early).length) return 'no Stage 2 card in your hand can go on a Basic Pokémon that was in play before this turn'
   return e
 }
 /** "Discard 2 cards. If you do" and "If you can't, this does nothing" ask for all of them: whoever has fewer keeps those. Without such words as many go as there are. */
@@ -1393,6 +1401,7 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
   } else if (s.do === 'may') { e.todo.shift(); e.did = a.port === 'yes'; const next = e.did ? s.steps : s.otherwise; if (next) e.todo.unshift(...entries(first.as, next)) }
   else if (s.do === 'attack') { e.todo.shift(); if (a.port === 'attack') launch(e, attacks(e, t)[a.value!], t) }
   else if (s.do === 'counters up to') first.step = { ...s, put: a.value }
+  else if (s.do === 'devolve') first.step = { ...s, n: a.value }
   else if (s.do === 'drop') s.n = a.value
   else if (s.do === 'draw some') { e.todo.shift(); e.did = !!a.value; if (a.value) t.draw(first.as, a.value) }
   else if (s.do === 'mill' && s.upTo) { const { upTo: _, ...rest } = s; first.step = { ...rest, n: a.value! } }
@@ -1437,7 +1446,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
   if (e.rewind && !COUNTS.includes(e.todo[0].step.do)) delete e.rewind
   const q = e.todo.shift()!, s = q.step, { as } = q, theirs = 'who' in s && s.who === 'opponent' && as === e.seat ? opponents(e, t)[0] : as, did = (b: boolean) => { e.did = b || !!q.more && e.did }
   const cards = (p: Pick, from: Place | 'looked', limit?: number) => { if (chosen) return chosen; const o = options(e, q, p, from, t, limit); return o.ok.slice(0, o.least).map(c => c.id) }
-  const on = (m: Mon) => { const all = targets(e, m, t); return q.ids ? all.filter(c => q.ids!.includes(c.id)) : all }
+  const on = (m: Mon) => { const all = targets(e, m, t); if ('side' in m && m.upTo && m.most && number(e, { each: 1, per: m.most }, t) <= 0) return []; return q.ids ? all.filter(c => q.ids!.includes(c.id)) : all }
   if (s.do === 'base' && s.most !== undefined) { e.hit!.n = Math.min(s.most, number(e, s.n, t)); return }
   if (s.do === 'look' && s.open) { const seat = s.of === 'opponent' ? opponents(e, t)[0] : as, l = t.pile(seat, 'deck'), top = number(e, s.top, t, as); e.looked = (s.bottom ? l.slice(0, top) : l.slice(-top)).map(c => c.id); t.expose(seat, 'deck', e.looked); return }
   if (s.do === 'pick up' && s.to.zone === 'lost') {
@@ -1568,8 +1577,8 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
       else t.move(as, ids, to.zone === 'top' ? 'deck' : to.zone as 'hand', !!s.reveal); break
     }
     case 'attach': { const to = goals(e, s.to, s.not, t).find(c => !q.ids || q.ids.includes(c.id)); did(!!to); if (to) { t.attach(to.holder, s.ids, to.id); e.that = to.id; e.got ??= {}; e.got[to.id] = (e.got[to.id] ?? 0) + s.ids.length } break }
-    case 'skip stage': { const all = leaps(t, as), l = chosen ? all.find(q => q.card.id === chosen[0]) : all[0]; did(!!l); if (l) e.todo.unshift({ as, step: { do: 'leap', id: l.card.id } }); break }
-    case 'leap': { const to = leaps(t, as).find(l => l.card.id === s.id)?.onto.find(c => !q.ids || q.ids.includes(c.id)); did(!!to); if (to) t.evolve(as, s.id, to.id); break }
+    case 'skip stage': { const all = leaps(t, as, !!s.early), l = chosen ? all.find(q => q.card.id === chosen[0]) : all[0]; did(!!l); if (l) e.todo.unshift({ as, step: { do: 'leap', id: l.card.id, ...(s.early ? { early: true as const } : {}) } }); break }
+    case 'leap': { const to = leaps(t, as, !!s.early).find(l => l.card.id === s.id)?.onto.find(c => !q.ids || q.ids.includes(c.id)); did(!!to); if (to) t.evolve(as, s.id, to.id); break }
     case 'look': { const top = number(e, s.top, t, as); if (s.of === 'opponent' && as === e.seat) { const n = Math.min(top, t.pile(opponents(e, t)[0], 'deck').length); did(n > 0); t.say(as, `looks at the top ${n === 1 ? 'card' : `${n} cards`} of the deck of the opponent`); break } e.looked = t.pile(as, 'deck').slice(-top).map(c => c.id); t.say(as, `looks at the top ${e.looked.length === 1 ? 'card' : `${e.looked.length} cards`} of their deck`); break }
     case 'arrange': {
       const top = number(e, s.top, t, as), of = s.of === 'you' ? as : opponents(e, t)[0], left = top > 0 ? t.pile(of, 'deck').slice(-top).map(c => c.id).reverse() : []; t.say(as, `looks at the top ${left.length === 1 ? 'card' : `${left.length} cards`} of ${of === as ? 'their' : 'the other'} deck and puts them back in any order`)
@@ -1608,8 +1617,21 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'stack': { const ids = cards(s.take[0], { zone: 'deck', who: 'you' }); did(ids.length > 0); if (s.open && ids.length) tells(as, ids, t); if (ids.length) t.stack(as, ids); else t.shuffle(as); break }
     case 'trade top': { const top = t.pile(as, 'deck').at(-1), id = (chosen ?? t.pile(as, 'hand').map(c => c.id))[0]; did(!!top && !!id); if (top && id) { t.move(as, [top.id], 'hand'); t.move(as, [id], 'deck') } break }
     case 'devolve': {
-      const l = on(s.on).filter(c => t.attached(c).some(q => q.under) && !whole(t, c)); did(l.some(c => !safe(e, c, t)))
-      for (const c of l) if (safe(e, c, t)) t.say(c.holder, `: ${plain(t, c)} is not affected`); else { const now = t.devolve(c, s.to); if (e.by === c.id && now) e.by = now } break
+      const l = on(s.on).filter(c => t.attached(c).some(q => q.under) && !whole(t, c)); did(false)
+      for (const first of l) {
+        if (safe(e, first, t)) { t.say(first.holder, `: ${plain(t, first)} is not affected`); continue }
+        const limit = typeof s.n === 'number' ? s.n : s.n === 'all' ? Infinity : 1
+        let c = first, moved = false
+        for (let i = 0; i < limit; i++) {
+          if (whole(t, c) || !t.attached(c).some(q => q.under)) break
+          const now = t.devolve(c, s.to); if (!now) break
+          moved = true; if (e.by === c.id) e.by = now
+          const next = t.all().find(x => x.id === now && !x.on && !x.under); if (!next) break
+          c = next
+        }
+        if (moved) did(true)
+      }
+      break
     }
     case 'come': { const card = (['hand', 'discard'] as const).flatMap(z => t.pile(as, z)).find(c => c.id === e.card), ok = !!card && (s.to !== 'bench' || (t.room(as) > 0 && mayEnter(t, as, card))); did(ok); if (ok && s.open) tells(as, [e.card], t); if (ok) if (s.to === 'bench') t.bench(as, [e.card]); else t.move(as, [e.card], s.to); break }
     case 'rest': { const ids = e.looked; e.looked = []; if (s.to === 'shuffle') t.shuffle(as); else if (ids.length) t.move(as, s.mixed ? mixed(ids) : ids, s.to); break }
@@ -2054,7 +2076,7 @@ function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
     case 'come': return s.to === 'bench' && !t.room(e.seat)
     case 'devolve': return !targets(e, s.on, t).some(c => t.attached(c).some(q => q.under) && !whole(t, c))
     case 'trade top': return !t.pile(e.seat, 'hand').length || !t.pile(e.seat, 'deck').length
-    case 'evolve': return s.from === 'hand' && !grows(e, q, s, t).ok.length
+    case 'evolve': { const hosts = growing(e, q, s, t); return !hosts.length || s.from === 'hand' && !grows(e, q, s, t).ok.length }
     default: return false
   }
 }

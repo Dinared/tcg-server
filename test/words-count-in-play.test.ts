@@ -176,7 +176,7 @@ test('a chosen Pokemon in play evolves from the deck after the coins say how man
   const g = match(t, { anns: ['Miraclix', 'Root'], bobs: ['Pebble'], on: { a: ['Fire Energy'] }, deck: ['Stem', 'Trinket'], coins: [true, false, false] })
   g.attack(); assert.equal(g.q()!.most, 1); g.pick(['Root']); g.pick(['Stem']); assert.equal(g.slot('Stem'), 'bench'); assert.equal(g.card('Root')!.on, g.card('Stem')!.id)
   const h = match(t, { anns: ['Miraclix', 'Root'], bobs: ['Pebble'], on: { a: ['Fire Energy'] }, deck: ['Stem'], coins: [false, false, false] })
-  h.attack(); assert.equal(h.q()!.most, 0); h.pick([]); assert.equal(h.slot('Root'), 'bench'); assert.ok(h.pile(h.rules.deck!).includes('Stem'))
+  h.attack(); if (h.q()) { assert.equal(h.q()!.most, 0); h.pick([]) } assert.ok(!h.q()); assert.equal(h.slot('Root'), 'bench'); assert.ok(h.pile(h.rules.deck!).includes('Stem'))
 })
 
 test('cards chosen from hand go on top, the deck is shuffled, and that many are drawn', t => {
