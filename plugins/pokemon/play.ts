@@ -812,7 +812,7 @@ function always(c: GameCard, t: PlayTable): Always[] {
     return all.length && all.every(fits) && (!needs || tests(needs, s)) ? all.map(effect => ({ effect, ...(needs ? { needs } : {}), ...(weak ? { weak } : {}), ...(once ? { once } : {}), ability: l.kind === 'ability', label: l.kind === 'ability' ? l.label : '', name: l.kind === 'ability' ? l.name : '', text })) : []
   })
 }
-ALWAYS.push('moves anyway', 'no counters', 'heals double', 'ignores resistance', 'weakness counts', 'cost any less', 'retreat to hand', 'no own damage', 'feeds twice'); ASIDE.push('moves anyway', 'no counters', 'heals double', 'cost any less', 'retreat to hand', 'no own damage', 'feeds twice')
+ALWAYS.push('moves anyway', 'no counters', 'heals double', 'ignores resistance', 'weakness counts', 'cost any less', 'retreat to hand', 'no own damage', 'feeds twice', 'halved'); ASIDE.push('moves anyway', 'no counters', 'heals double', 'cost any less', 'retreat to hand', 'no own damage', 'feeds twice')
 const rules = (c: GameCard, t: PlayTable, rule: Lasting['rule']) => lasting(blankOf(c), c, t, [rule]).map(q => q.effect)
 /** Damage from an effect that also adds to what it does to itself. */
 const selfMore = (e: Effect, c: GameCard, t: PlayTable) => lasting(e, c, t, ['deals more']).reduce((n, { effect: f }) => n + (f.rule === 'deals more' && f.self ? number(e, f.n, t) : 0), 0)
