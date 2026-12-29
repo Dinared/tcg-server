@@ -502,10 +502,12 @@ export class Game {
       heal: (c, n) => { const worth = this.rules.worth[x.damage] ?? 1, old = c.counters[x.damage] ?? 0, now = n === 'all' ? 0 : Math.max(0, old - Math.round(n / worth)); if (now < old) c.healed = d.turn.n; if (now) c.counters[x.damage] = now; else delete c.counters[x.damage]; say(c.holder, `: ${this.names([c])} is healed of ${(old - now) * worth} damage and has ${now * worth} left`) },
       cure: (c, w) => { if (w) { const by = x[w as keyof typeof x]; if (typeof by === 'number') c.turn = 0; else delete c.counters[by]; return say(c.holder, `: ${this.names([c])} is not ${w[0].toUpperCase()}${w.slice(1)} any more`) } say(c.holder, well(c) ? `: ${this.names([c])} recovers from its conditions` : `: ${this.names([c])} has no conditions`) },
       afflict: (c, w, n, coins, ko) => { const by = x[w as keyof typeof x]; if (typeof by === 'number') { c.turn = by; delete c.deep; if (coins || n || ko) c.deep = { turn: by, ...(coins ? { coins } : {}), ...(n ? { hurt: n } : {}), ...(ko ? { ko: true } : {}) } } else { c.counters[by] = 1; if (c.worse) delete c.worse[by]; if (n) (c.worse ??= {})[by] = n } say(c.holder, `: ${this.names([c])} is now ${w[0].toUpperCase()}${w.slice(1)}`) },
-      tradePrize: seat => {
-        const lie = this.prizeZone ? piles(seat)[this.prizeZone].filter(c => !c.up) : [], top = piles(seat)[deck].at(-1); if (!lie.length || !top) return false
+      tradePrize: (seat, at) => {
+        const all = this.prizeZone ? piles(seat)[this.prizeZone] : [], lie = all.filter(c => !c.up), top = piles(seat)[deck].at(-1), c = at !== undefined ? all[at] : lie.length ? lie[randomInt(lie.length)] : undefined
+        if (!c || c.up || !top) return false
         // Both are other cards from now on, so that nobody can follow what they have seen before.
-        const c = lie[randomInt(lie.length)]; [c.print, top.print] = [top.print, c.print]; c.id = randomUUID(); top.id = randomUUID(); say(seat, 'has a face-down card and the top card of the deck change places'); return true
+        const held = c.print; c.print = top.print; top.print = held
+        c.id = randomUUID(); top.id = randomUUID(); say(seat, 'has a face-down card and the top card of the deck change places'); return true
       },
       swapPrize: (seat, at, id, up = false) => {
         const zone = this.prizeZone; if (!zone) return false
