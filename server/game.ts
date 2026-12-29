@@ -45,7 +45,7 @@ export interface GameCard {
   tax?: number
 }
 export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** Gets no more turns, but stays at the table. */ out?: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
-export interface GameData { /** What a limit counted this turn, and which card it went to. */ went?: { on: string; what: string }[]; prints: Print[]; seats: Record<number, SeatState>; shared: Record<string, GameCard[]>; table: GameCard[]; globals: number[]; turn: TableInfo['turn']; arrows: Arrow[]; /** Only while a game is set up with questions. */ setup?: Setup; /** Only while a card is carried out and waits for somebody. */ effect?: Carried; /** What was played this turn, by the names of the limits. */ played?: Record<string, number>; /** The cards that were played this turn, by their prints. */ sent?: number[]; /** Who may play one card against the limits. */ allow?: number; /** Whoever has to choose another card for the place in front. */ fallen?: number[]; /** The turn goes on once nobody has a beaten card any more. */ halted?: true; /** Goes up with every answer about that. */ falls?: number; /** What lasts on a card in this place during one turn. */ marks?: { card: string; slot: string | null; /** Null for as long as it stays there. */ turn: number | null; effect: unknown }[]; /** What is true for a turn whichever cards there are. `by` is the card that said so. */ standing?: { seat: number; by?: string; why: string; turn: number | null; effect: unknown }[]; /** What players have done that they can do once in a game. */ done?: string[]; /** The same for this turn. */ used?: string[]; /** Cards that came from the hand while another one was carried out, or just now. */ came?: { card: string; how: 'bench' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten'; /** What was attached, or whose attack it was. */ by?: string }[]; /** Cards of a player that were beaten, in the last turn in which that happened. */ lost?: Record<number, { turn: number; cards: { print: number; attack?: true }[] }>; /** Who may attack a second time in this turn. */ again?: number; /** Attacks that are over, of all matches. */ attacks?: number; /** What players did in the last turns, for cards that ask. */ noted?: { seat: number; turn: number; what: unknown }[] }
+export interface GameData { /** What a limit counted this turn, and which card it went to. */ went?: { on: string; what: string }[]; prints: Print[]; seats: Record<number, SeatState>; shared: Record<string, GameCard[]>; table: GameCard[]; globals: number[]; turn: TableInfo['turn']; arrows: Arrow[]; /** Only while a game is set up with questions. */ setup?: Setup; /** Only while a card is carried out and waits for somebody. */ effect?: Carried; /** Where the turn was interrupted at its end, while a card waits for somebody. */ endWait?: { at: 'phase'; phase: number; ending: boolean; seat: number } | { at: 'next'; seat: number }; /** What was played this turn, by the names of the limits. */ played?: Record<string, number>; /** The cards that were played this turn, by their prints. */ sent?: number[]; /** Who may play one card against the limits. */ allow?: number; /** Whoever has to choose another card for the place in front. */ fallen?: number[]; /** The turn goes on once nobody has a beaten card any more. */ halted?: true; /** Goes up with every answer about that. */ falls?: number; /** What lasts on a card in this place during one turn. */ marks?: { card: string; slot: string | null; /** Null for as long as it stays there. */ turn: number | null; effect: unknown }[]; /** What is true for a turn whichever cards there are. `by` is the card that said so. */ standing?: { seat: number; by?: string; why: string; turn: number | null; effect: unknown }[]; /** What players have done that they can do once in a game. */ done?: string[]; /** The same for this turn. */ used?: string[]; /** Cards that came from the hand while another one was carried out, or just now. */ came?: { card: string; how: 'bench' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten'; /** What was attached, or whose attack it was. */ by?: string }[]; /** Cards of a player that were beaten, in the last turn in which that happened. */ lost?: Record<number, { turn: number; cards: { print: number; attack?: true }[] }>; /** Who may attack a second time in this turn. */ again?: number; /** Attacks that are over, of all matches. */ attacks?: number; /** What players did in the last turns, for cards that ask. */ noted?: { seat: number; turn: number; what: unknown }[] }
 export interface Rules extends ZoneSet {
   version: 2
   stats: { label: string; initial: number }[]; globals: { label: string; initial: number }[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]
@@ -345,7 +345,7 @@ export class Game {
     if (what === 'shuffle-all') { for (const s of this.seats) this.mix(s, this.rules.deck); o.shuffled = `*/${this.rules.deck}`; say('All decks are shuffled', 'shuffle'); return o }
     if (what === 'clear-table') { this.endEffect(); this.data.table = []; this.data.arrows = []; say('The table is cleared', 'cardclear'); return o }
     for (const s of this.seats) { delete this.data.seats[s].out; if (this.data.seats[s].list.length) this.restart(s) }
-    Object.assign(this.data, { turn: { n: 1, phase: 0, seat: null }, globals: this.rules.globals.map(g => g.initial), arrows: [] }); for (const k of ['played', 'allow', 'fallen', 'halted', 'marks', 'standing', 'lost', 'again', 'done', 'noted'] as const) delete this.data[k]
+    Object.assign(this.data, { turn: { n: 1, phase: 0, seat: null }, globals: this.rules.globals.map(g => g.initial), arrows: [] }); for (const k of ['played', 'allow', 'fallen', 'halted', 'marks', 'standing', 'lost', 'again', 'done', 'noted', 'endWait'] as const) delete this.data[k]
     o.shuffled = `*/${this.rules.deck}`; say('A new game begins', 'shuffle'); this.beginSetup(o); return o
   }
 
@@ -365,7 +365,10 @@ export class Game {
     }
     this.books.phase.run(s, this.trace, () => `${name || 'the turn'} of seat ${seat + 1}`)
     if (s.untap) this.also(o, seat, { do: 'all', turn: 0 })
-    if (s.between) this.between(o)
+    if (s.between && !this.data.turn.between) {
+      if (!this.runEnding(o)) { this.data.endWait = { at: 'phase', phase, ending, seat }; return true }
+      this.between(o)
+    }
     for (const r of s.recovers) for (const c of r.cards as GameCard[]) {
       const n = !r.counter && c.deep?.turn === c.turn ? c.deep.coins : 1, heads = !r.coin || this.flip(o, c.holder, n, `${this.names([c])}, which is ${r.why}`).heads === n; this.told = []
       if (heads) { if (r.counter) delete c.counters[r.counter]; else c.turn = 0 }
@@ -380,19 +383,26 @@ export class Game {
     return true
   }
   /** Goes on from the phase that is over, to the next one that waits. `ending` leaves out those that only wait for a player to go on. */
-  private goOn(o: Outcome, seat: number, ending: boolean) {
+  private goOn(o: Outcome, seat: number, ending: boolean, from = this.data.turn.phase + 1) {
     const { turn } = this.data; if (this.nextSeat(turn.seat!, 1) === null) throw new Refused('Everybody is out of the game')
-    for (let i = turn.phase + 1; i < this.rules.phases.length; i++) if (this.enter(o, i, ending)) return
+    for (let i = from; i < this.rules.phases.length; i++) if (this.enter(o, i, ending)) return
     this.nextTurn(o, seat)
   }
   /** The next turn, or the first one, for whoever presses the button. */
   private nextTurn(o: Outcome, seat: number) {
     const { turn } = this.data, next = turn.seat === null && !this.seat(seat).out ? seat : this.nextSeat(turn.seat ?? seat, 1); if (next === null) throw new Refused('Everybody is out of the game')
-    if (turn.seat !== null) { this.between(o); if (this.halt(o, 'The next turn')) return; turn.n = Math.min(9999, turn.n + 1) }
+    if (turn.seat !== null) {
+      if (!turn.between) {
+        if (!this.runEnding(o)) { this.data.endWait = { at: 'next', seat }; return }
+        this.between(o)
+      }
+      if (this.halt(o, 'The next turn')) return
+      turn.n = Math.min(9999, turn.n + 1)
+    }
     this.startTurn(o, next)
   }
   private startTurn(o: Outcome, seat: number) {
-    Object.assign(this.data.turn, { phase: 0, seat }); delete this.data.turn.between; this.forget(); delete this.data.halted
+    Object.assign(this.data.turn, { phase: 0, seat }); delete this.data.turn.between; delete this.data.endWait; this.forget(); delete this.data.halted
     o.log.push({ text: `: turn ${this.data.turn.n} for ${seatName(seat)}`, sound: 'turn' })
     // However the phases are set up, one turn never runs into the next.
     for (let i = 0; i < Math.max(1, this.rules.phases.length); i++) if (this.enter(o, i)) return
@@ -633,6 +643,11 @@ export class Game {
   /** Goes on with a turn that was held up, once nobody has to answer any more. */
   private resume(o: Outcome) {
     const d = this.data; if (d.fallen && !d.fallen.some(s => this.heirs(s).length)) delete d.fallen
+    if (d.endWait && !this.pending()) {
+      const w = d.endWait; delete d.endWait
+      if (w.at === 'phase') this.goOn(o, w.seat, w.ending, w.phase); else this.nextTurn(o, w.seat)
+      return
+    }
     if (d.halted && !this.pending()) { delete d.halted; if (d.turn.seat !== null && this.nextSeat(d.turn.seat, 1) !== null) this.goOn(o, d.turn.seat, false) }
   }
   private stopSetup(o: Outcome) {
@@ -652,12 +667,20 @@ export class Game {
     return { question: p && s ? { step: setup.seats[viewer!].step, title: p.title, text: p.text(s), choices: p.choices(s) } : null, card: null, waiting: Object.keys(setup.seats).map(Number).filter(q => q !== viewer && asks(q)).map(seatName) }
   }
 
+  /** What cards say happens at the end of a turn, before anything happens between turns. False while a card waits for an answer. */
+  private runEnding(o: Outcome): boolean {
+    const { ours } = this.rules; if (!ours?.texts) return true
+    for (let n = 0; n < 200; n++) {
+      const e = this.code?.cards?.ending?.(this.desk(o)); if (!e) return true
+      this.data.effect = e; this.goOnWith(o); if (this.data.effect) return false
+    }
+    throw new Error('The end of the turn does not come to an end')
+  }
   /** What counters such as Poison add to the cards in their slot before the next turn. Whatever follows from it is up to the players. */
   private between(o: Outcome) {
     if (this.data.turn.between) return
     this.data.turn.between = true
     const { ours, worth, cardActions } = this.rules, { between } = this.books; if (!ours) return
-    if (ours.texts) this.code?.cards?.ending?.(this.desk(o))
     if (between.rules.length) for (const q of this.data.table) {
       const s: BetweenTurns = { card: q, slot: slotOf({ ours, me: q.holder, seat: SEATS[q.holder] }, q), out: !!this.data.seats[q.holder]?.out, add: [] }
       between.run(s, this.trace, () => `${this.data.prints[q.print].name} of seat ${q.holder + 1}`); if (!s.add.length) continue
@@ -906,7 +929,7 @@ export class Game {
         // Back, or to a number: to put something right, so nothing happens by itself.
         const next = !c.by ? t.seat : t.seat === null && !s.out ? seat : this.nextSeat(t.seat ?? seat, -1); if (c.by && next === null) throw new Refused('Everybody is out of the game')
         if (!c.by || t.seat !== null) t.n = n
-        t.seat = next; delete t.between; this.forget()
+        t.seat = next; delete t.between; delete d.endWait; this.forget()
         t.phase = 0; say(`: turn ${t.n}${t.seat === null ? '' : ` for ${seatName(t.seat)}`}`, 'turn')
         break
       }

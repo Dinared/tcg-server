@@ -529,10 +529,32 @@ export function departs(c: GameCard, by: GameCard | null, t: PlayTable): { card?
   const lost = lasting({ ...blank(c.holder, c, '', 0), by: c.id }, c, t, ['lost']).flatMap(({ effect: f, host }) => (f.rule === 'lost' && (!f.attack || !!by) && (!f.mine || host === by?.id) ? [f] : []))
   return lost.length ? { card: 'lost', attached: lost.some(f => f.with) ? 'lost' : 'discard' } : null
 }
-/** What an attack before does at the end of the turn, so before anything happens between turns. */
-export function ending(t: PlayTable) {
-  for (const { card: c } of t.seats().flatMap(s => t.mons(s))) for (const { effect: f } of lasting(blankOf(c), c, t, ['befalls'])) if (f.rule === 'befalls') {
-    if (f.what === 'knocked out') t.beat(c); else if (f.what === 'discarded') t.leave(c, 'discard'); else if (!immune(blankOf(c), c, f.what, t)) t.afflict(c, f.what); if (f.what === 'knocked out' || f.what === 'discarded') break }
+/** What happens at the end of a turn, before anything happens between turns: what an attack before leaves for later, and abilities used then. */
+export function ending(t: PlayTable): Effect | undefined {
+  for (const { card: c } of t.seats().flatMap(s => t.mons(s))) {
+    const l = lasting(blankOf(c), c, t, ['befalls'])
+    for (let i = 0; i < l.length; i++) {
+      const f = l[i].effect; if (f.rule !== 'befalls') continue
+      const key = `${c.id} befall ${i}`; if (t.used(key)) continue
+      t.use(key)
+      if (f.what === 'knocked out') t.beat(c); else if (f.what === 'discarded') t.leave(c, 'discard'); else if (!immune(blankOf(c), c, f.what, t)) t.afflict(c, f.what)
+      if (f.what === 'knocked out' || f.what === 'discarded') break
+    }
+  }
+  const turn = t.whose(); if (turn === null) return
+  for (const c of t.all().filter(q => !q.under && !q.on)) {
+    if (c.holder !== turn) continue
+    const lines = text(t, c).lines
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i]; if (l.kind !== 'ability' || l.when !== 'end' || !l.steps) continue
+      const key = `${c.id} end ability ${i}`; if (t.used(key)) continue
+      const p = { card: c, line: l, i, text: linesOf(t, c)[i].replace(/^[^:]*: ?/, '') }, e: Effect = { ...blank(c.holder, c, l.name, 0), by: c.id, ...(l.label === STADIUM ? {} : { power: true }) }
+      if (hinders(e, p, t)) continue
+      t.use(key)
+      if (l.steps[0]?.do === 'may' || l.cost) { Object.assign(e, { name: titled(t, p), text: p.text, todo: [{ as: c.holder, step: { do: 'use', line: i } }] }); return e }
+      employ(e, p, t); return e
+    }
+  }
 }
 /** What cards in play do between turns, if nobody has to be asked for it. */
 export function checkup(t: PlayTable) {

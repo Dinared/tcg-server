@@ -35,8 +35,8 @@ export interface GameCode {
     spoils?(c: GameCard, by: GameCard | null, n: number, t: PlayTable): number
     /** Where a beaten card in play and what is attached to it go, if not to the discard pile. Unset means the discard pile. */
     departs?(c: GameCard, by: GameCard | null, t: PlayTable): { card?: 'discard' | 'lost'; attached?: 'discard' | 'lost' } | null
-    /** What was said to happen at the end of a turn, before anything between turns. */
-    ending?(t: PlayTable): void
+    /** What was said to happen at the end of a turn, before anything between turns. Returns what waits for the players, if anything. */
+    ending?(t: PlayTable): Carried | void
     /** What cards in play do between turns by themselves. */
     between?(t: PlayTable): void
     /** What a card does because it was just played from the hand: begins with that, or says that the player has to do it. */
