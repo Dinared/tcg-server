@@ -4,8 +4,8 @@ For an agent that continues this work. It tells you what is left, where things a
 
 ## Where it stands (29 December 2026)
 
-- 19,710 of 21,713 cards are read in full. 2,003 are not, and 1,848 of those are held back by a single line.
-- The lines that are not read have about 1,725 different texts. About 1,400 of them stand on one card only, and none on more than eight.
+- 19,978 of 21,713 cards are read in full. 1,735 are not, and 1,619 of those are held back by a single line.
+- The lines that are not read have about 1,560 different texts. About 1,330 of them stand on one card only, and none on more than six.
 - So no single wording brings many cards any more. Look for **parts that several texts share**, such as a condition, a way to choose or something that lasts, and teach those.
 - A card can be read in full and still be refused, because `play.ts` cannot carry out one of its steps. There are none of these now, as far as the script below can tell. New wordings can bring new ones.
 
