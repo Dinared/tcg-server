@@ -1028,7 +1028,7 @@ const inPlay = (t: PlayTable) => {
   return [...new Set([...mons, ...mons.flatMap(c => t.attached(c).filter(q => !q.under && q.on === c.id && !IS.energy(field(t.print(q), 'stage'), ''))), ...stadium(t)])]
 }
 function react(hurt: GameCard, by: GameCard, t: PlayTable, n = 0) {
-  const cap = capacity(hurt, t), beaten = !!cap && harm(t, hurt) >= cap, front = t.mons(hurt.holder).some(m => m.card.id === hurt.id && m.slot === 'active')
+  const once = new Set<string>(), cap = capacity(hurt, t), beaten = !!cap && harm(t, hurt) >= cap, front = t.mons(hurt.holder).some(m => m.card.id === hurt.id && m.slot === 'active')
   const fire = (card: GameCard, name: string, steps: Step[], source: GameCard, power = false) => {
     t.say(hurt.holder, `: ${name} of ${plain(t, source)}`)
     const ignores = steps.flatMap(q => q.do === 'ignore' ? q.what : [])
@@ -1052,6 +1052,8 @@ function react(hurt: GameCard, by: GameCard, t: PlayTable, n = 0) {
       if (l.on && !targets(probe, l.on, t).some(q => q.id === hurt.id)) continue
       if (!l.on && !targets(probe, { who: 'this' }, t).some(q => q.id === hurt.id)) continue
       if (l.needs && !holdsTrue(probe, l.needs, t)) continue
+      // "You can't put more than 2 damage counters in this way" counts for all cards with it together.
+      if (r.steps.some(s => s.do === 'counters' && s.most !== undefined)) { const key = `${c.holder} ${r.name}`; if (once.has(key)) continue; once.add(key) }
       fire(c, r.name, r.steps, c, true)
     }
   }

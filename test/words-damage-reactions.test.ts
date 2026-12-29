@@ -19,6 +19,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Haze: mon("Poke-Body: Fog. If an attack does damage to Haze while it's your Active Pokemon (even if it's Knocked Out), flip a coin. If heads, your opponent's Active Pokemon is now Confused. This power works even while Haze is Asleep, Confused, or Paralyzed. | [C] Tap: 50 damage."),
   Restless: mon("Poke-Power: Sleep. If your opponent's attack does damage to Restless and Restless is already Asleep (even if it's Knocked Out), this power does 20 damage to the attacking Pokemon. | [C] Tap: 50 damage.", { Type: 'Water' }),
   Watch: mon("Poke-Body: Eyes. If your Active Pokemon is damaged by an opponent's attack (even if that Pokemon is Knocked Out), put 2 damage counters on the Attacking Pokemon. | [C] Tap: 50 damage."),
+  Guard: mon("Poke-Body: Guard. If your Active Pokemon is damaged by an opponent's attack (even if that Pokemon is Knocked Out), put 2 damage counters on the Attacking Pokemon. You can't put more than 2 damage counters in this way. | [C] Tap: 50 damage."),
   Hook: tool("During your opponent's turn, if the Pokemon this card is attached to is your Active Pokemon and an opponent's attack damages it (even if it is Knocked Out), flip a coin. If heads, put 2 damage counters on the Defending Pokemon. Then, discard this card."),
   Riposte: mon("[C] Riposte: If an attack does damage to Riposte during your opponent's next turn (even if Riposte is Knocked Out), flip a coin. If heads, Riposte attacks the Defending Pokemon for an equal amount of damage. | [C] Tap: 50 damage.", { Type: 'Water' }),
   Cross: mon("[C] Cross: If an attack damages Cross during your opponent's next turn (even if Cross is Knocked Out), Cross attacks your opponent's Active Pokemon for double that amount of damage. | [C] Tap: 50 damage.", { Type: 'Water' }),
@@ -97,4 +98,11 @@ test('a reaction can shuffle itself and its cards into the deck', t => {
 
 test('a reaction can put a random card of the other hand on the bottom of their deck', t => {
   const g = match(t, ['Grab'], ['Weak']); g.room.game.add(1, [{ plugin: 'pokemon', name: 'Water Energy', set: '', faces: ['x'], fields: CARDS['Water Energy'] }], HAND, 'x'); const n = g.data.seats[1].piles[HAND].length; g.pass(g.a); assert.ok(g.uses(g.b, 'Tap')); assert.equal(g.data.seats[1].piles[HAND].length, n - 1); const deck = g.data.seats[1].piles[g.room.game.rules.deck!].map(c => g.data.prints[c.print].name); assert.ok(deck.includes('Water Energy')); assert.match(g.lines(g.a).join(), /Water Energy/)
+})
+
+test('a reaction with a limit in its text does not add up with a second copy, and one without does', t => {
+  for (const [name, copies, harm] of [['Guard', 1, 20], ['Guard', 2, 20], ['Watch', 2, 40]] as const) {
+    const g = match(t, ['Plain'], ['Next', ...Array<string>(copies).fill(name)], { a: ['Fire Energy'] }); g.hit()
+    assert.equal(g.harm('Plain', 0), harm, `${copies} x ${name}`)
+  }
 })
