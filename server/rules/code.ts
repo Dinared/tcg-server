@@ -31,6 +31,8 @@ export interface GameCode {
     retreat?(seat: number, first: number, free: boolean, t: PlayTable): Carried | string
     /** How much a card in play can take, with all that changes it, or 0 if nothing is known about that. */
     limit?(c: GameCard, t: PlayTable): number
+    /** How many cards may be on the Bench of a player now, if it is not the number of places their plugin has. */
+    bench?(seat: number, t: PlayTable): number
     /** How many prizes are taken for a card, if `n` go by its own text. `by` is the one whose attack beat it, if one did. */
     spoils?(c: GameCard, by: GameCard | null, n: number, t: PlayTable): number
     /** Where a beaten card in play and what is attached to it go, if not to the discard pile. Unset means the discard pile. */
@@ -49,8 +51,8 @@ export interface GameCode {
     returns?(p: Print): boolean
     /** Why somebody cannot play a card from the hand now because of what other cards say, or null. */
     bars?(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, /** What it would be attached to, or evolve. */ to?: GameCard): string | null
-    /** Puts right what cannot stay as it is by what cards say. Asked after everything that is done, unless a card is still being carried out. */
-    tidy?(t: PlayTable): void
+    /** Puts right what cannot stay as it is by what cards say. Asked after everything that is done, unless a card is still being carried out. Returns what waits for the players, if anything. */
+    tidy?(t: PlayTable): Carried | void
     /** The label of the zone for cards that do not come back into the game. */
     lost?: string
     /** The label of the zone where a card goes afterwards, if that is not the discard pile. */
@@ -97,7 +99,7 @@ export interface PlayTable {
   seats(): number[]; /** Whose turn it is. */ whose(): number | null
   pile(seat: number, zone: 'deck' | 'hand' | 'discard'): GameCard[]; print(c: GameCard): Print
   /** Cards with `vitals` in play that everybody sees, and where they are. */
-  mons(seat: number): { card: GameCard; slot: string | null; damage: number }[]; /** Free places on the bench. */ room(seat: number): number; stadium(): boolean
+  mons(seat: number): { card: GameCard; slot: string | null; damage: number }[]; /** How many places on the bench there are without what cards say. */ benchMax(seat: number): number; /** Free places on the bench, with what cards say. */ room(seat: number): number; stadium(): boolean
   /** It is somebody's first turn. */ early(): boolean; /** It came into play or evolved this turn. */ fresh(c: GameCard): boolean; /** The names it evolves from, in small letters. */ from(c: GameCard): string[]; /** The same for any card with this name. */ before(name: string): string[]
   /** What is attached to it; earlier stages lie under it. */ attached(c: GameCard): GameCard[]; host(c: GameCard): GameCard; /** Every card in play that everybody can read, attached ones and piles for everybody too. */ all(): GameCard[]
   /** Whether it has a condition, by its name in `texts`. */ has(c: GameCard, which: string): boolean; /** `by` is whose attack it was. */ hurt(c: GameCard, n: number, how?: string, by?: GameCard): void
@@ -131,6 +133,7 @@ export interface PlayTable {
   /** Swaps the Prize card at a place with a card of the player's hand, and says whether there were both. */ swapPrize(seat: number, at: number, id: string, up?: boolean): boolean
   /** Its player attached it this turn by themselves, and no text did. */ laid(c: GameCard): boolean
   say(seat: number, text: string): void
+  /** What the code of the game kept with the table, by a name. */ kept(key: string): unknown; /** Keeps plain data with the table, or forgets it with `undefined`. */ keep(key: string, value: unknown): void
 }
 
 const all = await ownCode<GameCode>('rules', 'code')

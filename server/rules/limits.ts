@@ -15,7 +15,7 @@ export interface CardPlayed {
   /** Names of the cards on the shared pile. */ readonly lies: string[]
   /** What the game is waiting for. */ readonly busy: string | null
   readonly own: boolean; /** It is their first turn. */ readonly first: boolean; /** The first turn of all, with others at the table. */ readonly begins: boolean
-  /** Cards with `vitals` that this player has in play. */ readonly inPlay: number; /** What was played this turn, by `what` of the limit. */ readonly played: Readonly<Record<string, number>>
+  /** Cards with `vitals` that this player has in play. */ readonly inPlay: number; /** How many cards with `vitals` may be in play, if a game code says otherwise than the limits. */ readonly maxInPlay?: number; /** What was played this turn, by `what` of the limit. */ readonly played: Readonly<Record<string, number>>
   /** Reasons against it, for whoever tries. */ why: string[]; /** The limits it counts for. */ counts: string[]
 }
 export const PLAY: Contract = {
@@ -39,7 +39,7 @@ export function limitRules(ours: Ours | null): Rule<CardPlayed>[] {
     rules.push({ name: `${e.what} cards are counted`, priority: MEDIUM, check: is, execute: s => { s.counts.push(e.what); return 'next' } })
   }
   for (const [kind, n] of Object.entries(l.attached ?? {})) no(`Only ${n} card${n === 1 ? '' : 's'} of the kind "${kind}" on each card`, s => s.as === 'attach' && s.kind === kind && !!s.onto && s.onto.has.filter(k => k === kind).length >= Math.max(n, s.onto.most ?? 0), s => `${plain(s.onto!.name)} has ${Math.max(n, s.onto!.most ?? 0) === 1 ? an(kind) : `${Math.max(n, s.onto!.most ?? 0)} cards like that`} already`)
-  const most = l.inPlay; if (most) no(`Only ${most.n} cards with vitals in play`, s => s.fresh && s.as === 'put' && !!ours.vitals?.kinds.includes(s.kind) && s.inPlay >= most.n, () => most.why)
+  const most = l.inPlay; if (most) no(`Only ${most.n} cards with vitals in play`, s => s.fresh && s.as === 'put' && !!ours.vitals?.kinds.includes(s.kind) && s.inPlay >= (s.maxInPlay ?? most.n), () => most.why)
   const v = l.evolve; if (v) {
     const early = (s: CardPlayed) => [s.fields, s.onto!.fields].some(f => new RegExp(v.early, 'i').test(text(f))), evolves = (s: CardPlayed) => s.fresh && s.as === 'evolve' && !!s.onto
     no('Evolutions only go on another card', s => s.fresh && s.as === 'put' && !!s.from, s => `${plain(s.name)} has to be put on ${an(s.from!)}`)
