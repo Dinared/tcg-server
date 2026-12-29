@@ -5,7 +5,8 @@ import { FLOOR, HOME, type Seat, toSeat } from '../../shared/layout.ts'
 import type { Gaze } from '../../shared/types.ts'
 import { TOUCH } from './bumps.ts'
 import { options } from './options.ts'
-import { assemble, COLORS, maskSheet } from './models.ts'
+import { upholstery } from './cloth.ts'
+import { assemble, COLORS, CUSHION, maskSheet } from './models.ts'
 import { paint } from './textures.ts'
 import { wood } from './wood.ts'
 
@@ -20,13 +21,15 @@ const BONE = 0.72
 /** For the neck, and for all models, which bring their own colours. */
 const skin = new MeshLambertMaterial({ color: COLORS.skin }), painted = new MeshLambertMaterial({ vertexColors: true })
 const move = (p: Vector3) => new Matrix4().setPosition(p), CHAIR = move(v(0, FLOOR, HIPS.z))
+/** What the cushions of all chairs are covered with. */
+const fabric = upholstery(new MeshLambertMaterial({ vertexColors: true }), CUSHION.clone().applyMatrix4(CHAIR))
 /** These belong to everybody, and stay when a player leaves. */
-const shared = new Set<unknown>([skin, painted, wood])
+const shared = new Set<unknown>([skin, painted, wood, fabric])
 /** What all figures are made of. Whatever moves together is one piece. */
-let made: Record<'frame' | 'body' | 'chest' | 'upper' | 'elbow' | 'fore' | 'holding' | 'resting' | 'head' | 'mask', BufferGeometry> | null = null
+let made: Record<'frame' | 'cushion' | 'body' | 'chest' | 'upper' | 'elbow' | 'fore' | 'holding' | 'resting' | 'head' | 'mask', BufferGeometry> | null = null
 const shapes = () => made ??= {
-  frame: assemble([{ part: 'chair', at: CHAIR, only: 'chair' }], true),
-  body: assemble([...(['cushion', 'metal'] as const).map(only => ({ part: 'chair', at: CHAIR, only })), ...['legs', 'pelvis', 'spine'].map(part => ({ part, at: move(HIPS) }))]), chest: assemble([{ part: 'chest' }, { part: 'collar' }]),
+  frame: assemble([{ part: 'chair', at: CHAIR, only: 'chair' }], true), cushion: assemble([{ part: 'chair', at: CHAIR, only: 'cushion' }], true, true),
+  body: assemble([{ part: 'chair', at: CHAIR, only: 'metal' }, ...['legs', 'pelvis', 'spine'].map(part => ({ part, at: move(HIPS) }))]), chest: assemble([{ part: 'chest' }, { part: 'collar' }]),
   upper: assemble([{ part: 'upper_arm' }]), elbow: assemble([{ part: 'elbow' }]), fore: assemble([{ part: 'forearm' }]), holding: assemble([{ part: 'hold' }]), resting: assemble([{ part: 'rest' }]),
   head: assemble([{ part: 'head' }, { part: 'mask_back' }, { part: 'string' }]), mask: maskSheet(),
 }
@@ -208,7 +211,7 @@ class Figure {
     const tex = patches.clone(); tex.wrapS = tex.wrapT = RepeatWrapping
     this.spots = new Mesh(undefined, new MeshLambertMaterial({ map: tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }))
     this.neck.frustumCulled = this.spots.frustumCulled = false; r.add(this.neck, this.spots)
-    const all = shapes(); piece(all.body, r); piece(all.frame, r, wood).receiveShadow = true
+    const all = shapes(); piece(all.body, r); for (const m of [piece(all.frame, r, wood), piece(all.cushion, r, fabric)]) m.receiveShadow = true
     this.chest = piece(all.chest, r); this.chest.position.copy(CHEST)
     const bones = this.green.map(g => limb(g, true)), joints = this.green.map(g => limb(g, false))
     this.arms = [all.upper, all.fore, all.upper, all.fore].map((g, i) => piece(g, r, bones[i >> 1])); this.elbows = joints.map(m => piece(all.elbow, r, m)); this.hands = joints.map(m => piece(all.resting, r, m))

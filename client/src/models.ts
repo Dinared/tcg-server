@@ -25,13 +25,15 @@ export function loadModels(get = async (url: URL): Promise<ArrayBuffer> => { con
   return loading ??= Promise.all(FILES.map(async f => read(await get(f)))).then(() => {}, e => { loading = null; throw e })
 }
 
+/** The middle of the cushion in the model of the chair, where its button is. */
+export const CUSHION = new Vector3(0, 1.31, -0.0575)
 export interface Placed { part: string; at?: Matrix4; /** Other colours than usual. */ colors?: Partial<Record<Paint, string>>; /** Only what is made of this. */ only?: Paint; /** How much longer the picture on it gets along the grain. */ grain?: number; /** A piece of the rim: the picture on it goes on from the top, as if the rim were bent up flat. */ rim?: 'edge' | 'corner' }
-/** Parts in their places as one mesh, with their colours in its corners, so that it takes one draw call. With `textured` the colours are left to the material, and only shade it. */
-export function assemble(list: Placed[], textured = false): BufferGeometry {
+/** Parts in their places as one mesh, with their colours in its corners, so that it takes one draw call. With `textured` it keeps the places for a picture. Then the colours are left to the material, and only shade it, unless it is `tinted` as well. */
+export function assemble(list: Placed[], textured = false, tinted = !textured): BufferGeometry {
   return mergeGeometries(list.flatMap(({ part, at, colors, only, grain = 1, rim }) => {
     const found = parts.get(part); if (!found) throw new Error(`There is no model ${part}`)
     return found.filter(p => !only || p.paint === only).map(({ paint, geometry }) => {
-      const g = geometry.clone(), shade = geometry.attributes.color, uv = geometry.attributes.uv, n = shade.count, c = new Color(textured ? '#fff' : colors?.[paint] ?? COLORS[paint]), rgb = new Float32Array(n * 3)
+      const g = geometry.clone(), shade = geometry.attributes.color, uv = geometry.attributes.uv, n = shade.count, c = new Color(!tinted ? '#fff' : colors?.[paint] ?? COLORS[paint]), rgb = new Float32Array(n * 3)
       for (let i = 0; i < n; i++) { const s = shade.getX(i); rgb[i * 3] = c.r * s; rgb[i * 3 + 1] = c.g * s; rgb[i * 3 + 2] = c.b * s }
       g.setAttribute('color', new BufferAttribute(rgb, 3))
       if (textured) { const to = new Float32Array(n * 2); for (let i = 0; i < n; i++) { to[i * 2] = uv.getX(i); to[i * 2 + 1] = uv.getY(i) * grain }
