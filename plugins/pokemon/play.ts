@@ -9,7 +9,7 @@ import { type Amount, type Attack, BASICS, cardName, type Count, type Kind, type
  * Carries out what a card says, step by step. What is still to do is plain data that is saved with the table, so a card can wait for a player
  * for as long as it takes. A card with a single step that is not known here is left to the players as a whole: half a card is worse than none.
  */
-type Todo = Step | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string } | { do: 'leap'; id: string; early?: true } | { /** Attacks of the cards revealed on top of a deck. */ do: 'copied'; ids: string[]; of: Kind; from: Place } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { /** Changes which card is saying what follows, after one effect has set off another. */ do: 'source'; card: string; seat: number; power?: true; name: string } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom'; every?: true }
+type Todo = Step | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string } | { do: 'leap'; id: string; early?: true } | { /** Attacks of the cards revealed on top of a deck. */ do: 'copied'; ids: string[]; of: Kind; from: Place } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { /** Changes which card is saying what follows, after one effect has set off another. */ do: 'source'; card: string; seat: number; power?: true; name: string; attacker?: string; took?: number } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom'; every?: true }
 interface Entry { /** Who does it. */ as: number; step: Todo; /** Pokémon that were chosen for it. */ ids?: string[]; /** It belongs to the one before: "if you do" is about both. */ more?: true; /** It may be done for less, or not at all. */ free?: true }
 /** What was moved or paid while it is carried out. */
 export interface Effect { /** How many cards were just moved. */ put?: number; /** What can be paid on top was paid. */ paid?: boolean; /** What was just put onto the Bench. */ benched?: string; /** The cards just put onto the Bench, for what follows. */ justBenched?: string[] }
@@ -1068,7 +1068,7 @@ function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness a
   if (r.n) t.hurt(to, r.n, how, by); else t.say(to.holder, `: ${plain(t, to)} takes no damage${how ? ` (${how})` : ''}`)
   const look = [...new Set([...unread(e, to, t), ...([...mine, ...theirs].some(q => q.ability) ? stoppers(t) : [])])]; if (look.length) t.say(to.holder, `: look at ${look.join(' and ')}, whose text may change that`)
   if (attack && r.n) { t.use(`${by.id} hits`); if (active) t.use(`${by.id} hits the front`); if (by.holder !== to.holder) t.use(`${to.id} is hit`) }
-  if (r.n && attack) react(to, by, t, r.n)
+  if (r.n && attack) react(to, by, t, r.n, e)
   if (r.n && attack && active) for (const { effect: f } of mine) if (f.rule === 'afflicts') for (const w of f.which) if (!immune(e, to, w, t)) t.afflict(to, w)
   for (const id of spent) shed(id, t)
   if (attack && r.n && cap && had + r.n >= cap) beatenAbilities(to, by, active, t, had)
@@ -1088,10 +1088,10 @@ function fell(to: GameCard, by: GameCard, had: number, active: boolean, t: PlayT
   for (const c of [...(active ? all.filter(q => q.on !== to.id && q.holder === to.holder && does(q, false).length) : []), ...own.filter(c => !takes(c)), ...own.filter(takes)]) t.later(c, 'beaten', by)
 }
 const WHEN_HURT: Scene = { ability: true, hurt: true }
-/** What a card does when its Pokemon is damaged, if nobody has to be asked for it. */
+/** What a card does when its Pokemon is damaged, as far as it can be worked out at once. */
 function reactions(c: GameCard, t: PlayTable): { steps: Step[]; name: string; i: number }[] {
   const s: Scene = c.on ? { ...WHEN_HURT, tied: true } : WHEN_HURT
-  return text(t, c).lines.flatMap((l, i) => (l.kind === 'damaged' || l.kind === 'ability' && l.when === 'damaged' && !l.cost) && l.steps && l.steps.every(alone) && can(l.steps, s) && !(l.needs && !tests(l.needs, s)) ? [{ steps: l.steps, name: l.kind === 'ability' ? l.name : plain(t, c), i }] : [])
+  return text(t, c).lines.flatMap((l, i) => (l.kind === 'damaged' || l.kind === 'ability' && l.when === 'damaged' && !l.cost) && l.steps && can(l.steps, s) && !(l.needs && !tests(l.needs, s)) ? [{ steps: l.steps, name: l.kind === 'ability' ? l.name : plain(t, c), i }] : [])
 }
 const fixedTarget = (m: Mon) => 'who' in m || !('pick' in m) || typeof m.pick !== 'number' || m.at === 'active'
 const alone = (s: Step): boolean => s.do === 'flip' || s.do === 'shed' || s.do === 'draw' || s.do === 'ignore' || (s.do === 'pick up' && !Array.isArray(s.take) && 'who' in s.take && s.take.who === 'this') || (s.do === 'damage' && fixedTarget(s.to)) || (s.do === 'discard' && !!s.random && s.from.zone === 'hand' && s.from.who === 'opponent') || (s.do === 'if' ? s.steps.every(alone) : (s.do === 'counters' || s.do === 'condition' || s.do === 'heal' || s.do === 'cure') && ('who' in s.on || s.on.pick === 'all' || s.on.at === 'active' && s.on.pick === undefined))
@@ -1100,11 +1100,21 @@ const inPlay = (t: PlayTable) => {
   const mons = t.seats().flatMap(s => t.mons(s).map(m => m.card))
   return [...new Set([...mons, ...mons.flatMap(c => t.attached(c).filter(q => !q.under && q.on === c.id && !IS.energy(field(t.print(q), 'stage'), ''))), ...stadium(t)])]
 }
-function react(hurt: GameCard, by: GameCard, t: PlayTable, n = 0) {
+/** What follows from damage, straight away if it needs no answer, or with the effect that did the damage if it does. */
+function react(hurt: GameCard, by: GameCard, t: PlayTable, n = 0, on?: Effect) {
   const once = new Set<string>(), cap = capacity(hurt, t), beaten = !!cap && harm(t, hurt) >= cap, front = t.mons(hurt.holder).some(m => m.card.id === hurt.id && m.slot === 'active')
   const fire = (card: GameCard, name: string, steps: Step[], source: GameCard, power = false) => {
     t.say(hurt.holder, `: ${name} of ${plain(t, source)}`)
     const ignores = steps.flatMap(q => q.do === 'ignore' ? q.what : [])
+    if (!steps.every(alone) && on) {
+      const was = { seat: on.seat, card: on.card, name: on.name, power: on.power, attacker: on.attacker, took: on.took }
+      on.todo.unshift(
+        { as: card.holder, step: { do: 'source', card: source.id, seat: card.holder, name, ...(power ? { power: true as const } : {}), attacker: by.id, took: n } },
+        ...entries(card.holder, steps.filter(q => q.do !== 'ignore')),
+        { as: was.seat, step: { do: 'source', card: was.card, seat: was.seat, name: was.name, ...(was.power ? { power: true as const } : {}), ...(was.attacker ? { attacker: was.attacker } : {}), ...(was.took !== undefined ? { took: was.took } : {}) } },
+      )
+      return
+    }
     const e: Effect = { ...blank(card.holder, card, name, 0), by: source.id, attacker: by.id, took: n, ...(ignores.length ? { ignores } : {}), ...(power ? { power: true as const } : {}) }
     e.todo = entries(e.seat, steps.filter(q => q.do !== 'ignore')); run(e, t)
   }
@@ -1131,7 +1141,7 @@ function react(hurt: GameCard, by: GameCard, t: PlayTable, n = 0) {
     }
   }
   for (const { effect: f, why } of lasting(blankOf(hurt), hurt, t, ['reacts'])) if (f.rule === 'reacts') {
-    if (f.least && n < f.least || f.notBeaten && beaten || !f.steps.every(alone) || !can(f.steps, WHEN_HURT)) continue
+    if (f.least && n < f.least || f.notBeaten && beaten || !can(f.steps, WHEN_HURT)) continue
     fire(hurt, why, f.steps, hurt)
   }
 }
@@ -1467,7 +1477,7 @@ const COUNTS: Todo['do'][] = ['flip', 'reroll', 'may', 'if', 'base', 'more', 'le
 function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
   if (e.rewind && !COUNTS.includes(e.todo[0].step.do)) delete e.rewind
   const q = e.todo.shift()!, s = q.step, { as } = q, theirs = 'who' in s && s.who === 'opponent' && as === e.seat ? opponents(e, t)[0] : as, did = (b: boolean) => { e.did = b || !!q.more && e.did }
-  if (s.do === 'source') { e.seat = s.seat; e.card = s.card; e.by = s.card; e.name = s.name; if (s.power) e.power = true; else delete e.power; return }
+  if (s.do === 'source') { e.seat = s.seat; e.card = s.card; e.by = s.card; e.name = s.name; if (s.power) e.power = true; else delete e.power; if (s.attacker) e.attacker = s.attacker; else delete e.attacker; if (s.took !== undefined) e.took = s.took; else delete e.took; return }
   const cards = (p: Pick, from: Place | 'looked', limit?: number) => { if (chosen) return chosen; const o = options(e, q, p, from, t, limit); return o.ok.slice(0, o.least).map(c => c.id) }
   const on = (m: Mon) => { const all = targets(e, m, t); if ('side' in m && m.upTo && m.most && number(e, { each: 1, per: m.most }, t) <= 0) return []; return q.ids ? all.filter(c => q.ids!.includes(c.id)) : all }
   if (s.do === 'base' && s.most !== undefined) { e.hit!.n = Math.min(s.most, number(e, s.n, t)); return }
