@@ -34,7 +34,7 @@ export function fits(k: Partial<Kind>, p: { name: string; fields: Record<string,
   // Whether something is attached can only be said of a card in play, see `fitsNow`.
   if (k.ill || k.fuelMost !== undefined || k.evolvedFrom && !new RegExp(`- ${k.evolvedFrom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(s) || k.evolvedFromLike && !s.includes(k.evolvedFromLike) || k.labels && !k.labels.some(w => new RegExp(`(^|\\| )${w}: `).test(field(p, 'text'))) || k.skill && !new RegExp(`(?:^|\\| )[^:|]+: ${k.skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[.|])`, 'i').test(field(p, 'text'))) return false
   if (k.fed || k.fuel || k.damaged || k.whole || k.but?.some(q => fits(q, p))) return false
-  if (k.named && cardName(p.name) !== cardName(k.named)) return false
+  if (k.named && cardName(p.name) !== cardName(k.named) && cardName(p.name) + 's' !== cardName(k.named)) return false
   if (k.knows && !new RegExp(`(^|\\| )(\\[.\\])+ ?${k.knows.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ?:`).test(field(p, 'text'))) return false
   if (k.any && !k.any.some(q => fits(q, p)) || k.owned !== undefined && k.owned !== /\w's /.test(p.name) || k.charged) return false
   if (k.whose && !p.name.startsWith(`${k.whose} `)) return false
@@ -199,7 +199,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'damage': return (!!s.attack || !!s.ability) && !s.by && amount(q.n, s) && mon(q.to, s)
       case 'counters': return !s.by && amount(q.n, s) && (mon(q.on, s) || spread(q.on))
       // They choose the card, but it is still known whose it is.
-      case 'strip': if (!s.by && !q.cost && 'side' in q.from && q.from.side === 'both' && q.from.at === 'active' && q.take.length === 1 && q.take[0].n === 'all') return mon(q.from, s) && q.take[0].of.every(k => known(k) && k.is === 'energy'); return s.by ? !q.cost && 'who' in q.from && (q.from.who === 'defending' && live(s) || q.from.who === 'that' || q.from.who === 'one') && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy') : (single(q.from, s) || !q.cost && (source(q.from, q.take, s) || 'side' in q.from && q.from.pick === 'all' && mon(q.from, s))) && q.take.length === 1 && q.take[0].of.every(k => known(k) && (k.is === 'energy' || k.is === 'tool'))
+      case 'strip': if (!s.by && !q.cost && 'who' in q.from && q.from.who === 'defending' && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy')) return true; if (!s.by && !q.cost && 'side' in q.from && q.from.side === 'both' && q.from.at === 'active' && q.take.length === 1 && q.take[0].n === 'all') return mon(q.from, s) && q.take[0].of.every(k => known(k) && k.is === 'energy'); return s.by ? !q.cost && 'who' in q.from && (q.from.who === 'defending' && live(s) || q.from.who === 'that' || q.from.who === 'one') && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy') : (single(q.from, s) || !q.cost && (source(q.from, q.take, s) || 'side' in q.from && q.from.pick === 'all' && mon(q.from, s))) && q.take.length === 1 && q.take[0].of.every(k => known(k) && (k.is === 'energy' || k.is === 'tool'))
       case 'move energy': return !s.by && source(q.from, q.take, s) && q.take.length === 1 && q.take[0].of.every(k => k.is === 'energy' || k.is === 'tool') && sideOf(q.to) === sideOf(q.from) && (onto(q.to, s) || shares(q.to, s))
       case 'move counters': return !s.by && (onto(q.from, s) || fromAll(q) && mon(q.from, s)) && onto(q.to, s)
       case 'knock out': return !s.by && (single(q.on, s) || 'side' in q.on && (q.on.pick === 1 || q.on.pick === 'all') && mon(q.on, s))
@@ -226,7 +226,7 @@ const fromAll = (s: Step & { do: 'move counters' }) => 'side' in s.from && s.fro
 const sideOf = (m: Mon): Who => ('side' in m ? m.side : 'who' in m && m.who === 'one' && m.sideOf ? m.sideOf : 'who' in m && m.who === 'defending' ? 'opponent' : 'you')
 /** Where attached cards are taken from: one Pokémon, several, or one that is chosen with the card itself. */
 const source = (m: Mon, take: Pick[], s: Scene) => single(m, s) || 'side' in m && m.side !== 'both' && mon(m, s) && (m.pick === 'all' || m.pick === 1 && take[0].n === 1)
-const spread = (m: Mon) => 'side' in m && !!m.spread && (m.side === 'you' || m.side === 'opponent') && known(m) && !m.other
+const spread = (m: Mon) => 'side' in m && !!m.spread && (m.side === 'you' || m.side === 'opponent' || m.side === 'both') && known(m) && !m.other
 /** Where cards can be attached: one Pokémon for all of them, or one after the other in any way. */
 const places = (m: Mon, s: Scene) => ('side' in m ? m.side === 'you' && (mon(m, s) && (m.pick === 1 || m.at === 'active') || !s.by && spread(m)) : single(m, s))
 /** Energy from the discard pile of the opponent goes to their Pokémon. */
@@ -1867,7 +1867,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
       if (turned.length) t.say(as, `: turns ${turned.map(c => plain(t, c)).join(', ')} face up`)
       break
     }
-    case 'win': t.say(as, 'wins the game'); break
+    case 'win': t.say(s.who === 'opponent' ? opponents(e, t)[0] ?? as : as, 'wins the game'); break
     case 'copy from pile': {
       if (s.top === undefined) { reuse(e, lentBy(e, s, t)[0], t); break }
       const seat = s.from.who === 'opponent' ? opponents(e, t)[0] : as, l = t.pile(seat, 'deck').slice(-s.top).reverse(); reveals(seat, l, t)
