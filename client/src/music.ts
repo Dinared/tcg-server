@@ -9,7 +9,7 @@ import { themeOf, trackOf, tuneOf } from './themes.ts'
 export type Tone = [part: string, at: number, beats: number, note: number, loud: number]
 export type Mode = 'idle' | 'combat'
 /** Both versions have the same bars, so one can go on where the other was. */
-export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Tracks with the same one have the same melody. */ tune?: string; idle: Tone[]; combat: Tone[] }
+export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Tracks with the same one have the same melody, or stages of it over the same chords. */ tune?: string; idle: Tone[]; combat: Tone[] }
 
 const BAR = 4
 /** Beats that are planned at once. */
