@@ -9,7 +9,7 @@ import { type Amount, type Attack, BASICS, cardName, type Count, type Kind, type
  * Carries out what a card says, step by step. What is still to do is plain data that is saved with the table, so a card can wait for a player
  * for as long as it takes. A card with a single step that is not known here is left to the players as a whole: half a card is worse than none.
  */
-type Todo = Step | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string } | { do: 'leap'; id: string; early?: true } | { /** Attacks of the cards revealed on top of a deck. */ do: 'copied'; ids: string[]; of: Kind; from: Place } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom'; every?: true }
+type Todo = Step | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string } | { do: 'leap'; id: string; early?: true } | { /** Attacks of the cards revealed on top of a deck. */ do: 'copied'; ids: string[]; of: Kind; from: Place } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { /** Changes which card is saying what follows, after one effect has set off another. */ do: 'source'; card: string; seat: number; power?: true; name: string } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom'; every?: true }
 interface Entry { /** Who does it. */ as: number; step: Todo; /** Pokémon that were chosen for it. */ ids?: string[]; /** It belongs to the one before: "if you do" is about both. */ more?: true; /** It may be done for less, or not at all. */ free?: true }
 /** What was moved or paid while it is carried out. */
 export interface Effect { /** How many cards were just moved. */ put?: number; /** What can be paid on top was paid. */ paid?: boolean; /** What was just put onto the Bench. */ benched?: string; /** The cards just put onto the Bench, for what follows. */ justBenched?: string[] }
@@ -1467,6 +1467,7 @@ const COUNTS: Todo['do'][] = ['flip', 'reroll', 'may', 'if', 'base', 'more', 'le
 function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
   if (e.rewind && !COUNTS.includes(e.todo[0].step.do)) delete e.rewind
   const q = e.todo.shift()!, s = q.step, { as } = q, theirs = 'who' in s && s.who === 'opponent' && as === e.seat ? opponents(e, t)[0] : as, did = (b: boolean) => { e.did = b || !!q.more && e.did }
+  if (s.do === 'source') { e.seat = s.seat; e.card = s.card; e.by = s.card; e.name = s.name; if (s.power) e.power = true; else delete e.power; return }
   const cards = (p: Pick, from: Place | 'looked', limit?: number) => { if (chosen) return chosen; const o = options(e, q, p, from, t, limit); return o.ok.slice(0, o.least).map(c => c.id) }
   const on = (m: Mon) => { const all = targets(e, m, t); if ('side' in m && m.upTo && m.most && number(e, { each: 1, per: m.most }, t) <= 0) return []; return q.ids ? all.filter(c => q.ids!.includes(c.id)) : all }
   if (s.do === 'base' && s.most !== undefined) { e.hit!.n = Math.min(s.most, number(e, s.n, t)); return }
@@ -2236,6 +2237,21 @@ function employ(e: Effect, p: Power, t: PlayTable) {
   if (l.use === 'once') t.use(once(p)); if (l.oncePerName) t.use(sort(e, p)); if (l.perGame) t.mean(e.seat, l.perGame)
   t.say(e.seat, l.label === STADIUM ? `uses ${name}` : `: ${name} uses ${l.name}`); const look = p.line.label === STADIUM ? [] : stoppers(t, card.id); if (look.length) t.say(e.seat, `: look at ${look.join(' and ')}, whose text may not allow that`)
   e.todo.unshift(...entries(e.seat, l.cost ?? []), ...entries(e.seat, unwrap(l.steps!)))
+  if (l.label !== 'Poke-Power' || l.when) return
+  // Poke-Bodies and Abilities that happen after an opponent's Poke-Power are done once it has done its part.
+  const before = { seat: e.seat, card: e.card, name: e.name, power: e.power }, after: Entry[] = []
+  for (const from of t.all()) {
+    if (from.holder === card.holder || from.under || from.on) continue
+    for (const q of text(t, from).lines) {
+      if (q.kind !== 'ability' || q.when !== 'power' || !q.steps?.length) continue
+      if (hushed(from, q.label, q.name, false, t) || q.notSpecial && (q.notSpecial === 'turned' ? TURNED : SPECIAL).some(w => t.has(from, w))) continue
+      if (q.needs && !holdsTrue({ ...blank(from.holder, from, q.name, 0), by: from.id, that: card.id }, q.needs, t)) continue
+      if (q.oncePerName) { const key = `${from.holder} ${q.name}`; if (t.used(key)) continue; t.use(key) }
+      const steps = put(put(q.steps, 'that', { who: 'one', id: card.id }), 'this', { who: 'one', id: from.id })
+      after.push({ as: from.holder, step: { do: 'source', card: from.id, seat: from.holder, power: true, name: q.name } }, ...entries(from.holder, steps))
+    }
+  }
+  if (after.length) e.todo.push(...after, { as: before.seat, step: { do: 'source', card: before.card, seat: before.seat, ...(before.power ? { power: true as const } : {}), name: before.name } })
 }
 
 // ---- Retreating.
