@@ -135,6 +135,9 @@ It is calm at first and gets faster with every Energy and evolution on the field
 One theme flows into the next: both are heard for about two bars. Music has its own volume in Options, where 0 turns it off, and gets quieter while somebody else speaks or a message is read aloud.
 These themes were written for this project, in `client/src/themes.ts`.
 
+Magic has music too, but the game does not play it yet. To listen to it, run `npx vite` and open `/mana-music.html` at the address it shows. There is a theme for each color of mana and one for colorless, each calm and for combat, in `client/src/manaThemes.ts`.
+Choose several colors to mix them: the first gives the melody, and the others bring their own instruments, drums, accompaniment and a second melody into it.
+
 Faces cannot go through each other. When two touch slowly, everybody hears a kiss; when they touch fast, a bang, and both heads bounce back to their seats. The volume of the sounds in Options counts for these too.
 
 Press Voice to talk, or Talk if you only watch. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.
@@ -206,6 +209,8 @@ viewer, so it sees no hidden cards; `next` waits for the end of a turn or for so
 
 The table, the chairs and the players are models as well. Each script in `tools/models` builds one file in `client/src/models` with Blender, such as `blender -b --factory-startup -P tools/models/chair.py`;
 with `-- preview chair.png` behind it, it only makes a picture. The table is put together from pieces for the number of players, so the sizes in the scripts have to stay as they are. `crowd.py` makes the simple ones for the tables in the background.
+
+`python3 tools/orchestra.py` records the instruments for the music of Magic again, `client/public/orchestra`, after a change to that script. They come from the SoundFont FluidR3 by Frank Wen, whose MIT license is kept next to them.
 
 `node tools/compat.ts` loads every plugin on Lackey's public list and writes [docs/compatibility.md](docs/compatibility.md).
 
