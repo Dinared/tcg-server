@@ -34,7 +34,7 @@ export function fits(k: Partial<Kind>, p: { name: string; fields: Record<string,
   if (k.unlike && field(p, 'type').split('/').includes(TYPES[k.unlike]) || k.titled && !new RegExp(`(?<!\\w)${k.titled.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\w)`).test(p.name.replace(/ \([^()]*\)$/, ''))) return false
   // Whether something is attached can only be said of a card in play, see `fitsNow`.
   if (k.ill || k.fuelMost !== undefined || k.evolvedFrom && !new RegExp(`- ${k.evolvedFrom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(s) || k.labels && !k.labels.some(w => new RegExp(`(^|\\| )${w}: `).test(field(p, 'text')))) return false
-  if (k.fed || k.but?.some(q => fits(q, p))) return false
+  if (k.fed || k.fuel || k.damaged || k.but?.some(q => fits(q, p))) return false
   if (k.named && cardName(p.name) !== cardName(k.named)) return false
   if (k.knows && !new RegExp(`(^|\\| )(\\[.\\])+ ?${k.knows.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ?:`).test(field(p, 'text'))) return false
   if (k.any && !k.any.some(q => fits(q, p)) || k.owned !== undefined && k.owned !== /\w's /.test(p.name) || k.charged) return false
@@ -46,7 +46,7 @@ export function fits(k: Partial<Kind>, p: { name: string; fields: Record<string,
 
 // ---- What can be carried out.
 interface Scene { /** Inside of what another or every player does. */ by?: true; /** And that is only the opponent. */ foe?: true; /** The hand of the opponent has been shown. */ shown?: true; /** It is an attack, so there is a card that does it and one that it is aimed at. */ attack?: true; /** It is an ability, so there is a card that has it. */ ability?: true; /** It follows from damage of an attack. */ hurt?: true; /** It is a card that is attached, so it can be discarded by itself. */ tied?: true }
-const known = (k: Partial<Kind>): boolean => !k.evolvesFrom && !k.same && !k.but?.some(q => !known(q) || q.fed || q.ill), picks = (l: Pick[]) => l.every(p => p.of.every(k => known(k) && !k.fed && !k.ill && k.fuelMost === undefined))
+const known = (k: Partial<Kind>): boolean => !k.evolvesFrom && !k.same && !k.fuel && !k.but?.some(q => !known(q) || q.fed || q.ill), picks = (l: Pick[]) => l.every(p => p.of.every(k => known(k) && !k.fed && !k.ill && k.fuelMost === undefined))
 /** Whether a Pokémon does it. */
 const live = (s: Scene) => !!s.attack || !!s.ability
 /** Cards of whoever does it: nobody can be asked about cards they do not hold. */
@@ -298,7 +298,7 @@ const cache = new Map<string, Read>(), read = new WeakMap<object, Read>()
 interface Read { lines: Line[]; /** The lines as printed. */ texts: string[]; attacks: Attack[]; /** It has what is on its earlier stage as well. */ keeps: boolean; /** What always counts of it, once somebody asked. */ always?: Always[] }
 const splits = (text: string) => text.split(' | ').map(l => l.trim()).filter(Boolean)
 /** What a card says, with the attacks and abilities of its earlier stage if it keeps them. */
-const BLANK: Read = { lines: [], texts: [], attacks: [], keeps: false }, checkingTools = new Set<string>()
+const BLANK: Read = { lines: [], texts: [], attacks: [], keeps: false }, checkingTools = new Set<string>(), checkingQuiet = new Set<string>()
 /** Whether a Tool card is silenced by what is in play. */
 function silencedTool(c: GameCard, t: PlayTable): boolean {
   if (!c.on || c.under || !IS.tool(field(t.print(c), 'stage'), '') || checkingTools.has(c.id)) return false
@@ -321,7 +321,12 @@ function silencedTool(c: GameCard, t: PlayTable): boolean {
 }
 function text(t: PlayTable, c: GameCard): Read {
   if (silencedTool(c, t)) return BLANK
-  const own = textOf(t.print(c)); if (!own.keeps || c.under) return own
+  const own = textOf(t.print(c))
+  if (c.on && !c.under && hushedEnergy(c, t)) {
+    const keep = own.lines.map((l, i) => (['provides', 'only', 'attached'].includes(l.kind) ? i : -1)).filter(i => i >= 0), { always: _, ...rest } = own
+    return { ...rest, lines: keep.map(i => own.lines[i]), texts: keep.map(i => own.texts[i]) }
+  }
+  if (!own.keeps || c.under) return own
   const from = t.from(c), below = t.attached(c).filter(q => q.under && from.includes(plain(t, q).toLowerCase())).map(t.print); if (!below.length) return own
   const key = JSON.stringify([t.print(c), ...below].map(p => [p.name, field(p, 'text'), field(p, 'hp')])), had = cache.get(key); if (had) return had
   // What happens when it comes into play is over.
@@ -334,12 +339,38 @@ function textOf(p: { name: string; fields: Record<string, string> }): Read {
   // One line of an attached card can say several things. Each is looked at by itself, with the text of all of them.
   if (cache.size > 500) cache.clear(); const said = splits(card.text), each = readPokemon(card).flatMap((l, i) => (l.kind === 'several' ? l.parts : [l]).map(line => ({ line, text: said[i] }))), lines = each.map(q => q.line), now: Read = { lines, texts: each.map(q => q.text), attacks: readAttacks(card), keeps: lines.some(l => l.kind === 'rule' && l.rule === 'inherits') }; cache.set(key, now); read.set(p, now); return now
 }
-const energy = (t: PlayTable, c: GameCard) => t.attached(c).filter(q => IS.energy(field(t.print(q), 'stage'), field(t.print(q), 'hp')))
+/** An attached card that says it counts as Energy is one, though it is no printed Energy card. */
+function asEnergy(t: PlayTable, c: GameCard) {
+  const p = t.print(c); if (!c.on || c.under || IS.energy(field(p, 'stage'), field(p, 'hp'))) return p
+  if (!textOf(p).lines.some(l => l.kind === 'provides')) return p
+  return { ...p, fields: { ...Object.fromEntries(Object.entries(p.fields).filter(([k]) => !['stage', 'hp', 'text'].includes(k.toLowerCase()))), Stage: 'Energy - Special', HP: '', Text: '' } }
+}
+const energy = (t: PlayTable, c: GameCard) => t.attached(c).filter(q => isEnergyOn(t, q))
+const isEnergyOn = (t: PlayTable, c: GameCard) => !!c.on && !c.under && (IS.energy(field(t.print(c), 'stage'), field(t.print(c), 'hp')) || textOf(t.print(c)).lines.some(l => l.kind === 'provides'))
+const isSpecialOn = (t: PlayTable, c: GameCard) => !!c.on && !c.under && (/^Energy - Special/.test(field(t.print(c), 'stage')) || !IS.energy(field(t.print(c), 'stage'), field(t.print(c), 'hp')) && textOf(t.print(c)).lines.some(l => l.kind === 'provides'))
+const fitsOn = (k: Partial<Kind>, c: GameCard, t: PlayTable) => fits(k, asEnergy(t, c))
+/** Whether another card says that the effects of this Special Energy stop working. */
+function hushedEnergy(c: GameCard, t: PlayTable): boolean {
+  if (!isSpecialOn(t, c) || checkingQuiet.has(c.id)) return false
+  checkingQuiet.add(c.id)
+  try {
+    const host = t.host(c), e: Effect = { ...blankOf(host), seat: c.holder }
+    for (const from of t.all()) {
+      if (from.under || from.on) continue
+      for (const l of always(from, t)) {
+        const f = l.effect
+        if (f.rule !== 'energy gives' || !f.quiet || !fitsOn(f.of, c, t)) continue
+        if (l.weak?.some(w => t.has(from, w)) || l.needs && !holdsTrue({ ...e, seat: from.holder, by: from.id }, l.needs, t) || l.ability && hushed(from, l.label, l.name, false, t)) continue
+        if (targets({ ...e, seat: from.holder, by: from.id }, f.on, t).some(q => q.id === host.id)) return true
+      }
+    }
+    return false
+  } finally { checkingQuiet.delete(c.id) }
+}
 /** What a card needs is being looked at, and that may ask for Energy once more. */
 let weighing = false
 /** What an Energy card provides where it is now. The last thing it says about that which is true counts. */
-function baseGiven(t: PlayTable, c: GameCard): ReturnType<typeof provides> {
-  const units = c.on && instead(t, c); if (units) return { units, most: units, sure: true }
+function ownGiven(t: PlayTable, c: GameCard): ReturnType<typeof provides> {
   const r = text(t, c), says = r.lines.flatMap(l => (l.kind === 'provides' ? [l] : [])), p = t.print(c)
   if (!c.on || !says.length || r.lines.some((l, i) => l.kind === 'manual' && /\bprovides?\b/i.test(r.texts[i])) || !says.every(l => !l.needs || tests(l.needs, { ability: true }))) return provides(p)
   const was = [weighing, asPrinted]; if (weighing) asPrinted = true; weighing = true
@@ -347,17 +378,26 @@ function baseGiven(t: PlayTable, c: GameCard): ReturnType<typeof provides> {
 }
 /** What it provides after lasting changes to Energy on the Pokémon it is attached to. */
 function given(t: PlayTable, c: GameCard): ReturnType<typeof provides> {
-  const base = baseGiven(t, c); if (!c.on) return base
+  const own = ownGiven(t, c), units = c.on && instead(t, c, own.units)
+  const base = units && units.length ? { units, most: units, sure: true } : own
+  if (!c.on) return base
   const host = t.host(c), effects = lasting(blankOf(host), host, t, ['energy is']).map(q => q.effect).filter(q => q.rule === 'energy is')
   if (!effects.length) return base
   const map = (units: string[]) => { let out = units; for (const f of effects) { if (f.rule !== 'energy is' || f.card && f.card !== c.id || f.basic && !fits({ is: 'energy', basic: true }, t.print(c))) continue; out = out.map(u => f.from ? (u !== '*' && (u === f.from || u.includes(f.from)) ? f.types[0] : u) : f.types[0]) } return out }
   return { ...base, units: map(base.units), most: map(base.most) }
 }
 /** What others say that it provides on this Pokémon, or null. */
-function instead(t: PlayTable, c: GameCard): string[] | null {
+function instead(t: PlayTable, c: GameCard, base: string[]): string[] | null {
   if (!t.all().some(q => !q.under && always(q, t).some(l => l.effect.rule === 'energy gives'))) return null
   const was = [weighing, asPrinted], host = t.host(c); if (weighing) asPrinted = true; weighing = true
-  try { for (const { effect: f } of lasting(blankOf(host), host, t, ['energy gives'])) if (f.rule === 'energy gives' && fits(f.of, t.print(c))) return f.units; return null } finally { [weighing, asPrinted] = was }
+  try {
+    let units = [...base], changed = false
+    for (const { effect: f } of lasting(blankOf(host), host, t, ['energy gives'])) {
+      if (f.rule !== 'energy gives' || !fitsOn(f.of, c, t) || f.least !== undefined && base.length < f.least) continue
+      units = f.keep ? units.map(() => f.units[0]) : [...f.units]; changed = true
+    }
+    return changed ? units : null
+  } finally { [weighing, asPrinted] = was }
 }
 /** An attached card does something for the one it is on. */
 const tie = (c: GameCard, t: PlayTable, first = 0): Effect => ({ ...blank(c.holder, c, plain(t, c), first), by: t.host(c).id })
@@ -381,7 +421,7 @@ function face(t: PlayTable, c: GameCard): ReturnType<PlayTable['print']> {
   }
   return { ...p, fields: { ...Object.fromEntries(Object.entries(p.fields).filter(([k]) => k.toLowerCase() !== 'type')), Type: now.join('/') } }
 }
-const fitsNow = ({ fed, of, ill, fuelMost, left, tooled, attachSide, but, ...k }: Partial<Kind> & { of?: Kind[] }, c: GameCard, t: PlayTable, ignore?: string): boolean => { if (of && !of.some(q => fitsNow(q, c, t, ignore))) return false; if (but && but.some(q => fitsNow(q, c, t, ignore))) return false; if (ill && !(ill === 'any' ? SPECIAL : [ill]).some(w => t.has(c, w)) || fuelMost !== undefined && unitsOn(t, c).length > fuelMost || left !== undefined && (capacity(c, t) || Infinity) - harm(t, c) > left || tooled !== undefined && (stuck(t, c, { n: 1, of: [{ is: 'tool' }] }).filter(q => q.id !== ignore).length > 0) !== tooled) return false; if (fed && !stuck(t, c, { n: 1, of: [{ is: 'energy', special: true }] }).length) return false; const p = k.type || k.unlike ? face(t, c) : t.print(c), basic = (t.marks(c) as { rule?: string }[]).some(q => q.rule === 'counts as basic'), q = basic ? { ...p, fields: { ...p.fields, Stage: 'Basic' } } : p; return fits(k, /^(Trainer|Item)/.test(field(q, 'stage')) && /as if it were a/.test(field(q, 'text')) ? { ...q, fields: { HP: field(q, 'hp'), Text: field(q, 'text'), Type: field(q, 'type') || TYPES.C, Stage: 'Basic' } } : q) }
+const fitsNow = ({ fed, of, ill, fuelMost, left, fuel, damaged, charged, tooled, attachSide, but, ...k }: Partial<Kind> & { of?: Kind[] }, c: GameCard, t: PlayTable, ignore?: string): boolean => { if (of && !of.some(q => fitsNow(q, c, t, ignore))) return false; if (but && but.some(q => fitsNow(q, c, t, ignore))) return false; if (ill && !(ill === 'any' ? SPECIAL : [ill]).some(w => t.has(c, w)) || fuelMost !== undefined && unitsOn(t, c).length > fuelMost || left !== undefined && (capacity(c, t) || Infinity) - harm(t, c) > left || tooled !== undefined && (stuck(t, c, { n: 1, of: [{ is: 'tool' }] }).filter(q => q.id !== ignore).length > 0) !== tooled) return false; if (fed && !stuck(t, c, { n: 1, of: [{ is: 'energy', special: true }] }).length) return false; if (fuel && !stuck(t, c, { n: 1, of: [{ is: 'energy', ...(fuel === 'basic' ? { basic: true } : {}) }] }).length) return false; if (damaged && !(harm(t, c) > 0)) return false; if (charged && countUnits(unitsOn(t, c), charged.type) < charged.n) return false; const p = k.type || k.unlike ? face(t, c) : t.print(c), basic = (t.marks(c) as { rule?: string }[]).some(q => q.rule === 'counts as basic'), q = basic ? { ...p, fields: { ...p.fields, Stage: 'Basic' } } : p; return fits(k, /^(Trainer|Item)/.test(field(q, 'stage')) && /as if it were a/.test(field(q, 'text')) ? { ...q, fields: { HP: field(q, 'hp'), Text: field(q, 'text'), Type: field(q, 'type') || TYPES.C, Stage: 'Basic' } } : q) }
 /** Whether a Pokémon that was Knocked Out is the one an ability waits for. */
 const koMatches = (m: Mon, victim: GameCard, holder: number, t: PlayTable): boolean => {
   if (!('side' in m)) return false
@@ -421,9 +461,9 @@ function rerollers(e: Effect, t: PlayTable): string[] {
   return [...new Set(out)]
 }
 /** Attached cards that fit, by what they provide and not by their names. */
-const stuck = (t: PlayTable, c: GameCard, p: Pick) => t.attached(c).filter(q => !q.under && p.of.some(k => { const { type, ...rest } = k; return fits(rest, t.print(q)) && (k.is !== 'energy' || !type || countUnits(given(t, q).most, type) > 0) }))
+const stuck = (t: PlayTable, c: GameCard, p: Pick) => t.attached(c).filter(q => !q.under && p.of.some(k => { const { type, ...rest } = k; return fitsOn(rest, q, t) && (k.is !== 'energy' || !type || countUnits(given(t, q).most, type) > 0) }))
 /** As many cards as it takes for so many Energy, since one card can be worth more. */
-function fewest(t: PlayTable, l: GameCard[], n: number): number { let left = n, k = 0; for (const v of l.map(c => Math.max(1, IS.energy(field(t.print(c), 'stage'), '') ? given(t, c).units.length : 1)).sort((a, b) => b - a)) { if (left <= 0) break; left -= v; k++ } return k }
+function fewest(t: PlayTable, l: GameCard[], n: number): number { let left = n, k = 0; for (const v of l.map(c => Math.max(1, isEnergyOn(t, c) ? given(t, c).units.length : 1)).sort((a, b) => b - a)) { if (left <= 0) break; left -= v; k++ } return k }
 /** Whether the chosen cards are worth as much as asked for, or as there is. */
 function enough(ok: GameCard[], ids: string[], p: Pick, t: PlayTable): boolean {
   if (typeof p.n !== 'number' || p.upTo || !p.of.every(k => k.is === 'energy')) return true
@@ -579,7 +619,7 @@ function holdsTrue(e: Effect, c: Test, t: PlayTable): boolean {
     if ('under' in c) return t.attached(q).some(k => k.under && plain(t, k) === c.under); if ('fresh' in c) return t.fresh(q); if ('fuelled' in c) return stuck(t, q, { n: 1, of: [c.fuelled] }).length > 0
     if ('skilled' in c) return text(t, q).lines.some(l => l.kind === 'ability' && l.name === c.skilled && !hushed(q, l.label, l.name, false, t))
     if ('colours' in c) return new Set(t.attached(q).filter(k => !k.under && fits({ is: 'energy', basic: true }, t.print(k))).map(k => given(t, k).units.join())).size >= c.colours
-    if ('others' in c) return t.attached(q).some(k => !k.under && k.id !== e.card && fits({ is: 'energy', special: true }, t.print(k)))
+    if ('others' in c) return t.attached(q).some(k => !k.under && k.id !== e.card && fitsOn({ is: 'energy', special: true }, k, t))
     if ('stuck' in c) return t.attached(q).some(k => !k.under && plain(t, k) === c.stuck)
     if ('counters' in c) return c.least ? harm(t, q) >= c.counters * 10 : harm(t, q) === c.counters * 10
     if ('fuel' in c) { const [a, b] = [q, targets(e, { who: 'defending' }, t)[0]].map(k => (k ? unitsOn(t, k).length : 0)); return c.fuel === 'less' ? a < b : a === b }
@@ -775,7 +815,7 @@ export const returns = (p: { name: string; fields: Record<string, string> }) => 
 /** An attached card goes to the discard pile by itself. */
 function shed(id: string, t: PlayTable) { const c = t.all().find(q => q.id === id); if (c?.on) t.move(c.holder, [id], 'discard') }
 /** Whether an attached card may be on this one. */
-const suits = (lines: Line[], host: GameCard, t: PlayTable, seat?: number, card?: { name: string; fields: Record<string, string> }, ignore?: string) => card && fits({ is: 'card', trait: 'Technical Machine' }, card) && lasting(blankOf(host), host, t, ['takes machines']).length > 0 || lines.every(l => l.kind !== 'only' || l.of.some(k => (k.attachSide === undefined || seat === undefined || (k.attachSide === 'opponent') === (host.holder !== seat)) && fitsNow(k, host, t, ignore)))
+const suits = (lines: Line[], host: GameCard, t: PlayTable, seat?: number, card?: { name: string; fields: Record<string, string> }, ignore?: string, tidyOnly = false) => card && fits({ is: 'card', trait: 'Technical Machine' }, card) && lasting(blankOf(host), host, t, ['takes machines']).length > 0 || lines.every(l => l.kind !== 'only' || tidyOnly && l.entry || l.of.some(k => (k.attachSide === undefined || seat === undefined || (k.attachSide === 'opponent') === (host.holder !== seat)) && fitsNow(k, host, t, ignore)))
 type BenchRule = Extract<Lasting, { rule: 'bench limit' }>
 interface LiveBench { source: GameCard; owner: number; effect: BenchRule; key: string; seats: number[] }
 /** What changes how many Pokémon a player may keep on the Bench, or which ones they may put into play. */
@@ -833,7 +873,7 @@ function settleBench(t: PlayTable): Effect | void {
 }
 /** What has to be so whenever nothing else is going on: cards leave whom they cannot be attached to, and conditions go away where there cannot be any. */
 export function tidy(t: PlayTable): Effect | void {
-  for (const c of t.all()) if (c.on && !c.under) { const host = t.host(c); if (!suits(text(t, c).lines, host, t, c.owner, t.print(c), c.id)) { t.say(c.holder, `: ${plain(t, c)} can't be on ${plain(t, host)}`); shed(c.id, t) } }
+  for (const c of t.all()) if (c.on && !c.under) { const host = t.host(c); if (!suits(text(t, c).lines, host, t, c.owner, t.print(c), c.id, true)) { t.say(c.holder, `: ${plain(t, c)} can't be on ${plain(t, host)}`); shed(c.id, t) } }
   const gone = new Set<string>()
   for (const from of t.all()) if (!from.under) for (const l of always(from, t)) {
     const f = l.effect; if (f.rule !== 'discards held') continue
@@ -1723,7 +1763,7 @@ const SAYS = (e: Lasting): string => { switch (e.rule) {
 } }
 const changes = (v: unknown): boolean => !!v && typeof v === 'object' && (['base', 'more', 'less', 'nothing', 'ignore', 'mirror'].includes((v as Step).do) || Object.values(v).some(changes))
 /** "If ..., this attack does nothing" may be said after the damage to others, but it counts for that as well: it goes ahead of it, unless it is about what came of it. */
-const barred = (l: Step[]) => { for (let i = 1; i < l.length; i++) { const q = l[i]; if (q.do === 'if' && q.steps.length === 1 && q.steps[0].do === 'nothing' && !JSON.stringify(q.test).includes('"did"')) for (let k = i; k && l[k - 1].do === 'damage'; k--) [l[k - 1], l[k]] = [l[k], l[k - 1]] } return l }
+const barred = (l: Step[]) => { for (let i = 1; i < l.length; i++) { const q = l[i]; if (q.do === 'if' && q.steps.length === 1 && q.steps[0].do === 'nothing' && !JSON.stringify(q.test).includes('"did"')) for (let k = i; k && ['damage', 'knock out', 'strip', 'discard', 'take', 'pick up', 'devolve', 'evolve', 'counters', 'heal', 'condition', 'move counters', 'switch'].includes(l[k - 1].do); k--) [l[k - 1], l[k]] = [l[k], l[k - 1]] } return l }
 /** Something in it has to be done before the damage. */
 const before = (v: unknown): boolean => !!v && typeof v === 'object' && ((v as { first?: true }).first === true || Object.values(v).some(before))
 /** What is done for an attack: all of it, or only the printed damage if the rest of the text surely has nothing to do with that. */
@@ -1939,7 +1979,7 @@ export function ability(seat: number, id: string | null, first: number, free: bo
   const hand = cards.filter(q => text(t, q).lines.some((l, i) => !usable(l) && ASKS.test(linesOf(t, q)[i]))); return hand.length ? `Do what ${hand.map(q => plain(t, q)).join(' and ')} says by hand` : `${id ? plain(t, c) : 'Your Pokémon'} ${id ? 'has' : 'have'} no ability that you use`
 }
 /** Whether it is about this Energy on this Pokémon. */
-const feeds = ({ fed }: Ability, card: GameCard, by: GameCard, host: GameCard, t: PlayTable) => !!fed && (!fed.laid || t.laid(by)) && (fed.any || host.id === card.id) && (fed.anySide || (host.holder === card.holder) === (fed.by === 'you')) && (fed.by === 'you') === (t.whose() === card.holder) && fed.of.some(({ type, ...k }) => fits(k, t.print(by)) && (!type || countUnits(given(t, by).most, type) > 0))
+const feeds = ({ fed }: Ability, card: GameCard, by: GameCard, host: GameCard, t: PlayTable) => !!fed && (!fed.laid || t.laid(by)) && (fed.any || host.id === card.id) && (fed.anySide || (host.holder === card.holder) === (fed.by === 'you')) && (fed.by === 'you') === (t.whose() === card.holder) && fed.of.some(({ type, ...k }) => fitsOn(k, by, t) && (!type || countUnits(given(t, by).most, type) > 0))
 /** How many cards of a kind can be attached to it, if a text says so. */
 export function holds(c: GameCard, kind: string, t: PlayTable): number | null {
   return kind === 'tool' ? lasting(blankOf(c), c, t, ['tools']).reduce<number | null>((n, { effect: f }) => (f.rule === 'tools' ? Math.max(n ?? 0, f.n) : n), null) : null
@@ -1957,7 +1997,7 @@ function joined(card: GameCard, how: 'fed' | 'beaten', first: number, t: PlayTab
 }
 /** What a Stadium does to a Pokémon that was played, evolved or got Energy from a hand. Nobody has to be asked for that. */
 function greet(card: GameCard, how: string, t: PlayTable, by?: GameCard) {
-  if (how === 'fed' && (by?.id !== card.id || !IS.energy(field(t.print(card), 'stage'), ''))) return
+  if (how === 'fed' && (by?.id !== card.id || !isEnergyOn(t, card))) return
   const c = t.host(card)
   for (const from of stadium(t)) text(t, from).lines.forEach((l, i) => {
     if (l.kind !== 'whenever' || l.how !== how || !can(l.steps) || !l.of.some(k => fitsNow(k, c, t)) || l.at === 'bench' && t.mons(c.holder).find(m => m.card.id === c.id)?.slot === 'active') return
@@ -1981,7 +2021,7 @@ function comes(card: GameCard, how: 'bench' | 'evolve' | 'front' | 'back' | 'fed
   if (card.on) return how === 'fed' || how === 'beaten' ? joined(card, how, first, t, by) : null
   const seat = card.holder, name = plain(t, card), host = how === 'fed' && by ? t.host(by) : null, near = host?.id === card.id, p = powers(t, [card]).find(q => awaits(q.line, how, card, by) && (!host || feeds(q.line, card, by!, host, t))), e: Effect = { ...blank(seat, card, name, first), by: card.id, ...(host ? { fed: by!.id, that: host.id } : how === 'back' ? { that: by!.id } : { ...(by ? { attacker: by.id } : {}), ...(victim ? { that: victim.id } : {}) }) }
   let over = false
-  if (near && IS.energy(field(t.print(by!), 'stage'), '')) for (const { effect: f } of lasting(blankOf(card), card, t, ['bites when fed'])) if (f.rule === 'bites when fed') { if (f.counters) t.hurt(card, f.counters * 10, 'from an attack before'); if (f.special && !immune(blankOf(card), card, f.special, t)) t.afflict(card, f.special); over ||= !!f.ends }
+  if (near && isEnergyOn(t, by!)) for (const { effect: f } of lasting(blankOf(card), card, t, ['bites when fed'])) if (f.rule === 'bites when fed') { if (f.counters) t.hurt(card, f.counters * 10, 'from an attack before'); if (f.special && !immune(blankOf(card), card, f.special, t)) t.afflict(card, f.special); over ||= !!f.ends }
   if (over) { if (p) e.ends = true; else return { ...e, name: 'An attack before', text: '', todo: [{ as: seat, step: { do: 'end turn' } }] } }
   if (host && !p) return null
   if (how === 'back' && by!.id !== card.id && !p) return null
