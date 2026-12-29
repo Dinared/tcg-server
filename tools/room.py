@@ -1,27 +1,24 @@
 """
-Makes the picture of the room around the table, client/src/surroundings.jpg:
+Builds the room around the table, client/src/models/room.glb:
 
-    blender -b -P tools/room.py -- [output.jpg] [width] [samples] [cpu]
+    blender -b --factory-startup -P tools/room.py -- [output.glb]
 
-It uses the graphics card when Blender can. A card or driver that fails takes all of Blender down with it; then write `cpu` at the end.
-1 unit here is the height of the camera over the floor, so the walls stand exactly where `WALLS` in client/src/room.ts says. Everything stands flat
-against a wall: the game paints the picture on the walls and the floor, and what stands further out bends when you move. The floor stays free for
-the table. Every shape, colour and picture on the walls is made here.
+1 unit here is the height of the eyes at the table over the floor; client/src/surroundings.ts makes it as large as the game needs. The floor stays free
+for the table. Every shape and colour is made here. There is no light in the file: the lamps are in the game, which also draws the shadows.
 """
-import math, os, random, sys
+import json, math, os, random, struct, sys
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-CPU = 'cpu' in args
-args = [a for a in args if a != 'cpu']
-OUT = os.path.abspath(args[0]) if args else os.path.join(ROOT, 'client/src/surroundings.jpg')
-WIDTH = int(args[1]) if len(args) > 1 else 4096
-SAMPLES = int(args[2]) if len(args) > 2 else 96
+OUT = os.path.abspath(args[0]) if args else os.path.join(ROOT, 'client/src/models/room.glb')
 
-# The same numbers as WALLS. The room is as wide to every side, and the ceiling is this high over the floor.
+# The room is as wide to every side, and the ceiling is this high over the floor.
 SIDE, TALL = 9, 3.5
+# client/src/lights.ts puts its lights here, and into the windows.
+LAMPS = ((-1.25, 0), (1.25, 0), (-3.75, -4.6), (3.75, -4.6), (-3.75, 4.6), (3.75, 4.6))
 random.seed(64)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -33,49 +30,32 @@ def rgb(code):
     c = [int(code[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     return (*[v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c], 1)
 
-def material(name, color, rough=0.75, speckle=0.0, scale=6.0, stretch=(1, 1, 1), glow=0.0):
-    """One colour, a little lighter and darker in places. Stretched, that looks like the grain of wood."""
+LOOK = {}
+
+def material(name, color, glow=0.0, kind='plain'):
+    """One colour. The game draws a pattern over some kinds, and `shell` throws no shadows, as the lamps would be behind it."""
     m = bpy.data.materials.new(name)
-    n, link = m.node_tree.nodes, m.node_tree.links.new
-    b = n['Principled BSDF']
-    b.inputs['Base Color'].default_value = rgb(color)
-    b.inputs['Roughness'].default_value = rough
-    b.inputs['Specular IOR Level'].default_value = 0.25
-    if glow:
-        b.inputs['Emission Color'].default_value = rgb(color)
-        b.inputs['Emission Strength'].default_value = glow
-    if speckle:
-        at, size, noise, ramp = n.new('ShaderNodeTexCoord'), n.new('ShaderNodeMapping'), n.new('ShaderNodeTexNoise'), n.new('ShaderNodeValToRGB')
-        size.inputs['Scale'].default_value = stretch
-        noise.inputs['Scale'].default_value = scale
-        noise.inputs['Detail'].default_value = 5
-        r, g, bl, _ = rgb(color)
-        for stop, k in zip(ramp.color_ramp.elements, (1 - speckle, 1 + speckle)):
-            stop.color = (r * k, g * k, bl * k, 1)
-        ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.3, 0.7
-        link(at.outputs['Object'], size.inputs['Vector'])
-        link(size.outputs['Vector'], noise.inputs['Vector'])
-        link(noise.outputs['Fac'], ramp.inputs['Fac'])
-        link(ramp.outputs['Color'], b.inputs['Base Color'])
+    LOOK[m.name] = (*rgb(color)[:3], glow), kind
     return m
 
-plaster = material('plaster', '#8fa39a', 0.95, 0.05, 3)
-panel = material('panel', '#5d7168', 0.7, 0.06, 4)
-rail = material('rail', '#51635b', 0.65)
-ceiling = material('ceiling', '#c9beaa', 0.95, 0.03, 2)
-oak = material('oak', '#8a6241', 0.6, 0.25, 5, (1, 1, 9))
-beam = material('beam', '#7a5638', 0.7, 0.25, 4, (1, 9, 9))
-dark = material('dark', '#4a3527', 0.7, 0.2, 5, (1, 1, 9))
-brass = material('brass', '#b08d52', 0.45)
-cream = material('cream', '#d9ccb2', 0.9, 0.04, 8)
-cork = material('cork', '#a98058', 0.95, 0.25, 60)
-clay = material('clay', '#a9654a', 0.85, 0.1, 10)
-leaf = [material(f'leaf {i}', c, 0.6, 0.15, 12) for i, c in enumerate(('#4f7a4a', '#5f8a52', '#3f6a47'))]
-curtain = material('curtain', '#a3705c', 0.95, 0.08, 8, (8, 8, 1))
-seat = material('seat', '#94604f', 0.95, 0.06, 20)
-lamp = material('lamp', '#ffe2b8', 1, glow=2.2)
+plaster = material('plaster', '#8fa39a', kind='shell')
+panel = material('panel', '#5d7168', kind='shell')
+rail = material('rail', '#51635b', kind='shell')
+ceiling = material('ceiling', '#c9beaa', kind='shell')
+oak = material('oak', '#8a6241', kind='wood')
+beam = material('beam', '#7a5638', kind='shell')
+dark = material('dark', '#4a3527', kind='wood')
+brass = material('brass', '#b08d52')
+cream = material('cream', '#d9ccb2')
+cork = material('cork', '#a98058')
+clay = material('clay', '#a9654a')
+leaf = [material(f'leaf {i}', c) for i, c in enumerate(('#4f7a4a', '#5f8a52', '#3f6a47'))]
+curtain = material('curtain', '#a3705c')
+seat = material('seat', '#94604f')
+lamp = material('lamp', '#ffe2b8', glow=2.2, kind='lamp')
+rim = material('rim', '#b08d52', kind='shell')
 # Muted, so that nothing on the shelves is brighter than a card.
-goods = [material(f'goods {i}', c, 0.7) for i, c in enumerate((
+goods = [material(f'goods {i}', c) for i, c in enumerate((
     '#8f4a3f', '#a8673f', '#b8924f', '#6f8456', '#4c7470', '#4d6587', '#6a5680', '#8d5a70', '#b3a78e', '#5a5f66'))]
 
 # Shapes. Each belongs to a wall: `u` goes to the right as you face it, `z` up, and `d` from the wall into the room.
@@ -99,21 +79,24 @@ def box(wall, u, z, d, wide, tall, deep, mat, bevel=0.0, turn=None):
     mesh.from_pydata([(a * x, b * y, c * h) for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)], [],
                      [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)])
     o = add(mesh, wall, (u, z + h, d + y), mat, turn)
-    if bevel:
+    # Smaller ones would not be seen.
+    if bevel >= 0.01:
         m = o.modifiers.new('bevel', 'BEVEL')
-        m.width, m.segments = bevel, 2
+        m.width, m.segments = bevel, 1
     return o
 
 def flat(wall, points, d, mat):
     """A flat shape on the wall."""
     mesh = bpy.data.meshes.new('flat')
     mesh.from_pydata([(u, 0, z) for u, z in points], [], [range(len(points))])
-    return add(mesh, wall, (0, 0, d), mat)
+    o = add(mesh, wall, (0, 0, d), mat)
+    o['thin'] = True
+    return o
 
-def disc(wall, u, z, d, r, mat, start=0, end=360, n=48):
+def disc(wall, u, z, d, r, mat, start=0, end=360, n=32):
     return flat(wall, [(u + r * math.cos(math.radians(start + (end - start) * i / n)), z + r * math.sin(math.radians(start + (end - start) * i / n))) for i in range(n + (end - start < 360))], d, mat)
 
-def tube(wall, u, z, d, r, tall, mat, top=None, n=40):
+def tube(wall, u, z, d, r, tall, mat, top=None, n=24):
     """A round thing standing up."""
     top = r if top is None else top
     ring = [(math.cos(2 * math.pi * i / n), math.sin(2 * math.pi * i / n)) for i in range(n)]
@@ -126,25 +109,11 @@ def tube(wall, u, z, d, r, tall, mat, top=None, n=40):
 
 def shell():
     s, t = SIDE, 0.2
-    # Carpet tiles, each a little different.
-    m = material('carpet', '#6f6d64', 1)
-    n, link = m.node_tree.nodes, m.node_tree.links.new
-    at, tiles, fibre, mix = n.new('ShaderNodeTexCoord'), n.new('ShaderNodeTexBrick'), n.new('ShaderNodeTexNoise'), n.new('ShaderNodeMix')
-    tiles.offset, tiles.squash = 0, 1
-    for key, value in (('Color1', rgb('#6f6d64')), ('Color2', rgb('#74726a')), ('Mortar', rgb('#67655d')), ('Scale', 1), ('Mortar Size', 0.006), ('Mortar Smooth', 0.6), ('Brick Width', 0.6), ('Row Height', 0.6)):
-        tiles.inputs[key].default_value = value
-    fibre.inputs['Scale'].default_value, fibre.inputs['Detail'].default_value = 40, 6
-    mix.data_type, mix.blend_type = 'RGBA', 'SOFT_LIGHT'
-    mix.inputs['Factor'].default_value = 0.35
-    link(at.outputs['Object'], tiles.inputs['Vector'])
-    link(at.outputs['Object'], fibre.inputs['Vector'])
-    link(tiles.outputs['Color'], mix.inputs['A'])
-    link(fibre.outputs['Fac'], mix.inputs['B'])
-    link(mix.outputs['Result'], n['Principled BSDF'].inputs['Base Color'])
+    m = material('carpet', '#6f6d64', kind='carpet')
     box('room', 0, -t, -s, 2 * s, t, 2 * s, m)
     box('room', 0, TALL, -s, 2 * s, t, 2 * s, ceiling)
     # A darker band around the carpet follows the walls.
-    band = material('band', '#5b6660', 1, 0.08, 40)
+    band = material('band', '#5b6660', kind='shell')
     for w in ('ahead', 'left', 'behind', 'right'):
         box(w, 0, 0, 0.75, 2 * s - 1.5, 0.002, 0.16, band)
         box(w, 0, 0, -t, 2 * s + 2 * t, TALL, t, plaster)
@@ -158,18 +127,10 @@ def shell():
         box('room', i * 2.5, TALL - 0.13, -s, 0.2, 0.13, 2 * s, beam, 0.012)
 
 def lamps():
-    """Flat lamps on the ceiling. The light itself comes evenly from all of the ceiling, and a little from the floor, so that nothing throws a hard shadow."""
-    for z, power, color, turn in ((TALL - 0.2, 900, '#fff0dc', 0), (0.05, 420, '#ffe6cc', math.pi)):
-        light = bpy.data.lights.new('light', 'AREA')
-        light.size, light.energy, light.color = 2 * SIDE - 1, power, rgb(color)[:3]
-        o = bpy.data.objects.new('light', light)
-        scene.collection.objects.link(o)
-        o.matrix_world = Matrix.Translation((0, 0, z)) @ Matrix.Rotation(turn, 4, 'X')
-        o.visible_camera = o.visible_glossy = False
-    for x in (-6.25, -3.75, -1.25, 1.25, 3.75, 6.25):
-        for y in (-6.6, -2.2, 2.2, 6.6):
-            tube('room', x, TALL - 0.09, y, 0.36, 0.09, brass)
-            tube('room', x, TALL - 0.1, y, 0.33, 0.012, lamp)
+    """Flat lamps on the ceiling."""
+    for x, y in LAMPS:
+        tube('room', x, TALL - 0.09, y, 0.5, 0.09, rim)
+        tube('room', x, TALL - 0.1, y, 0.46, 0.012, lamp)
 
 # Furniture
 
@@ -192,7 +153,8 @@ def shelf(wall, u, wide, tall, rows, deep=0.26):
                 for _ in range(random.randint(3, 8)):
                     if x + w > end: break
                     box(wall, x + w / 2, z, 0.05, w * 0.94, h, deep - 0.09, m, 0.004)
-                    box(wall, x + w / 2, z + h * 0.62, deep - 0.04, w * 0.6, h * 0.16, 0.002, cream)
+                    a, b, low = x + w * 0.2, x + w * 0.8, z + h * 0.62
+                    flat(wall, [(a, low), (b, low), (b, low + h * 0.16), (a, low + h * 0.16)], deep - 0.037, cream)
                     x += w
             elif kind < 0.8:  # Games lying on each other.
                 w, y = random.uniform(0.26, 0.38), z
@@ -219,7 +181,7 @@ def frame(wall, u, z, wide, tall, wood=dark):
         box(wall, u, z + side * tall / 2 - 0.025, 0, wide, 0.05, 0.05, wood, 0.006)
 
 def paint(name):
-    return material('paint ' + name, name, 0.95)
+    return material('paint ' + name, name)
 
 def picture(wall, u, z, wide, tall, kind, colors):
     """A framed picture. The back is the first colour, further forms take the next ones."""
@@ -262,23 +224,12 @@ def plant(wall, u, d, size, z=0.0):
         reach = Matrix.Rotation(a, 4, 'Z') @ Matrix.Rotation(-tilt, 4, 'X')
         tip = reach @ Vector((0, 0.16 * size, long))
         if -tip.y + d < 0.05: reach = Matrix.Rotation(math.pi - a, 4, 'Z') @ Matrix.Rotation(-tilt * 0.4, 4, 'X')
-        add(mesh, wall, (u, z + 0.22 * size, d), random.choice(leaf), reach)
+        add(mesh, wall, (u, z + 0.22 * size, d), random.choice(leaf), reach)['thin'] = True
 
 def window(wall, u, wide=1.7, low=1.0, tall=1.85):
-    """Soft daylight. Only a pale garden shows, so nobody looks out for long."""
-    m = bpy.data.materials.new('daylight')
-    n, link = m.node_tree.nodes, m.node_tree.links.new
-    n.remove(n['Principled BSDF'])
-    at, split, ramp, glow = n.new('ShaderNodeTexCoord'), n.new('ShaderNodeSeparateXYZ'), n.new('ShaderNodeValToRGB'), n.new('ShaderNodeEmission')
-    ramp.color_ramp.elements[0].color, ramp.color_ramp.elements[1].color = rgb('#b9c2a0'), rgb('#cfdcd8')
-    ramp.color_ramp.elements[0].position, ramp.color_ramp.elements[1].position = 0.25, 0.6
-    glow.inputs['Strength'].default_value = 0.95
-    link(at.outputs['Generated'], split.inputs[0])
-    link(split.outputs['Z'], ramp.inputs['Fac'])
-    link(ramp.outputs['Color'], glow.inputs['Color'])
-    link(glow.outputs[0], n['Material Output'].inputs['Surface'])
-    box(wall, u, low, 0, wide, tall, 0.01, m)
-    hills = [material('far trees', '#9fb08c', 1, glow=0.35), material('near trees', '#7f9a74', 1, glow=0.3)]
+    """Trees and a sky, which the game colours for the time of the day. lights.ts knows where the windows are, as the sun shines in through them."""
+    box(wall, u, low, 0, wide, tall, 0.01, material('daylight', '#cfdcd8', kind='sky'))
+    hills = [material('far trees', '#9fb08c', kind='outside'), material('near trees', '#7f9a74', kind='outside')]
     for i, h in enumerate(hills):
         top = [(u - wide / 2 + wide * k / 40, low + tall * (0.36 - 0.13 * i) + 0.07 * math.sin(k * 0.45 + u * 3 + i) + 0.035 * math.sin(k * 1.3 + u)) for k in range(41)]
         flat(wall, [(u - wide / 2, low), *top, (u + wide / 2, low)][::-1], 0.012 + 0.002 * i, h)
@@ -290,12 +241,12 @@ def window(wall, u, wide=1.7, low=1.0, tall=1.85):
     box(wall, u, low + tall + 0.13, 0.09, wide + 0.95, 0.03, 0.03, brass, 0.01)
     # Curtains in folds.
     for side in (-1, 1):
-        at, w, rows = u + side * (wide / 2 + 0.2), 0.42, 60
+        at, w, rows = u + side * (wide / 2 + 0.2), 0.42, 40
         mesh = bpy.data.meshes.new('curtain')
         folds = [(w * (k / rows - 0.5), 0.028 * math.sin(k / rows * 2 * math.pi * 5)) for k in range(rows + 1)]
         mesh.from_pydata([(x * s, y, z) for z, s in ((0, 1), (tall + 0.4, 0.92)) for x, y in folds], [], [(k, k + 1, rows + 2 + k, rows + 1 + k) for k in range(rows)])
-        for p in mesh.polygons: p.use_smooth = True
-        add(mesh, wall, (at, low - 0.26, 0.1), curtain)
+        o = add(mesh, wall, (at, low - 0.26, 0.1), curtain)
+        o['thin'] = o['smooth'] = True
 
 def cabinet(wall, u, wide, doors, tall=0.88, deep=0.3):
     box(wall, u, 0.08, 0, wide, tall - 0.08, deep, oak, 0.008)
@@ -315,7 +266,7 @@ def bench(wall, u, wide):
         box(wall, u - wide / 2 + wide / n * (i + 0.5), 0.42, 0.02, wide / n - 0.015, 0.42, 0.1, seat, 0.03)
 
 def door(wall, u, wide=1.7, tall=2.25):
-    glass = material('glass', '#8ea29b', 0.5, glow=0.12)
+    glass = material('glass', '#8ea29b', glow=0.12)
     for side in (-1, 1):
         x, w = u + side * wide / 4, wide / 2 - 0.02
         box(wall, x, 0, 0, w, tall, 0.05, oak, 0.006)
@@ -387,52 +338,81 @@ def furnish():
     for u in (-5.3, -1.35, 1.35, 5.3):
         plant('behind', u, 0.3, 1.1)
 
-def camera():
-    data = bpy.data.cameras.new('camera')
-    data.type = 'PANO'
-    data.panorama_type = 'EQUIRECTANGULAR'
-    data.clip_start = 0.01
-    o = bpy.data.objects.new('camera', data)
-    scene.collection.objects.link(o)
-    # The middle of the picture is the right wall, as the shader in room.ts wants it.
-    o.matrix_world = Matrix.Translation((0, 0, 1)) @ Matrix.Rotation(math.radians(-90), 4, 'Z') @ Matrix.Rotation(math.radians(90), 4, 'X')
-    scene.camera = o
+# What the game gets
 
-def device():
-    """The graphics card when Cycles finds one, else half of the processor, so that the computer stays usable."""
-    p = bpy.context.preferences.addons['cycles'].preferences
-    for kind in () if CPU else ('HIP', 'OPTIX', 'CUDA', 'ONEAPI'):
-        try:
-            p.compute_device_type = kind
-        except TypeError:
-            continue  # This Blender was built without it.
-        p.refresh_devices()
-        found = [d for d in p.devices if d.type == kind]
-        if found:
-            for d in p.devices:
-                d.use = d.type == kind
-            scene.cycles.device = 'GPU'
-            return f'{kind}: ' + ', '.join(d.name for d in found)
-    p.compute_device_type = 'NONE'
-    scene.cycles.device = 'CPU'
-    scene.render.threads_mode, scene.render.threads = 'FIXED', max(1, min(8, (os.cpu_count() or 2) // 2))
-    return f'CPU, {scene.render.threads} threads'
+GLOW = 4       # The brightest something can shine by itself. In the file it is where others have how opaque a colour is.
+SEEN_FROM = [Vector((x, y, z)) for x in (-4, 4) for y in (-4, 4) for z in (0.02, 3)]
+
+def faces():
+    """All faces that can be seen from around the table, as (material, corners, normals, triangles)."""
+    graph = bpy.context.evaluated_depsgraph_get()
+    for o in list(scene.objects):
+        mesh = o.evaluated_get(graph).to_mesh()
+        at, name, thin, smooth = o.matrix_world, o.data.materials[0].name, o.get('thin'), o.get('smooth')
+        # `room` mirrors its shapes, so their faces look the other way.
+        turn, mirrored = at.to_3x3().inverted_safe().transposed(), at.determinant() < 0
+        mesh.calc_loop_triangles()
+        cut = {}
+        for t in mesh.loop_triangles: cut.setdefault(t.polygon_index, []).append(t.vertices)
+        for f in mesh.polygons:
+            if f.area < 1e-9: continue
+            p, n = [at @ mesh.vertices[i].co for i in f.vertices], (turn @ f.normal).normalized()
+            # A sheet shows its front from wherever the table is.
+            away = thin and n.dot(Vector((0, 0, 1)) - p[0]) < 0
+            if away: n = -n
+            if all(n.dot(v - p[0]) <= 0 for v in SEEN_FROM): continue
+            normals = [(turn @ mesh.vertices[i].normal).normalized() * (-1 if away else 1) if smooth else n for i in f.vertices]
+            index = {v: i for i, v in enumerate(f.vertices)}
+            tris = [[index[v] for v in t] for t in cut[f.index]]
+            yield name, p, normals, [t[::-1] for t in tris] if bool(away) != mirrored else tris
+
+def export():
+    """Writes the file. Blender's own exporter has no small numbers for places, which make it much smaller."""
+    kinds = {}
+    for name, places, normals, tris in faces():
+        color, kind = LOOK[name]
+        at, turned, colors, index = kinds.setdefault(kind, ([], [], [], []))
+        index += [len(at) + i for t in tris for i in t]
+        at += [(p.x, p.z, -p.y) for p in places]
+        turned += [(n.x, n.z, -n.y) for n in normals]
+        colors += [(*color[:3], color[3] / GLOW)] * len(places)
+    low = np.min([np.min(k[0], axis=0) for k in kinds.values()], axis=0)
+    size = float(np.max([np.max(k[0], axis=0) for k in kinds.values()] - low))
+    data, views, accessors, meshes = b'', [], [], []
+    def put(array, **more):
+        nonlocal data
+        corner = array.ndim == 2
+        views.append({'buffer': 0, 'byteOffset': len(data), 'byteLength': array.nbytes, 'target': 34962 if corner else 34963, **({'byteStride': array.strides[0]} if corner else {})})
+        accessors.append({'bufferView': len(views) - 1, 'count': len(array), **more})
+        data += array.tobytes()
+        data += bytes(-len(data) % 4)
+        return len(accessors) - 1
+    for kind, (at, turned, colors, index) in kinds.items():
+        # Corners that are the same in every way are kept once.
+        every = np.zeros((len(at), 12), np.int64)
+        every[:, :3] = np.round((np.array(at) - low) / size * 65535)
+        every[:, 4:7] = np.round(np.array(turned) * 127)
+        every[:, 8:] = np.round(np.array(colors) * 65535)
+        every, same = np.unique(every, axis=0, return_inverse=True)
+        index = same.reshape(-1)[index]
+        p, wide = every[:, :4].astype('<u2'), len(every) > 65535
+        meshes.append({'name': kind, 'primitives': [{'material': len(meshes), 'attributes': {
+            'POSITION': put(p, componentType=5123, normalized=True, type='VEC3', min=p[:, :3].min(axis=0).tolist(), max=p[:, :3].max(axis=0).tolist()),
+            'NORMAL': put(every[:, 4:8].astype('i1'), componentType=5120, normalized=True, type='VEC3'),
+            'COLOR_0': put(every[:, 8:].astype('<u2'), componentType=5123, normalized=True, type='VEC4')},
+            'indices': put(index.astype('<u4' if wide else '<u2'), componentType=5125 if wide else 5123, type='SCALAR')}]})
+        print(f'PART {kind}: {len(index) // 3} triangles, {len(every)} corners')
+    doc = {'asset': {'version': '2.0', 'generator': 'tools/room.py'}, 'extensionsUsed': ['KHR_mesh_quantization'], 'extensionsRequired': ['KHR_mesh_quantization'],
+           'scene': 0, 'scenes': [{'nodes': list(range(len(meshes)))}], 'nodes': [{'name': m['name'], 'mesh': i, 'translation': low.tolist(), 'scale': [size] * 3} for i, m in enumerate(meshes)],
+           'meshes': meshes, 'materials': [{'name': m['name']} for m in meshes], 'buffers': [{'byteLength': len(data)}], 'bufferViews': views, 'accessors': accessors}
+    text = json.dumps(doc, separators=(',', ':')).encode()
+    text += b' ' * (-len(text) % 4)
+    with open(OUT, 'wb') as f:
+        f.write(struct.pack('<4sIIII', b'glTF', 2, 28 + len(text) + len(data), len(text), 0x4E4F534A) + text + struct.pack('<II', len(data), 0x004E4942) + data)
+    print('WROTE', OUT, os.path.getsize(OUT))
 
 shell()
 lamps()
 furnish()
-camera()
-
-r, c = scene.render, scene.cycles
-r.engine = 'CYCLES'
-print('Renders on', device(), flush=True)
-c.samples, c.use_denoising, c.denoiser = SAMPLES, True, 'OPENIMAGEDENOISE'
-c.max_bounces = 8
-c.sample_clamp_indirect = 4
-r.resolution_x, r.resolution_y, r.resolution_percentage = WIDTH, WIDTH // 2, 100
-scene.view_settings.view_transform = 'AgX'
-scene.view_settings.exposure = -0.3  # A little darker than the cards.
-r.image_settings.file_format = 'JPEG'
-r.image_settings.quality = 86
-r.filepath = OUT
-bpy.ops.render.render(write_still=True)
+bpy.context.view_layer.update()
+export()

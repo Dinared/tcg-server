@@ -11,6 +11,7 @@ import { Bumps, bumpSound, readyKiss } from './bumps.ts'
 import { cry } from './cry.ts'
 import { FlyCamera, SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
+import { dayAt, hourNow } from './daytime.ts'
 import { Dice } from './dice.ts'
 import { Figures } from './figures.ts'
 import { type Change, RemoteGame, savedKey } from './game.ts'
@@ -26,6 +27,7 @@ import { profileForm, readPicture, sharePicture } from './profile.ts'
 import { loadModels } from './models.ts'
 import { Shy } from './reach.ts'
 import { Room } from './room.ts'
+import { loadSurroundings } from './surroundings.ts'
 import { loadPicture, loadTexture, paint } from './textures.ts'
 import { Speech } from './speech.ts'
 import { spoken, suggestions } from './mentions.ts'
@@ -96,9 +98,10 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   look()
   const redraw = () => { awake = true }
   loadTexture(new URL('./wood.jpg', import.meta.url).href, undefined, detailed() ? 0 : 512).then(t => { room.grain = t; redraw() }, e => console.warn('wood', e))
-  // The picture of the room is optional: without one there is a plain floor.
-  const [around] = Object.values(import.meta.glob<string>('./surroundings.{png,jpg}', { eager: true, query: '?url', import: 'default' }))
-  if (around) loadTexture(around, undefined, 0).then(t => { room.surround(t, new Vector3(0, HOME.y, 0)); redraw() }, e => console.warn('surroundings', e))
+  // The table can do without the room: until it is here there is a plain floor.
+  loadSurroundings().then(m => { room.surround(m); redraw() }, e => console.warn('surroundings', e))
+  // Outside of the windows it is as late as where you are.
+  const daylight = () => { room.time = dayAt(hourNow()); redraw() }; daylight(); setInterval(daylight, 60_000)
   const holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw, undefined, v => vitalsOf(info.ours, v), info.ours?.vitals?.unit)
   const others = new Background(room.scene, loadMatches)
   const dice = new Dice(room.scene, (r, seat, text) => {
@@ -400,7 +403,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     if (figures.talk(s => Math.max(voice.level(s), speech.level(s)))) awake = true
     music.duck(voice.talking || speech.reading)
     const goal = input.raiseGoal(), lifting = Math.abs(goal - cards.raise) > 0.002
-    // Of the other tables only a few steps are drawn each second. Nothing at ours changed then, so its shadows stay as they are.
+    // Of the other tables only a few steps are drawn each second. Nothing at ours changed then.
     const elsewhere = others.update(game.clock.now, camera.cam)
     if (awake || cards.dirty || lifting || speed) {
       const before = performance.now()
@@ -409,10 +412,10 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       if (face) bumps.update(t, face, figures.faces(), camera)
       if (flying) input.follow()
       const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position, camera.gaze()), moving = cards.update(dt), shining = holograms.update(dt, camera.cam.position, cards.dragged.keys().next().value ?? cards.pointed), rolling = dice.update(dt)
-      gl.render(room.scene, camera.cam); placeScripts()
+      room.draw(gl, camera.cam); placeScripts()
       awake = flying || posing || moving || shining || rolling || lifting
       if (speed) { speed.frames++; speed.work += performance.now() - before }
-    } else if (elsewhere) { gl.shadowMap.autoUpdate = false; gl.render(room.scene, camera.cam); gl.shadowMap.autoUpdate = true }
+    } else if (elsewhere) room.draw(gl, camera.cam)
     voice.update(camera.cam, (s, to) => figures.mouth(s, to))
     if (t - toldAt > GAZE_MS && faced) tellGaze(t)
     if (speed && t - speed.since > 1000) { $('fps').textContent = `${Math.round(speed.frames * 1000 / (t - speed.since))} fps · ${(speed.work / speed.frames).toFixed(1)} ms per frame · ${gl.info.render.calls} draws · ${cards.cards.size} cards`; Object.assign(speed, { frames: 0, work: 0, since: t }) }

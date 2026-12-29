@@ -23,7 +23,7 @@ const turnAway = (at: Vector3, to: Vector3, n: Vector3) => { const into = to.clo
 const TURN = 2.1, stretched = (lean: number) => MathUtils.lerp(TURN, Math.PI, MathUtils.smoothstep(lean, 0.5, 2))
 /** Where you look at the mat of a neighbour from: over their head and past it, as your eyes would otherwise be inside. */
 const OVER = { up: 1.2, ahead: 0.9, pitch: -0.85 }
-const LENS = [56, 1, 0.3, 90] as const
+const LENS = [56, 1, 0.3, 130] as const
 const turned = (yaw: number, pitch: number) => new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), pitch))
 /** The same angle between -180 and 180 degrees. */
 const around = (a: number) => a - Math.round(a / (2 * Math.PI)) * 2 * Math.PI
