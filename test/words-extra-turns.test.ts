@@ -22,6 +22,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Sneak: trainer("Flip 2 coins. If both of them are heads, choose 1 of your opponent's Benched Pokemon and return it and all cards attached to it to their hand. If 1 or both of them are tails, your turn ends immediately (you can't attack this turn)."),
   Snack: trainer('Choose up to 3 of your Benched Pokemon. For each of those Pokemon, search your deck for a different type of basic Energy card and attach it to that Pokemon. Then, shuffle your deck. Your turn ends.', 'Trainer - Supporter'),
   'Bond Energy': energy("Bond Energy can be attached only to a Pokemon that has Dark or Rocket's in its name. While in play, Bond Energy provides 2 [D] Energy. (Doesn't count as a basic Energy card.) If the Pokemon Bond Energy is attached to attacks, the attack does 10 more damage to the Active Pokemon (before applying Weakness and Resistance). When your turn ends, discard Bond Energy."),
+  Fear: mon("[C] Fear: 10 damage. During your opponent's next turn, the Defending Pokemon can't attack. | [C] Tap: 10 damage."),
+  Rest: mon("[C] Rest: 10 damage. This Pokemon can't attack during your next turn."), Rested: mon(undefined, { Stage: 'Stage 1 - Rest' }), Grown: mon(undefined, { Stage: 'Stage 1 - Plain' }),
   Shardling: mon(undefined, { Stage: 'Stage 1 - Odd Shard' }),
   Lab: trainer("Once during each player's turn, that player may search their deck for up to 2 Pokemon that evolve from Odd Shard, put those Pokemon onto their Bench, and shuffle their deck. If a player searches their deck in this way, their turn ends.", 'Trainer - Stadium'),
 }
@@ -103,4 +105,14 @@ test('a special Energy attaches only to those it names, provides its Energy, add
 test('a Stadium lets each player search for Pokemon that evolve from a named card and ends that turn', t => {
   const g = match(t, ['Plain'], ['Plain'], { hand: ['Lab'] }); g.add(0, ['Shardling', 'Shardling', 'Other']); g.stadium('Lab'); const id = Object.values(g.data.shared).flat()[0].id
   g.a.do({ do: 'ability', id }); g.answer(g.a); assert.equal(g.q()!.cards!.filter(c => c.ok).length, 2); g.pick(g.a, ['Shardling', 'Shardling']); assert.equal(g.data.table.filter(c => c.holder === 0 && g.data.prints[c.print].name === 'Shardling').length, 2); assert.equal(g.data.turn.seat, 1)
+})
+
+test('evolving ends what an attack did to a Pokemon', t => {
+  for (const grow of [false, true]) {
+    const g = match(t, ['Fear'], ['Plain'], { a: ['Fire Energy'], b: ['Fire Energy'] }); g.a.do({ do: 'attack' }); g.answer(g.a); assert.equal(g.data.turn.seat, 1)
+    if (grow) { g.add(1, ['Grown'], HAND); g.b.do({ do: 'evolve', id: g.data.seats[1].piles[HAND].find(c => g.data.prints[c.print].name === 'Grown')!.id, on: g.card('Plain', 1).id }); assert.ok(g.card('Grown', 1)) }
+    g.b.do({ do: 'attack' }); if (g.q(g.b)) g.answer(g.b); assert.equal(g.harm('Fear', 0), grow ? 10 : 0, `evolved: ${grow}`)
+  }
+  const own = match(t, ['Rest'], ['Strong'], { hand: ['Rested'], a: ['Fire Energy'] }); own.a.do({ do: 'attack' }); own.answer(own.a); own.b.do({ do: 'turnto', by: 1 }); assert.equal(own.data.turn.seat, 0)
+  own.a.do({ do: 'evolve', id: own.a.hand().find(c => c.front.name === 'Rested')!.id, on: own.card('Rest').id }); own.a.do({ do: 'attack' }); if (own.q()) own.answer(own.a); assert.equal(own.harm('Strong'), 20)
 })

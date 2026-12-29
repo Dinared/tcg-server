@@ -288,7 +288,8 @@ export class Game {
   /** Hands place, counters, note and everything attached on to another card. */
   private pass(from: GameCard, to: GameCard) {
     for (const a of this.data.table) if (a.on === from.id && a !== to) a.on = to.id
-    for (const m of this.data.marks ?? []) if (m.card === from.id) m.card = to.id
+    // What lasts on a card ends when it changes its stage, unless a text says that it goes along.
+    for (const m of this.data.marks ?? []) if (m.card === from.id && m.slot === undefined) m.card = to.id
     Object.assign(to, { x: from.x, z: from.z, turn: 0, on: null, under: false, counters: { ...from.counters }, note: from.note, hover: from.hover, still: from.still }); Object.assign(from, { counters: {}, note: '', turn: 0, hover: false, still: false })
   }
   private root(c: GameCard): GameCard { const h = c.on && this.data.table.find(q => q.id === c.on); return h ? h : c }
