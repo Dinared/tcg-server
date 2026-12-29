@@ -231,7 +231,8 @@ const pile = (p: Place) => p.zone === 'deck' || p.zone === 'hand' || p.zone === 
 /** The part of a Trainer that is carried out when it is played, or null if the players have to do it: something in the text is not read, or cannot be done here. */
 export interface Playable { cost: Step[]; steps: Step[]; needs?: Test }
 export function playable(lines: Line[]): Playable | null {
-  const plays = lines.filter(l => l.kind === 'play'); if (!plays.length || lines.some(l => l.kind !== 'play' && l.kind !== 'rule')) return null
+  const flat = (l: Line[]): Line[] => l.flatMap(q => (q.kind === 'several' ? flat(q.parts) : [q])), all = flat(lines), plays = all.filter(l => l.kind === 'play')
+  if (!plays.length || all.some(l => l.kind !== 'play' && l.kind !== 'rule' && !(l.kind === 'ability' && l.from))) return null
   const cost = plays.flatMap(p => p.cost ?? []), steps = plays.flatMap(p => p.steps), needs: Test[] = plays.flatMap(p => (p.needs ? [p.needs] : []))
   const need: Test | undefined = needs.length === 1 ? needs[0] : needs.length ? { both: needs } : undefined
   return can(cost) && can(steps) && (!need || tests(need, {})) ? { cost, steps, ...(need ? { needs: need } : {}) } : null
@@ -1638,7 +1639,7 @@ const once = (p: Power) => `${p.card.id} ${p.i}`
 const sort = (e: Effect, p: Power) => `${e.seat} ${p.line.shares ? `~${p.line.shares}` : p.line.name}${p.line.when === 'fed' ? ` ${e.fed}` : ''}`
 /** Abilities that can be used now. */
 /** Cards that say what they do from the discard pile or the hand. */
-const apart = (seat: number, t: PlayTable) => [...t.pile(seat, 'hand'), ...t.pile(seat, 'discard')].filter(c => /Pok|Ability|combine 4/.test(field(t.print(c), 'text')) && text(t, c).lines.some(l => l.kind === 'ability' && l.from))
+const apart = (seat: number, t: PlayTable) => [...t.pile(seat, 'hand'), ...t.pile(seat, 'discard')].filter(c => text(t, c).lines.some(l => l.kind === 'ability' && l.from))
 const ready = (e: Effect, t: PlayTable) => powers(t, [...t.mons(e.seat).map(m => m.card), ...stadium(t), ...apart(e.seat, t)].filter(c => !e.only || c.id === e.only)).filter(p => !p.line.when && !hinders(e, p, t))
 const blank = (seat: number, card: GameCard, name: string, first: number): Effect => ({ seat, card: card.id, name, text: '', step: first, heads: 0, coins: 0, did: false, looked: [], todo: [], stays: true })
 /** Texts of abilities that a player uses, also if they are not understood. */
