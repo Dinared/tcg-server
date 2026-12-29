@@ -912,7 +912,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
   if (s.do === 'base' && s.most !== undefined) { e.hit!.n = Math.min(s.most, number(e, s.n, t)); return }
   if (s.do === 'look' && s.open && s.of === 'you') { const l = t.pile(as, 'deck'); e.looked = (s.bottom ? l.slice(0, s.top) : l.slice(-s.top)).map(c => c.id); t.expose(as, 'deck', e.looked); return }
   if (s.do === 'pick up' && s.to.zone === 'lost') {
-    if (!Array.isArray(s.take)) { const [c] = on(s.take), kept = !!c && safe(e, c, t); did(!!c && !kept); if (kept) t.say(c.holder, `: ${plain(t, c)} is not affected`); else if (c) t.banish(c, LOST); return }
+    if (!Array.isArray(s.take)) { const [c] = on(s.take), kept = !!c && safe(e, c, t); did(!!c && !kept); if (kept) t.say(c.holder, `: ${plain(t, c)} is not affected`); else if (c) { if (s.alone) { const away = t.attached(c).filter(k => !k.under).map(k => k.id); if (away.length) t.move(c.holder, away, 'discard') } t.banish(c, LOST) } return }
     const o = toStrip(e, t, s.from!, s.take[0]), hosts = new Map(o.ok.map(c => [c.id, t.host(c)])), ids = (chosen ?? o.ok.map(c => c.id).slice(0, o.least)).filter(id => !safe(e, hosts.get(id)!, t)); did(ids.length > 0); e.gone = (e.gone ?? 0) + ids.length; if (ids.length) t.move(hosts.get(ids[0])!.holder, ids, 'lost'); return
   }
   if (s.do === 'discard stadium' && firm(e, t)) { did(false); t.say(as, `: ${stadium(t).map(c => plain(t, c)).join(' and ')} is not affected`); return }
