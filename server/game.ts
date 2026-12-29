@@ -463,7 +463,7 @@ export class Game {
       carry: (a, b, n) => { const worth = this.rules.worth[x.damage] ?? 1, k = Math.min(a.counters[x.damage] ?? 0, Math.round(n / worth)); if (!k || a === b) return; if (!(a.counters[x.damage] -= k)) delete a.counters[x.damage]; b.counters[x.damage] = Math.min(9999, (b.counters[x.damage] ?? 0) + k); say(a.holder, `: ${k * worth} damage goes from ${this.names([a])} to ${this.names([b])}, which now has ${b.counters[x.damage] * worth}`) },
       exchange: (c, id) => { const q = [deck, HAND, ...(discard ? [discard] : [])].flatMap(z => piles(c.holder)[z]).find(k => k.id === id); if (!q || q.owner !== c.owner) return; const was = this.names([c]); [c.print, q.print] = [q.print, c.print]; say(c.holder, `: ${this.names([c])} takes the place of ${was}`) },
       later: (c, how, by) => { (d.came ??= []).push({ card: c.id, how, by: by.id }) },
-      leave: (c, to, alone) => { const seat = c.holder, rest = alone ? d.table.filter(q => this.root(q) === c && q !== c && !q.under).map(q => q.id) : []; if (rest.length) also(seat, { do: 'pile', ids: rest, zone: key.discard, at: 'top' }); also(seat, { do: 'pile', ids: [c.id], zone: key[to], at: 'top', all: true }); this.succeed(o, seat) },
+      leave: (c, to, alone) => { const seat = c.holder, rest = alone ? d.table.filter(q => this.root(q) === c && q !== c && !q.under).map(q => q.id) : []; if (rest.length) also(seat, { do: 'pile', ids: rest, zone: key.discard, at: 'top' }); also(seat, { do: 'pile', ids: [c.id], zone: key[to], at: to === 'bottom' ? 'bottom' : 'top', all: true }); this.succeed(o, seat) },
     }
   }
   /** Carries out a card that was just played, if all of its text is understood. Otherwise whoever played it does that, and is told so. */
