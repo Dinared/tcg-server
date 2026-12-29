@@ -638,6 +638,26 @@ step("if any damage is done to {on:mon} by attacks during your opponent's next t
 say('block', "during your opponent's next turn, {on:mon}'s attacks cost {n:costs} more, and its Retreat Cost is {m:costs} more.", s => [{ rule: 'cost changes', on: s.on, n: s.n }, { rule: 'retreat changes', on: s.on, n: s.m }].map(effect => ({ do: 'lasting', until: "opponent's next turn", effect })))
 say('theirs', "your opponent's {a:pk} or {b:pk}", s => ({ side: 'opponent', of: [s.a, s.b] }))
 
+// ---- Abilities that work by themselves.
+
+// ---- Abilities that are used, and those that wait for something.
+
+// ---- Trainers that go through cards.
+
+// ---- Other Trainers.
+
+// ---- Tools, Energy, Stadiums and special lines.
+
+// ---- Attacks that last, limit or prevent.
+
+// ---- Attacks and cards: deck, hand, discard pile, Prizes, Lost Zone.
+
+// ---- Attacks that count.
+
+// ---- Attacks and coins.
+
+// ---- Other attacks.
+
 // ---- Whole attacks, abilities and other lines
 say('attack', "you can use this attack only if {needs:test}.< {b:text}|> (You can't use more than 1 <GX attack{gx:yes}|VSTAR Power> in a game.)", s => ({ needs: s.needs, ...(s.gx ? { gx: true } : { vstar: true }), steps: s.b ?? [] }))
 say('attack', '{b:text}', s => ({ steps: s.b })); say('attack', 'this attack can be used even if this Pokemon is on the Bench.< {b:text}|>', s => ({ bench: true, steps: s.b ?? [] })); say('attack', 'if you go first, you can use this attack during your first turn. {b:text}', s => ({ steps: s.b })); say('attack', "you can use this attack only if {needs:test}.< {b:text}|>", s => ({ needs: s.needs, steps: s.b ?? [] }))
