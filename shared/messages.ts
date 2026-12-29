@@ -102,7 +102,7 @@ export type ToServer =
   /** For the host: frees the seat of a player who is not connected. They can come back. */
   | { do: 'remove'; seat: number }
 
-export interface Profile { name: string; color: string }
+export interface Profile { name: string; color: string; /** Music for their turns, in games that have it. Without one it follows from their deck. */ theme?: string }
 export interface PlayerInfo extends Profile { seat: number; /** Another one after they left and sat down again. */ id: string; portrait: string | null; mat: string | null; online: boolean; stats: number[]; /** Such as commander damage, by the seat it came from. */ damage: Record<number, number>; deck: string | null }
 /** Somebody who watches, as a head that flies around. `seat` tells them apart from players wherever a message has a seat; it starts at `WATCHERS`. */
 export interface WatcherInfo extends Profile { seat: number; /** Stays the same when the same browser comes back. */ id: string; portrait: string | null }
@@ -144,7 +144,7 @@ export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: st
 export interface Asked { question: { step: number; title: string; text: string; choices: { port: string; value?: number; label: string }[]
   /** What to choose from, and how many. Those that are not `ok` are only there to be seen. */ hint?: string; cards?: { id: string; ok: boolean; front: CardFront; /** The card it is on. */ on?: string }[]; least?: number; most?: number } | null; /** The card it is about, or null while the game is set up. */ card: string | null; waiting: string[] }
 export interface Arrow { seat: number; from: Point; to: Point }
-export interface TableInfo { turn: { n: number; phase: number; seat: number | null; /** What counters do between turns is already done. */ between?: true }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[] }
+export interface TableInfo { turn: { n: number; phase: number; seat: number | null; /** What counters do between turns is already done. */ between?: true }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[]; /** Attacks carried out at this table so far, with the one that waits for an answer. */ attacks: number; attacking?: true; /** In games with music for that: what the decks of these seats are made of, the most common first. Only for players whose cards in play have been seen, as it tells about their deck. */ types?: Record<number, string[]> }
 /** As browsers want it for RTCPeerConnection. */
 export interface VoiceServer { urls: string; username?: string; credential?: string }
 export type ToClient =

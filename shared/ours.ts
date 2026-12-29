@@ -62,6 +62,8 @@ export interface Wait {
 export interface PhaseRule { untap?: true; draw?: number; /** At a table of two, whoever begins does not draw in the first turn. */ beginnerSkips?: true; /** What counters add between turns is added now. */ between?: true; goesOn?: true; /** An attack brings the turn here. */ attack?: true; waits?: Wait[]
   /** Cards that get rid of a counter, or are turned upright again: after a coin shows heads, or in any case. `why` is what they are until then. */
   recovers?: { why: string; coin?: true; cards: { whose: 'own' | 'others' | 'all'; slot: string; turned?: number; counter?: string } }[] }
+/** What a deck is made of, for the music of its player: the field with the type of a card, several with "/" between them, and for cards without one a pattern for their name whose first group is the type. */
+export interface ThemeRules { field: string; name: string; types: string[] }
 /** Lets the server carry out what cards say once they are put in `slot`: the places and marks it needs for that. */
 export interface TextRules { slot: string; active: string; bench: string; damage: string; poisoned: string; burned: string; asleep: number; confused: number; paralyzed: number }
 /** What a player may play. It is only checked while turns are being played, and not for what cards do. */
@@ -112,6 +114,8 @@ export interface Ours {
   limits?: LimitRules
   /** Cards with `vitals` cry when they come and when they fall, if the server knows a cry for their name. */
   cries?: true
+  /** Each player has music that plays in their turns. */
+  themes?: ThemeRules
   texts?: TextRules
   /** Size of a coin, 1 being the ordinary one. */
   coin?: number

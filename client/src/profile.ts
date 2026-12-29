@@ -1,4 +1,6 @@
 import type { Profile } from '../../shared/messages.ts'
+import { HOST, Music } from './music.ts'
+import { THEMES } from './themes.ts'
 import { el } from './ui.ts'
 
 export const COLORS = ['#2c8f8b', '#b25a78', '#5269c4', '#bb7f3d', '#5f9a49', '#8259b8', '#c04a44', '#5b6475']
@@ -42,7 +44,21 @@ async function send(room: string, key: string, kind: Kind) {
   if (!r.ok) throw new Error((await r.json().catch(() => null) as { error?: string } | null)?.error ?? 'The server refused it')
 }
 
-/** Name, colour, portrait and mat. Kept in this browser and reused at the next table. */
+/** Chooses the music for your turns, and lets you hear it. */
+function themePicker(chosen: string | undefined) {
+  const list = el('select', {}, new Option('From the types in my deck', ''), ...Object.entries(THEMES).map(([id, t]) => new Option(t.name, id))); list.value = chosen ?? ''
+  // The host may have more. One that is gone is no longer chosen.
+  void fetch('/music/pokemon').then(r => (r.ok ? r.json() as Promise<string[]> : [])).then(names => { if (!names.length) return; const g = el('optgroup', { label: 'From the host' }, ...names.map(n => new Option(n.replaceAll('-', ' '), HOST + n))), now = list.value; list.append(g); list.value = now || (chosen ?? ''); if (list.selectedIndex < 0) list.value = '' }).catch(() => {})
+  let music: Music | null = null, fighting = false
+  const row = el('div', { className: 'row' }); row.style.alignItems = 'end'
+  const stop = () => { music?.close(); music = null; mark() }
+  const play = () => { music?.follow({ theme: list.value, fighting, attacks: 0, heat: 0.4, low: false }) }
+  const hear = (label: string, fight: boolean) => el('button', { type: 'button', textContent: label, onclick: () => { if (music && fighting === fight) return stop(); fighting = fight; music ??= new Music('pokemon', () => row.isConnected && row.checkVisibility()); play(); mark() } })
+  const calm = hear('Hear it calm', false), fight = hear('Hear it in a fight', true), mark = () => { calm.disabled = fight.disabled = !list.value; calm.ariaPressed = String(!!music && !fighting); fight.ariaPressed = String(!!music && fighting) }
+  list.onchange = () => { if (list.value) play(); else music?.close(); if (!list.value) music = null; mark() }; row.append(el('label', {}, 'Theme in Pokémon', list), calm, fight); mark(); return { row, stop, get value() { return list.value } }
+}
+
+/** Name, colour, portrait, mat and theme. Kept in this browser and reused at the next table. */
 export function profileForm(done: (p: Profile, unsent: Kind[]) => void, label: string, extra: HTMLElement[] = [], taken: string[] = []): HTMLFormElement {
   const old = readProfile(); const free = COLORS.filter(c => !taken.includes(c)), any = free.length ? free : COLORS
   // Your usual colour, unless someone at this table has it already.
@@ -63,10 +79,11 @@ export function profileForm(done: (p: Profile, unsent: Kind[]) => void, label: s
     clear.onclick = () => { set(null) }; show()
     return el('div', { className: 'pick' }, img, el('div', {}, el('b', { textContent: title }), el('div', { className: 'row' }, el('button', { type: 'button', textContent: 'Choose a picture', onclick: () => input.click() }), clear, input)))
   }
-  const form = el('form', { className: 'profile' }, el('label', {}, 'Name', name), el('div', { className: 'row' }, ...swatches), picture('portrait', 'Portrait', '/demo/portrait.png'), picture('mat', 'Playmat', null), ...extra, note, el('button', { className: 'main', textContent: label }))
+  const theme = themePicker(old?.theme)
+  const form = el('form', { className: 'profile' }, el('label', {}, 'Name', name), el('div', { className: 'row' }, ...swatches), picture('portrait', 'Portrait', '/demo/portrait.png'), picture('mat', 'Playmat', null), theme.row, ...extra, note, el('button', { className: 'main', textContent: label }))
   mark()
   form.onsubmit = e => {
-    e.preventDefault(); const p = { name: name.value.trim(), color }; if (!p.name) return
+    e.preventDefault(); const p: Profile = { name: name.value.trim(), color, ...(theme.value ? { theme: theme.value } : {}) }; if (!p.name) return; theme.stop()
     localStorage.setItem('profile', JSON.stringify(p)); done(p, [...unsent])
   }
   return form

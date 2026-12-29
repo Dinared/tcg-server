@@ -50,6 +50,10 @@ test('an attack costs Energy, counts Weakness and ends the turn', t => {
   g.attack('Ember'); assert.equal(g.harm('Wall'), 60); assert.deepEqual([data.turn.n, data.turn.seat], [4, 1]); assert.ok(g.lines(b).some(l => /Wall takes 60 damage \(30 ×2 Weakness\) and now has 60/.test(l)))
   a.do({ do: 'attack' }); assert.equal(g.notices(a).at(-1), 'It is not your turn'); b.do({ do: 'attack' }); assert.match(g.notices(b).at(-1)!, /^Wall has no attack it can use now with the Energy it has\. If a card/); b.do({ do: 'allow' }); g.attack('Lean', b); assert.equal(g.harm('Burner'), 10); assert.equal(data.turn.n, 5)
 })
+test('the table is told of attacks, but not when nobody attacks after all', t => {
+  const g = match(t, ['Burner'], ['Wall'], ['Fire Energy']), { a, room } = g; assert.equal(room.game.info().attacks, 0)
+  g.attack('No attack'); assert.equal(room.game.info().attacks, 0); g.attack('Ember'); assert.equal(room.game.info().attacks, 1); a.do({ do: 'attack' }); assert.equal(room.game.info().attacks, 1)
+})
 test('Energy is discarded after the damage, and whoever attacks chooses it', t => {
   const g = match(t, ['Burner'], ['Slab'], ['Fire Energy', 'Fire Energy', 'Double Energy']); g.attack('Blaze'); assert.equal(g.harm('Slab'), 120); const q = g.last(g.a)!.question!; assert.deepEqual([q.least, q.most, q.cards!.length], [1, 2, 3], 'one that provides two is enough'); g.pick(g.a, 'Fire Energy'); assert.match(g.notices(g.a).at(-1)!, /^That is too little Energy/); g.pick(g.a, 'Double Energy'); assert.deepEqual(g.data.seats[0].piles.Discard.map(c => g.data.prints[c.print].name), ['Double Energy']); assert.equal(g.data.turn.n, 4)
 })

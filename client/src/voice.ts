@@ -189,6 +189,9 @@ export class Voice {
   signal(from: string, data: string) { this.peers.get(from)?.take(data) }
   level(seat: number) { for (const p of this.peers.values()) if (p.seat === seat) return p.level; return 0 }
 
+  /** Whether somebody you hear is speaking. */
+  get talking() { for (const p of this.peers.values()) if (p.level > 0.05 && !this.o.quiet(p.seat)) return true; return false }
+
   /** Puts your ears where your camera is, and each voice where that player's head is. */
   update(cam: PerspectiveCamera, head: (seat: number, to: Vector3) => Vector3) {
     if (!this.ctx || !this.peers.size) return
