@@ -23,13 +23,15 @@ export interface Printed {
 }
 export const LETTER: Record<string, string> = { Grass: 'G', Fire: 'R', Water: 'W', Lightning: 'L', Psychic: 'P', Fighting: 'F', Darkness: 'D', Metal: 'M', Fairy: 'Y', Dragon: 'N', Colorless: 'C' }
 const TYPE = Object.keys(LETTER).join('|')
-const SYMBOL = new RegExp(`(?<!\\b(?:Double|Dark|Holon|Special) )\\b(${TYPE})(?=(?:(?:,? (?:and/or|and|or) |, | )(?:${TYPE}|\\[\\w\\]))*(?:[ -](?:Energy|Pokemon|type|Resistance|Weakness|Basic Pokemon|Evolution|Mega Evolution|basic Energy|in your opponent's)\\b| (?:more|less)\\b))|(?<=\\b(?:is|isn't|aren't) )(${TYPE})\\b`, 'g')
+const SYMBOL = new RegExp(`(?<!\\b(?:Double|Dark|Holon|Special) )\\b(${TYPE})(?=(?:(?:,? (?:and/or|and|or) |, | )(?:${TYPE}|\\[\\w\\]))*(?:[ -](?:Energy|Pokemon|type|Resistance|Weakness|Basic Pokemon|Evolution|Mega Evolution|basic Energy|in your opponent's)\\b| (?:more|less)\\b))|(?<=\\b(?:is|is still|isn't|aren't) )(${TYPE})\\b`, 'g')
 const SIGNS: Record<string, string> = { '♀': 'Female', '♂': 'Male', '◇': '{*}', '☆': '{star}', '★': '{star}', δ: 'Delta', α: 'Alpha', Ω: 'Omega', Δ: 'Delta', θ: 'Theta' }
 /** Writes a text the way the plugin does: in one line, without accents, and with letters for the types of Energy. */
 export const write = (s: string | null | undefined) => plain((s ?? '').replace(/[♀♂◇☆★δαΩΔθ]/g, c => SIGNS[c])).replace(/<[^>]*>/g, '').replace(/\{(\w)\}/g, '[$1]').replaceAll('×', 'x').replace(/[−–]/g, '-').replace(/\s*\n\s*/g, ' ').replace(/[^\x01-\x7e]+/g, ' ').replace(/ {2,}/g, ' ').replace(/(?:Colorless){2,}/g, m => '[C]'.repeat(m.length / 9)).replace(SYMBOL, m => `[${LETTER[m]}]`).replace(/\bmore then (?=\d)/g, 'more than ').trim()
 const NAME = Object.fromEntries(Object.entries(LETTER).map(([n, l]) => [l, n]))
 /** Two texts with the same key say the same. Explanations in brackets do not count, nor how types of Energy are written. */
 const key = (s: string) => write(s).replace(/\[(\w)\]/g, (m, l: string) => NAME[l] ?? m).replace(/\([^()]*\)/g, '').replace(/(\d)-(?= |$)/g, '$1minus').toLowerCase().replace(/[^a-z0-9+]/g, '')
+/** The same with every comma, only not with spaces, capital letters and how symbols are written. */
+const exact = (s: string) => write(s).replace(/"|''/g, '').replace(/\[(\w)\]/g, (m, l: string) => NAME[l] ?? m).replace(/ /g, '').toLowerCase()
 const words = (s: string) => new Set(write(s).toLowerCase().match(/[a-z0-9+]+/g) ?? [])
 /** From 0 to 1. */
 const alike = (a: string, b: string) => { const x = words(a), y = words(b); let n = 0; for (const w of x) if (y.has(w)) n++; return x.size + y.size ? 2 * n / (x.size + y.size) : 1 }
@@ -41,6 +43,19 @@ export function vote(own: string, sites: string[], same = key): string {
 /** The same for a sentence. One site alone may have mixed up two cards or stopped half way, so it has to be much like the plugin's. */
 const numbers = (s: string) => (s.match(/\d+|heads|tails/g) ?? []).join()
 const say = (own: string, sites: string[]) => (sites.length === 1 && own && (alike(own, sites[0]) < 0.6 || numbers(own) !== numbers(sites[0]) || key(own).startsWith(key(sites[0]))) ? own : vote(own, sites))
+/** TCGdex often loses the symbols in a text. */
+const symbols = (s: string) => (s.match(/\[\w\]/g) ?? []).join()
+/**
+ * And with Bulbapedia. The plugin and pokemontcg.io have many mistakes in common, so the plugin's word is no help where the sites differ: there the one that is closer to Bulbapedia is right.
+ * Its own wording has slips too and is only taken if no other one makes sense, which `reads` says, and never with numbers or sides of a coin that nobody else has.
+ */
+function worded(own: string, sites: string[], wiki: string | undefined, reads: (text: string) => boolean): string {
+  let best = say(own, sites)
+  if (wiki && sites.length > 1 && key(sites[0]) !== key(sites[1])) { const near = sites.find(s => key(s) === key(wiki)) ?? sites.toSorted((a, b) => alike(wiki, b) - alike(wiki, a))[0]; if (alike(near, wiki) > 0.6 && symbols(near) === symbols(wiki) && (reads(near) || !reads(best))) best = near }
+  // Commas matter where both sites have the same ones.
+  if (key(best) === key(own)) best = sites.length > 1 && exact(sites[0]) === exact(sites[1]) && exact(sites[0]) !== exact(own) && (reads(sites[0]) || !reads(own)) ? sites[0] : own
+  return wiki && !reads(best) && alike(best, wiki) > 0.6 && [own, ...sites].some(t => numbers(t) === numbers(wiki)) && reads(wiki) ? wiki : best
+}
 
 const ATTACK = /^((?:\[[^\]]*\])+) ?([^:]+?): ?(.*)$/, ABILITY = /^(Ability|Poke-Power|Poke-Body|Pokemon Power|Ancient Trait|[^.:|]*Ability): ([^.]+)\. ?(.*)$/
 const DAMAGE = /^(\d+)([+x-]?) damage\.? ?/
@@ -59,15 +74,16 @@ function pairs<T extends { name: string }>(own: { name: string }[], site: T[]): 
 /** "Fire/Fighting -30", as the plugin writes it. */
 const pairsOf = (l: [string, string][] = []) => { const by = new Map<string, string[]>(); for (const [t, v] of l) { const n = write(v); by.set(n, [...(by.get(n) ?? []), t]) } return [...by].map(([v, t]) => `${t.join('/')} ${v}`.trim()).join(', ') }
 const weak = (s: string) => s.toLowerCase().split(', ').flatMap(p => { const [, t = '', v = ''] = /^(\S+)\s*(.*)$/.exec(p.trim()) ?? []; return t.split('/').map(q => `${q} ${v}`) }).sort().join()
-/** What has to change in a card of the plugin. The better site comes first. */
-export function corrections(card: Pick<CardRow, 'name' | 'faces' | 'fields'>, all: Printed[]): Record<string, string> {
+/** What has to change in a card of the plugin. The better site comes first. `wiki` is the card on Bulbapedia, which is only asked about attacks and powers. */
+export function corrections(card: Pick<CardRow, 'name' | 'faces' | 'fields'>, all: Printed[], wiki?: Printed | null): Record<string, string> {
   // Some sets have several cards with one name, so a site can have been asked about the wrong one.
-  const whole = (s: Printed) => [...s.abilities, ...s.attacks].map(a => `${a.name} ${'damage' in a ? a.damage : ''} ${a.text}`).join(' '), sites = all.filter(s => !card.fields.HP || !whole(s).trim() || !card.fields.Text || alike(card.fields.Text, whole(s)) > 0.5)
+  const whole = (s: Printed) => [...s.abilities, ...s.attacks].map(a => `${a.name} ${'damage' in a ? a.damage : ''} ${a.text}`).join(' '), right = (s: Printed) => !card.fields.HP || !whole(s).trim() || !card.fields.Text || alike(card.fields.Text, whole(s)) > 0.5, sites = all.filter(right)
+  if (wiki && !right(wiki)) wiki = null
   const out: Record<string, string> = {}, f = card.fields, seen = SEEN[pictureKey(card.faces[0] ?? '')] ?? {}, set = (k: string, v: string) => { v = seen[k] ?? v; if (v !== (f[k] ?? '')) out[k] = v }
   for (const k in seen) set(k, seen[k]); if (seen.Text || !sites.length) return out
   // What the card calls itself stays as the plugin has it: "Golem 4", and "Metal Energy" without a symbol.
   const me = card.name.replace(/ \([^()]*\)$/, ''), plainly = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), names = [...new Set([me, ...sites.map(s => plain(s.name ?? ''))])].filter(n => n.length > 2).sort((a, b) => b.length - a.length).map(plainly), four = / 4$/.test(me) ? [`${plainly(me.slice(0, -2))} (?:E4|4|GL)`] : []
-  const itself = new RegExp(`(?<![\\w-])(?:${[...four, ...names, '(?!)'].join('|')})(?![\\w-])(?! ex\\b| V\\b)`, 'g'), styled = (t: string) => write(plain(t).replace(itself, '\u0001')).replaceAll('\u0001', me)
+  const itself = new RegExp(`(?<![\\w-])(?:${[...four, ...names, '(?!)'].join('|')})(?![\\w-])(?! ex\\b| V\\b)`, 'g'), styled = (t: string) => write(plain(t).replace(itself, '\u0001')).replaceAll('\u0001', me).replace(/"([^"]*)"/g, "''$1''")
   const known = (l: (string | undefined)[]) => l.filter(v => v !== undefined), flat = (s: string) => s.toLowerCase().split(/[,/]/).sort().join()
   if (f.HP && sites.length > 1) {
     set('HP', vote(f.HP, known(sites.map(s => s.hp)))); if (f.Type) set('Type', vote(f.Type, known(sites.map(s => s.types?.join('/'))), flat)); if (f['Retreat Cost']) set('Retreat Cost', vote(f['Retreat Cost'], known(sites.map(s => (s.retreat === undefined ? undefined : String(s.retreat))))))
@@ -81,19 +97,22 @@ export function corrections(card: Pick<CardRow, 'name' | 'faces' | 'fields'>, al
   const now = [...lines]
   for (const kind of ['attack', 'ability'] as const) {
     const at = read.flatMap((l, i) => (l.kind === kind ? [i] : [])), said = sites.map(s => pairs(at.map(i => read[i]), (kind === 'attack' ? s.attacks : s.abilities).filter(a => a.name)))
+    // One page can show several prints of a card, one after the other.
+    const theirs = wiki ? kind === 'attack' ? wiki.attacks : wiki.abilities : []
     at.forEach((i, n) => {
       const l = read[i], hits = said.map(s => s[n]).filter(s => s !== undefined); if (!hits.length) return
       const raw = hits.map(h => `${'damage' in h && h.damage ? `${styled(h.damage as string)} damage. ` : ''}${CJK.test(h.text) ? ' .' : styled(h.text)}`.trim()), rest = (t: string) => t.replace(DAMAGE, '')
       // The damage and the words are two questions, since a site can be wrong about one of them.
-      const hit = kind !== 'attack' ? '' : hits.length < 2 ? damageOf(l.text) : damage(/\b(more|times|each|less|minus|instead)\b/.test(raw.join()), [vote(damageOf(l.text), raw.map(damageOf), s => s), ...raw.map(damageOf), damageOf(l.text)]), text = `${hit} ${say(rest(l.text), raw.filter(t => !BROKEN.test(t)).map(rest))}`.trim(), name = say(l.name, hits.map(h => styled(h.name)))
+      const hit = kind !== 'attack' ? '' : hits.length < 2 ? damageOf(l.text) : damage(/\b(more|times|each|less|minus|instead)\b/.test(raw.join()), [vote(damageOf(l.text), raw.map(damageOf), s => s), ...raw.map(damageOf), damageOf(l.text)]), told = theirs.filter(t => key(t.name) === key(l.name)).map(t => styled(t.text)).sort((a, b) => alike(l.text, b) - alike(l.text, a))[0] as string | undefined, text = `${hit} ${worded(rest(l.text), raw.filter(t => !BROKEN.test(t)).map(rest), told, t => readPokemon({ name: card.name, text: `${kind === 'attack' ? `${l.head} ${l.name}: ${hit}` : `${l.head}: ${l.name}.`} ${t}`.trim(), hp: f.HP })[0]?.kind !== 'manual')}`.trim(), name = say(l.name, hits.map(h => styled(h.name)))
       const cost = kind === 'attack' ? vote(l.head, hits.flatMap(h => { const c = (h as Printed['attacks'][number]).cost; return hits.length > 1 ? [c.filter(t => LETTER[t]).map(t => `[${LETTER[t]}]`).join('') || '[-]'] : [] }), s => [...s.replace('-', '').matchAll(/\w/g)].map(String).sort().join()) : l.head
-      now[i] = key(text) === key(l.text) && damageOf(text) === damageOf(l.text) && name === l.name && cost === l.head ? lines[i] : kind === 'attack' ? `${cost} ${name}: ${text}`.trim() : `${l.head}: ${name}. ${text}`.trim()
+      now[i] = exact(text) === exact(l.text) && damageOf(text) === damageOf(l.text) && name === l.name && cost === l.head ? lines[i] : kind === 'attack' ? `${cost} ${name}: ${text}`.trim() : `${l.head}: ${name}. ${text}`.trim()
     })
   }
-  // An attack that both sites have can be missing, garbled, cut short, or stand in the plugin behind the end of another line.
+  // An attack that two of them have can be missing, garbled, cut short, or stand in the plugin behind the end of another line.
   const more: string[] = [], begins = now.map(l => key(l.replace(/^(?:[[{][^\]}]*[\]}])+ ?/, '')))
-  for (const a of sites.length > 1 && f.HP ? sites[0].attacks : []) {
-    const name = key(a.name), i = begins.findIndex((l, i) => l.startsWith(name) || l && read[i].kind === 'other' && name.startsWith(l)); if (!sites[1].attacks.some(b => key(b.name) === name) || i >= 0 && read[i].kind !== 'other') continue
+  const lists = wiki ? [...sites, wiki] : sites
+  for (const a of lists.length > 1 && f.HP ? lists[0].attacks : []) {
+    const name = key(a.name), i = begins.findIndex((l, i) => l.startsWith(name) || l && read[i].kind === 'other' && name.startsWith(l)); if (!lists.slice(1).some(s => s.attacks.some(b => key(b.name) === name)) || i >= 0 && read[i].kind !== 'other') continue
     const line = `${a.cost.filter(t => LETTER[t]).map(t => `[${LETTER[t]}]`).join('') || '[-]'} ${styled(a.name)}: ${a.damage ? `${styled(a.damage)} damage. ` : ''}${styled(a.text)}`.trim(); if (i < 0) more.push(line); else { now[i] = line; read[i].kind = 'attack' }
   }
   read.forEach((l, i) => {
@@ -106,4 +125,11 @@ export function corrections(card: Pick<CardRow, 'name' | 'faces' | 'fields'>, al
   if (more.length) now.splice(read.findLastIndex(l => l.kind !== 'other') + 1, 0, ...more)
   const text = now.join(' | '); if (text !== lines.join(' | ')) out.Text = text
   return out
+}
+
+/** Whether Bulbapedia should be asked about a Pokémon: a source has another text, there is only one, or what comes out makes no sense. */
+export function doubtful(card: Pick<CardRow, 'name' | 'faces' | 'fields'>, sites: Printed[]): boolean {
+  if (!card.fields.HP || !sites.length) return false
+  if (sites.length < 2 || sites.some(s => corrections(card, [s, s]).Text !== undefined)) return true
+  return readPokemon({ name: card.name, text: corrections(card, sites).Text ?? card.fields.Text ?? '', hp: card.fields.HP }).some(l => l.kind === 'manual')
 }

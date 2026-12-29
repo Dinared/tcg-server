@@ -169,8 +169,8 @@ The newest cards do not wait for the plugins. The server also asks [Scryfall](ht
   that is everything since 2024 and older cards the plugin lacks; without promo copies, digital-only, art and playtest cards.
   Lackey itself does not know these cards.
 - **Mistakes.** The plugins were typed in by hand, so their cards are compared with other sources and mended; the files of the plugins stay as they are.
-  A Pokémon card is compared with TCGdex and [pokemontcg.io](https://pokemontcg.io): where both say the same, that counts, and where they do not, the one that the plugin
-  agrees with. A site alone changes no numbers. Magic cards get the current wording from Scryfall. The plugin's word alone is used only for what no source knows.
+  A Pokémon card is compared with TCGdex and [pokemontcg.io](https://pokemontcg.io): where both say the same, that counts. The few cards in doubt are looked up in
+  [Bulbapedia](https://bulbapedia.bulbagarden.net), which decides which of the two is right; its own wording is used only when no other one makes sense. A site alone changes no numbers. Magic cards get the current wording from Scryfall. The plugin's word alone is used only for what no source knows.
   Names, sets and rarities stay the plugin's, because decks and boosters go by them.
 - **Not out yet.** Such cards show their date and are in no format and no booster. `preview:2027` finds them.
 - **Formats.** For Magic each card says where it is legal, with bans, and the editor also knows Vintage, Commander and Pauper. `legal:modern`,

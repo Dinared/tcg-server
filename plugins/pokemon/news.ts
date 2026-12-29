@@ -3,7 +3,8 @@ import { gunzip } from 'node:zlib'
 import type { CardRow, Pack } from '../../shared/lackey/files.ts'
 import type { Downloads } from '../../server/downloads.ts'
 import { type NewCard, type News, type NewsSource, pictureKey, plain, stampOf, today } from '../../server/news.ts'
-import { corrections, LETTER, type Printed } from './check.ts'
+import { PAGES, pagesOf, pagesUrl, pageTitle, readPage } from './bulbapedia.ts'
+import { corrections, doubtful, LETTER, type Printed } from './check.ts'
 
 /** Older sets are complete in the plugin. */
 const SINCE = '2023-01-01', DAYS = 7, DAY = 86_400_000
@@ -65,11 +66,12 @@ export async function match(all: CardRow[], sets: DexSet[]) {
   const found = (c: (typeof cards)[number], set: DexSet, card: DexCard, sure: boolean) => { if (sure) had.add(`${set.id} ${card.localId}`); if (!same.has(c.face)) same.set(c.face, `${set.id}-${card.localId}`); if (!c.hit && card.image?.startsWith(PICTURES)) paths[c.face] = c.hit = card.image.slice(PICTURES.length) }
   for (const [k, n] of [...votes].sort((a, b) => b[1] - a[1])) {
     const [name, id, by] = k.split('\n'), set = byId.get(id)!, mine = ours.get(name)!, size = set.cards!.length, sure = n >= size * 0.6 && (n > 4 || n === size)
-    // A few cards may still fit when a promo set was only partly the same, but then the numbers have to be equal.
-    if (!sure && !(n > 4 && (n >= mine.length * 0.4 || (n > 19 && by === '0')))) continue
+    // A few cards may still fit when a promo set was only partly the same, but then the numbers have to be equal. A set can also go on with numbers like H1 after 150.
+    const goesOn = !sure && n > 4 && called.get(id) === name
+    if (!sure && !goesOn && !(n > 4 && (n >= mine.length * 0.4 || (n > 19 && by === '0')))) continue
     if (sure && !called.has(id)) called.set(id, name)
     // Some sets have two cards with the same number, such as 7 and AR7.
-    const there = Map.groupBy(set.cards!, c => digits(c.localId)); for (const c of mine) { const all = (there.get(c.n - Number(by)) ?? []).filter(d => alike(bare(d.name), c.name)), d = all.find(d => bare(d.name) === c.name) ?? all[0]; if (d) found(c, set, d, sure) }
+    const there = Map.groupBy(goesOn ? set.cards!.filter(c => /^[A-Z]+\d+$/.test(c.localId)) : set.cards!, c => digits(c.localId)); for (const c of mine) { if (goesOn && same.has(c.face)) continue; const all = (there.get(c.n - Number(by)) ?? []).filter(d => alike(bare(d.name), c.name)), d = all.find(d => bare(d.name) === c.name) ?? all[0]; if (d) found(c, set, d, sure) }
   }
   for (const set of sets) if (!called.has(set.id) && set.cards!.length > 9) for (const [name, mine] of ours) {
     const theirs = new Map(set.cards!.map(c => [bare(c.name), c])), fits = mine.filter(c => theirs.has(c.name)); if (mine.length > set.cards!.length * 1.5 || new Set(fits.map(c => c.name)).size < theirs.size * 0.8) continue
@@ -103,9 +105,9 @@ export function* untar(b: Buffer, wanted: RegExp): Generator<[string, Buffer]> {
 }
 const pause = () => new Promise(r => setImmediate(r))
 
-const WAY = 1
+const WAY = 2
 /** New Pokémon cards and large pictures for nearly all of them, from TCGdex, and what is wrong in those of the plugin. */
-export const pokemonNews = (downloads: Downloads, o: { api?: string; /** The files of pokemontcg.io, all in one. */ second?: string; now?: () => number } = {}): NewsSource => async (own, before, say) => {
+export const pokemonNews = (downloads: Downloads, o: { api?: string; /** The files of pokemontcg.io, all in one. */ second?: string; /** Bulbapedia. */ third?: string; now?: () => number } = {}): NewsSource => async (own, before, say) => {
   const api = o.api ?? 'https://api.tcgdex.net/v2', now = o.now?.() ?? Date.now(), day = today(now), old = before?.memory as { sets: string; own: string; read: number; /** How the check works. A new way reads everything again. */ way?: number } | undefined
   const json = async (url: string, most: number, question?: unknown) => JSON.parse(Buffer.from(await downloads.file(url, most, question)).toString()) as unknown
   const ask = async <T>(query: string) => { const r = await json(`${api}/graphql`, 60e6, { query }) as { data?: T }; if (!r.data) throw new Error('TCGdex did not understand the question'); return r.data }
@@ -140,7 +142,7 @@ export const pokemonNews = (downloads: Downloads, o: { api?: string; /** The fil
     const like = own.packs.filter(p => p.common.some(r => /^set$/i.test(r.field))).at(-1), booster = !known && rows.filter(({ row }) => /^(Common|Uncommon|Rare)$/.test(row.fields.Rarity ?? '')).length > 40
     if (booster && s.releaseDate <= day) { added.push(code); if (like) packs.push({ ...like, title: `${s.name} Booster`, kind: 'Newest', common: like.common.map(r => (/^set$/i.test(r.field) ? { ...r, data: code } : r)) }) }
   }
-  // Each card is compared with both sites. Without one of them nothing new is decided, and tomorrow it is tried again.
+  // Each card is compared with both sites, and Bulbapedia is asked about those in doubt. Without one of them nothing new is decided, and tomorrow it is tried again.
   let fixes = before?.fixes ?? {}, trouble = ''
   try {
     for (const [i, s] of sets.entries()) if (!s.cards!.every(c => details.has(`${s.id}-${c.localId}`))) { say(`checking the cards of ${s.name} (${i + 1} of ${sets.length})`); await read(s) }
@@ -148,10 +150,15 @@ export const pokemonNews = (downloads: Downloads, o: { api?: string; /** The fil
     const files = [...untar(await promisify(gunzip)(await downloads.file(o.second ?? 'https://codeload.github.com/PokemonTCG/pokemon-tcg-data/tar.gz/refs/heads/master', 40e6), { maxOutputLength: 400e6 }), /\/(sets|cards)\/en(\/[^/]+)?\.json$/)], second = new Map<string, TcgCard>(), theirs: DexSet[] = []
     const about = new Map((JSON.parse(files.find(([n]) => n.endsWith('/sets/en.json'))![1].toString()) as { id: string; name: string; releaseDate: string }[]).map(s => [s.id, s]))
     for (const [name, data] of files) { const s = about.get(/\/cards\/en\/(.+)\.json$/.exec(name)?.[1] ?? ''); if (!s) continue; const list = JSON.parse(data.toString()) as TcgCard[]; for (const c of list) second.set(c.id, c); theirs.push({ ...s, serie: { id: '' }, cards: list.map(c => ({ localId: c.number, name: c.name, image: null })) }); await pause() }
-    const there = await match(own.cards, theirs), found: typeof fixes = {}
-    for (const [i, c] of own.cards.entries()) {
-      const k = pictureKey(c.faces[0] ?? ''), face = c.faces[0]?.toLowerCase() ?? '', a = second.get(there.same.get(face) ?? ''), b = details.get(same.get(face) ?? ''), fix = corrections(c, [...(a ? [printedTcg(a)] : []), ...(b ? [printed(b)] : [])])
-      if (Object.keys(fix).length) found[k] = fix; if (i % 100 === 99) await pause()
+    const there = await match(own.cards, theirs), found: typeof fixes = {}, titles = new Map<string, string>(), setOf = new Map(sets.map(s => [s.id, s]))
+    const known = own.cards.map(c => { const face = c.faces[0]?.toLowerCase() ?? '', a = second.get(there.same.get(face) ?? ''), b = details.get(same.get(face) ?? ''); return { c, face, b, both: [...(a ? [printedTcg(a)] : []), ...(b ? [printed(b)] : [])] } })
+    for (const [i, { c, face, b, both }] of known.entries()) { const set = b && setOf.get(b.id.slice(0, b.id.lastIndexOf('-'))); if (set && doubtful(c, both)) titles.set(face, pageTitle(b.name, set, b.localId)); if (i % 50 === 49) await pause() }
+    say('looking up cards in doubt')
+    const asked = [...new Set(titles.values())], pages = new Map<string, string>()
+    for (let i = 0; i < asked.length; i += PAGES) { const some = asked.slice(i, i + PAGES); for (const [t, text] of pagesOf(await json(pagesUrl(some, o.third), 20e6), some)) pages.set(t, text) }
+    for (const [i, { c, face, both }] of known.entries()) {
+      const page = pages.get(titles.get(face) ?? ''), fix = corrections(c, both, page ? readPage(c.name, page) : null)
+      if (Object.keys(fix).length) found[pictureKey(c.faces[0] ?? '')] = fix; if (i % 50 === 49) await pause()
     }
     fixes = found
   } catch (e) { trouble = `the cards could not be checked: ${(e as Error).message}` }

@@ -291,8 +291,8 @@ cards. 7 can move earlier: until then decks come from Lackey's `.dek` files.
 
 ### After phase 8: always up to date
 `server/news.ts` lays newer cards, formats and boosters over a plugin without touching its files; they are kept in `news.json` beside it.
-`plugins/magic/news.ts` (Scryfall, MTGJSON) and `plugins/pokemon/news.ts` (TCGdex, pokemontcg.io) are the two sources.
-They also say what is wrong in the plugin's own cards (`fixes`). For Pokémon `plugins/pokemon/check.ts` decides that by a vote; `SEEN` there holds what was read off pictures of cards because every source is wrong.
+`plugins/magic/news.ts` (Scryfall, MTGJSON) and `plugins/pokemon/news.ts` (TCGdex, pokemontcg.io, Bulbapedia) are the two sources.
+They also say what is wrong in the plugin's own cards (`fixes`). For Pokémon `plugins/pokemon/check.ts` decides that by a vote, in which Bulbapedia (`bulbapedia.ts`) settles attacks and powers that are in doubt, because the plugin and pokemontcg.io share many mistakes; `SEEN` there holds what was read off pictures of cards because every source is wrong.
 When the way of voting changes, `WAY` in `news.ts` has to go up, so that servers compare all cards again. If one fails, everything stays as it was.
 
 ### After phase 8: reading what cards say (begun)
