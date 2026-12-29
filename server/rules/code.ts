@@ -15,7 +15,7 @@ export interface GameCode {
     /** What a card does once it is played, or null if the players have to do it. */
     read(card: { name: string; fields: Record<string, string> }): unknown
     /** Begins with that, or says why it cannot. */
-    begin(card: { seat: number; id: string; name: string; text: string }, play: unknown, first: number, t: PlayTable): Carried | string
+    begin(card: { seat: number; id: string; name: string; text: string; /** It came from the hand of its player, not from an effect. */ fromHand?: boolean }, play: unknown, first: number, t: PlayTable): Carried | string
     /** Goes on until somebody has to be asked, and says whether it is over. */
     run(e: Carried, t: PlayTable): boolean
     asks(e: Carried, t: PlayTable): PlayQuestion | null
@@ -150,7 +150,8 @@ export interface PlayTable {
   /** Puts so many, or all, Prize cards of a player into their hand, or the one at a chosen place. Returns how many moved. */ prizesToHand(seat: number, n: number | 'all', at?: number): number
   /** Shuffles all Prize cards of a player into their deck, or puts them on the bottom. Returns how many moved. */ prizesToDeck(seat: number, to: 'deck' | 'bottom'): number
   /** A prize that lies face down and the top card of the deck change places, and nobody sees either. Whether there were two such cards. */ tradePrize(seat: number, at?: number): boolean
-  /** Swaps the Prize card at a place with a card of the player's hand, and says whether there were both. */ swapPrize(seat: number, at: number, id: string, up?: boolean): boolean
+  /** Shuffles the Prize cards of a player in place, without showing them. */ shufflePrizes(seat: number): void
+  /** Swaps the Prize card at a place with a card of the player's, and says whether there were both. */ swapPrize(seat: number, at: number, id: string, up?: boolean): boolean
   /** Its player attached it this turn by themselves, and no text did. */ laid(c: GameCard): boolean
   say(seat: number, text: string): void
   /** What the code of the game kept with the table, by a name. */ kept(key: string): unknown; /** Keeps plain data with the table, or forgets it with `undefined`. */ keep(key: string, value: unknown): void

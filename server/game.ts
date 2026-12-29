@@ -522,11 +522,15 @@ export class Game {
       },
       swapPrize: (seat, at, id, up = false) => {
         const zone = this.prizeZone; if (!zone) return false
-        const l = piles(seat)[zone], old = l[at], card = this.mine(seat, [id]).find(c => c.zone !== TABLE); if (!old || !card) return false
+        const l = piles(seat)[zone], old = l[at], card = this.mine(seat, [id]).find(c => c.zone !== TABLE || !c.on); if (!old || !card) return false
         this.move([card], zone, (l2, m) => l2.splice(Math.min(at, l2.length), 0, ...m), o, this.home(zone))
         this.move([old], HAND, (h, m) => h.push(...m), o, this.home(HAND))
         card.up = up
-        say(seat, `switches a card from their hand with a Prize card`); return true
+        say(seat, `switches a card with one of their Prize cards`); return true
+      },
+      shufflePrizes: seat => {
+        const zone = this.prizeZone, l = zone ? piles(seat)[zone] : []; if (!zone || l.length < 2) return
+        this.mix(seat, zone); o.shuffled = `${seat}/${zone}`; o.log.push({ ...this.line('shuffles their Prize cards', 'shuffle'), seat })
       },
       laid: c => c.laid === d.turn.n,
       flip: (seat, n, why, as) => this.flip(o, seat, n, why, as),
@@ -542,8 +546,8 @@ export class Game {
       prize: (seat, n) => { const zone = this.prizeZone, l = zone ? piles(seat)[zone] : []; if (!l.length) return; also(seat, { do: 'transfer', from: zone!, pick: 'top', to: HAND, at: 'top', up: true, n: Math.min(n, l.length) }); if (!piles(seat)[zone!].length) o.log.push({ seat, text: this.code!.words.prize.last }) },
       addPrizes: (seat, ids, up = false) => {
         const zone = this.prizeZone; if (!zone) return 0
-        const cards = this.mine(seat, ids).filter(c => c.zone !== TABLE); if (!cards.length) return 0
-        const from = cards[0].zone, where = from === HAND ? 'hand' : 'discard pile', n = cards.length
+        const cards = this.mine(seat, ids).filter(c => c.zone !== TABLE || !c.on); if (!cards.length) return 0
+        const from = cards[0].zone, where = from === HAND ? 'hand' : from === TABLE ? 'play' : 'discard pile', n = cards.length
         this.move(cards, zone, (l, m) => l.push(...m), o, this.home(zone))
         for (const c of cards) c.up = up
         say(seat, `adds ${many(n)} from their ${where} ${up ? 'face up' : 'face down'} to their ${this.zone(zone).label}`); return n
@@ -597,7 +601,7 @@ export class Game {
     const p = d.prints[hit.print], byHand = (why = '') => { (o.notes ??= []).push(`Do what ${p.name} says by hand${why && `: ${why}`}`) }; if (kindOf(ours!, p.fields).kind !== 'trainer' || !field(p, 'text')) return
     if (d.effect) return byHand(`${d.effect.name} is not done yet`)
     const play = code.read(p); if (!play) return byHand()
-    const e = code.begin({ seat, id: hit.id, name: p.name, text: field(p, 'text').split(' | ')[0] }, play, randomInt(1e6), this.desk(o)); if (typeof e === 'string') return byHand(e)
+    const e = code.begin({ seat, id: hit.id, name: p.name, text: field(p, 'text').split(' | ')[0], fromHand: true }, play, randomInt(1e6), this.desk(o)); if (typeof e === 'string') return byHand(e)
     d.effect = e; this.goOnWith(o, true)
   }
   /** Cards that just came into play, whose text may say that something happens then. Only what is played from the hand is `bench`, all else that comes there is `landed`. */
