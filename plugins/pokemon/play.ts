@@ -818,9 +818,16 @@ export function begin(card: { seat: number; id: string; name: string; text: stri
   if (steps[0]?.do === 'skip stage' && !leaps(t, card.seat).length) return 'no Stage 2 card in your hand can go on a Basic Pokémon that was in play before this turn'
   return e
 }
+/** "Discard 2 cards. If you do" and "If you can't, this does nothing" ask for all of them: whoever has fewer keeps those. Without such words as many go as there are. */
+function unpaid(e: Effect, t: PlayTable): boolean {
+  const [q, next] = e.todo, s = q.step; if (s.do !== 'discard' || s.random || s.seen || s.from.zone !== 'hand' || s.from.who === 'opponent' || next?.step.do !== 'if') return false
+  const { test } = next.step, [p] = s.take, asked = (c: Test): boolean => 'did' in c || 'not' in c && asked(c.not) || 'both' in c && c.both.some(asked)
+  if (!asked(test) || typeof p.n !== 'number' || p.upTo || options(e, q, p, s.from, t).ok.length >= p.n) return false
+  e.todo.shift(); e.did = false; e.put = 0; t.say(q.as, ': does not have the cards to discard for it'); return true
+}
 /** Goes on until somebody has to be asked, and says whether it is over. */
 export function run(e: Effect, t: PlayTable): boolean {
-  for (let n = 0; e.todo.length; n++) { if (n > 500) throw new Error(`"${e.name}" goes on forever`); open(e); if (asks(e, t)) return false; carry(e, t, null) }
+  for (let n = 0; e.todo.length; n++) { if (n > 500) throw new Error(`"${e.name}" goes on forever`); open(e); if (unpaid(e, t)) continue; if (asks(e, t)) return false; carry(e, t, null) }
   return true
 }
 /** Whether all of them have a type of their own. */
