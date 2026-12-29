@@ -35,6 +35,10 @@ export interface GameCode {
     bench?(seat: number, t: PlayTable): number
     /** How many prizes are taken for a card, if `n` go by its own text. `by` is the one whose attack beat it, if one did. */
     spoils?(c: GameCard, by: GameCard | null, n: number, t: PlayTable): number
+    /** What becomes of a condition when a phase recovers from it. Unset does what the rules say by themselves. */
+    recover?(c: GameCard, why: string, coin: boolean, counter: string | undefined, t: PlayTable): Recovering | undefined
+    /** Which of its conditions stay when it evolves or devolves, by their names in `texts`. None stay when unset. */
+    keeps?(c: GameCard, change: 'evolve' | 'devolve', t: PlayTable): string[]
     /** Where a beaten card in play and what is attached to it go, if not to the discard pile. Unset means the discard pile. */
     departs?(c: GameCard, by: GameCard | null, t: PlayTable): { card?: 'discard' | 'lost'; attached?: 'discard' | 'lost' } | null
     /** What was said to happen at the end of a turn, before anything between turns. Returns what waits for the players, if anything. */
@@ -93,6 +97,8 @@ export interface SetupSubject {
 export interface Carried { /** Who played it. */ seat: number; card: string; name: string; text: string; /** Goes up with every answer. */ step: number
   /** The card stays where it is afterwards. */ stays?: true; /** It was an attack, so there is no other this turn. */ attacked?: true; /** The turn goes on once it is over. */ ends?: true; /** There may be a second attack, so it does not go on yet. */ again?: true }
 export interface PlayQuestion { seat: number; text: string; choices: Choice[]; /** What to choose from: only those that are `ok`, from `least` to `most`. */ cards?: { card: GameCard; ok: boolean; /** The name of the card it is on, where that makes a difference. */ on?: string }[]; least?: number; most?: number }
+/** What happens to a condition when its phase recovers from it. */
+export interface Recovering { /** Whether the condition goes away. */ recovers: boolean; /** Nothing more is said about the condition, as the card has left play. */ gone?: true }
 /** What the table does for a card. All of it goes through what players could do as well. */
 export interface PlayTable {
   /** Everybody still in the game, clockwise. */
@@ -120,7 +126,7 @@ export interface PlayTable {
   /** The cards that lie on top of the deck, the first one on top. Tells nobody. */ sort(seat: number, ids: string[]): void; /** Shuffles all but these cards of the deck, which lie on top of it then. */ stack(seat: number, ids: string[]): void
   hand(seat: number, to: 'deck' | 'discard'): void; draw(seat: number, n: number): void; shuffle(seat: number): void; mill(seat: number, n: number): void; show(seat: number): void
   bench(seat: number, ids: string[]): void; attach(seat: number, ids: string[], to: string): void; evolve(seat: number, id: string, on: string): void; swap(seat: number, a: GameCard, b: GameCard): void; discardStadium(): void
-  heal(c: GameCard, n: number | 'all'): void; cure(c: GameCard, /** Only this one. */ which?: string): void; /** The top stage goes to its player, and the one below is there again. Its id, or null if there was none. */ devolve(c: GameCard, to: 'hand' | 'deck'): string | null; /** One of the conditions named in `texts`. */ afflict(c: GameCard, which: string, /** Damage between turns, if it is not as much as usual. */ n?: number, /** So many coins have to show heads before it is over, if it is over by a coin. */ coins?: number): void
+  heal(c: GameCard, n: number | 'all'): void; cure(c: GameCard, /** Only this one. */ which?: string): void; /** The top stage goes to its player, and the one below is there again. Its id, or null if there was none. */ devolve(c: GameCard, to: 'hand' | 'deck'): string | null; /** One of the conditions named in `texts`. */ afflict(c: GameCard, which: string, /** Damage it does, if not as much as usual: between turns, or when Confused. */ n?: number, /** So many coins have to show heads before it is over, if it is over by a coin. */ coins?: number, /** It is beaten when every one of those coins is tails. */ ko?: boolean): void
   /** What happened to a card in this turn: it came from the bench to the front, or was healed. */ rose(c: GameCard): boolean; healed(c: GameCard): boolean; /** Damage from an attack in the turn before this one. */ hitBefore(c: GameCard): number; /** Whether something was played this turn that a limit counts, by its name. */ played(what: string): boolean; /** The cards that were played this turn, by whoever's turn it is. */ sent(): Print[]
   /** It was put on an earlier stage this turn. */ grew(c: GameCard): boolean; /** Remembers what a player did in this turn, and tells what they did so many turns ago. Both are forgotten after a round. */ note(seat: number, what: unknown): void; noted(seat: number, ago: number): unknown[]
   /** Flips coins that everybody sees: so many, or until tails. How many were heads. `as` is what a card makes them show. */

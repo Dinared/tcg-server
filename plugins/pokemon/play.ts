@@ -88,7 +88,7 @@ const tests = (t: Test, s: Scene): boolean => 'sameType' in t ? !s.by && mon(t.o
 const LASTS: Lasting['rule'][] = ['no healing', 'no retreat', 'no attack', 'no weakness', 'no conditions', 'attacks need heads', 'takes less', 'deals less', 'deals more', 'prevent', 'prevent on heads', 'prizes', 'strikes back', 'retreat changes', 'cost changes', 'ignores effects', 'free retreat', 'hurts later', 'types', 'energy is']
 LASTS.push('base is', 'attacks need all heads', 'not fed', 'not evolved', 'bites when fed', 'halved', 'pays back', 'takes along', 'falls when hit', 'befalls', 'survives', 'lost', 'no abilities', 'weakness is', 'no card effects', 'costs nothing')
 const lasts = (e: Lasting, s: Scene) => e.rule === 'prizes face up' ? true : 'from' in e && e.rule === 'falls when hit' && !e.from?.every(known) || e.rule === 'no card effects' && !e.of.every(known) ? false : e.rule === 'treat as tails' ? e.who === 'opponent' || e.who === 'you' || e.who === 'both' : e.rule === 'cannot play' ? e.who === 'opponent' && e.of.every(known) : e.rule === 'cannot evolve' || e.rule === 'cannot attach' ? e.who === 'opponent' && !('here' in e && e.here) && (e.rule === 'cannot evolve' || e.of.every(known)) : LASTS.includes(e.rule) && 'on' in e && mon(e.on, s) && !(e.rule === 'deals more' && e.to && !mon(e.to, s)) && !(e.rule === 'prevent' && e.from && !e.from.every(known)) && (!('n' in e) || e.n === 'none' || amount(e.n, s))
-LASTS.push('retreat costs', 'adds damage', 'afflicts', 'gx again', 'no abilities')
+LASTS.push('retreat costs', 'adds damage', 'afflicts', 'gx again', 'no abilities', 'keeps conditions', 'condition coins', 'condition recovery')
 /** Steps of Trainers, and more that can be done with the others. */
 function more(q: Step, s: Scene): boolean {
   switch (q.do) {
@@ -715,7 +715,7 @@ const works = (e: Effect, s: Step, t: PlayTable): boolean => s.do === 'if' ? hol
 const auto = (s: Step): boolean => s.do === 'mill' || s.do === 'draw' || s.do === 'discard hand' || s.do === 'shuffle' || s.do === 'if' && s.steps.every(auto) || s.do === 'by' && s.steps.every(auto)
 const lastsHere = (e: Lasting, s: Scene) => e.rule === 'when knocks out' ? e.steps.every(auto) && mon(e.on, s) : e.rule === 'no tools' ? (!('on' in e) || mon(e.on, s)) && (!('but' in e) || e.but!.every(known)) : e.rule === 'bench limit' ? (!e.having || known(e.having)) && (!e.only || known(e.only)) : e.rule === 'cannot evolve' || e.rule === 'treat as tails' ? true : e.rule === 'cannot play' || e.rule === 'cannot attach' ? e.of.every(known) : e.rule === 'discards held' ? mon(e.on, s) && e.of.every(known) : 'on' in e && mon(e.on, s) && !('side' in e.on && typeof e.on.pick === 'number') && (!('n' in e) || e.n === 'none' || amount(e.n, s)) && !(e.rule === 'borrows' ? !e.from.every(m => mon(m, s)) || !!e.pile?.some(k => !known(k)) : 'from' in e && e.from && !e.from.every(known)) && !((e.rule === 'deals more' || e.rule === 'deals less') && e.to && !mon(e.to, s))
 /** Lines of a card that always count and can be worked out here. */
-const ALWAYS: Lasting['rule'][] = ['takes less', 'deals less', 'deals more', 'prevent', 'prevent on heads', 'no healing', 'no weakness', 'no conditions', 'no retreat', 'no attack', 'free retreat', 'retreat costs', 'retreat changes', 'hp changes', 'hp becomes', 'survives', 'lost', 'prizes', 'when knocks out', 'no abilities', 'no ability effects', 'types', 'weakness is', 'energy is', 'cost changes', 'ignores effects', 'strikes back', 'cannot play', 'attacks twice', 'attacks need heads', 'attacks at once', 'costs nothing', 'tools', 'no card effects', 'borrows', 'evolves at once', 'no tools', 'no resistance', 'hits through', 'weak times', 'resistance counts', 'energy gives', 'cannot attach', 'cannot evolve', 'comes only by', 'treat as tails', 'bench limit', 'takes machines', 'discards held'], HP: Lasting['rule'][] = ['hp changes', 'hp becomes'], /** Only looked at when asked for. */ ASIDE: Lasting['rule'][] = [...HP, 'lost', 'prizes', 'when knocks out', 'no abilities', 'no ability effects', 'types', 'energy is', 'cost changes', 'strikes back', 'hurts later', 'attacks twice', 'attacks at once', 'costs nothing', 'tools', 'no card effects', 'borrows', 'evolves at once', 'energy gives', 'comes only by', 'base is', 'not fed', 'not evolved', 'bites when fed', 'pays back', 'takes along', 'falls when hit', 'befalls', 'treat as tails'], TURNED: Special[] = ['asleep', 'confused', 'paralyzed']
+const ALWAYS: Lasting['rule'][] = ['takes less', 'deals less', 'deals more', 'prevent', 'prevent on heads', 'no healing', 'no weakness', 'no conditions', 'no retreat', 'no attack', 'free retreat', 'retreat costs', 'retreat changes', 'hp changes', 'hp becomes', 'survives', 'lost', 'prizes', 'when knocks out', 'no abilities', 'no ability effects', 'types', 'weakness is', 'energy is', 'cost changes', 'ignores effects', 'strikes back', 'cannot play', 'attacks twice', 'attacks need heads', 'attacks at once', 'costs nothing', 'tools', 'no card effects', 'borrows', 'evolves at once', 'no tools', 'no resistance', 'hits through', 'weak times', 'resistance counts', 'energy gives', 'cannot attach', 'cannot evolve', 'comes only by', 'treat as tails', 'bench limit', 'takes machines', 'discards held', 'keeps conditions', 'condition coins', 'condition recovery'], HP: Lasting['rule'][] = ['hp changes', 'hp becomes'], /** Only looked at when asked for. */ ASIDE: Lasting['rule'][] = [...HP, 'lost', 'prizes', 'when knocks out', 'no abilities', 'no ability effects', 'types', 'energy is', 'cost changes', 'strikes back', 'hurts later', 'attacks twice', 'attacks at once', 'costs nothing', 'tools', 'no card effects', 'borrows', 'evolves at once', 'energy gives', 'comes only by', 'base is', 'not fed', 'not evolved', 'bites when fed', 'pays back', 'takes along', 'falls when hit', 'befalls', 'treat as tails', 'keeps conditions', 'condition coins', 'condition recovery'], TURNED: Special[] = ['asleep', 'confused', 'paralyzed']
 ALWAYS.push('adds damage', 'no resistance', 'ignores resistance')
 interface Always { effect: Lasting; needs?: Test; /** It does not count while its Pokémon has one of these. */ weak?: Special[]; /** Counts only once, however many there are. */ once?: string; ability: boolean; label: string; name: string; text: number }
 function always(c: GameCard, t: PlayTable): Always[] {
@@ -808,6 +808,25 @@ export function tidy(t: PlayTable): Effect | void {
   for (const id of gone) { const c = t.all().find(q => q.id === id); if (c?.on) { t.say(c.holder, `: ${plain(t, c)} is discarded`); shed(id, t) } }
   for (const { card: c } of t.seats().flatMap(s => t.mons(s))) if (SPECIAL.some(w => t.has(c, w))) { const l = rules(c, t, 'no conditions').flatMap(f => (f.rule === 'no conditions' && f.cure ? [f] : [])); if (l.some(f => !f.which)) t.cure(c); else for (const w of SPECIAL) if (t.has(c, w) && l.some(f => f.which!.includes(w))) t.cure(c, w) }
   return settleBench(t)
+}
+/** What happens when a phase recovers from a condition. */
+export function recover(c: GameCard, why: string, coin: boolean, _counter: string | undefined, t: PlayTable) {
+  const w = why.toLowerCase() as Special
+  if (!SPECIAL.includes(w)) return undefined
+  if (!t.mons(c.holder).some(m => m.card.id === c.id)) return { recovers: false, gone: true as const }
+  if (!coin) return { recovers: true }
+  const base = c.deep?.turn === c.turn ? c.deep.coins ?? 1 : 1
+  const more = lasting(blankOf(c), c, t, ['condition coins']).flatMap(({ effect: f }) => f.rule === 'condition coins' && (!f.which || f.which.includes(w)) ? [f.coins] : [])
+  const coins = Math.max(base, ...more)
+  const changes = lasting(blankOf(c), c, t, ['condition recovery']).map(({ effect: f }) => f).filter(f => f.rule === 'condition recovery' && (!f.which || f.which.includes(w)))
+  const { heads } = t.flip(c.holder, coins, `${plain(t, c)}, which is ${why}`, changes.some(f => f.rule === 'condition recovery' && f.tails) ? 'tails' : undefined)
+  if (c.deep?.turn === c.turn && c.deep.ko && heads === 0) { t.beat(c); return { recovers: false, gone: true as const } }
+  return { recovers: heads === coins && !changes.some(f => f.rule === 'condition recovery' && f.stays) }
+}
+/** Which conditions of a card stay when it evolves or devolves. */
+export function keeps(c: GameCard, _change: 'evolve' | 'devolve', t: PlayTable): string[] {
+  const l = lasting(blankOf(c), c, t, ['keeps conditions'])
+  return SPECIAL.filter(w => t.has(c, w) && l.some(({ effect: f }) => f.rule === 'keeps conditions' && (!f.which || f.which.includes(w))))
 }
 /** Whether a card is Energy of this kind, with Special Energy that provides nothing else. */
 const isFuel = (k: Kind, card: { name: string; fields: Record<string, string> }): boolean => { const { type, but, ...rest } = k; return fits(rest, card) && (!type || provides(card).units.every(u => u === type)) && !but?.some(q => isFuel(q, card)) }
@@ -1394,7 +1413,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
       // Whoever was switched to the Bench since cannot have one.
       else if (t.mons(c.holder).some(m => m.card.id === c.id && m.slot === 'active')) {
         const gave: Special[] = []
-        for (const w of s.which as Special[]) if (!immune(e, c, w, t)) { t.afflict(c, w, s.counters && s.counters * 10, s.coins); gave.push(w) }
+        for (const w of s.which as Special[]) if (!immune(e, c, w, t)) { t.afflict(c, w, s.counters && s.counters * 10, s.coins, s.ko); gave.push(w) }
         if (e.hit && gave.length) t.note(e.seat, { kind: 'condition', id: c.id, which: gave } satisfies StruckCondition)
       }
     } break
@@ -1735,7 +1754,7 @@ function launch(e: Effect, a: Mine, t: PlayTable) {
   if (a.damage && a.damage.op !== 'x') for (const { effect: f } of lasting(e, by, t, ['base is'])) if (f.rule === 'base is' && f.attack === a.name) e.hit!.n = f.double ? 2 * a.damage.n : f.n
   const twice = lasting(e, by, t, ['attacks twice']).map(q => q.effect), any = twice.some(f => f.rule === 'attacks twice' && f.any)
   if (!t.used(`${e.seat} twice`) && twice.length) { t.use(`${e.seat} twice`); t.use(`${e.seat} twice ${any ? '*' : a.name}`); e.again = true; t.say(e.seat, `: ${plain(t, by)} may ${any ? 'attack' : `use ${a.name}`} once more. Attack again, or go on with the next phase`) }
-  if (t.has(by, 'confused') && !toss(t, e.seat, 1, `${plain(t, by)}, which is Confused`).heads) { t.hurt(by, 30, 'Confused'); return }
+  if (t.has(by, 'confused') && !toss(t, e.seat, 1, `${plain(t, by)}, which is Confused`).heads) { t.hurt(by, by.deep?.turn === by.turn && by.deep.hurt ? by.deep.hurt : 30, 'Confused'); return }
   if (lasting(e, by, t).some(q => q.effect.rule === 'attacks need heads') && !toss(t, e.seat, 1, a.name).heads) { t.say(e.seat, `: ${a.name} does nothing`); return }
   const { name: called, fields } = t.print(by), { by: _, ...own } = a; t.note(e.seat, { kind: 'attack', id: by.id, print: { name: called, fields }, attack: own, to: e.hit?.to ?? null } satisfies Used)
   for (const { effect: f } of lasting(e, by, t)) if (f.rule === 'attacks need all heads' && toss(t, e.seat, f.flips, a.name).heads < f.flips) { t.say(e.seat, `: ${a.name} does nothing`); return }
