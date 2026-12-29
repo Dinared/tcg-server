@@ -16,6 +16,8 @@ const SEEN: Record<string, Record<string, string>> = {
 /** A card as a site describes it. */
 export interface Printed {
   name: string
+  /** As in "H17" or "050". */
+  number?: string
   hp?: string; types?: string[]; weaknesses?: [string, string][]; resistances?: [string, string][]; retreat?: number; from?: string
   attacks: { name: string; cost: string[]; damage: string; text: string }[]; abilities: { name: string; text: string }[]
   /** Everything else, such as what a Trainer does. */
@@ -28,8 +30,8 @@ const SIGNS: Record<string, string> = { '♀': 'Female', '♂': 'Male', '◇': '
 /** Writes a text the way the plugin does: in one line, without accents, and with letters for the types of Energy. */
 export const write = (s: string | null | undefined) => plain((s ?? '').replace(/[♀♂◇☆★δαΩΔθ]/g, c => SIGNS[c])).replace(/<[^>]*>/g, '').replace(/\{(\w)\}/g, '[$1]').replaceAll('×', 'x').replace(/[−–]/g, '-').replace(/\s*\n\s*/g, ' ').replace(/[^\x01-\x7e]+/g, ' ').replace(/ {2,}/g, ' ').replace(/(?:Colorless){2,}/g, m => '[C]'.repeat(m.length / 9)).replace(SYMBOL, m => `[${LETTER[m]}]`).replace(/\bmore then (?=\d)/g, 'more than ').trim()
 const NAME = Object.fromEntries(Object.entries(LETTER).map(([n, l]) => [l, n]))
-/** Two texts with the same key say the same. Explanations in brackets do not count, nor how types of Energy are written. */
-const key = (s: string) => write(s).replace(/\[(\w)\]/g, (m, l: string) => NAME[l] ?? m).replace(/\([^()]*\)/g, '').replace(/(\d)-(?= |$)/g, '$1minus').toLowerCase().replace(/[^a-z0-9+]/g, '')
+/** Two texts with the same key say the same. Explanations in brackets do not count, except whether something is before or after Weakness, nor how types of Energy are written. */
+const key = (s: string) => write(s).replace(/\[(\w)\]/g, (m, l: string) => NAME[l] ?? m).replace(/\([^()]*\)/g, b => /\b(?:before|after) applying\b/i.exec(b)?.[0] ?? '').replace(/(\d)-(?= |$)/g, '$1minus').toLowerCase().replace(/[^a-z0-9+]/g, '')
 /** The same with every comma, only not with spaces, capital letters and how symbols are written. */
 const exact = (s: string) => write(s).replace(/"|''/g, '').replace(/\[(\w)\]/g, (m, l: string) => NAME[l] ?? m).replace(/ /g, '').toLowerCase()
 const words = (s: string) => new Set(write(s).toLowerCase().match(/[a-z0-9+]+/g) ?? [])
@@ -77,7 +79,11 @@ const weak = (s: string) => s.toLowerCase().split(', ').flatMap(p => { const [, 
 /** What has to change in a card of the plugin. The better site comes first. `wiki` is the card on Bulbapedia, which is only asked about attacks and powers. */
 export function corrections(card: Pick<CardRow, 'name' | 'faces' | 'fields'>, all: Printed[], wiki?: Printed | null): Record<string, string> {
   // Some sets have several cards with one name, so a site can have been asked about the wrong one.
-  const whole = (s: Printed) => [...s.abilities, ...s.attacks].map(a => `${a.name} ${'damage' in a ? a.damage : ''} ${a.text}`).join(' '), right = (s: Printed) => !card.fields.HP || !whole(s).trim() || !card.fields.Text || alike(card.fields.Text, whole(s)) > 0.5, sites = all.filter(right)
+  const whole = (s: Printed) => [...s.abilities, ...s.attacks].map(a => `${a.name} ${'damage' in a ? a.damage : ''} ${a.text}`).join(' '), called = (card.fields.Text ?? '').split(' | ').flatMap(l => key((ATTACK.exec(l) ?? ABILITY.exec(l))?.[2] ?? '') || [])
+  const number = (s: string | undefined) => (s ?? '').replace(/^#?0*/, '').toLowerCase(), same = (s: Printed) => number(s.number) !== '' && number(s.number) === number(card.fields['Set #']) && s.hp === card.fields.HP, shares = (s: Printed) => [...s.abilities, ...s.attacks].some(a => called.includes(key(a.name)))
+  const right = (s: Printed) => !card.fields.HP || !whole(s).trim() || !card.fields.Text || alike(card.fields.Text, whole(s)) > 0.5
+  // The plugin itself can have the attacks of another card. That takes two sites that agree on all of them.
+  const other = !!card.fields.HP && all.length > 1 && called.length > 0 && all.every(s => same(s) && s.attacks.length > 0 && !s.abilities.length && !shares(s)) && key(whole(all[0])) === key(whole(all[1])) && !(card.fields.Text ?? '').split(' | ').some(l => ABILITY.test(l)), sites = other ? all : all.filter(right)
   if (wiki && !right(wiki)) wiki = null
   const out: Record<string, string> = {}, f = card.fields, seen = SEEN[pictureKey(card.faces[0] ?? '')] ?? {}, set = (k: string, v: string) => { v = seen[k] ?? v; if (v !== (f[k] ?? '')) out[k] = v }
   for (const k in seen) set(k, seen[k]); if (seen.Text || !sites.length) return out
@@ -94,6 +100,8 @@ export function corrections(card: Pick<CardRow, 'name' | 'faces' | 'fields'>, al
   }
 
   const lines = (f.Text ?? '').split(' | ').map(l => l.trim()).filter(Boolean), read = lines.map((l): { kind: 'attack' | 'ability' | 'other'; head: string; name: string; text: string } => { const a = ATTACK.exec(l); if (a) return { kind: 'attack', head: a[1], name: a[2], text: a[3] }; const b = ABILITY.exec(l); return b ? { kind: 'ability', head: b[1], name: b[2], text: b[3] } : { kind: 'other', head: '', name: '', text: l } })
+  const written = (a: Printed['attacks'][number]) => `${a.cost.filter(t => LETTER[t]).map(t => `[${LETTER[t]}]`).join('') || '[-]'} ${styled(a.name)}: ${a.damage ? `${styled(a.damage)} damage. ` : ''}${styled(a.text)}`.trim()
+  if (other) { const at = read.findIndex(l => l.kind === 'attack'), swap = <T>(l: T[], by: T[]) => l.flatMap((x, i) => (i === at ? by : read[i].kind === 'attack' ? [] : [x])); set('Text', swap(lines, sites[0].attacks.map(written)).join(' | ')); return out }
   const now = [...lines]
   for (const kind of ['attack', 'ability'] as const) {
     const at = read.flatMap((l, i) => (l.kind === kind ? [i] : [])), said = sites.map(s => pairs(at.map(i => read[i]), (kind === 'attack' ? s.attacks : s.abilities).filter(a => a.name)))
@@ -113,7 +121,7 @@ export function corrections(card: Pick<CardRow, 'name' | 'faces' | 'fields'>, al
   const lists = wiki ? [...sites, wiki] : sites
   for (const a of lists.length > 1 && f.HP ? lists[0].attacks : []) {
     const name = key(a.name), i = begins.findIndex((l, i) => l.startsWith(name) || l && read[i].kind === 'other' && name.startsWith(l)); if (!lists.slice(1).some(s => s.attacks.some(b => key(b.name) === name)) || i >= 0 && read[i].kind !== 'other') continue
-    const line = `${a.cost.filter(t => LETTER[t]).map(t => `[${LETTER[t]}]`).join('') || '[-]'} ${styled(a.name)}: ${a.damage ? `${styled(a.damage)} damage. ` : ''}${styled(a.text)}`.trim(); if (i < 0) more.push(line); else { now[i] = line; read[i].kind = 'attack' }
+    const line = written(a); if (i < 0) more.push(line); else { now[i] = line; read[i].kind = 'attack' }
   }
   read.forEach((l, i) => {
     // The small print is the plugin's own, in one wording for all cards.
