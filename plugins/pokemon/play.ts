@@ -89,7 +89,7 @@ const tests = (t: Test, s: Scene): boolean => 'sameType' in t ? !s.by && mon(t.o
 const LASTS: Lasting['rule'][] = ['no healing', 'no retreat', 'no attack', 'no switch', 'no weakness', 'no conditions', 'attacks need heads', 'takes less', 'deals less', 'deals more', 'prevent', 'prevent on heads', 'prizes', 'strikes back', 'retreat changes', 'cost changes', 'ignores effects', 'free retreat', 'hurts later', 'types', 'energy is', 'retreat trigger', 'retreat needs heads', 'play limit']
 LASTS.push('base is', 'attacks need all heads', 'not fed', 'not evolved', 'bites when fed', 'halved', 'pays back', 'takes along', 'falls when hit', 'befalls', 'survives', 'lost', 'hp like', 'no abilities', 'weakness is', 'resistance is', 'no card effects', 'costs nothing', 'evolves at once', 'free attach', 'reacts', 'when benched')
 const lasts = (e: Lasting, s: Scene) => e.rule === 'prizes face up' ? true : e.rule === 'treat as heads' ? 'on' in e && mon(e.on, s) : e.rule === 'borrows' ? 'on' in e && mon(e.on, s) && e.from.every(m => mon(m, s)) && (!e.pile || e.pile.every(known)) : e.rule === 'reacts' ? 'on' in e && mon(e.on, s) && e.steps.every(q => can([q], { ability: true, hurt: true })) : 'from' in e && e.rule === 'falls when hit' && !e.from?.every(known) || e.rule === 'no card effects' && !e.of.every(known) || e.rule === 'no counters' && e.from && !e.from.every(known) ? false : e.rule === 'treat as tails' ? e.who === 'opponent' || e.who === 'you' || e.who === 'both' : e.rule === 'cannot play' ? (e.who === 'opponent' || e.who === 'both') && e.of.every(known) : e.rule === 'play limit' ? e.of.every(known) && e.n > 0 : e.rule === 'cannot evolve' || e.rule === 'cannot attach' ? (e.who === 'opponent' || e.who === 'both') && !('here' in e && e.here) && (e.rule === 'cannot evolve' || e.of.every(known)) : e.rule === 'free attach' ? mon(e.on, s) && e.of.every(known) && e.n > 0 : e.rule === 'turn goes on' ? mon(e.on, s) : LASTS.includes(e.rule) && 'on' in e && mon(e.on, s) && !(e.rule === 'deals more' && e.to && !mon(e.to, s)) && !(e.rule === 'prevent' && e.from && !e.from.every(known)) && (!('n' in e) || e.n === 'none' || amount(e.n, s))
-LASTS.push('retreat costs', 'adds damage', 'afflicts', 'gx again', 'no abilities', 'keeps conditions', 'condition coins', 'condition recovery', 'treat as heads', 'coins instead', 'turn goes on')
+LASTS.push('retreat costs', 'adds damage', 'afflicts', 'gx again', 'no abilities', 'keeps conditions', 'condition coins', 'condition recovery', 'treat as heads', 'coins instead', 'turn goes on', 'mirrors conditions')
 /** Steps of Trainers, and more that can be done with the others. */
 function more(q: Step, s: Scene): boolean {
   switch (q.do) {
@@ -835,7 +835,7 @@ function always(c: GameCard, t: PlayTable): Always[] {
     return all.length && all.every(fits) && (!needs || tests(needs, s)) ? all.map(effect => ({ effect, ...(needs ? { needs } : {}), ...(weak ? { weak } : {}), ...(once ? { once } : {}), ability: l.kind === 'ability', label: l.kind === 'ability' ? l.label : '', name: l.kind === 'ability' ? l.name : '', text })) : []
   })
 }
-ALWAYS.push('moves anyway', 'no counters', 'heals double', 'ignores resistance', 'weakness counts', 'cost any less', 'retreat to hand', 'no own damage', 'feeds twice', 'halved', 'turn goes on'); ASIDE.push('moves anyway', 'no counters', 'heals double', 'cost any less', 'retreat to hand', 'no own damage', 'feeds twice', 'turn goes on')
+ALWAYS.push('moves anyway', 'no counters', 'heals double', 'ignores resistance', 'weakness counts', 'cost any less', 'retreat to hand', 'no own damage', 'feeds twice', 'halved', 'turn goes on', 'mirrors conditions'); ASIDE.push('moves anyway', 'no counters', 'heals double', 'cost any less', 'retreat to hand', 'no own damage', 'feeds twice', 'turn goes on', 'mirrors conditions')
 const rules = (c: GameCard, t: PlayTable, rule: Lasting['rule']) => lasting(blankOf(c), c, t, [rule]).map(q => q.effect)
 /** Damage from an effect that also adds to what it does to itself. */
 const selfMore = (e: Effect, c: GameCard, t: PlayTable) => lasting(e, c, t, ['deals more']).reduce((n, { effect: f }) => n + (f.rule === 'deals more' && f.self ? number(e, f.n, t) : 0), 0)
@@ -1026,12 +1026,12 @@ const noCountersFrom = (t: PlayTable, c: GameCard, by: GameCard | undefined, att
 const blocksCounters = (e: Effect, c: GameCard, t: PlayTable) => c.holder !== e.seat && (e.hit || e.power) && noCountersFrom(t, c, e.by ? t.all().find(q => q.id === e.by) : undefined, !!e.hit)
 const immune = (e: Effect, c: GameCard, w: Special, t: PlayTable) => lasting(e, c, t).some(q => q.effect.rule === 'no conditions' && (!q.effect.which || q.effect.which.includes(w)))
 /** Abilities that wait for a Pokémon to be Knocked Out by an attack. */
-function beatenAbilities(to: GameCard, by: GameCard, active: boolean, t: PlayTable) {
+function beatenAbilities(to: GameCard, by: GameCard, active: boolean, t: PlayTable, had: number) {
   if (by.holder === to.holder) return
   const lines = (c: GameCard) => text(t, c).lines
-  const own = lines(to).some(l => l.kind === 'ability' && l.when === 'beaten' && (!l.ko || koMatches(l.ko, to, to.holder, t))) || active && lines(to).some(l => l.kind === 'ability' && l.orBeaten)
+  const own = lines(to).some(l => l.kind === 'ability' && l.when === 'beaten' && (!l.full || !had) && (!l.ko || koMatches(l.ko, to, to.holder, t))) || active && lines(to).some(l => l.kind === 'ability' && l.orBeaten)
   if (own) t.later(to, 'beaten', by, to)
-  for (const m of t.mons(to.holder)) if (m.card.id !== to.id && lines(m.card).some(l => l.kind === 'ability' && l.when === 'beaten' && l.ko && koMatches(l.ko, to, m.card.holder, t))) t.later(m.card, 'beaten', by, to)
+  for (const m of t.mons(to.holder)) if (m.card.id !== to.id && lines(m.card).some(l => l.kind === 'ability' && l.when === 'beaten' && (!l.full || !had) && l.ko && koMatches(l.ko, to, m.card.holder, t))) t.later(m.card, 'beaten', by, to)
 }
 /** Damage from this attack to one card. */
 function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness and Resistance count on the Bench too. */ apply = false): number {
@@ -1071,7 +1071,7 @@ function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness a
   if (r.n && attack) react(to, by, t, r.n)
   if (r.n && attack && active) for (const { effect: f } of mine) if (f.rule === 'afflicts') for (const w of f.which) if (!immune(e, to, w, t)) t.afflict(to, w)
   for (const id of spent) shed(id, t)
-  if (attack && r.n && cap && had + r.n >= cap) beatenAbilities(to, by, active, t)
+  if (attack && r.n && cap && had + r.n >= cap) beatenAbilities(to, by, active, t, had)
   if (attack && r.n && cap && had < cap && had + r.n >= cap) fell(to, by, had, slot === 'active', t)
   // What an attack before made of it.
   if (attack && r.n && by.holder !== to.holder) for (const { effect: f, why } of lasting(blankOf(to), to, t, ['pays back', 'takes along', 'falls when hit'])) {
@@ -1700,7 +1700,11 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
       else if (t.mons(c.holder).some(m => m.card.id === c.id && m.slot === 'active')) {
         const gave: Special[] = []
         for (const w of s.which as Special[]) if (!immune(e, c, w, t)) { t.afflict(c, w, s.counters && s.counters * 10, s.coins, s.ko); gave.push(w) }
-        if (e.hit && gave.length) t.note(e.seat, { kind: 'condition', id: c.id, which: gave } satisfies StruckCondition)
+        if (e.hit && gave.length) {
+          t.note(e.seat, { kind: 'condition', id: c.id, which: gave } satisfies StruckCondition)
+          const back = t.all().find(q => q.id === e.by), which = lasting(blankOf(c), c, t, ['mirrors conditions']).flatMap(q => { const f = q.effect; return f.rule === 'mirrors conditions' ? gave.filter(w => f.which.includes(w)) : [] })
+          if (back && back.id !== c.id && which.length && t.mons(back.holder).some(m => m.card.id === back.id && m.slot === 'active')) for (const w of which) if (!immune(blankOf(back), back, w, t)) t.afflict(back, w)
+        }
       }
     } break
     case 'switch': {
@@ -1757,7 +1761,8 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'strew counters': {
       const all = hurting(e, s.from, t).filter(c => goals(e, s.to, c.id, t).length), c = q.ids ? all.find(k => q.ids!.includes(k.id)) : all[0]; if (!c) break
       if (safe(e, c, t)) { t.say(c.holder, `: ${plain(t, c)} is not affected`); break }
-      const most = Math.min(Math.floor(harm(t, c) / 10), s.n === 'any' ? Infinity : s.n); if (most) e.todo.unshift({ as, step: { do: 'drop', from: c.id, most, to: s.to, then: s, ...(most === 1 ? { n: 1 } : {}) } }); break
+      const most = Math.min(Math.floor(harm(t, c) / 10), s.n === 'any' ? Infinity : s.n), then = 'side' in s.from && s.from.pick === 1 ? { ...s, from: { who: 'one' as const, id: c.id } } : s
+      if (most) e.todo.unshift({ as, step: { do: 'drop', from: c.id, most, to: s.to, then, ...(most === 1 ? { n: 1 } : {}) } }); break
     }
     case 'opponent chooses': e.todo.unshift(...entries(opponents(e, t)[0], s.steps)); break
     case 'cure only': for (const c of on(s.on)) for (const w of s.which) if (t.has(c, w)) t.cure(c, w); break
