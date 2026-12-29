@@ -213,8 +213,10 @@ const pile = (p: Place) => p.zone === 'deck' || p.zone === 'hand' || p.zone === 
 /** The part of a Trainer that is carried out when it is played, or null if the players have to do it: something in the text is not read, or cannot be done here. */
 export interface Playable { cost: Step[]; steps: Step[]; needs?: Test }
 export function playable(lines: Line[]): Playable | null {
-  const plays = lines.filter(l => l.kind === 'play'); if (plays.length !== 1 || lines.some(l => l.kind !== 'play' && l.kind !== 'rule')) return null
-  const { cost = [], steps, needs } = plays[0]; return can(cost) && can(steps) && (!needs || tests(needs, {})) ? { cost, steps, ...(needs ? { needs } : {}) } : null
+  const plays = lines.filter(l => l.kind === 'play'); if (!plays.length || lines.some(l => l.kind !== 'play' && l.kind !== 'rule')) return null
+  const cost = plays.flatMap(p => p.cost ?? []), steps = plays.flatMap(p => p.steps), needs: Test[] = plays.flatMap(p => (p.needs ? [p.needs] : []))
+  const need: Test | undefined = needs.length === 1 ? needs[0] : needs.length ? { both: needs } : undefined
+  return can(cost) && can(steps) && (!need || tests(need, {})) ? { cost, steps, ...(need ? { needs: need } : {}) } : null
 }
 
 // ---- Carrying it out.
