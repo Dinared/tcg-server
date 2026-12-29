@@ -402,8 +402,9 @@ export class Game {
   private forget() { const d = this.data; delete d.went; delete d.sent; delete d.played; delete d.allow; delete d.used; delete d.came; delete d.again }
 
   /** Coins that the game flips. Everybody sees them fall. */
-  private flip(o: Outcome, seat: number, n: number | 'until tails', why: string) {
-    const values: number[] = []; if (n === 'until tails') do values.push(this.coin() ? 1 : 0); while (values.at(-1) && values.length < 100); else for (let i = 0; i < n; i++) values.push(this.coin() ? 1 : 0)
+  private flip(o: Outcome, seat: number, n: number | 'until tails', why: string, as?: 'heads' | 'tails') {
+    const coin = () => { const v = this.coin(); return as === 'tails' ? 0 : as === 'heads' ? 1 : v ? 1 : 0 }
+    const values: number[] = []; if (n === 'until tails') do values.push(coin()); while (values.at(-1) && values.length < 100); else for (let i = 0; i < n; i++) values.push(coin())
     ;(o.coins ??= []).push({ seat, values, text: `flips ${values.length === 1 ? 'a coin' : `${values.length} coins`} for ${why}: ${values.map(v => (v ? 'heads' : 'tails')).join(', ')}` })
     return { coins: values.length, heads: values.filter(Boolean).length }
   }
@@ -445,7 +446,7 @@ export class Game {
         const c = lie[randomInt(lie.length)]; [c.print, top.print] = [top.print, c.print]; c.id = randomUUID(); top.id = randomUUID(); say(seat, 'has a face-down card and the top card of the deck change places'); return true
       },
       laid: c => c.laid === d.turn.n,
-      flip: (seat, n, why) => this.flip(o, seat, n, why),
+      flip: (seat, n, why, as) => this.flip(o, seat, n, why, as),
       lying: (seat, label) => labelled(seat, label)?.cards ?? [],
       banish: (c, label) => { const seat = c.holder, z = labelled(seat, label); if (!z) return; also(seat, { do: 'pile', ids: [c.id], zone: z.key, at: 'top', all: true }); this.succeed(o, seat) },
       expose: (seat, zone, ids) => { const cards = piles(seat)[key[zone]].filter(c => ids.includes(c.id)); if (!cards.length) return; (o.passing ??= []).push({ by: seat, from: `their ${zone === 'hand' ? 'hand' : this.zone(deck).label}`, cards }); o.log.push({ ...this.line(`reveals ${cards.map(c => this.tell(c)).join(', ')}`), seat }) },

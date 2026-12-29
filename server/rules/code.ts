@@ -113,8 +113,8 @@ export interface PlayTable {
   heal(c: GameCard, n: number | 'all'): void; cure(c: GameCard, /** Only this one. */ which?: string): void; /** The top stage goes to its player, and the one below is there again. Its id, or null if there was none. */ devolve(c: GameCard, to: 'hand' | 'deck'): string | null; /** One of the conditions named in `texts`. */ afflict(c: GameCard, which: string, /** Damage between turns, if it is not as much as usual. */ n?: number, /** So many coins have to show heads before it is over, if it is over by a coin. */ coins?: number): void
   /** What happened to a card in this turn: it came from the bench to the front, or was healed. */ rose(c: GameCard): boolean; healed(c: GameCard): boolean; /** Damage from an attack in the turn before this one. */ hitBefore(c: GameCard): number; /** Whether something was played this turn that a limit counts, by its name. */ played(what: string): boolean; /** The cards that were played this turn, by whoever's turn it is. */ sent(): Print[]
   /** It was put on an earlier stage this turn. */ grew(c: GameCard): boolean; /** Remembers what a player did in this turn, and tells what they did so many turns ago. Both are forgotten after a round. */ note(seat: number, what: unknown): void; noted(seat: number, ago: number): unknown[]
-  /** Flips coins that everybody sees: so many, or until tails. How many were heads. */
-  flip(seat: number, n: number | 'until tails', why: string): { coins: number; heads: number }
+  /** Flips coins that everybody sees: so many, or until tails. How many were heads. `as` is what a card makes them show. */
+  flip(seat: number, n: number | 'until tails', why: string, as?: 'heads' | 'tails'): { coins: number; heads: number }
   /** Cards of a player in the zone with this label, and how they get there: some of them, or one in play with all that is on it. */
   lying(seat: number, label: string): GameCard[]; banish(c: GameCard, label: string): void
   /** Everybody sees these cards of somebody's deck or hand, which stay where they are. */ expose(seat: number, zone: 'deck' | 'hand', ids: string[]): void
