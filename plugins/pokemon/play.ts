@@ -131,7 +131,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'end turn': return !s.by || !!s.foe
       case 'end after draw': case 'another turn': return !s.by
       case 'combine': return !s.by && !!s.ability
-      case 'fall to hand': return !!s.tied && !!s.hurt && !s.by
+      case 'fall to hand': return (!!s.tied || !!s.ability) && !!s.hurt && !s.by
       case 'so many': return amount(q.n, s) && ['take', 'plant'].includes(q.of.do) && can([q.of], s)
       case 'pick out': case 'stand in': return !s.by && picks(q.take) && (q.do === 'pick out' || mon(q.on, s))
       case 'show hand card': case 'swap prize': return !s.by && (q.who === 'you' || q.who === 'opponent')
