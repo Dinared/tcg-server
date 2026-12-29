@@ -19,6 +19,8 @@ const CARDS: Record<string, Record<string, string>> = {
   PrizePlay: item('You can play this card only if you took it as a face-down Prize card, before you put it into your hand. Flip a coin. If heads, take 1 more Prize card.'),
   DeckPlay: item('You can play this card only if you drew it from your deck at the beginning of your turn, before you put it into your hand. Draw 3 cards.'),
   PrizeMon: mon("Ability: Wish. If you took this Pokemon as a face-down Prize card during your turn and your Bench isn't full, before you put it into your hand, you may put it onto your Bench and take 1 more Prize card. | [C] Tap: 10 damage."),
+  TopMon: mon("Ability: Entry. Once during your turn, if you drew this Pokemon from your deck at the beginning of your turn and your Bench isn't full, before you put it into your hand, you may put it onto your Bench. | [C] Tap: 10 damage."),
+  TopDraw: mon("Ability: Entry Draw. Once during your turn, if you drew this Pokemon from your deck at the beginning of your turn and your Bench isn't full, before you put it into your hand, you may put it onto your Bench. If you do, draw 3 cards. | [C] Tap: 10 damage."),
   StartMon: mon('Ability: Start. If you go second, and if this Pokemon is in your hand when you are setting up to play, you may put it face down as your Active Pokemon or on your Bench. | [C] Tap: 10 damage.', { Stage: 'Stage 1 - Plain' }),
   FrontMon: mon('Ability: Front. If this Pokemon is in your hand when you are setting up to play, you may put it face down as your Active Pokemon. | [C] Tap: 10 damage.', { Stage: 'Stage 1 - Plain' }),
   DollItem: item("If this card is in your hand when you are setting up to play, you may put it face down in the Active Spot or on your Bench as if it were a 120-HP Basic [C] Pokemon. (You can do this only when you are setting up to play.) At any time during your turn, you may discard this card from play. This card can't be affected by any Special Conditions and can't retreat. If this card is Knocked Out, your opponent can't take any Prize cards for it. | You may play any number of Item cards during your turn.", { HP: '120', Type: 'Colorless' }),
@@ -51,7 +53,7 @@ test('the new Trainer rule wordings are read and carried out when they can be', 
   for (const name of ['DuoSnap', 'Quadraft', 'Pairdraw', 'Fourfold', 'PrizePlay', 'DeckPlay']) {
     const lines = readPokemon({ name, text: CARDS[name].Text }); assert.ok(lines.every(l => l.kind !== 'manual'), name); assert.ok(playable(lines), name)
   }
-  for (const name of ['PrizeMon', 'StartMon', 'FrontMon', 'DollItem']) assert.ok(readPokemon({ name, text: CARDS[name].Text, hp: CARDS[name].HP }).every(l => l.kind !== 'manual'), name)
+  for (const name of ['PrizeMon', 'TopMon', 'TopDraw', 'StartMon', 'FrontMon', 'DollItem']) assert.ok(readPokemon({ name, text: CARDS[name].Text, hp: CARDS[name].HP }).every(l => l.kind !== 'manual'), name)
   for (const name of ['RpsDraw', 'RpsRedraw', 'RpsBoth']) { const lines = readPokemon({ name, text: CARDS[name].Text }); assert.ok(lines.every(l => l.kind !== 'manual'), name); assert.ok(playable(lines), name) }
   for (const name of ['RpsAtk', 'RpsMill', 'RpsWin']) assert.ok(readPokemon({ name, text: CARDS[name].Text, hp: '100' }).every(l => l.kind !== 'manual'), name)
   for (const name of ['Fossil30', 'Fossil70', 'NoStart']) assert.ok(readPokemon({ name, text: CARDS[name].Text, hp: CARDS[name].HP }).every(l => l.kind !== 'manual'), name)
@@ -116,6 +118,22 @@ test('a card drawn at the beginning of the turn can be played, one drawn another
 
   const h = match(t, { deck: ['DeckPlay'] }); h.a.do({ do: 'draw', n: 1 }); assert.ok(h.hand().includes('DeckPlay'))
   h.play('DeckPlay'); assert.match(h.lines(h.a).join('\n'), /by hand: what it asks for is not so/); assert.deepEqual(h.deck(), [])
+})
+
+test('a Pokemon drawn at the beginning of the turn may come onto the Bench, and one drawn otherwise may not', t => {
+  const g = match(t, { deck: ['Plain', 'Plain', 'Plain', 'Plain'], hand: [] }); g.add(['TopMon']); g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'turnto', by: 1 })
+  const id = g.a.hand().find(c => c.front.name === 'TopMon')!.id
+  g.a.do({ do: 'ability', id }); assert.ok(g.q(g.a), 'the ability is offered')
+  const q = g.q(g.a)!, use = q.choices.find(c => c.port === 'power')!; g.a.do({ do: 'answer', step: q.step, port: use.port, value: use.value })
+  assert.equal(g.slot('TopMon'), 'bench'); assert.ok(!g.hand().includes('TopMon'))
+
+  const d = match(t, { deck: ['Plain', 'Plain', 'Plain', 'Plain', 'Plain'], hand: [] }); d.add(['TopDraw']); d.a.do({ do: 'turnto', by: 1 }); d.b.do({ do: 'turnto', by: 1 })
+  const drawn = d.a.hand().find(c => c.front.name === 'TopDraw')!.id
+  d.a.do({ do: 'ability', id: drawn }); const dq = d.q(d.a)!, useDraw = dq.choices.find(c => c.port === 'power')!; d.a.do({ do: 'answer', step: dq.step, port: useDraw.port, value: useDraw.value })
+  assert.equal(d.slot('TopDraw'), 'bench'); assert.equal(d.deck().length, 2)
+
+  const h = match(t, { hand: ['TopMon'] }); h.a.got = []; h.a.do({ do: 'ability', id: h.a.hand().find(c => c.front.name === 'TopMon')!.id })
+  assert.match(h.said() ?? '', /can't be used now/); assert.ok(!h.data.table.some(c => h.data.prints[c.print].name === 'TopMon'))
 })
 
 test('a Pokemon taken face down from the prizes may come onto the Bench and take one more', t => {
