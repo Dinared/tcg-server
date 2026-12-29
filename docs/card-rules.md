@@ -8,7 +8,7 @@ Made by `node tools/cardrules.ts` on 2026-12-29. The wordings are in [plugins/po
 | **Whole cards** | 20,454 of 21,284 | 96% |
 | Whole cards with regulation mark G or later | 5,017 of 5,072 | 98% |
 | Attacks | 28,889 of 29,262 | 98% |
-| Abilities, Poké-Powers and Poké-Bodies | 4,035 of 4,342 | 92% |
+| Abilities, Poké-Powers and Poké-Bodies | 4,029 of 4,336 | 92% |
 | Everything else, such as Trainers | 3,047 of 3,241 | 94% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
