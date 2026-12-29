@@ -415,6 +415,7 @@ export class Game {
       whose: () => d.turn.seat, seats: () => clockwise(this.seats).filter(s => !d.seats[s].out), pile: (seat, zone) => piles(seat)[key[zone]], print, mons, say, stadium: () => this.piles().some(([, z, l]) => this.inPlay(z) && l.length > 0),
       room: seat => Math.max(0, bench.max - d.table.filter(c => c.holder === seat && !c.on && slot(c) === x.bench).length),
       move: (seat, ids, to, reveal) => also(seat, { do: 'pile', ids, zone: key[to], at: to === 'bottom' ? 'bottom' : 'top', ...(reveal ? { reveal } : {}) }),
+      sort: (seat, ids) => { const l = piles(seat)[deck], put = ids.flatMap(id => l.filter(c => c.id === id)); l.splice(0, l.length, ...l.filter(c => !put.includes(c)), ...put.reverse()) },
       // The cards are somebody else once they are shuffled, so nothing that moved before can be followed.
       hand: (seat, to) => { if (!piles(seat)[HAND].length) return; also(seat, { do: 'hand', to: key[to], at: to === 'deck' ? 'shuffle' : 'top' }); if (to === 'deck') o.moved = [] },
       draw: (seat, n) => { if (piles(seat)[deck].length) also(seat, { do: 'draw', n }); else say(seat, 'has no cards left to draw') },

@@ -76,6 +76,8 @@ Tools and Special Energy count for as long as they are attached. What such an En
 
 Most Items, Supporters and Stadiums of today are carried out as well. A card can do something once for each heads, be only for the first turn of whoever goes second, or ask for cards from your hand first: if you cannot pay that, nothing happens and you are told so. A Stadium can switch all Tools off, and then they neither count nor lend their attacks. If a card is not understood to the last word, you do what it says by hand, as before.
 
+Many more older cards are carried out too. An attack can let you put the top cards of a deck in order: you are asked which comes on top, then which comes next, and only you see them. It can also keep your opponent from playing Items in their next turn, take a card from their hand without looking, or count Tools, types and Special Conditions. An attack that can be used only once in a game shares that with the abilities that say the same.
+
 When a Pokémon has no HP left, its player is asked whether it is Knocked Out, and nothing goes on until then. It goes to the discard pile with all that is attached, the opponent takes as many prizes as its text says,
 and its player chooses a new Active Pokémon. After a slip, take the damage off again and the question is gone; "It has more HP than that" is for cards that raise the HP. The log says who has won.
 
@@ -199,3 +201,6 @@ with `-- preview chair.png` behind it, it only makes a picture. The table is put
 
 `node tools/cardrules.ts` reads the text of all Pokémon cards and writes [docs/card-rules.md](docs/card-rules.md): how many are understood and which wordings are missing. Add deck files to check those decks,
 or `--card` with a name or picture code to see what one card is read as. The wordings are in `plugins/pokemon/text.ts`.
+
+`node tools/crosscheck.ts <folder>` compares what was read with cards that the TCG ONE project wrote by hand, for sets from Ruby & Sapphire to Call of Legends. Clone
+[their repository](https://github.com/axpendix/tcgone-engine-contrib) outside of this one first. It lists lines where simple facts such as coins, damage or Special Conditions differ, and cards whose texts differ. Either side can be wrong.
