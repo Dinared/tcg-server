@@ -506,7 +506,15 @@ say('test', '{who:side} <has|have> exactly {n:n} Prize card<s|> remaining', s =>
 say('test', 'you have exactly {n:n} Prize card<s|> remaining', s => ({ prizes: 'you', atMost: s.n, exactly: true })); say('test', 'your opponent has exactly {n:n} Prize card<s|> remaining', s => ({ prizes: 'opponent', atMost: s.n, exactly: true })); say('test', 'you have the same number of cards in your hand as your opponent', () => ({ hands: 'equal' }))
 say('test', 'you played a {of:kind} from your hand during this turn', s => ({ played: s.of }))
 
-say('test', 'this Pokemon has at least {n:n} extra <{type:type} |>Energy attached< to it|> (in addition to this attack\'s cost)', s => ({ extraEnergy: s.n, type: s.type }))
+/** Whether a test is only about extra Energy beyond the attack cost, in one or several types. */
+const isExtra = (t: any): boolean => !!t && typeof t === 'object' && ('extraEnergy' in t || Array.isArray(t.both) && t.both.length > 0 && t.both.every(isExtra))
+const extraTests = (...need: [n: number, type?: string][]): Test => { const l: Test[] = need.map(([n, type]) => ({ extraEnergy: n, ...yes(type, { type }) })); return l.length === 1 ? l[0] : { both: l } }
+const EXTRA_COST = " (in addition to this attack's cost)"
+say('test', `this Pokemon has at least {n:n} extra <{type:type} |>Energy attached< to it|>${EXTRA_COST}`, s => extraTests([s.n, s.type]))
+say('test', `this Pokemon has at least {a:n} extra <{at:type} |>Energy and {b:n} extra <{bt:type} |>Energy attached< to it|>${EXTRA_COST}`, s => extraTests([s.a, s.at], [s.b, s.bt]))
+say('test', `this Pokemon has at least {n:n} extra {a:type} and {b:type} Energy attached< to it|>${EXTRA_COST}`, s => extraTests([s.n, s.a], [s.n, s.b]))
+say('test', `this Pokemon has at least {n:n} extra {a:type}, and {b:type} Energy attached< to it|>${EXTRA_COST}`, s => extraTests([s.n, s.a], [s.n, s.b]))
+say('test', `this Pokemon has at least {n:n} extra {a:type}, {b:type}, and {c:type} Energy attached< to it|>${EXTRA_COST}`, s => extraTests([s.n, s.a], [s.n, s.b], [s.n, s.c]))
 say('test', 'your opponent has {n:n} or fewer Prize cards remaining', s => ({ prizes: 'opponent', atMost: s.n })); say('test', 'you have {n:n} or fewer Prize cards remaining', s => ({ prizes: 'you', atMost: s.n })); say('test', 'you have more Prize cards remaining than your opponent', () => ({ prizes: 'you are behind' }))
 say('test', '{side:side} Benched Pokemon have any damage counters on them', s => ({ on: { side: s.side, at: 'bench' }, has: 'damage' }))
 
@@ -1456,7 +1464,7 @@ spell("if this Pokemon is Knocked Out, your opponent can't take any Prize cards 
 spell('if {on:mon} is damaged by an attack< from <a |an |>{k:pk}|>, it <is|will be> Knocked Out', s => ({ rule: 'falls when hit', on: s.on, ...yes(s.k, { from: [s.k] }) }))
 say('saved', "<it|this Pokemon> <is not|isn't> Knocked Out<,|> and its remaining HP become<s|> {n:n}< instead|>", s => s.n); const lives = (hp: number, more: object = {}): Lasting => ({ rule: 'survives', on: ME, hp, ...more }), OPP = "opponent's next turn" as const
 say('steps', "if this Pokemon would be Knocked Out by damage from an attack during your opponent's next turn, {n:saved}", s => cast([lives(s.n)], OPP)); say('steps', "then if, during your opponent's next turn, this Pokemon would be Knocked Out by an attack, {n:saved}", s => cast([lives(s.n)], OPP))
-spell('if this Pokemon would be Knocked Out by damage from an attack, flip a coin. If heads, {n:saved}', s => lives(s.n, { coin: true })); say('block', "if {t:test}, and if it would be Knocked Out by damage from an opponent's attack during their next turn, {n:saved}.", s => ('extraEnergy' in s.t ? [{ do: 'if', test: s.t, steps: cast([lives(s.n, { foe: true })], OPP) }] : undefined))
+spell('if this Pokemon would be Knocked Out by damage from an attack, flip a coin. If heads, {n:saved}', s => lives(s.n, { coin: true })); say('block', "if {t:test}, and if it would be Knocked Out by damage from an opponent's attack during their next turn, {n:saved}.", s => (isExtra(s.t) ? [{ do: 'if', test: s.t, steps: cast([lives(s.n, { foe: true })], OPP) }] : undefined))
 say('block', "if a Pokemon Knocks Out this Pokemon during your opponent's next turn, Knock Out that Pokemon.", () => cast([{ rule: 'takes along', on: ME }], OPP)); spell('if this Pokemon would be Knocked Out by damage from an attack, the Attacking Pokemon is Knocked Out', () => ({ rule: 'takes along', on: ME }))
 spell('if this Pokemon is damaged by an attack (even if <it|this Pokemon> is Knocked Out), put damage counters on the Attacking Pokemon equal to the damage done to this Pokemon', () => ({ rule: 'pays back', on: ME })); spell("if this Pokemon is damaged by <an attack|an opponent's attack{foe:yes}> (even if this Pokemon is Knocked Out), <put|place> {n:n} damage counters on the Attacking Pokemon", s => ({ rule: 'strikes back', on: ME, n: s.n }))
 // More of the same, together with something else
@@ -1475,8 +1483,8 @@ say('fewHit', "choose up to {k:n} of your opponent's Benched Pokemon", s => s.k)
 say('mon', "each Benched Pokemon (yours and your opponent's)", () => ({ side: 'both', at: 'bench', pick: 'all' })); say('test', 'you played any Supporter card from your hand during your turn', () => ({ played: { is: 'supporter' } }))
 /** So much, or with extra Energy so much instead. */
 const orElse = (test: Test, less: Step, more: Step): Step[] => [{ do: 'if', test, steps: [more] }, { do: 'if', test: { not: test }, steps: [less] }]
-say('block', "discard 1 of your opponent's Pokemon and all cards attached to it. If {t:test}, discard {n:n} of your opponent's Pokemon instead.", s => { const one: Step = away({ side: 'opponent', pick: 1 }, 'discard'); return 'extraEnergy' in s.t ? orElse(s.t, one, { do: 'repeat', n: s.n, steps: [one] }) : undefined })
-say('block', "if {on:theirs} is Knocked Out by damage from this attack, take {n:n} more Prize card<s|>. If {t:test}, take {k:n} more Prize cards instead.", s => { const [a, b] = [s.n, s.k].map((n): Step => ({ do: 'lasting', until: 'end of turn', effect: { rule: 'prizes', on: s.on, n, attack: true, mine: true } })); return 'extraEnergy' in s.t ? orElse(s.t, a, b) : undefined })
+say('block', "discard 1 of your opponent's Pokemon and all cards attached to it. If {t:test}, discard {n:n} of your opponent's Pokemon instead.", s => { const one: Step = away({ side: 'opponent', pick: 1 }, 'discard'); return isExtra(s.t) ? orElse(s.t, one, { do: 'repeat', n: s.n, steps: [one] }) : undefined })
+say('block', "if {on:theirs} is Knocked Out by damage from this attack, take {n:n} more Prize card<s|>. If {t:test}, take {k:n} more Prize cards instead.", s => { const [a, b] = [s.n, s.k].map((n): Step => ({ do: 'lasting', until: 'end of turn', effect: { rule: 'prizes', on: s.on, n, attack: true, mine: true } })); return isExtra(s.t) ? orElse(s.t, a, b) : undefined })
 // One of several types, which is asked for
 const LETTERS = Object.fromEntries(Object.entries(BASICS).map(([w, l]) => [l, w])), eachType = (l: string[], build: (type: string) => Lasting): Step[] => [{ do: 'choose', n: 1, of: l.map(q => timed({ long: true, u: 'your next turn', e: [build(q)] })), names: l.map(q => LETTERS[q] ?? 'Dragon') }]
 g.sign('manyTypes', /(?:\[[A-Z]\](?:, or |, | or ))+\[[A-Z]\]/, m => [...m[0].matchAll(/\[(\w)\]/g)].map(q => q[1])); say('block', 'choose {l:manyTypes} type. Until the end of your next turn, this Pokemon is that type.', s => eachType(s.l, q => ({ rule: 'types', on: ME, types: [q] })))
@@ -2210,7 +2218,7 @@ function resolve(v: any, up: { who?: string; bench?: string } = {}): any {
     if (s?.do === 'may' && s.steps.length === 1 && s.steps[0].that && s.steps[0].what === 'this up' && out[0]?.do === 'take' && out[0].to.zone === 'bench' && out.slice(1).every(q => q.do === 'shuffle')) { out.push({ do: 'if', test: { did: true }, steps: [{ do: 'may', steps: [{ do: 'step up' }] }] }); continue }
     // So do two things that last, one after the other, and one that only comes with a certain kind of Pokémon or with extra Energy.
     if (last?.do === 'lasting' && one(last.effect.on) && s?.do === 'lasting') s = put(s, 'that', last.effect.on)
-    if (s?.do === 'if' && (one(s.test.on) || s.test.extraEnergy !== undefined)) s = { ...s, steps: s.steps.map((q: any) => (q.do !== 'lasting' ? q : s.test.on ? put(q, 'that', s.test.on) : put(q, 'it', { who: 'this' }))) }
+    if (s?.do === 'if' && (one(s.test.on) || isExtra(s.test))) s = { ...s, steps: s.steps.map((q: any) => (q.do !== 'lasting' ? q : s.test.on ? put(q, 'that', s.test.on) : put(q, 'it', { who: 'this' }))) }
     // What was healed and what happens to it then are about the same one.
     if (last?.do === 'heal' && last.on.pick === 1 && s?.do === 'if' && s.test.did) s = put(s, 'it', THAT)
     if (last?.do === 'heal' && (last.on.pick === 1 || one(last.on)) && s?.do === 'if' && s.test.did && holds(s.steps, o => o.who === 'that')) { out[out.length - 1] = same(last.on, [{ ...last, on: THAT }, s]); continue }
@@ -2326,8 +2334,15 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
     const line = lines[i], head = HEAD.exec(line), held = !head && card.hp ? HELD.exec(line) : null, able = head ? null : ABILITY.exec(line) ?? (held && ['', 'Held item', held[1], held[2]]), rest = body(head ? head[5] : able ? able[3] : line), turn = head || able || card.hp ? null : yours(rest), n = head?.[3] ? Number(head[3]) : undefined, op = head?.[4]
     const manual = (why: 'unknown' | 'ambiguous' | 'odd', from: string): Line => ({ kind: 'manual', text, why, rest: from })
     if (!head && !able && /^\[[^\]]*\]\[|^(Ability|Poke-|Pokemon Power|Ancient Trait)/.test(line)) return manual('odd', text)
-    const r = head && !rest ? { ok: true as const, value: { steps: [] } } : g.read(head ? 'attack' : able ? 'ability' : turn ? 'stadium' : 'line', turn ?? rest)
-    if (!r.ok) return manual(r.why, r.why === 'unknown' ? (turn ?? rest).slice(r.at) : rest)
+    const source = turn ?? rest
+    let r = head && !rest ? { ok: true as const, value: { steps: [] } } : g.read(head ? 'attack' : able ? 'ability' : turn ? 'stadium' : 'line', source)
+    let mark = false
+    if (!r.ok && head) {
+      const bare = source.replace(/ ?\(Don't apply Weakness (?:and|or) Resistance for Benched Pokemon\.?\)/gi, '')
+      if (bare !== source) { const retry = g.read('attack', bare); if (retry.ok) { r = retry; mark = true } }
+    }
+    if (!r.ok) return manual(r.why, r.why === 'unknown' ? source.slice(r.at) : rest)
+    if (mark) r.value = plainDamage(r.value)
     if (holds(r.value, o => o.named === SELF)) r.value = christen(r.value, own.replace(/ LV\.X$/, ''))
     if (head && n === undefined) r.value = unprinted(r.value)
     // "If this Pokemon is no longer your Active Pokemon, this effect ends" is true by itself only for what lasts on that one.

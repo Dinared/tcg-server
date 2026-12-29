@@ -2,7 +2,7 @@ import { randomInt } from 'node:crypto'
 import { field } from '../../server/cardDb.ts'
 import type { GameCard } from '../../server/game.ts'
 import type { Carried, PlayQuestion, PlayTable } from '../../server/rules/code.ts'
-import { countUnits, damage, fitsUnit, label, mayMatter, pays, provides, spare, TYPES, weakTo } from './attack.ts'
+import { countUnits, damage, extras, fitsUnit, label, mayMatter, pays, provides, spare, TYPES, weakTo } from './attack.ts'
 import { type Amount, type Attack, type Count, type Kind, type Lasting, type Line, type Mon, type Pick, type Place, put, readAttacks, readPokemon, type Special, type Step, type Test, type Who } from './text.ts'
 
 /**
@@ -413,7 +413,13 @@ function holdsTrue(e: Effect, c: Test, t: PlayTable): boolean {
   if ('inPlay' in c && c.of?.same) { const me = namesake(c.of); return !!me && t.mons(e.seat).filter(m => plain(t, m.card) === plain(t, me)).length >= c.inPlay }
   if ('before' in c) return t.standing().some(q => q.seat === e.seat && (q.effect as Lasting).rule === 'was used' && (q.effect as { attack: string }).attack === c.attack)
   if ('freePlaces' in c) return t.room(c.freePlaces === 'opponent' ? opponents(e, t)[0] : e.seat) > 0; if ('onBench' in c) return c.onBench.every(n => t.mons(e.seat).some(m => m.slot !== 'active' && plain(t, m.card) === n))
-  if ('not' in c) return !holdsTrue(e, c.not, t); if ('both' in c) return c.both.every(q => holdsTrue(e, q, t)); if ('all' in c) return t.mons(e.seat).every(m => fitsNow(c.all, m.card, t)); if ('benched' in c) return t.mons(e.seat).filter(m => m.slot !== 'active').length <= c.benched; if ('played' in c) return Object.keys(c.played).length === 1 && c.played.is === 'supporter' ? t.played('Supporter') : t.sent().some(p => fits(c.played, p))
+  if ('not' in c) return !holdsTrue(e, c.not, t)
+  if ('both' in c) {
+    const all = c.both.flatMap((q): Test[] => ('both' in q ? q.both : [q])), need = all.filter((q): q is Extract<Test, { extraEnergy: number }> => 'extraEnergy' in q)
+    if (need.length > 1) return extras(unitsOn(t, targets(e, { who: 'this' }, t)[0]), e.hit!.cost, need.map(q => ({ type: q.type, n: q.extraEnergy }))) && all.filter(q => !('extraEnergy' in q)).every(q => holdsTrue(e, q, t))
+    return c.both.every(q => holdsTrue(e, q, t))
+  }
+  if ('all' in c) return t.mons(e.seat).every(m => fitsNow(c.all, m.card, t)); if ('benched' in c) return t.mons(e.seat).filter(m => m.slot !== 'active').length <= c.benched; if ('played' in c) return Object.keys(c.played).length === 1 && c.played.is === 'supporter' ? t.played('Supporter') : t.sent().some(p => fits(c.played, p))
   if ('compare' in c) { const [a, b] = c.compare.map(per => number(e, { each: 1, per }, t)); return c.is === 'same' ? a === b : a <= b }
   if ('heads' in c) return c.least ? e.heads >= c.heads : e.heads === c.heads; if ('deck' in c) return t.pile(e.seat, 'deck').length <= c.deck; if ('struck' in c) return !!e.hit?.done
   if ('did' in c) return e.did; if ('used' in c) return true; if ('lost' in c) return t.lost(e.seat).some(l => (!c.attack || l.attack) && (!c.of || fits(c.of, l.print))); if ('ground' in c) return t.all().some(q => !q.under && plain(t, q) === c.ground)

@@ -29,8 +29,26 @@ export function pays(units: string[], cost: string[]): boolean {
 }
 /** How many units of a type there are, or of any. */
 export const countUnits = (l: string[], type?: string) => l.filter(u => !type || type === 'C' || fitsUnit(u, type)).length
+/** Whether the units pay for the attack cost and still leave every extra need, each unit used only once. */
+export function extras(units: string[], cost: string[], need: { type?: string; n: number }[]): boolean {
+  const typed = need.flatMap(q => (q.type ? Array<string>(q.n).fill(q.type) : [])), any = Math.max(0, ...need.filter(q => !q.type).map(q => q.n))
+  if (units.length < cost.length + typed.length || units.length - cost.length < any) return false
+  const slots = [...cost, ...typed], matched = Array<number>(units.length).fill(-1)
+  const place = (slot: number, seen: boolean[]): boolean => units.some((u, i) => {
+    if (seen[i] || !fitsUnit(u, slots[slot])) return false; seen[i] = true
+    if (matched[i] === -1 || place(matched[i], seen)) { matched[i] = slot; return true }
+    return false
+  })
+  return slots.every((_, slot) => place(slot, Array<boolean>(units.length).fill(false)))
+}
 /** Those that an attack does not need. */
-export const spare = (l: string[], cost: string[], type?: string) => Math.max(0, Math.min(l.length - cost.length, countUnits(l, type) - (type ? cost.filter(c => c === type).length : 0)))
+export const spare = (l: string[], cost: string[], type?: string) => {
+  if (!extras(l, cost, [])) return 0
+  if (!type) return Math.max(0, l.length - cost.length)
+  let n = 0
+  while (extras(l, cost, [{ type, n: n + 1 }])) n++
+  return n
+}
 
 const types = (p: Card) => field(p, 'type').split('/').filter(Boolean)
 /** What texts say it is, or what is printed. */
