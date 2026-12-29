@@ -36,7 +36,7 @@ export type Test =
   | { /** There is a free place on the Bench. */ freePlaces: Who } | { on: Mon; /** An earlier stage with this name lies under it. */ under: string } | { /** Pokémon with these names are on the Bench. */ onBench: string[] } | { on: Mon; /** It has an ability with this name. */ skilled: string }
   | { on: Mon; /** It came into play or evolved this turn. */ fresh: true } | { on: Mon; /** A card of this kind is attached to it. */ fuelled: Kind }
   | { /** So many heads, or more. */ heads: number; least?: true } | { /** The attack did damage. */ struck: true } | { /** So many cards in their deck, or fewer. */ deck: number }
-  | { coins: 'heads' | 'tails' | 'all heads' | 'all tails' | 'any tails' | 'one heads' } | { /** It is their first turn. */ early: true; /** And somebody else began. */ second?: true } | { did: true } | { used: true } | { /** Somebody of theirs was beaten in the turn before. */ lost: 'last turn'; /** Only by damage from an attack. */ attack?: true; of?: Kind } | { /** The one that this attack hit has no HP left. */ beaten: true } | { /** The Stadium in play has this name. */ ground: string } | { /** Pokémon with these names are in play on the same side. */ have: string[] }
+  | { coins: 'heads' | 'tails' | 'all heads' | 'all tails' | 'any tails' | 'one heads'; /** Which single coin flip, counting from 1, when a later sentence needs it. */ nth?: number } | { /** It is their first turn. */ early: true; /** And somebody else began. */ second?: true } | { did: true } | { used: true } | { /** Somebody of theirs was beaten in the turn before. */ lost: 'last turn'; /** Only by damage from an attack. */ attack?: true; of?: Kind } | { /** The one that this attack hit has no HP left. */ beaten: true } | { /** The Stadium in play has this name. */ ground: string } | { /** Pokémon with these names are in play on the same side. */ have: string[] }
   | { on: Mon; has: 'damage' | 'energy' | 'tool' | 'special energy' | 'condition' | Special; type?: string }
   | { /** One of theirs used this attack in their last turn. It is only kept for attacks that ask for themselves. */ before: true; attack: string }
   | { on: Mon; /** So many different types of basic Energy, or more. */ colours: number } | { /** An Energy card of this type was discarded for it just now. */ burnt: string }
@@ -2237,6 +2237,12 @@ function noted(v: any): any {
 function resolve(v: any, up: { who?: string; bench?: string } = {}): any {
   if (!v || typeof v !== 'object') return v
   if (!Array.isArray(v)) return Object.fromEntries(Object.entries(v).map(([k, q]) => [k, resolve(q, up)]))
+  // "Flip a coin. If heads, … Flip a coin. If tails, this attack does nothing": the second coin can cancel all that came before it.
+  const cancel = v.findIndex((q: any, i: number) => q?.do === 'flip' && q.coins === 1 && v[i + 1]?.do === 'if' && v[i + 1].test?.coins === 'heads' && v[i + 2]?.do === 'flip' && v[i + 2].coins === 1 && v[i + 3]?.do === 'if' && v[i + 3].test?.coins === 'tails' && v[i + 3].steps?.length === 1 && v[i + 3].steps[0].do === 'nothing')
+  if (cancel >= 0) {
+    const [first, heads, second, tails] = v.slice(cancel, cancel + 4)
+    v = [...v.slice(0, cancel), first, second, { ...tails, test: { ...tails.test, nth: 2 } }, { ...heads, test: { ...heads.test, nth: 1 } }, ...v.slice(cancel + 4)]
+  }
   // "Flip a coin. If heads, discard an Energy from that Pokemon": the one that was hit, or that got the condition.
   const at = v.length - 3, hit = v[at]
   if (at >= 0 && v[at + 1]?.do === 'flip' && v[at + 2]?.do === 'if' && holds(v[at + 2].steps, o => o.do === 'strip' && (o.from as Slots).who === 'that')) v = hit?.do === 'damage' && hit.to.pick === 1 ? [...v.slice(0, at), same(hit.to, [{ ...hit, to: THAT }, ...v.slice(at + 1)])] : hit?.do === 'condition' && one(hit.on) ? [...v.slice(0, at + 1), ...put(v.slice(at + 1), 'that', hit.on)] : v
