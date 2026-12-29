@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { seats, toTable } from '../shared/layout.ts'
 import { HAND } from '../shared/zones.ts'
+import { readPokemon } from '../plugins/pokemon/text.ts'
 import { match as duel } from './duel.ts'
 
 const mon = (Text = '[-] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more }), item = (Text: string) => ({ Stage: 'Trainer - Item', Text })
@@ -107,4 +108,11 @@ test('Energy counted in the hand is shuffled back after the damage of the attack
   const g = match(t, ['Wave'], ['Foe']); g.add(['Hearth Fire Energy', 'Pool Water Energy', 'Marker'], 0, HAND)
   g.go(); g.say('Yes'); assert.ok(!g.q()); assert.equal(g.harm('Foe'), 70)
   assert.deepEqual(g.hand(), ['Marker']); assert.ok(['Hearth Fire Energy', 'Pool Water Energy'].every(n => g.kept(0, n))); assert.match(g.log(), /shuffle/i)
+  const no = match(t, ['Wave'], ['Foe']); no.add(['Hearth Fire Energy', 'Marker'], 0, HAND)
+  no.go(); no.say('No'); assert.equal(no.harm('Foe'), 50); assert.deepEqual(no.hand().toSorted(), ['Hearth Fire Energy', 'Marker'], 'a hand that was not shown stays as it is')
+})
+
+test('a search for a Basic Pokemon and basic Energy card finds one of each', () => {
+  const [line] = readPokemon({ name: 'Kisser', text: '[C] Kiss: Search your deck for a Basic Pokemon and basic Energy card, show them to your opponent, and put them into your hand. Shuffle your deck afterward.', hp: '50' })
+  assert.ok(line.kind === 'attack'); const [step] = line.steps; assert.ok(step.do === 'take'); assert.deepEqual(step.take, [{ n: 1, of: [{ is: 'pokemon', stage: 'basic' }] }, { n: 1, of: [{ is: 'energy', basic: true }] }])
 })
