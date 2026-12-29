@@ -9,7 +9,7 @@ import { type Amount, type Attack, type Count, type Kind, type Lasting, type Lin
  * Carries out what a card says, step by step. What is still to do is plain data that is saved with the table, so a card can wait for a player
  * for as long as it takes. A card with a single step that is not known here is left to the players as a whole: half a card is worse than none.
  */
-type Todo = Step | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string } | { do: 'leap'; id: string } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[] } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench' }
+type Todo = Step | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string } | { do: 'leap'; id: string } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom' }
 interface Entry { /** Who does it. */ as: number; step: Todo; /** Pokémon that were chosen for it. */ ids?: string[]; /** It belongs to the one before: "if you do" is about both. */ more?: true; /** It may be done for less, or not at all. */ free?: true }
 /** What was moved or paid while it is carried out. */
 export interface Effect { /** How many cards were just moved. */ put?: number; /** What can be paid on top was paid. */ paid?: boolean; /** What was just put onto the Bench. */ benched?: string }
@@ -730,7 +730,12 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
       const other = s.of === 'opponent' && q.as === e.seat, l = q.ids || s.open || !other && sees(e.todo[1]?.step) ? [] : t.pile(other ? opponents(e, t)[0] : q.as, 'deck').slice(-s.top).reverse(); if (!l.length) return null
       return { seat: q.as, text: l.length === 1 ? 'This is the card.' : 'These are the cards, the top one first.', cards: l.map(card => ({ card, ok: false })), least: 0, most: 0, choices: [{ port: PICK, label: 'Done' }] }
     }
-    case 'order': return choose(q.as, s.done.length ? 'Which card comes next?' : 'Which card comes on top?', s.left.flatMap(id => { const card = t.pile(s.of, 'deck').find(c => c.id === id); return card ? [{ card, ok: true }] : [] }), 1, 1)
+    case 'order': return choose(q.as, s.done.length ? 'Which card comes next?' : s.bottom ? 'Which card goes on the bottom?' : 'Which card comes on top?', s.left.flatMap(id => { const card = t.pile(s.of, 'deck').find(c => c.id === id); return card ? [{ card, ok: true }] : [] }), 1, 1)
+    case 'put back': {
+      if (!s.some) return null
+      const all = t.pile(q.as, 'deck').filter(c => e.looked.includes(c.id)).reverse(); if (!all.length) return null
+      return choose(q.as, count(0, all.length, 'to put back on top'), all.map(card => ({ card, ok: true })), 0, all.length)
+    }
     case 'take': if (s.every) return null; return from(s.take[0], s.from, s.from === 'looked' ? 'of these cards' : `from ${theirPile(s) ? "your opponent's" : 'your'} ${s.from.zone === 'discard' ? 'discard pile' : s.from.zone}`, 'zone' in s.to ? s.to.zone === 'bench' ? t.room(q.as) : undefined : targets(e, s.to, t).length ? undefined : 0)
     case 'pick out': return from(s.take[0], { zone: 'deck', who: 'you' }, 'from your deck')
     case 'stand in': return targets(e, s.on, t).length ? from(s.take[0], { zone: s.from, who: 'you' }, `from your ${s.from === 'deck' ? 'deck' : 'discard pile'}`) : null
@@ -862,7 +867,7 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
     if (s.do === 'strip' && !enough(q.cards!.filter(c => c.ok).map(c => c.card), ids, s.take[0], t)) { e.step--; return 'That is too little Energy. Choose more' }
     if ('take' in s && Array.isArray(s.take) && s.take[0]?.apart && !varied(ids, q.cards!.map(c => c.card), t)) { e.step--; return 'No two of them can have the same type' }
     if ('take' in s && Array.isArray(s.take) && s.take[0]?.distinct && new Set(ids.map(id => plain(t, q.cards!.find(c => c.card.id === id)!.card))).size < ids.length) { e.step--; return 'No two of them can have the same name' }
-    if (s.do === 'keep' || s.do === 'they choose' || s.do === 'thin bench') { carry(e, t, ids); return true }
+    if (s.do === 'keep' || s.do === 'they choose' || s.do === 'thin bench' || s.do === 'put back') { carry(e, t, ids); return true }
     if (s.do === 'use supporter' || s.do === 'keep benched') carry(e, t, ids)
     else if ('take' in s && Array.isArray(s.take) || s.do === 'use effect' || s.do === 'trade top' || s.do === 'use card' || s.do === 'discard down' || s.do === 'clear field' || s.do === 'order' || s.do === 'skip stage' || s.do === 'evolve' && growing(e, first, s, t).length <= 1) carry(e, t, ids); else first.ids = ids
   } else if (s.do === 'may') { e.todo.shift(); e.did = a.port === 'yes'; if (e.did) e.todo.unshift(...entries(first.as, s.steps)) }
@@ -933,7 +938,15 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'so many': { const n = number(e, s.n, t, as), { of } = s; did(false); if (n > 0 && 'take' in of && Array.isArray(of.take)) e.todo.unshift({ ...q, step: { ...of, take: [{ ...of.take[0], n }] } as Step }); break }
     case 'pick out': e.looked = cards(s.take[0], { zone: 'deck', who: 'you' }); did(e.looked.length > 0); break
     case 'look below': e.looked = t.pile(as, 'deck').slice(0, s.n).map(c => c.id); t.say(as, `looks at the bottom ${e.looked.length === 1 ? 'card' : `${e.looked.length} cards`} of their deck`); break
-    case 'put back': { const left = t.pile(as, 'deck').filter(c => e.looked.includes(c.id)).map(c => c.id).reverse(); e.looked = []; if (left.length > 1) e.todo.unshift({ as, step: { do: 'order', of: as, left, done: [] } }); break }
+    case 'put back': {
+      const all = t.pile(as, 'deck').filter(c => e.looked.includes(c.id)).map(c => c.id).reverse(); e.looked = []
+      const top = s.some ? chosen ?? [] : all, rest = all.filter(id => !top.includes(id))
+      if (s.some && s.rest === 'bottom' && rest.length) t.move(as, rest, 'bottom')
+      const next: Entry[] = []
+      if (top.length > 1) next.push({ as, step: { do: 'order', of: as, left: top, done: [] } })
+      if (s.some && s.rest === 'bottom' && rest.length > 1) next.push({ as, step: { do: 'order', of: as, left: rest, done: [], bottom: true } })
+      if (next.length) e.todo.unshift(...next); break
+    }
     case 'dig': {
       const all = [...t.pile(as, 'deck')].reverse(), i = all.findIndex(c => s.of.some(k => fits(k, t.print(c)))); reveals(as, i < 0 ? all : all.slice(0, i + 1), t); did(i >= 0); if (i >= 0) t.move(as, [all[i].id], 'hand', true); break
     }
@@ -945,11 +958,21 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     }
     case 'sift': {
       const seat = s.of === 'opponent' ? opponents(e, t)[0] : as, l = t.pile(seat, 'deck').slice(-s.top).reverse(); if (s.open) reveals(seat, l, t); else t.say(as, `looks at the top ${l.length === 1 ? 'card' : `${l.length} cards`} of ${seat === as ? 'their' : 'the other'} deck`)
-      e.todo.unshift({ ...q, step: { do: 'sifted', ids: l.map(c => c.id), of: s.of, take: s.take, to: s.to } }); break
+      e.todo.unshift({ ...q, step: { do: 'sifted', ids: l.map(c => c.id), of: s.of, take: s.take, to: s.to, ...(s.rest ? { rest: s.rest } : {}) } }); break
     }
-    case 'sifted': { const { seat } = offered(e, q, s, t), ids = chosen ?? []; did(ids.length > 0); if (ids.length && s.to === 'top') { t.stack(seat, ids); break } if (ids.length) if (s.to === 'bench') t.bench(seat, ids); else t.move(seat, ids, 'discard'); t.shuffle(seat); break }
+    case 'sifted': {
+      const { seat } = offered(e, q, s, t), ids = chosen ?? [], rest = s.ids.filter(id => !ids.includes(id)); did(ids.length > 0)
+      if (ids.length) {
+        if (s.to === 'top') { if (!s.rest || s.rest === 'shuffle') { t.stack(seat, ids); break } t.sort(seat, ids) }
+        else if (s.to === 'bench') t.bench(seat, ids)
+        else t.move(seat, ids, 'discard')
+      }
+      if (!s.rest || s.rest === 'shuffle') { t.shuffle(seat); break }
+      if (rest.length) { if (s.rest === 'top') t.sort(seat, rest); else t.move(seat, rest, s.rest) }
+      break
+    }
     case 'they choose': {
-      const l = t.pile(e.seat, 'deck').filter(c => e.looked.includes(c.id)).map(c => c.id), ids = chosen ?? l.slice(-s.n), rest = l.filter(id => !ids.includes(id)); e.looked = []; if (ids.length) t.move(e.seat, ids, s.to, true); if (rest.length && s.rest === 'hand') t.move(e.seat, rest, 'hand', true); break
+      const l = t.pile(e.seat, 'deck').filter(c => e.looked.includes(c.id)).map(c => c.id), ids = chosen ?? l.slice(-s.n), rest = l.filter(id => !ids.includes(id)); e.looked = []; if (ids.length) t.move(e.seat, ids, s.to, true); if (rest.length && s.rest === 'hand') t.move(e.seat, rest, 'hand', true); else if (rest.length && s.rest === 'bottom') t.move(e.seat, rest, 'bottom'); break
     }
     case 'thin bench': { const { all, n } = crowd(e, as, s.left, t); for (const c of chosen ? all.filter(k => chosen.includes(k.id)) : all.slice(0, Math.max(0, n))) t.leave(c, 'discard'); break }
     case 'stand in': {
@@ -984,7 +1007,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
       const of = s.of === 'you' ? as : opponents(e, t)[0], left = t.pile(of, 'deck').slice(-s.top).map(c => c.id).reverse(); t.say(as, `looks at the top ${left.length === 1 ? 'card' : `${left.length} cards`} of ${of === as ? 'their' : 'the other'} deck and puts them back in any order`)
       if (left.length > 1) e.todo.unshift({ as, step: { do: 'order', of, left, done: [] } }); break
     }
-    case 'order': { const [id] = chosen ?? s.left, done = [...s.done, id], left = s.left.filter(c => c !== id); if (left.length > 1) e.todo.unshift({ as, step: { ...s, left, done } }); else t.sort(s.of, [...done, ...left]); break }
+    case 'order': { const [id] = chosen ?? s.left, done = [...s.done, id], left = s.left.filter(c => c !== id); if (left.length > 1) e.todo.unshift({ as, step: { ...s, left, done } }); else if (s.bottom) t.move(s.of, [...done, ...left], 'bottom'); else t.sort(s.of, [...done, ...left]); break }
     case 'end turn': e.ends = true; break
     case 'leave on top': e.looked = []; break
     case 'mill bottom': { const [c] = t.pile(as, 'deck'); did(!!c); if (c) t.move(as, [c.id], 'discard'); break }
