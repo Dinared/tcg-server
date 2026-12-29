@@ -95,7 +95,7 @@ function more(q: Step, s: Scene): boolean {
   switch (q.do) {
     case 'heal up to': case 'back to basics': return !s.by && mon(q.on, s) && ('who' in q.on || q.on.pick === 1 && (q.do !== 'back to basics' || q.on.side === 'you'))
     case 'cure these': return mon(q.on, s) && !('side' in q.on && typeof q.on.pick === 'number' && q.on.pick !== 1)
-    case 'clear field': return !s.by && q.take.of.every(k => known(k) && (k.is === 'tool' || k.is === 'energy' || k.is === 'stadium')) && (q.whose === 'opponent' || q.whose === 'both')
+    case 'clear field': return !s.by && q.take.of.every(k => known(k) && (k.is === 'tool' || k.is === 'energy' || k.is === 'stadium' || k.is === 'card' && k.trait === 'Technical Machine')) && (q.whose === 'opponent' || q.whose === 'both')
     case 'plant': return !s.by && picks(q.take) && q.take.length === 1
     case 'use card': return !s.by && known(q.of)
     case 'discard down': return true; case 'raise': return !s.by
@@ -1471,7 +1471,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     // The Basic Pokémon lies under the others, if it evolved.
     case 'back to basics': { const [c] = on(s.on), under = c ? t.attached(c).filter(k => k.under) : [], basic = under.find(k => STAGES.basic.test(field(t.print(k), 'stage'))) ?? under[0]; did(!!c); if (c && basic) t.move(c.holder, [basic.id], 'hand'); if (c) t.leave(c, basic ? 'discard' : 'hand', !basic); break }
     case 'clear field': {
-      const { ok, least } = clearable(e, s, t), l = chosen ? ok.filter(c => chosen.includes(c.id)) : ok.slice(0, least); did(l.length > 0)
+      const { ok, least } = clearable(e, s, t), l = chosen ? ok.filter(c => chosen.includes(c.id)) : ok.slice(0, least); did(l.length > 0); e.gone = (e.gone ?? 0) + l.length
       for (const seat of t.seats()) { const ids = l.filter(c => c.on && c.holder === seat).map(c => c.id); if (ids.length) if (s.lost) t.move(seat, ids, 'lost'); else t.move(seat, ids, 'discard') }
       if (l.some(c => !c.on)) if (s.lost) t.move(as, l.filter(c => !c.on).map(c => c.id), 'lost'); else t.discardStadium(); break
     }
@@ -1663,7 +1663,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
       e.milled = [...e.milled ?? [], ...(n ? t.pile(theirs, 'deck').slice(-n).map(c => c.id) : [])]; if (n) t.mill(theirs, n); break }
     case 'reveal': t.show(s.hand === 'opponent' && as === e.seat ? opponents(e, t)[0] : as); break
     case 'shed': shed(e.card, t); break
-    case 'discard stadium': did(t.stadium()); (e.thrown ??= []).push(...stadium(t).map(c => c.id)); t.discardStadium(); break
+    case 'discard stadium': { const c = stadium(t); did(c.length > 0); (e.thrown ??= []).push(...c.map(x => x.id)); if (s.to === 'hand') { for (const x of c) t.move(x.owner, [x.id], 'hand') } else t.discardStadium(); break }
     case 'heal': { const all = on(s.on), l = all.filter(c => !fixed(c, t)); for (const c of all) if (!l.includes(c)) t.say(c.holder, `: ${plain(t, c)} can't be healed`); did(l.some(c => harm(t, c) > 0)); for (const c of l) if (s.n !== 'damage done') t.heal(c, healing(c, s.n, t)); else if (e.hit?.done) t.heal(c, healing(c, e.hit.done, t)); break }
     case 'heal amount': { const n = number(e, s.n, t); if (n > 0) e.todo.unshift({ ...q, step: { do: 'heal', n, on: s.on } }); else did(false); break }
     case 'counters up to': { const n = s.put ?? 0, [c] = targets(e, s.on, t); e.spent = c ? n : 0; did(e.spent > 0); if (c && n) t.hurt(c, n * 10); break }
