@@ -121,6 +121,7 @@ npm run check
 npm test
 npm run build
 node tools/cardrules.ts
+node tools/lost.ts
 ```
 
 Run the script for cards that are read but not carried out again too: a new wording can add cards to it. The report lists what changed since the last run. It prints only the first names of each list, and each run replaces the one it compares with.
@@ -129,6 +130,11 @@ Run the script for cards that are read but not carried out again too: a new word
 - **"can now be read":** look at the new readings with `--card` and compare them with the text, word by word. This finds the mistakes that tests do not.
 - **"read differently":** you must be able to explain each of them.
 - **"May have lost something"** compares words and numbers. 80 lines were listed on 29 December 2026, and those were fine. Look at every new one: either a part was lost, or `doubts` in `text.ts` has to learn your new step.
+
+`tools/lost.ts` checks what a reading holds. It changes or leaves out one word at a time and reads the text again. If the data stays the same, that word is not in it.
+
+- **"New since the last run":** look at every one. It is fine if the word only repeats what the data already says, such as "the other 6" after "the top 7". Otherwise your wording forgets something.
+- It says nothing about a word if the changed text cannot be read, which is so for about two changes in three. It also misses data that holds every word but means something else. So keep comparing new readings by eye.
 
 Mistakes that were made before:
 
