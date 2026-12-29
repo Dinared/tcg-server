@@ -1052,7 +1052,9 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     }
     case 'heal up to': {
       const first = on(s.on); if (first) return first
-      const n = counters(e, q, s, t); return n > 1 ? { seat: q.as, text: 'How many damage counters?', choices: Array.from({ length: n }, (_, i) => ({ port: 'n', value: i + 1, label: String(i + 1) })) } : null
+      const n = counters(e, q, s, t), any = s.n === 'any'
+      if (!n) return null
+      return any ? { seat: q.as, text: 'How many damage counters?', choices: Array.from({ length: n + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) } : n > 1 ? { seat: q.as, text: 'How many damage counters?', choices: Array.from({ length: n }, (_, i) => ({ port: 'n', value: i + 1, label: String(i + 1) })) } : null
     }
     case 'cure these': case 'back to basics': return on(s.on)
     case 'clear field': { const { ok, least, most } = clearable(e, s, t); return least === ok.length ? null : choose(q.as, count(least, most, s.lost ? 'for the Lost Zone' : 'to discard'), ok.map(card => ({ card, ok: true, ...(card.on ? { on: placed(t, t.host(card)) } : {}) })), least, most) }
@@ -1065,7 +1067,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
 /** Who can still be chosen, and how often. */
 const shots = (e: Effect, s: Step & { do: 'volley' }, t: PlayTable) => ({ all: targets(e, s.on, t).filter(c => !s.apart || !s.at?.includes(c.id)), left: Math.min(60, number(e, s.times, t)) - (s.at?.length ?? 0) })
 /** How many damage counters can be removed from the one that was chosen. */
-const counters = (e: Effect, q: Entry, s: Step & { do: 'heal up to' }, t: PlayTable) => { const [c] = targets(e, s.on, t).filter(c => !q.ids || q.ids.includes(c.id)); return c && !fixed(c, t) ? Math.min(s.n, Math.ceil(harm(t, c) / 10)) : 0 }
+const counters = (e: Effect, q: Entry, s: Step & { do: 'heal up to' }, t: PlayTable) => { const [c] = targets(e, s.on, t).filter(c => !q.ids || q.ids.includes(c.id)), n = c && !fixed(c, t) ? Math.ceil(harm(t, c) / 10) : 0; return s.n === 'any' ? n : Math.min(s.n, n) }
 /** A Stadium that this card does nothing to, by what is on it. */
 const firm = (e: Effect, t: PlayTable) => { const by = t.all().find(c => c.id === e.card); return !!by && stadium(t).some(c => text(t, c).lines.some(l => l.kind === 'always' && l.effect.rule === 'stands firm' && l.effect.of.some(k => fits(k, t.print(by))))) }
 /** What is attached, and the Stadium, among which one chooses. */
@@ -1145,7 +1147,7 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
   else if (s.do === 'drop') s.n = a.value
   else if (s.do === 'draw some') { e.todo.shift(); e.did = !!a.value; if (a.value) t.draw(first.as, a.value) }
   else if (s.do === 'mill' && s.upTo) { const { upTo: _, ...rest } = s; first.step = { ...rest, n: a.value! } }
-  else if (s.do === 'heal up to') first.step = { do: 'heal', n: a.value! * 10, on: s.on }
+  else if (s.do === 'heal up to') { e.spent = a.value!; first.step = { do: 'heal', n: a.value! * 10, on: s.on } }
   else if (s.do === 'cure') { e.todo.shift(); for (const c of targets(e, s.on, t)) t.cure(c, SPECIAL[a.value!]) }
   else if (s.do === 'condition') first.step = { ...s, which: [SPECIAL[a.value!]] }
   else if (s.do === 'copy' || s.do === 'forbid') { e.todo.shift(); pickMove(e, s, a.value!, t) }
@@ -1181,7 +1183,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
   }
   if (s.do === 'discard stadium' && firm(e, t)) { did(false); t.say(as, `: ${stadium(t).map(c => plain(t, c)).join(' and ')} is not affected`); return }
   switch (s.do) {
-    case 'heal up to': { const [c] = on(s.on), n = c ? counters(e, { ...q, ids: [c.id] }, s, t) : 0; did(n > 0); if (n) t.heal(c, n * 10); break }
+    case 'heal up to': { const [c] = on(s.on), n = c ? counters(e, { ...q, ids: [c.id] }, s, t) : 0; e.spent = n; did(n > 0); if (n) t.heal(c, n * 10); break }
     case 'cure these': { const l = on(s.on).flatMap(c => s.which.filter(w => t.has(c, w)).map(w => ({ c, w }))); did(l.length > 0); for (const { c, w } of l) t.cure(c, w); break }
     // The Basic Pokémon lies under the others, if it evolved.
     case 'back to basics': { const [c] = on(s.on), under = c ? t.attached(c).filter(k => k.under) : [], basic = under.find(k => STAGES.basic.test(field(t.print(k), 'stage'))) ?? under[0]; did(!!c); if (c && basic) t.move(c.holder, [basic.id], 'hand'); if (c) t.leave(c, basic ? 'discard' : 'hand', !basic); break }
