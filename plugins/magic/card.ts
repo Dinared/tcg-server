@@ -22,6 +22,17 @@ const button = (label: string, line: string, auto = false) => `<s>${auto ? '<a>y
 /** Cards with a picture on both sides; each side is then a card of its own. */
 const twoSided = (c: ScryfallCard) => (c.card_faces?.length ?? 0) > 1 && !!c.card_faces![0].image_uris
 export const isToken = (c: ScryfallCard) => /^(token|double_faced_token|emblem)$/.test(c.layout) || c.set_type === 'token' || /\bToken\b/.test(c.type_line ?? '')
+/** Lines that say something, in any order. How a card names itself does not matter. */
+const said = (s: string) => new Set(s.split(/ ?\| ?/).map(l => l.toLowerCase().replace(/this (creature|token|artifact|enchantment|land|permanent)/g, 'this').replace(/[^a-z0-9{}+/-]/g, '')).filter(Boolean))
+/** What has to change in a card of the plugin to say what Scryfall says. Only the side in front, as other sides are written in many ways; tokens are the plugin's own. */
+export function mend(own: Pick<CardRow, 'fields'>, row: Pick<CardRow, 'fields'>): Record<string, string> {
+  const out: Record<string, string> = {}, { fields: a } = own, { fields: b } = row, odd = /[^\x20-\x7e]/
+  for (const k of ['Cost', 'Power', 'Toughness']) if (b[k] && a[k] !== b[k] && !odd.test(b[k])) out[k] = b[k]
+  if (a.Type && b.Type && !/^(Token|Card)\b/.test(a.Type) && !/^(Token|Card)\b/.test(b.Type) && a.Type !== b.Type) out.Type = b.Type
+  const [front, ...rest] = (a.Text ?? '').split(' // '), now = (b.Text ?? '').split(' // ')[0].trim(), had = said(front)
+  if (now && !now.startsWith('// ') && !odd.test(now) && [...said(now)].some(l => !had.has(l))) out.Text = [now, ...rest].join(' // ')
+  return out
+}
 /** Its picture as the plugin names it: set and number. */
 export const keyOf = (c: Pick<ScryfallCard, 'set' | 'collector_number'>) => `${c.set}/${c.collector_number}`.toLowerCase()
 

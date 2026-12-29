@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { mend } from '../plugins/magic/card.ts'
 import { corrections, type Printed, write } from '../plugins/pokemon/check.ts'
 import { untar } from '../plugins/pokemon/news.ts'
 import { withNews } from '../server/news.ts'
@@ -45,6 +46,11 @@ test('an attack that is already there is not added again', () => {
 test('mended cards keep their name and set, and an empty field goes away', () => {
   const own = { cards: [{ name: 'A (X)', set: 'X', faces: ['X_1.png'], fields: { HP: '50', Resistance: 'Fire -30' } }], formats: [], packs: [] } as unknown as PluginData
   assert.deepEqual(withNews(own, { stamp: '', checked: 0, from: '', cards: [], packs: [], fixes: { x_1: { HP: '60', Resistance: '' } } }).cards, [{ name: 'A (X)', set: 'X', faces: ['X_1.png'], fields: { HP: '60' } }]); assert.equal(own.cards[0].fields.HP, '50')
+})
+test('Magic cards get new wordings, not another order or another way to name themselves', () => {
+  const f = (Text: string, Type = 'Creature - Elf') => ({ fields: { Text, Type } })
+  assert.deepEqual(mend(f('Flying | This creature attacks. // Back'), f('This attacks. | Flying')), {}); assert.deepEqual(mend(f('You draw a card and you lose 1 life. // Back'), f('You draw a card and lose 1 life.')), { Text: 'You draw a card and lose 1 life. // Back' })
+  assert.deepEqual(mend(f('Flying', 'Token Creature - Elf'), f('Flying', 'Creature - Elf Druid')), {})
 })
 test('files come out of an archive', () => {
   const file = (name: string, text: string) => { const b = Buffer.alloc(512 + Math.ceil(text.length / 512) * 512); b.write(name, 0); b.write(text.length.toString(8).padStart(11, '0'), 124); b.write('0', 156); b.write(text, 512); return b }
