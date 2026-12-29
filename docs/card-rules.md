@@ -14,7 +14,7 @@ Made by `node tools/cardrules.ts` on 2026-12-29. The wordings are in [plugins/po
 "Small print" that is not read counts as "Everything else, such as Trainers".
 
 32 more lines have wordings that are known but do not fit together, mostly mistakes in the plugin such as a missing "+". 0 can be read in more than one way. Both stay with the players.
-109 lines that were read may have lost something, by a simple comparison of words and numbers.
+110 lines that were read may have lost something, by a simple comparison of words and numbers.
 
 ## What to add next
 
