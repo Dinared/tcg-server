@@ -406,7 +406,7 @@ export class Game {
     const mons = (seat: number) => d.table.filter(c => c.holder === seat && !c.on && this.open(c) && poke(c)).map(card => ({ card, slot: slot(card) === x.active ? 'active' : 'bench', damage: (card.counters[x.damage] ?? 0) * (this.rules.worth[x.damage] ?? 1) })), bench = ours.slots.find(s => s.key === x.bench)!
     const well = (c: GameCard) => { const was = !!c.turn || (ours.conditions).some(k => c.counters[k]); c.turn = 0; for (const k of ours.conditions) delete c.counters[k]; return was }, say = (seat: number, text: string) => { o.log.push({ ...this.line(text), seat }) }
     return {
-      seats: () => clockwise(this.seats).filter(s => !d.seats[s].out), pile: (seat, zone) => piles(seat)[key[zone]], print, mons, say, stadium: () => this.piles().some(([, z, l]) => this.inPlay(z) && l.length > 0),
+      whose: () => d.turn.seat, seats: () => clockwise(this.seats).filter(s => !d.seats[s].out), pile: (seat, zone) => piles(seat)[key[zone]], print, mons, say, stadium: () => this.piles().some(([, z, l]) => this.inPlay(z) && l.length > 0),
       room: seat => Math.max(0, bench.max - d.table.filter(c => c.holder === seat && !c.on && slot(c) === x.bench).length),
       move: (seat, ids, to, reveal) => also(seat, { do: 'pile', ids, zone: key[to], at: to === 'bottom' ? 'bottom' : 'top', ...(reveal ? { reveal } : {}) }),
       // The cards are somebody else once they are shuffled, so nothing that moved before can be followed.
@@ -455,7 +455,7 @@ export class Game {
   /** Cards that were just attached from a hand, whoever did it: other cards may say that something happens then. */
   private fed(o: Outcome) {
     const { ours } = this.rules, d = this.data; if (!ours?.texts || !this.code?.cards?.arrives || d.setup || d.turn.seat === null || this.seat(d.turn.seat).hidden) return
-    for (const { card: c, from } of o.moved) if (from.zone === HAND && c.zone === TABLE && c.up && c.on && !c.under && c.holder === d.turn.seat) for (const s of this.seats) for (const m of this.mons(s)) (d.came ??= []).push({ card: m.card.id, how: 'fed', by: c.id })
+    for (const { card: c, from } of o.moved) if (from.zone === HAND && c.zone === TABLE && c.up && c.on && !c.under && c.holder === d.turn.seat) for (const id of [c.id, ...this.seats.flatMap(s => this.mons(s).map(m => m.card.id))]) (d.came ??= []).push({ card: id, how: 'fed', by: c.id })
   }
   /** Notices which cards came from the bench to the front, and forgets what belonged to conditions that are over. */
   private notice() {
@@ -470,7 +470,7 @@ export class Game {
   /** Begins with the next one of them, once nothing else is carried out. */
   private welcome(o: Outcome) {
     const d = this.data; while (!d.effect && d.came?.length) {
-      const { card, how, by } = d.came.shift()!, c = d.table.find(q => q.id === card && !q.on && this.open(q)); if (!c || c.holder !== d.turn.seat && how !== 'fed' && how !== 'beaten' || !this.mons(c.holder).some(m => m.card === c)) continue
+      const { card, how, by } = d.came.shift()!, c = d.table.find(q => q.id === card && !q.under && (!q.on || how === 'fed' || how === 'beaten') && this.open(q)); if (!c || c.holder !== d.turn.seat && how !== 'fed' && how !== 'beaten' || !this.mons(c.holder).some(m => m.card === this.root(c))) continue
       const e = this.code!.cards!.arrives!(c, how, randomInt(1e6), this.desk(o), d.table.find(q => q.id === by)); if (!e) continue
       if ('byHand' in e) (o.notes ??= []).push(`Do what ${e.byHand} says by hand`); else { d.effect = e; this.goOnWith(o) }
     }
@@ -674,12 +674,12 @@ export class Game {
 
   /** Carries out what a player asked for, or throws `Refused` without changing anything. */
   act(seat: number, c: Command): Outcome {
-    const d = this.data, all = d.turn.seat !== null && !d.setup && d.seats[seat] && this.books.play.rules.length ? this.plays(seat, c) : [], bars = this.code?.cards?.bars, why = [...new Set([...all.flatMap(s => s.why), ...(bars && this.rules.ours?.texts ? all.filter(s => s.fresh).flatMap(s => bars(seat, s, this.desk({ log: [], moved: [] })) ?? []) : [])])]
+    const d = this.data, all = d.turn.seat !== null && !d.setup && d.seats[seat] && this.books.play.rules.length ? this.plays(seat, c) : [], bars = this.code?.cards?.bars, why = [...new Set([...all.flatMap(s => s.why), ...(bars && this.rules.ours?.texts ? all.filter(s => s.fresh).flatMap(s => bars(seat, s, this.desk({ log: [], moved: [] }), s.as === 'attach' && c.do === 'attach' ? this.root(d.table.find(q => q.id === c.to)!) : undefined) ?? []) : [])])]
     // An answer is all it takes, so no exception is made for that.
     const busy = this.pending(); if (busy && why.includes(busy)) throw new Refused(busy)
     if (why.length && d.allow !== seat) throw new Refused(`${why.join('. ')}. If a card says otherwise, /allow lets you play one card all the same`)
     const o = this.perform(seat, c); this.notice(); this.fed(o)
-    this.welcome(o); this.resume(o); if (d.standing) { d.standing = d.standing.filter(m => m.turn >= d.turn.n); if (!d.standing.length) delete d.standing } if (d.marks && this.rules.ours) { d.marks = d.marks.filter(m => (m.turn ?? d.turn.n) >= d.turn.n && d.table.some(q => q.id === m.card && !q.on && slotOf({ ours: this.rules.ours!, me: q.holder, seat: SEATS[q.holder] }, q) === m.slot)); if (!d.marks.length) delete d.marks }
+    this.welcome(o); this.resume(o); if (this.rules.ours?.texts && d.turn.seat !== null && !d.setup && !d.effect) this.code?.cards?.tidy?.(this.desk(o)); if (d.standing) { d.standing = d.standing.filter(m => m.turn >= d.turn.n); if (!d.standing.length) delete d.standing } if (d.marks && this.rules.ours) { d.marks = d.marks.filter(m => (m.turn ?? d.turn.n) >= d.turn.n && d.table.some(q => q.id === m.card && !q.on && slotOf({ ours: this.rules.ours!, me: q.holder, seat: SEATS[q.holder] }, q) === m.slot)); if (!d.marks.length) delete d.marks }
     if (why.length) { delete d.allow; o.log.push({ text: 'plays one card more than the rules allow' }) }
     for (const k of all.flatMap(s => s.counts)) (d.played ??= {})[k] = (d.played[k] ?? 0) + 1
     return o

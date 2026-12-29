@@ -1,5 +1,5 @@
 import { field } from '../../server/cardDb.ts'
-import type { Amount, Attack, Kind, Lasting } from './text.ts'
+import type { Amount, Attack, Lasting } from './text.ts'
 
 /** What an attack costs and how much damage it does. Only sums: whatever asks or changes something is in play.ts. */
 type Card = { name: string; fields: Record<string, string> }
@@ -27,7 +27,6 @@ export function pays(units: string[], cost: string[]): boolean {
   const typed = cost.filter(c => c !== 'C'), pay = (i: number, left: string[]): boolean => i === typed.length || left.some((u, k) => fitsUnit(u, typed[i]) && left.indexOf(u) === k && pay(i + 1, left.toSpliced(k, 1)))
   return pay(0, units)
 }
-export const units = (energy: Card[], most = false) => energy.flatMap(c => provides(c)[most ? 'most' : 'units'])
 /** How many units of a type there are, or of any. */
 export const countUnits = (l: string[], type?: string) => l.filter(u => !type || type === 'C' || fitsUnit(u, type)).length
 /** Those that an attack does not need. */
@@ -60,4 +59,3 @@ export function damage(h: Hit): { n: number; how: string[] } {
 export const mayMatter = (line: string) => /\bdamage\b/i.test(line) && /\battacks?\b|Weakness|Resistance/i.test(line) && !/damage counters? (on|from)|is Knocked Out/i.test(line)
 /** "[R][C] Name 30+", as it is shown to choose from. */
 export const label = (a: Pick<Attack, 'name' | 'cost' | 'damage'>) => `${a.name}${a.cost.length ? ` ${a.cost.map(c => `[${c}]`).join('')}` : ''}${a.damage ? ` ${a.damage.n}${a.damage.op === 'x' ? '×' : a.damage.op === '-' ? '−' : a.damage.op ?? ''}` : ''}`
-export const energyFits = (k: Partial<Kind>, p: Card) => !k.type || countUnits(provides(p).most, k.type) > 0

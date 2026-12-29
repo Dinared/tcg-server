@@ -72,6 +72,8 @@ Some cards bend these rules, and the server follows them: a Trainer card that is
 
 Abilities can also react to what happens: when Energy is attached from the hand, or when an attack of the opponent knocks their Pokémon out. In the second case the turn waits until its player has done what it says. A Pokémon can keep the attacks and abilities of its earlier stage, use the attacks of others, carry more than one Tool, or be safe from the Items and Supporters of the opponent, if a card says so.
 
+Tools and Special Energy count for as long as they are attached. What such an Energy provides is worked out for the Pokémon it is on, and it can be different a moment later. They can do something when they are attached from the hand or when their Pokémon is knocked out, lend it an attack, be used up by a hit, or go to the discard pile at the end of a turn. One that is only for certain Pokémon cannot be attached to others, and is discarded if its Pokémon is no longer one of them.
+
 When a Pokémon has no HP left, its player is asked whether it is Knocked Out, and nothing goes on until then. It goes to the discard pile with all that is attached, the opponent takes as many prizes as its text says,
 and its player chooses a new Active Pokémon. After a slip, take the damage off again and the question is gone; "It has more HP than that" is for cards that raise the HP. The log says who has won.
 

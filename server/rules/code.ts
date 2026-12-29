@@ -36,11 +36,13 @@ export interface GameCode {
     /** What cards in play do between turns by themselves. */
     between?(t: PlayTable): void
     /** What a card does because it was just played from the hand: begins with that, or says that the player has to do it. */
-    arrives?(card: GameCard, how: 'bench' | 'evolve' | /** From the bench to the front. */ 'front' | /** `by` was attached to it or to another card. */ 'fed' | /** An attack of `by` beat it. */ 'beaten', first: number, t: PlayTable, by?: GameCard): Carried | { byHand: string } | null
+    arrives?(card: GameCard, how: 'bench' | 'evolve' | /** From the bench to the front. */ 'front' | /** `by` was attached to it or to another card, or is the card itself. */ 'fed' | /** An attack of `by` beat it, or what it is attached to. */ 'beaten', first: number, t: PlayTable, by?: GameCard): Carried | { byHand: string } | null
     /** How many cards of a kind can be attached to a card, if a text says something else than the limits. */
     holds?(c: GameCard, kind: string, t: PlayTable): number | null
     /** Why somebody cannot play a card from the hand now because of what other cards say, or null. */
-    bars?(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable): string | null
+    bars?(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, /** What it would be attached to. */ to?: GameCard): string | null
+    /** Puts right what cannot stay as it is by what cards say. Asked after everything that is done, unless a card is still being carried out. */
+    tidy?(t: PlayTable): void
     /** The label of the zone where a card goes afterwards, if that is not the discard pile. */
     away?(fields: Record<string, string>): string | null
   }
@@ -82,7 +84,7 @@ export interface PlayQuestion { seat: number; text: string; choices: Choice[]; /
 /** What the table does for a card. All of it goes through what players could do as well. */
 export interface PlayTable {
   /** Everybody still in the game, clockwise. */
-  seats(): number[]
+  seats(): number[]; /** Whose turn it is. */ whose(): number | null
   pile(seat: number, zone: 'deck' | 'hand' | 'discard'): GameCard[]; print(c: GameCard): Print
   /** Cards with `vitals` in play that everybody sees, and where they are. */
   mons(seat: number): { card: GameCard; slot: string | null; damage: number }[]; /** Free places on the bench. */ room(seat: number): number; stadium(): boolean
