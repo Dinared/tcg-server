@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CARD_H, CARD_T, CARD_W, FLOOR } from '../../shared/layout.ts'
 import { apply, type Board, boardAfter, GATHER, LOOK, type Match, movesBy, ownerOf, type Showing, showing } from '../../shared/replay.ts'
 import { options } from './options.ts'
+import { porcelain } from './porcelain.ts'
 import { assemble } from './models.ts'
 import { paint } from './textures.ts'
 
@@ -144,7 +145,7 @@ const RIFFLES = 9
 const mixing = (t: number) => Math.abs(Math.sin(t * 4)) * 0.36
 
 // ---- Drawing. Everything that looks alike is one mesh for all tables together.
-const SKINS = ['#f3ead6', '#e9d3b4', '#d8b48c', '#f0dfc8'], MATS = ['#7d3b46', '#35577d', '#3d6b4f', '#6d4a80', '#8a6330', '#2f6d73'], ENERGY: Record<string, string> = { G: '#8cc66b', R: '#e8795a', W: '#6fb3e6', L: '#f2d35c', P: '#b98ad0', F: '#cf9560', D: '#6d7487', M: '#b4bcc4' }
+const SKINS = ['#f3f1ec', '#ece2d6', '#e6e9ec', '#f1eadb'], MATS = ['#7d3b46', '#35577d', '#3d6b4f', '#6d4a80', '#8a6330', '#2f6d73'], ENERGY: Record<string, string> = { G: '#8cc66b', R: '#e8795a', W: '#6fb3e6', L: '#f2d35c', P: '#b98ad0', F: '#cf9560', D: '#6d7487', M: '#b4bcc4' }
 const PASTELS = ['#f6d7a8', '#cfe6b8', '#bcdcf2', '#e6c6ea', '#f4bfb2', '#f3eab0', '#d3cdf0']
 /** Plain colours, so no picture of a card is downloaded for this. */
 function tint([kind, by]: Match['looks'][number]): string {
@@ -197,16 +198,15 @@ const front = () => paint(63, 88, g => {
   g.fillStyle = '#666'; g.fillRect(7, 6, 32, 4); for (const y of [52, 60, 68]) g.fillRect(8, y, y === 68 ? 30 : 46, 3)
 })
 const back = () => paint(63, 88, g => { g.fillStyle = '#e8e4da'; g.fillRect(0, 0, 63, 88); g.fillStyle = '#34508c'; g.fillRect(4, 4, 55, 80); g.fillStyle = '#5d7cc0'; g.beginPath(); g.ellipse(31.5, 44, 17, 24, 0, 0, 7); g.fill() })
-const shade = () => paint(64, 64, g => { const c = g.createRadialGradient(32, 32, 6, 32, 32, 32); c.addColorStop(0, '#000000b0'); c.addColorStop(0.55, '#00000070'); c.addColorStop(1, '#00000000'); g.fillStyle = c; g.clearRect(0, 0, 64, 64); g.fillRect(0, 0, 64, 64) })
 
-/** Other tables far behind the players, where matches that were really played are played again. Nothing here can be clicked or gets in the way of the mouse, and it throws no shadows. */
+/** Other tables far behind the players, where matches that were really played are played again. Nothing here can be clicked or gets in the way of the mouse. */
 export class Background {
   readonly root = new Group()
   /** What each table showed when it was drawn last. */
   private shown: string[] = []; private players: { match: Match; player: Player }[] = []
   private matches: Match[] | null = null; private asked = false; private built = false; private tick = NaN; private effort = ''
   private load: () => Promise<Match[]>
-  private still!: Mesh; private shades!: Mesh; private each = 0
+  private still!: Mesh; private each = 0
   private fronts!: InstancedMesh; private backs!: InstancedMesh; private stacks!: InstancedMesh; private limbs!: InstancedMesh; private balls!: InstancedMesh; private heads!: InstancedMesh; private masks!: InstancedMesh
   private places = SITES.map(placeOf); private bounds = SITES.map(s => new Sphere(v(s.x, -0.3, s.z), REACH + 0.4))
   constructor(scene: Scene, load: () => Promise<Match[]>) { this.load = load; this.root.visible = false; scene.add(this.root) }
@@ -215,12 +215,10 @@ export class Background {
     this.built = true; const n = SITES.length, r = this.root, { geometry, each } = furniture(); this.each = each
     const many = (g: BufferGeometry, m: MeshLambertMaterial, per: number) => { const i = new InstancedMesh(g, m, n * per); i.instanceMatrix.setUsage(DynamicDrawUsage); i.instanceMatrix.array.fill(0); r.add(i); return i }
     this.still = new Mesh(geometry, new MeshLambertMaterial({ vertexColors: true })); r.add(this.still)
-    // Without a shadow of some kind they would seem to float.
-    this.shades = new Mesh(mergeGeometries(SITES.map(s => new PlaneGeometry(2 * WIDE + 2, 2 * BODY + 2).rotateX(-Math.PI / 2).translate(0, FLOOR + 0.02, 0).applyMatrix4(placeOf(s)))), new MeshBasicMaterial({ map: shade(), transparent: true, depthWrite: false })); r.add(this.shades)
     const quad = (up: boolean) => new PlaneGeometry(CARD_W, CARD_H).rotateX(-Math.PI / 2).applyQuaternion(up ? new Quaternion() : UPSIDE)
     this.fronts = many(quad(true), new MeshLambertMaterial({ map: front() }), CARDS); this.backs = many(quad(false), new MeshLambertMaterial({ map: back() }), CARDS)
     this.stacks = many(new BoxGeometry(CARD_W, 1, CARD_H), new MeshLambertMaterial({ color: '#e8e4da' }), 6)
-    const pale = (part: string) => assemble([{ part, colors: { skin: '#fff' } }]), skin = new MeshLambertMaterial({ vertexColors: true })
+    const pale = (part: string) => assemble([{ part, colors: { skin: '#fff' } }]), skin = porcelain(new MeshLambertMaterial({ vertexColors: true }))
     this.limbs = many(pale('crowd_limb'), skin, 8); this.balls = many(pale('crowd_hand'), skin, 8); this.heads = many(pale('crowd_head'), skin, 2); this.masks = many(maskShape(), new MeshLambertMaterial({ map: face() }), 2)
     const c = new Color()
     for (let t = 0; t < n; t++) for (let seat = 0; seat < 2; seat++) {
@@ -229,7 +227,7 @@ export class Background {
     }
     this.fronts.setColorAt(0, c)
     // One look at where all of an instanced mesh is would only be right for a moment.
-    for (const o of r.children) { o.frustumCulled = false; o.raycast = () => {}; o.matrixAutoUpdate = false; o.updateMatrix() }
+    for (const o of r.children) { o.castShadow = o !== this.backs; o.receiveShadow = true; o.frustumCulled = false; o.raycast = () => {}; o.matrixAutoUpdate = false; o.updateMatrix() }
   }
 
   /** Moves the tables on to `now` by the clock of the server. Returns whether that can be seen, so the picture has to be drawn again. */
@@ -243,7 +241,7 @@ export class Background {
     let changed = false
     if (effort !== this.effort || !this.root.visible) {
       this.effort = effort; this.root.visible = changed = true; this.shown = []
-      this.still.geometry.setDrawRange(0, tables * this.each); this.shades.geometry.setDrawRange(0, tables * 6)
+      this.still.geometry.setDrawRange(0, tables * this.each)
       for (const m of this.parts()) m.count = m.instanceMatrix.count / SITES.length * tables
     }
     this.tick = tick; const view = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)), dirty: number[] = []

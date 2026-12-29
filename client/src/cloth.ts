@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, type Material } from 'three'
+import { BufferAttribute, BufferGeometry, Color, type Material, type MeshLambertMaterial, type Vector3 } from 'three'
 import { MAT_D, MAT_W } from '../../shared/layout.ts'
 import { options } from './options.ts'
 import { TOP } from './models.ts'
@@ -50,9 +50,8 @@ const f = (n: number) => n.toFixed(5)
 const VERTEX = /* glsl */`
   clothAt = position; clothStitch = stitch;
   clothX = normalMatrix * vec3(1.0, 0.0, 0.0); clothZ = normalMatrix * vec3(0.0, 0.0, 1.0);`
-const PARS = /* glsl */`
-  uniform float clothFine; uniform vec3 clothHem;
-  varying vec3 clothAt; varying float clothStitch; varying vec3 clothX; varying vec3 clothZ;
+const THREADS = /* glsl */`
+  uniform float clothFine;
   float clothHash(ivec2 p) { uvec2 q = uvec2(p) * uvec2(1597334673u, 3812015801u); uint n = (q.x ^ q.y) * 1597334673u; n = (n ^ (n >> 15)) * 2246822519u; return float((n ^ (n >> 13)) >> 8) / 16777215.0; }
   float clothNoise(vec2 p) {
     ivec2 i = ivec2(floor(p)); vec2 k = fract(p); k = k * k * (3.0 - 2.0 * k);
@@ -60,6 +59,8 @@ const PARS = /* glsl */`
   }
   // How much there is to see of a pattern when one pixel covers this much of one repeat. It is gone before pixels and pattern can beat.
   vec2 clothSeen(vec2 w) { return 1.0 - smoothstep(0.2, 0.5, w); }`
+const PARS = /* glsl */`
+  uniform vec3 clothHem; varying vec3 clothAt; varying float clothStitch; varying vec3 clothX; varying vec3 clothZ;${THREADS}`
 // Everything fine is an offset from its own mean, so the colour stays the same when it fades.
 const COLOR = /* glsl */`
   vec2 clothBend = vec2(0.0);
@@ -98,7 +99,7 @@ const NORMAL = /* glsl */`
   if (clothFine > 0.5) diffuseColor.rgb += 0.03 * pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);`
 
 /** Follows the options, for all mats at once. */
-const fine = { value: 1 }
+const fine = { value: 1 }, follow = () => { fine.value = options.quality === 'low' ? 0 : 1 }
 /** Makes any lit material look like cloth, on top of what it already does; for meshes with `clothGeometry`. The hem is in the darkened `color`. */
 export function cloth<M extends Material>(mat: M, color = '#4a5063'): M {
   const before = mat.onBeforeCompile, key = mat.customProgramCacheKey, draw = mat.onBeforeRender, hem = { value: new Color(color).multiplyScalar(0.3) }
@@ -109,6 +110,43 @@ export function cloth<M extends Material>(mat: M, color = '#4a5063'): M {
   }
   // By itself three tells materials apart by the text of this function, so that has to be the one from before.
   mat.customProgramCacheKey = function () { return `cloth ${key.call(Object.create(this, { onBeforeCompile: { value: before } }))}` }
-  mat.onBeforeRender = function (...a) { fine.value = options.quality === 'low' ? 0 : 1; draw.apply(this, a) }
+  mat.onBeforeRender = function (...a) { follow(); draw.apply(this, a) }
+  return mat
+}
+
+/** From one thread of a cushion to the next: a coarse cloth, that you can see from the other side of the table. */
+const YARN = 0.0105
+const COVER = /* glsl */`
+  vec3 coverBend = vec3(0.0);
+  if (clothFine > 0.5) {
+    vec2 t = coverAt / ${f(YARN)}, tx = dFdx(t), ty = dFdy(t), w = sqrt(tx * tx + ty * ty), seen = clothSeen(w), k = fract(t) * 2.0 - 1.0; float both = seen.x * seen.y; ivec2 cell = ivec2(floor(t));
+    // Two over, two under, a step further in each row: that makes the slanting lines of a twill.
+    bool along = ((cell.x + cell.y) & 3) < 2; int yarn = along ? cell.x : cell.y + 500; vec2 far = along ? vec2(0.75, 0.25) : vec2(0.25, 0.75);
+    // Each yarn has its own shade, and one in a few is a light one.
+    float own = clothHash(ivec2(yarn, 3)) - 0.5, fleck = step(0.86, clothHash(ivec2(yarn, 11))) - 0.14;
+    float tone = 0.62 * (1.0 / 3.0 - dot(k * k, far)) + 0.24 * own + (along ? 0.09 : -0.09) + 0.35 * clothNoise(along ? t * vec2(2.5, 0.35) : t * vec2(0.35, 2.5) + 70.0);
+    // It is spun unevenly, and worn a little. That is still there when single yarns are too small to see.
+    vec2 wide = 1.0 - smoothstep(0.8, 3.0, w); float slub = clothNoise(coverAt * vec2(26.0, 5.0)) * wide.x + clothNoise(coverAt.yx * vec2(26.0, 5.0) + 40.0) * wide.y;
+    diffuseColor.rgb *= 1.0 + tone * both + 0.3 * slub + 0.16 * clothNoise(coverAt * 5.0 + 90.0); diffuseColor.rgb += vec3(0.035, 0.026, 0.02) * fleck * both;
+    // Which way the threads run in the picture.
+    vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition); vec2 ux = dFdx(coverAt), uy = dFdy(coverAt); float turn = ux.x * uy.y - ux.y * uy.x; turn = turn < 0.0 ? -1.0 : 1.0;
+    vec3 across = normalize((px * uy.y - py * ux.y) * turn + 1e-9), down = normalize((py * ux.x - px * uy.x) * turn + 1e-9);
+    coverBend = (across * k.x * far.x + down * k.y * far.y) * 0.75 * both;
+    // The button pulls it into folds.
+    float r = length(coverFrom), a = atan(coverFrom.y, coverFrom.x), pull = smoothstep(0.03, 0.07, r) * exp(-r * 7.5), fold = a * 9.0 + 2.5 * clothNoise(coverFrom * 6.0);
+    vec2 round = vec2(-coverFrom.y, coverFrom.x) / max(r, 1e-3); coverBend += mat3(viewMatrix) * coverTurn * vec3(round.x, 0.0, round.y) * cos(fold) * pull * 1.1; diffuseColor.rgb *= 1.0 + 0.28 * sin(fold) * pull;
+  }`
+const NAP = /* glsl */`
+  normal = normalize(normal + coverBend);
+  // Short fibres catch the light where you look along the cloth.
+  if (clothFine > 0.5) diffuseColor.rgb += (0.04 + 0.5 * diffuseColor.rgb) * pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 2.5);`
+/** Makes a lit material look like the coarse cloth on a cushion, for `textured` geometry whose `uv` is one for 4 units. `button` is where it is pulled in, in the same places as the geometry. */
+export function upholstery(mat: MeshLambertMaterial, button: Vector3): MeshLambertMaterial {
+  mat.onBeforeCompile = s => {
+    Object.assign(s.uniforms, { clothFine: fine })
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 coverAt; varying vec2 coverFrom; varying mat3 coverTurn;').replace('#include <begin_vertex>', `#include <begin_vertex>\ncoverAt = uv * 4.0; coverFrom = position.xz - vec2(${f(button.x)}, ${f(button.z)}); coverTurn = mat3(modelMatrix);`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 coverAt; varying vec2 coverFrom; varying mat3 coverTurn;${THREADS}`).replace('#include <color_fragment>', `#include <color_fragment>${COVER}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NAP}`)
+  }
+  mat.customProgramCacheKey = () => 'upholstery'; mat.onBeforeRender = follow
   return mat
 }

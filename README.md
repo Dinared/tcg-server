@@ -205,7 +205,7 @@ the time. It knows hidden cards and whispers, but no passwords and no sound. It 
 `node tools/rulebooks.ts data/records/<table>.jsonl [words]` shows that, and without a file it writes [the list of all rules](docs/rulebooks.md). `node tools/claudio.ts watch` follows a table like any other
 viewer, so it sees no hidden cards; `next` waits for the end of a turn or for somebody to write its name, and `say` speaks at the table, or only writes with `--quiet`.
 
-`blender -b -P tools/room.py` makes the picture of the room around the table again, `client/src/surroundings.jpg`, after a change to that script (made with Blender 5.3; add `-- cpu` if the graphics card fails).
+`blender -b --factory-startup -P tools/room.py` builds the room around the table again, `client/src/models/room.glb`, after a change to that script (made with Blender 5.3). It holds only shapes and colours: the sun, the windows and the lamps that light it and the table are in `client/src/lights.ts`. How the light changes with the time of the day is in `client/src/daytime.ts`; add `?hour=21` to the address of a table to see it at another hour. What is far away is out of focus, except in low quality; `?dof=1` halves that and `?dof=0` turns it off.
 
 The table, the chairs and the players are models as well. Each script in `tools/models` builds one file in `client/src/models` with Blender, such as `blender -b --factory-startup -P tools/models/chair.py`;
 with `-- preview chair.png` behind it, it only makes a picture. The table is put together from pieces for the number of players, so the sizes in the scripts have to stay as they are. `crowd.py` makes the simple ones for the tables in the background.

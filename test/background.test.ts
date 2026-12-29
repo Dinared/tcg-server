@@ -43,9 +43,9 @@ async function hall() {
   b.update(NOW, cam); await new Promise(r => setImmediate(r))
   return { b, cam, scene, asked: () => asked }
 }
-test('nothing there can be hit by the mouse or throws a shadow, and it takes few draw calls', async () => {
+test('nothing there can be hit by the mouse, it stands in the same light as our table, and it takes few draw calls', async () => {
   const { b, cam, scene } = await hall(); assert.ok(b.update(NOW, cam)); scene.updateMatrixWorld(true)
-  assert.ok(b.root.children.length <= 9); for (const o of b.root.children) assert.ok(o instanceof Mesh && !o.castShadow && !o.receiveShadow)
+  assert.ok(b.root.children.length <= 9); for (const o of b.root.children) assert.ok(o instanceof Mesh && o.receiveShadow); assert.ok(b.root.children.some(o => o.castShadow))
   for (const s of SITES) { const from = new Vector3(0, 2, 5.2); assert.equal(new Raycaster(from, new Vector3(s.x, 0, s.z).sub(from).normalize()).intersectObjects(scene.children, true).length, 0) }
 })
 test('it asks for a new picture only a few times a second, and only for tables in view', async t => {

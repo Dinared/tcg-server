@@ -8,7 +8,7 @@ const FILES = [
   new URL('./models/leg.glb', import.meta.url), new URL('./models/table_apron.glb', import.meta.url), new URL('./models/table_edge.glb', import.meta.url), new URL('./models/table_leg.glb', import.meta.url), new URL('./models/torso.glb', import.meta.url),
 ]
 type Paint = 'skin' | 'joint' | 'wood' | 'chair' | 'cushion' | 'cord' | 'paper' | 'metal' | 'shoe' | 'face'
-export const COLORS: Record<Paint, string> = { skin: '#f3ead6', joint: '#c9b48f', wood: '#7d4e2e', chair: '#6d4d38', cushion: '#8a4038', cord: '#b5463c', paper: '#d9d2c0', metal: '#b08d4f', shoe: '#4a3a30', face: '#fbf8f0' }
+export const COLORS: Record<Paint, string> = { skin: '#f3f1ec', joint: '#dccfb8', wood: '#7d4e2e', chair: '#7d4e2e', cushion: '#8a4038', cord: '#b5463c', paper: '#d9d2c0', metal: '#b08d4f', shoe: '#4a3a30', face: '#fbf8f0' }
 const parts = new Map<string, { paint: Paint; geometry: BufferGeometry }[]>()
 
 async function read(file: ArrayBuffer) {
@@ -25,16 +25,24 @@ export function loadModels(get = async (url: URL): Promise<ArrayBuffer> => { con
   return loading ??= Promise.all(FILES.map(async f => read(await get(f)))).then(() => {}, e => { loading = null; throw e })
 }
 
-export interface Placed { part: string; at?: Matrix4; /** Other colours than usual. */ colors?: Partial<Record<Paint, string>>; /** Only what is made of this. */ only?: Paint; /** How much longer the picture on it gets along the grain. */ grain?: number }
-/** Parts in their places as one mesh, with their colours in its corners, so that it takes one draw call. With `textured` the colours are left to the material, and only shade it. */
-export function assemble(list: Placed[], textured = false): BufferGeometry {
-  return mergeGeometries(list.flatMap(({ part, at, colors, only, grain = 1 }) => {
+/** The middle of the cushion in the model of the chair, where its button is. */
+export const CUSHION = new Vector3(0, 1.31, -0.0575)
+export interface Placed { part: string; at?: Matrix4; /** Other colours than usual. */ colors?: Partial<Record<Paint, string>>; /** Only what is made of this. */ only?: Paint; /** How much longer the picture on it gets along the grain. */ grain?: number; /** A piece of the rim: the picture on it goes on from the top, as if the rim were bent up flat. */ rim?: 'edge' | 'corner' }
+/** Parts in their places as one mesh, with their colours in its corners, so that it takes one draw call. With `textured` it keeps the places for a picture. Then the colours are left to the material, and only shade it, unless it is `tinted` as well. */
+export function assemble(list: Placed[], textured = false, tinted = !textured): BufferGeometry {
+  return mergeGeometries(list.flatMap(({ part, at, colors, only, grain = 1, rim }) => {
     const found = parts.get(part); if (!found) throw new Error(`There is no model ${part}`)
     return found.filter(p => !only || p.paint === only).map(({ paint, geometry }) => {
-      const g = geometry.clone(), shade = geometry.attributes.color, uv = geometry.attributes.uv, n = shade.count, c = new Color(textured ? '#fff' : colors?.[paint] ?? COLORS[paint]), rgb = new Float32Array(n * 3)
+      const g = geometry.clone(), shade = geometry.attributes.color, uv = geometry.attributes.uv, n = shade.count, c = new Color(!tinted ? '#fff' : colors?.[paint] ?? COLORS[paint]), rgb = new Float32Array(n * 3)
       for (let i = 0; i < n; i++) { const s = shade.getX(i); rgb[i * 3] = c.r * s; rgb[i * 3 + 1] = c.g * s; rgb[i * 3 + 2] = c.b * s }
       g.setAttribute('color', new BufferAttribute(rgb, 3))
-      if (textured) { const to = new Float32Array(n * 2); for (let i = 0; i < n; i++) { to[i * 2] = uv.getX(i); to[i * 2 + 1] = uv.getY(i) * grain } g.setAttribute('uv', new BufferAttribute(to, 2)) } else g.deleteAttribute('uv')
+      if (textured) { const to = new Float32Array(n * 2); for (let i = 0; i < n; i++) { to[i * 2] = uv.getX(i); to[i * 2 + 1] = uv.getY(i) * grain }
+        // In the model U counts from the inner end over the lip, and V along the rim. Files of this kind have V upside down.
+        if (rim) for (let i = 0, p = new Vector3(); i < n; i++) {
+          const out = uv.getX(i) * WOOD, a = (1 - uv.getY(i)) * WOOD / RIM; if (rim === 'edge') p.set(geometry.attributes.position.getX(i), 0, out - RIM); else p.set(Math.cos(a) * out, 0, Math.sin(a) * out)
+          p.applyMatrix4(at!); to[i * 2] = p.z / WOOD; to[i * 2 + 1] = p.x / WOOD
+        }
+        g.setAttribute('uv', new BufferAttribute(to, 2)) } else g.deleteAttribute('uv')
       return at ? g.applyMatrix4(at) : g
     })
   }))
@@ -57,10 +65,10 @@ const WOOD = 4
  * and the rings in a lighter one.
  */
 export function table(w: number, d: number, spans: number): { wood: BufferGeometry; light: BufferGeometry } {
-  const list: Placed[] = [], put = (part: string, x: number, y: number, z: number, turn = 0, long = 1) => list.push({ part, grain: long, at: new Matrix4().makeRotationY(turn * Math.PI / 2).scale(new Vector3(long, 1, 1)).setPosition(x, y, z) })
+  const list: Placed[] = [], put = (part: string, x: number, y: number, z: number, turn = 0, long = 1, rim?: Placed['rim']) => list.push({ part, rim, grain: long, at: new Matrix4().makeRotationY(turn * Math.PI / 2).scale(new Vector3(long, 1, 1)).setPosition(x, y, z) })
   for (let k = 0; k < 4; k++) {
     const side = k % 2 ? w / 2 : d / 2, long = (k % 2 ? d : w) - 2 * RIM, out = k < 2 ? 1 : -1, cx = k < 2 ? 1 : -1, cz = k === 0 || k === 3 ? 1 : -1
-    put('edge', k % 2 ? out * side : 0, 0, k % 2 ? 0 : out * side, k, long); put('corner', cx * (w / 2 - RIM), 0, cz * (d / 2 - RIM), k)
+    put('edge', k % 2 ? out * side : 0, 0, k % 2 ? 0 : out * side, k, long, 'edge'); put('corner', cx * (w / 2 - RIM), 0, cz * (d / 2 - RIM), k, 1, 'corner')
   }
   const between = w - 2 * INSET, across = d - 2 * INSET, gap = between / spans, low = UNDER - BAR
   for (let i = 0; i <= spans; i++) {

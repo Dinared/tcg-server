@@ -28,7 +28,9 @@ def loft(rings, mat=WOOD, flat=False, mats=None, loop=False):
         v = [bm.verts.new(blender(p)) for p in r]; vs.append(v * n if len(v) == 1 else v)
     if loop: rings = rings + rings[:1]; vs = vs + vs[:1]
     mids = [sum((Vector(p) for p in r), Vector()) / len(r) for r in rings]; faces = []; along = 0
-    girth = max(sum((Vector(r[j]) - Vector(r[j - 1])).length for j in range(len(r))) for r in rings)
+    # How far around each point is, on the thickest ring. The picture goes around to the far side and back again the same way, so that it meets itself without a seam.
+    steps = max(([(Vector(r[(j + 1) % len(r)]) - Vector(r[j])).length for j in range(len(r))] for r in rings), key=sum); girth = sum(steps)
+    around = [min(s, girth - s) for s in (sum(steps[:j]) for j in range(len(steps) + 1))]
     # Seen from above, with the sides folded out, so that the texture is not stretched down them.
     high = max(p[1] for r in rings for p in r); out = lambda c, p: (c + (high - p[1]) * max(-1, min(1, c / 0.4))) / 4
     plane = lambda p: (out(p[0], p) + shift, out(p[2], p))
@@ -37,7 +39,7 @@ def loft(rings, mat=WOOD, flat=False, mats=None, loop=False):
         for j in range(n):
             k = (j + 1) % n; q = [vs[i][j], vs[i][k], vs[i + 1][k], vs[i + 1][j]]
             if flat: t = [plane((v.co.x, v.co.z, -v.co.y)) for v in q]
-            else: a, b = girth * j / n / 4 + shift, girth * (j + 1) / n / 4 + shift; t = [(a, along / 4), (b, along / 4), (b, (along + step) / 4), (a, (along + step) / 4)]
+            else: a, b = around[j] / 4 + shift, around[j + 1] / 4 + shift; t = [(a, along / 4), (b, along / 4), (b, (along + step) / 4), (a, (along + step) / 4)]
             faces.append(face(q, t, mats[i] if mats else mat))
         along += step
     if not loop:
