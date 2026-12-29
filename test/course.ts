@@ -20,7 +20,7 @@ export function table(t: TestContext, game: 'pokemon' | 'magic', phases: string[
     room, all, last, answer, again: () => { rooms.close(); return s.again({ db }).get(room.id)! },
     load: (v: Viewer, cards: Record<string, number>) => v.do({ do: 'deck', name: 'D', text: Object.entries(cards).map(([n, k]) => `${k} ${n}`).join('\n') }),
     lines: (v: Viewer) => v.take().flatMap(m => (m.t === 'log' ? m.lines : [])).map(l => `${l.name} ${l.text}`.trim()), notices: (v: Viewer) => v.got.flatMap(m => (m.t === 'notice' ? [m.text] : [])),
-    put: (v: Viewer, name: string, x: number, z: number, up = false) => { const c = v.hand().find(q => q.front.name.startsWith(name))!; assert.ok(c, name); v.do({ do: 'place', moves: [{ id: c.id, ...toTable(SEATS[v.seat!], x, z) }], up }) },
+    put: (v: Viewer, name: string, x: number, z: number, up = false) => { const c = v.hand().find(q => q.front.name === name) ?? v.hand().find(q => q.front.name.startsWith(name))!; assert.ok(c, name); v.do({ do: 'place', moves: [{ id: c.id, ...toTable(SEATS[v.seat!], x, z) }], up }) },
   }
 }
 export const ACTIVE = [0, -0.72] as const, BENCH = [-1.32, 0.58] as const

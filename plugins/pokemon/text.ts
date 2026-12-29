@@ -2223,8 +2223,10 @@ function follows(last: any, s: any, may: boolean): any {
   if (may && last?.do === 'strip' && last.from.who === 'this' && s?.do === 'if' && s.test.did) return put(s, 'it', { who: 'this' })
   return s
 }
+/** A card's name without its set or level suffix. Level is not part of a Pokémon's name. */
+export const cardName = (name: string) => name.replace(/ \([^()]*\)$/, '').replace(/\s+LV\.?\s*(?:X|\d+)$/i, '')
 /** Cards that are left out because they have its own name. */
-const selves = (v: any, own: string): any => (Array.isArray(v) ? v.map(q => selves(q, own)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, q]) => [k, k === 'but' && Array.isArray(q) ? q.map(b => (b.same ? { is: b.is, named: own } : b)) : selves(q, own)])) : v)
+const selves = (v: any, own: string): any => (Array.isArray(v) ? v.map(q => selves(q, own)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, q]) => [k, k === 'but' && Array.isArray(q) ? q.map(b => (b.same ? { is: b.is, named: cardName(own) } : b)) : selves(q, own)])) : v)
 /** A note that damage to Benched Pokémon is plain comes after the damage of earlier sentences too. */
 function noted(v: any): any {
   if (!holds(v, o => o.do === 'note')) return v
@@ -2396,7 +2398,7 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
     }
     if (!r.ok) return manual(r.why, r.why === 'unknown' ? source.slice(r.at) : rest)
     if (mark) r.value = plainDamage(r.value)
-    if (holds(r.value, o => o.named === SELF)) r.value = christen(r.value, own.replace(/ LV\.X$/, ''))
+    if (holds(r.value, o => o.named === SELF)) r.value = christen(r.value, cardName(own))
     if (head && n === undefined) r.value = unprinted(r.value)
     // "If this Pokemon is no longer your Active Pokemon, this effect ends" is true by itself only for what lasts on that one.
     if (/if this Pokemon is no longer your Active/i.test(rest) && holds(r.value, o => o.do === 'lasting' && !o.bond && !!(o.effect as Slots).on && 'side' in ((o.effect as Slots).on as object))) return manual('odd', rest)
