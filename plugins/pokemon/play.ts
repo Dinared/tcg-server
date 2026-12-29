@@ -50,6 +50,8 @@ const known = (k: Partial<Kind>): boolean => !k.evolvesFrom && !k.same && !k.but
 const live = (s: Scene) => !!s.attack || !!s.ability
 /** Cards of whoever does it: nobody can be asked about cards they do not hold. */
 const own = (w: Who, s: Scene) => w === (s.by ? 'them' : 'you')
+/** Whose cards or piles the one who acts may reach. */
+const reach = (w: Who, s: Scene) => own(w, s) || !s.by && w === 'opponent'
 const mon = (m: Mon, s: Scene = {}): boolean => !('side' in m && m.akin && !s.attack) && ('side' in m ? (m.side === 'you' || m.side === 'opponent' || !s.by && m.side === 'both') && known(m) && !m.other && !m.spread && (!(m.not || m.self) || live(s)) : m.who === 'that' || m.who === 'got' || m.who === 'one' || m.who === 'moved' && !s.by || (m.who === 'attacking' ? !!s.hurt : m.who === 'attached' ? !!s.ability : m.who === 'this' ? live(s) : m.who === 'defending' && live(s)))
 /** What is true for "your Pokémon" is also true for those that come later, so it is not put on each of them. */
 const stands = (e: Lasting) => e.rule === 'treat as tails' || e.rule === 'cannot play' || e.rule === 'cannot evolve' || e.rule === 'cannot attach' || 'on' in e && 'side' in e.on && (e.rule === 'prizes' || e.rule === 'lost' || e.rule === 'no abilities' || !!e.on.sick || e.on.side === 'you' && e.on.at !== 'active' && typeof e.on.pick !== 'number') && !(e.rule === 'prizes' && e.pinned) || wide(e)
@@ -74,7 +76,7 @@ function counts(c: Count, s: Scene): boolean {
     case 'counters': case 'retreat': case 'hp over': case 'conditions': case 'types': case 'tools': return mon(c.on, s)
     case 'pokemon': return mon(c.which, s)
     // What is in the hand of somebody else is a secret, but not how much.
-    case 'cards': return pile(c.zone) && c.zone.zone !== 'deck' && known(c.of) && (c.zone.who === 'you' || c.zone.who === 'opponent' && (c.zone.zone === 'discard' || c.of.is === 'card' || !!s.shown))
+    case 'cards': return pile(c.zone) && known(c.of) && (c.zone.zone === 'deck' ? c.zone.who === 'you' && c.of.is === 'card' && Object.keys(c.of).length === 1 : c.zone.who === 'you' || c.zone.who === 'opponent' && (c.zone.zone === 'discard' || c.of.is === 'card' || !!s.shown))
     case 'prizes': return true
     case 'taken': return live(s); case 'discarded': return !c.of || known(c.of); case 'found': return known(c.of)
   }
@@ -113,6 +115,14 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'use effect': case 'copy from pile': return !s.by && !!s.attack && known(q.of)
       case 'trim hand': return !s.by && q.who === 'opponent'
       case 'show cards': return !s.by && picks(q.take); case 'shuffle shown': case 'win': case 'take prize': case 'look at prize': return !s.by
+      case 'add prize': {
+        if (!reach(q.from.who, s)) return false
+        if (q.from.zone === 'deck') return q.n === undefined || amount(q.n, s)
+        if (q.from.zone !== 'hand' && q.from.zone !== 'discard') return false
+        if (!q.take || q.take.length !== 1 || !picks(q.take)) return false
+        return q.from.zone !== 'hand' || own(q.from.who, s) || !!q.seen && !s.by
+      }
+      case 'take prizes': case 'return prizes': return reach(q.who, s)
       case 'attach milled': return !s.by && q.of.every(known) && places(q.to, s) && !('side' in q.to && q.to.spread)
       case 'lose': return !s.by && picks(q.take) && (q.from.zone === 'discard' || q.from.zone === 'hand' && (q.from.who === 'you' || !!q.random || !!q.seen)); case 'lose top': return !s.by
       case 'draw below': return true;
@@ -233,8 +243,9 @@ function leaps(t: PlayTable, seat: number): { card: GameCard; onto: GameCard[] }
   return t.pile(seat, 'hand').flatMap(card => { const first = STAGES.stage2.test(stage(card)) ? t.from(card).flatMap(t.before) : [], onto = hosts.filter(h => first.includes(plain(h))); return onto.length ? [{ card, onto }] : [] })
 }
 /** The cards one can choose from, and how many it takes. */
-function options(e: Effect, q: Entry, p: Pick, from: Place | 'looked', t: PlayTable, limit = Infinity) {
-  const all = from === 'looked' ? [...t.pile(q.as, 'discard'), ...t.pile(q.as, 'deck')].filter(c => e.looked.includes(c.id)).reverse() : [...t.pile(q.step.do === 'discard' && q.step.seen || q.as === e.seat && theirPile(q.step as Step) ? opponents(e, t)[0] : q.as, from.zone as 'deck')].reverse(), me = p.of.some(k => k.same || k.evolvesFrom) && t.all().find(c => c.id === e.by), ok = all.filter(c => p.of.some(k => fits(k, t.print(c)) && (!k.same || !!me && plain(t, me) === plain(t, c)) && (!k.evolvesFrom || !!me && t.from(c).includes(plain(t, me).trim().toLowerCase()))) && !('old' in q.step && q.step.old && e.thrown?.includes(c.id)))
+function options(e: Effect, q: Entry, p: Pick, from: Place | 'looked', t: PlayTable, limit = Infinity, owner?: number) {
+  const seat = owner ?? (q.step.do === 'discard' && q.step.seen || q.as === e.seat && theirPile(q.step as Step) ? opponents(e, t)[0] : q.as)
+  const all = from === 'looked' ? [...t.pile(q.as, 'discard'), ...t.pile(q.as, 'deck')].filter(c => e.looked.includes(c.id)).reverse() : [...t.pile(seat, from.zone as 'deck')].reverse(), me = p.of.some(k => k.same || k.evolvesFrom) && t.all().find(c => c.id === e.by), ok = all.filter(c => p.of.some(k => fits(k, t.print(c)) && (!k.same || !!me && plain(t, me) === plain(t, c)) && (!k.evolvesFrom || !!me && t.from(c).includes(plain(t, me).trim().toLowerCase()))) && !('old' in q.step && q.step.old && e.thrown?.includes(c.id)))
   const most = Math.min(ok.length, limit, typeof p.n === 'number' ? p.n : Infinity)
   // Nobody can check whether a certain kind of card is in a deck, so one may always say that there is none.
   const unsure = (from === 'looked' || from.zone === 'deck') && !p.of.some(k => k.is === 'card' && !k.type && !k.stage)
@@ -423,7 +434,7 @@ function holdsTrue(e: Effect, c: Test, t: PlayTable): boolean {
     return c.both.every(q => holdsTrue(e, q, t))
   }
   if ('all' in c) return t.mons(e.seat).every(m => fitsNow(c.all, m.card, t)); if ('benched' in c) return t.mons(e.seat).filter(m => m.slot !== 'active').length <= c.benched; if ('played' in c) return Object.keys(c.played).length === 1 && c.played.is === 'supporter' ? t.played('Supporter') : t.sent().some(p => fits(c.played, p))
-  if ('compare' in c) { const [a, b] = c.compare.map(per => number(e, { each: 1, per }, t)); return c.is === 'same' ? a === b : a <= b }
+  if ('compare' in c) { const [a, b] = c.compare.map(per => number(e, { each: 1, per }, t)); return c.is === 'same' ? a === b : c.is === 'not more' ? a <= b : a >= b }
   if ('heads' in c) return c.least ? e.heads >= c.heads : e.heads === c.heads; if ('deck' in c) return t.pile(e.seat, 'deck').length <= c.deck; if ('struck' in c) return !!e.hit?.done
   if ('did' in c) return e.did; if ('used' in c) return true; if ('lost' in c) return t.lost(e.seat).some(l => (!c.attack || l.attack) && (!c.of || fits(c.of, l.print))); if ('ground' in c) return t.all().some(q => !q.under && plain(t, q) === c.ground)
   if ('beaten' in c) { const to = t.all().find(q => q.id === e.hit?.to && !q.under), cap = to ? capacity(to, t) : 0; return !!to && e.hit!.done > 0 && cap > 0 && harm(t, to) >= cap } if ('inPlay' in c) return (c.who ? opponents(e, t).flatMap(t.mons) : t.mons(e.seat)).filter(m => (!c.of || fitsNow(c.of, m.card, t)) && !(c.bench && m.slot === 'active')).length >= c.inPlay; if ('have' in c) return c.have.every(n => t.mons(e.seat).some(m => plain(t, m.card) === n)); if ('early' in c) return t.early() && !(c.second && t.opening()); if ('stadium' in c) return c.mine ? stadium(t).some(q => q.owner === e.seat) : t.stadium() === c.stadium
@@ -756,6 +767,19 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
       if (s.n === 1 && s.at === undefined && l.length > 1) return { seat: q.as, text: 'Which Prize card?', choices: l.map((_, i) => ({ port: 'n', value: i, label: String(i + 1) })) }
       return { seat: q.as, text: s.n === 1 ? 'This is the Prize card.' : 'These are the Prize cards.', cards: (s.n === 1 ? l.slice(s.at ?? 0, (s.at ?? 0) + 1) : l).map(card => ({ card, ok: false })), least: 0, most: 0, choices: [{ port: PICK, label: 'Done' }] }
     }
+    case 'add prize': {
+      if (s.from.zone === 'deck') return null
+      const p = s.take?.[0]; if (!p) return null
+      const seat = s.from.who === 'opponent' ? opponents(e, t)[0] : q.as, o = options(e, q, p, s.from, t, Infinity, seat)
+      if (!o.most || !o.all.length || o.least === o.most && o.ok.length === o.most) return null
+      const where = s.from.zone === 'discard' ? 'discard pile' : 'hand'
+      return choose(q.as, count(o.least, o.most, `from ${seat === q.as ? 'your' : "your opponent's"} ${where}`), [...o.ok.map(card => ({ card, ok: true })), ...(o.hidden ? o.all.filter(c => !o.ok.includes(c)).map(card => ({ card, ok: false })) : [])], o.least, o.most)
+    }
+    case 'take prizes': {
+      if (!s.upTo || s.chosen !== undefined) return null
+      const seat = s.who === 'opponent' ? opponents(e, t)[0] : q.as, left = t.prizes(seat).left, most = Math.min(left, typeof s.n === 'number' ? s.n : left)
+      return most > 0 ? { seat: q.as, text: 'How many Prize cards?', choices: Array.from({ length: most + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) } : null
+    }
     case 'choose': {
       const parts = e.text.split(/(?:^|[.:]) - /).slice(1), name = (i: number) => (s.names?.[i] ? s.names[i] : parts.length === s.of.length ? parts[i].replace(/\.$/, '') : `Choice ${i + 1}`)
       // All combinations of many would be too long a list, so they are chosen one after the other.
@@ -897,6 +921,7 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
   open(e); const q = asks(e, t), first = e.todo[0]; if (!q || q.seat !== seat || !q.choices.some(c => c.port === a.port && c.value === a.value)) return null
   e.step++; const s = first.step
   if (s.do === 'look at prize' && a.port === 'n') { s.at = a.value; return true }
+  if (s.do === 'take prizes' && s.upTo) { first.step = { ...s, chosen: a.value }; return true }
   if (s.do === 'copy from pile') { e.todo.shift(); reuse(e, lentBy(e, s, t)[a.value!], t); return true }
   if (a.port === PICK) {
     const ids = [...new Set(a.ids ?? [])]; if (ids.length < q.least! || ids.length > q.most! || !ids.every(id => q.cards!.some(c => c.ok && c.card.id === id))) { e.step--; return null }
@@ -1201,6 +1226,21 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'lose top': { const ids = t.pile(theirs, 'deck').slice(-s.n).map(c => c.id).reverse(); did(ids.length > 0); if (ids.length) t.move(theirs, ids, 'lost'); break }
     case 'take prize': did(t.prizes(as).left > 0); t.prize(as, s.n); break
     case 'look at prize': { const n = t.lying(theirs, PRIZES).length; if (n) t.say(as, `looks at ${s.n === 1 ? 'one' : 'all'} of ${theirs === as ? 'their' : 'the other'} Prize cards`); break }
+    case 'add prize': {
+      const seat = s.from.who === 'opponent' ? opponents(e, t)[0] : as
+      if (s.from.zone === 'deck') { const got = t.topToPrizes(seat, number(e, s.n ?? 1, t)); did(got > 0); e.put = got; break }
+      const p = s.take?.[0]; if (!p) { did(false); break }
+      const o = options(e, q, p, s.from, t, Infinity, seat), ids = chosen ?? o.ok.slice(0, o.least).map(c => c.id), got = ids.length ? t.addPrizes(seat, ids) : 0
+      did(got > 0); e.put = got; break
+    }
+    case 'take prizes': {
+      const seat = s.who === 'opponent' ? opponents(e, t)[0] : as, left = t.prizes(seat).left
+      const n = s.n === 'all' ? left : s.upTo ? Math.min(s.chosen ?? 0, left) : Math.min(typeof s.n === 'number' ? s.n : 0, left)
+      const got = n > 0 ? t.prizesToHand(seat, n) : 0; did(got > 0); e.put = got; break
+    }
+    case 'return prizes': {
+      const seat = s.who === 'opponent' ? opponents(e, t)[0] : as, got = t.prizesToDeck(seat, s.to ?? 'deck'); did(got > 0); e.put = got; break
+    }
     case 'win': t.say(as, 'wins the game'); break
     case 'copy from pile': reuse(e, lentBy(e, s, t)[0], t); break
     case 'use effect': {
@@ -1405,6 +1445,7 @@ function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
     case 'keep benched': return t.mons(e.seat).filter(m => m.slot !== 'active').length <= s.n
     case 'copy types': return !targets(e, s.of, t).length
     case 'trade prize': { const who = s.who === 'you' ? e.seat : opponents(e, t)[0]; return !t.prizes(who).left || !t.pile(who, 'deck').length }
+    case 'take prizes': case 'return prizes': return !t.prizes(s.who === 'opponent' ? opponents(e, t)[0] : e.seat).left
     case 'discard': return s.from.who === 'you' && !s.random && options(e, q, s.take[0], s.from, t).ok.length < (typeof s.take[0].n === 'number' && !s.take[0].upTo ? s.take[0].n : 1)
     case 'heal': return !targets(e, s.on, t).some(c => harm(t, c) > 0)
     case 'strip': case 'move energy': return !toStrip(e, t, s.from, s.take[0]).ok.length || s.do === 'move energy' && !targets(e, s.to, t).length

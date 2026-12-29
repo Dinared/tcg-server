@@ -121,6 +121,10 @@ export interface PlayTable {
   lying(seat: number, label: string): GameCard[]; banish(c: GameCard, label: string): void
   /** Everybody sees these cards of somebody's deck or hand, which stay where they are. */ expose(seat: number, zone: 'deck' | 'hand', ids: string[]): void
   /** Prizes that a player gets without having beaten a card. */ prize(seat: number, n: number): void
+  /** Puts cards of a player face down as their Prize cards. Returns how many moved. */ addPrizes(seat: number, ids: string[]): number
+  /** Puts the top cards of a player's deck face down as their Prize cards. Returns how many moved. */ topToPrizes(seat: number, n: number): number
+  /** Puts so many, or all, Prize cards of a player into their hand. Returns how many moved. */ prizesToHand(seat: number, n: number | 'all'): number
+  /** Shuffles all Prize cards of a player into their deck, or puts them on the bottom. Returns how many moved. */ prizesToDeck(seat: number, to: 'deck' | 'bottom'): number
   /** A prize that lies face down and the top card of the deck change places, and nobody sees either. Whether there were two such cards. */ tradePrize(seat: number): boolean
   /** Its player attached it this turn by themselves, and no text did. */ laid(c: GameCard): boolean
   say(seat: number, text: string): void

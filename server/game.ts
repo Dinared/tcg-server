@@ -461,6 +461,35 @@ export class Game {
       banish: (c, label) => { const seat = c.holder, z = labelled(seat, label); if (!z) return; also(seat, { do: 'pile', ids: [c.id], zone: z.key, at: 'top', all: true }); this.succeed(o, seat) },
       expose: (seat, zone, ids) => { const cards = piles(seat)[key[zone]].filter(c => ids.includes(c.id)); if (!cards.length) return; (o.passing ??= []).push({ by: seat, from: `their ${zone === 'hand' ? 'hand' : this.zone(deck).label}`, cards }); o.log.push({ ...this.line(`reveals ${cards.map(c => this.tell(c)).join(', ')}`), seat }) },
       prize: (seat, n) => { const zone = this.prizeZone, l = zone ? piles(seat)[zone] : []; if (!l.length) return; also(seat, { do: 'transfer', from: zone!, pick: 'top', to: HAND, at: 'top', up: true, n: Math.min(n, l.length) }); if (!piles(seat)[zone!].length) o.log.push({ seat, text: this.code!.words.prize.last }) },
+      addPrizes: (seat, ids) => {
+        const zone = this.prizeZone; if (!zone) return 0
+        const cards = this.mine(seat, ids).filter(c => c.zone !== TABLE); if (!cards.length) return 0
+        const from = cards[0].zone, where = from === HAND ? 'hand' : 'discard pile', n = cards.length
+        this.move(cards, zone, (l, m) => l.push(...m), o, this.home(zone))
+        say(seat, `adds ${many(n)} from their ${where} face down to their ${this.zone(zone).label}`); return n
+      },
+      topToPrizes: (seat, n) => {
+        const zone = this.prizeZone; if (!zone || n <= 0) return 0
+        const cards = this.pile(seat, deck).slice(-n); if (!cards.length) return 0
+        this.move(cards, zone, (l, m) => l.push(...m), o, this.home(zone))
+        say(seat, `puts the top ${cards.length === 1 ? 'card' : `${cards.length} cards`} of their deck face down in their ${this.zone(zone).label}`); return cards.length
+      },
+      prizesToHand: (seat, n) => {
+        const zone = this.prizeZone; if (!zone) return 0
+        const l = this.pile(seat, zone), count = n === 'all' ? l.length : Math.min(n, l.length); if (count <= 0) return 0
+        const cards = l.slice(-count)
+        this.move(cards, HAND, (h, m) => h.push(...m), o, this.home(HAND))
+        say(seat, `puts ${count === 1 ? 'a card' : `${count} cards`} from their ${this.zone(zone).label} into their hand`); return count
+      },
+      prizesToDeck: (seat, to) => {
+        const zone = this.prizeZone; if (!zone) return 0
+        const cards = [...this.pile(seat, zone)], count = cards.length; if (!count) return 0
+        if (to === 'bottom') for (let i = count - 1; i > 0; i--) { const j = randomInt(i + 1); [cards[i], cards[j]] = [cards[j], cards[i]] }
+        this.move(cards, deck, to === 'bottom' ? (l, m) => l.unshift(...m) : (l, m) => l.push(...m), o, this.home(deck))
+        if (to === 'bottom') o.log.push({ ...this.line(`shuffles their ${this.zone(zone).label} and puts them on the bottom of their deck`, 'shuffle'), seat })
+        else { this.mix(seat, deck); o.shuffled = `${seat}/${deck}`; o.log.push({ ...this.line(`shuffles their ${this.zone(zone).label} into their deck`, 'shuffle'), seat }) }
+        return count
+      },
       attached: c => d.table.filter(q => q.on === c.id), host: c => this.root(c), all: () => [...d.table.filter(c => this.open(c)), ...this.piles().flatMap(([, z, l]) => (this.inPlay(z) ? l : []))],
       has: (c, w) => { const by = x[w as keyof typeof x]; return typeof by === 'number' ? c.turn === by : !!c.counters[by] },
       hurt: (c, n, how, by) => { const worth = this.rules.worth[x.damage] ?? 1, now = Math.min(9999, (c.counters[x.damage] ?? 0) + Math.round(n / worth)); if (now) c.counters[x.damage] = now; o.log.push({ ...this.line(`: ${this.names([c])} takes ${n} damage${how ? ` (${how})` : ''} and now has ${now * worth}`, 'pop'), seat: c.holder }); if (by) c.struck = { by: by.id, turn: d.turn.n, damage: now * worth, n: n + (c.struck?.turn === d.turn.n && c.struck.by === by.id ? c.struck.n ?? 0 : 0) } },
