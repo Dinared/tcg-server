@@ -42,6 +42,10 @@ test('guessing a face-down Prize card reveals only it and draws when right', t =
 
   const h = match(t, { hand: ['Guess'], bobs: ['Plain'] }); h.add(['Mossbit', 'Tidedrop'], 1); h.add(['Zed'], 0, h.rules.deck!); h.play('Guess'); h.answer('n', 1); h.answer('kind', 0)
   assert.ok(!h.q()); assert.deepEqual(h.hand(), []); assert.deepEqual(h.prize(1).map(c => c.up), [false, true])
+
+  const one = match(t, { hand: ['Guess'], bobs: ['Plain'] }); one.add(['Mossbit'], 1); one.add(['Zed'], 0, one.rules.deck!); one.play('Guess')
+  assert.deepEqual(one.q()?.choices.map(c => c.label), ['Energy card', 'Trainer card', 'Pokemon card']); one.answer('kind', 2)
+  assert.ok(!one.q()); assert.deepEqual(one.hand(), ['Zed']); assert.deepEqual(one.prize(1).map(c => c.up), [true])
 })
 
 test('a card from hand becomes a face-up Prize card, and a chosen face-down one comes to hand', t => {
@@ -69,8 +73,17 @@ test('turning an opponent Prize up and swapping it with a revealed hand card kee
   g.answer('n', 0); q = g.q(g.a); assert.ok(q); assert.deepEqual(q.choices.map(c => c.port), ['yes', 'no'])
   const revealed = ['Spriglet', 'Wisplet'].find(n => g.logs(0).includes(n)); assert.ok(revealed); const other = revealed === 'Spriglet' ? 'Wisplet' : 'Spriglet'
   const view = g.a.pile('Prizes', 1) as ({ front: { name: string } } | null)[]; assert.equal(view[0]?.front.name, 'Mossbit'); assert.equal(view[1], null); assert.doesNotMatch(JSON.stringify(view), /Tidedrop/)
-  g.answer('yes'); assert.ok(!g.q()); assert.deepEqual(g.hand(1).toSorted(), [other, 'Mossbit'].toSorted()); assert.deepEqual(g.pile('Prizes', 1).toSorted(), [revealed, 'Tidedrop'].toSorted()); assert.ok(g.prize(1).every(c => !c.up))
+  g.answer('yes'); assert.ok(!g.q()); assert.deepEqual(g.hand(1).toSorted(), [other, 'Mossbit'].toSorted()); assert.deepEqual(g.pile('Prizes', 1).toSorted(), [revealed, 'Tidedrop'].toSorted()); assert.deepEqual(g.prize(1).map(c => c.up), [true, false])
+  const after = g.a.pile('Prizes', 1) as ({ front: { name: string } } | null)[]; assert.equal(after[0]?.front.name, revealed); assert.equal(after[1], null)
   assert.doesNotMatch(g.logs(0), /Tidedrop/)
   const h = match(t, { hand: ['Swap'], bobs: ['Plain'] }); h.add(['Mossbit', 'Tidedrop'], 1); h.add(['Spriglet', 'Wisplet'], 1, HAND); h.play('Swap'); h.answer('n', 0); h.answer('no')
   assert.ok(!h.q()); assert.deepEqual(h.hand(1).toSorted(), ['Spriglet', 'Wisplet']); assert.deepEqual(h.prize(1).map(c => c.up), [true, false])
+})
+
+test('no swap is offered without both a face-down Prize card and a hand card to reveal', t => {
+  const g = match(t, { hand: ['Swap'], bobs: ['Plain'] }); g.add(['Mossbit'], 1); g.prize(1)[0].up = true; g.add(['Spriglet'], 1, HAND); g.lines(g.a); g.play('Swap')
+  assert.ok(!g.q()); assert.match(g.logs(0), /Spriglet/); assert.deepEqual(g.hand(1), ['Spriglet']); assert.deepEqual(g.prize(1).map(c => c.up), [true])
+
+  const h = match(t, { hand: ['Swap'], bobs: ['Plain'] }); h.add(['Mossbit'], 1); h.play('Swap')
+  assert.ok(!h.q()); assert.deepEqual(h.hand(1), []); assert.deepEqual(h.prize(1).map(c => c.up), [true])
 })
