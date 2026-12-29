@@ -52,7 +52,16 @@ export const spare = (l: string[], cost: string[], type?: string) => {
 
 const types = (p: Card) => field(p, 'type').split('/').filter(Boolean)
 /** What texts say it is, or what is printed. */
-const weakness = (h: Hit) => { const e = h.theirs.find(q => q.effect.rule === 'weakness is')?.effect; if (e?.rule === 'weakness is' && e.kept) return field(h.to, 'weakness').replace(/^[A-Za-z/]+/, TYPES[e.types[0]]); return e?.rule === 'weakness is' ? `${TYPES[e.types[0]]} x${e.x ?? 2}` : field(h.to, 'weakness') }
+export const weaknessText = (to: Card, effects: Lasting[]) => {
+  const e = effects.findLast(q => q.rule === 'weakness is')
+  if (e?.rule === 'weakness is' && e.kept) return field(to, 'weakness').replace(/^[A-Za-z/]+/, TYPES[e.types[0]])
+  return e?.rule === 'weakness is' ? `${TYPES[e.types[0]]} x${e.x ?? 2}` : field(to, 'weakness')
+}
+export const resistanceText = (to: Card, effects: Lasting[]) => {
+  const e = effects.findLast(q => q.rule === 'resistance is')
+  if (e?.rule === 'resistance is' && e.kept) return field(to, 'resistance').replace(/^[A-Za-z/]+/, TYPES[e.types[0]])
+  return e?.rule === 'resistance is' ? `${TYPES[e.types[0]]} -${e.x ?? 30}` : field(to, 'resistance')
+}
 const against = (says: string, of: string[]) => { const m = /^([A-Za-z/]+) ?([x×+-]) ?(\d+)/.exec(says.trim()); return m && m[1].split('/').some(t => of.includes(t)) ? { sign: m[2], n: Number(m[3]) } : null }
 
 export interface Hit { by: Card; to: Card; n: number; /** Weakness and Resistance only count there. */ active: boolean; ignore: readonly string[]; /** What else changes it: for the one who attacks, and for the one that is hit. */ mine: { effect: Lasting; why: string }[]; theirs: { effect: Lasting; why: string }[] }
@@ -67,7 +76,8 @@ export function damage(h: Hit): { n: number; how: string[] } {
   for (const { effect: e, why } of theirs) if (e.rule === 'takes less' && e.early) change(-sure(e.n), why)
   for (const { effect: e, why } of h.mine) if ('late' in e && e.late) continue; else if (e.rule === 'deals more') change(sure(e.n), why); else if (e.rule === 'deals less') change(-sure(e.n), why)
   if (h.active && n) {
-    const of = types(h.by); let weak = h.ignore.includes('weakness') || theirs.some(q => q.effect.rule === 'no weakness') ? null : against(weakness(h), of), strong = h.ignore.includes('resistance') || h.mine.some(q => q.effect.rule === 'ignores resistance') ? null : against(field(h.to, 'resistance'), of)
+    const of = types(h.by), texts = (rule: Lasting['rule']) => theirs.flatMap(q => (q.effect.rule === rule ? [q.effect] : []))
+    let weak = h.ignore.includes('weakness') || theirs.some(q => q.effect.rule === 'no weakness') ? null : against(weaknessText(h.to, texts('weakness is')), of), strong = h.ignore.includes('resistance') || h.mine.some(q => q.effect.rule === 'ignores resistance') ? null : against(resistanceText(h.to, texts('resistance is')), of)
     // How much Weakness and Resistance count can be said by others, and Resistance can be gone.
     const through = h.mine.flatMap(q => (q.effect.rule === 'hits through' ? q.effect.what : [])), often = theirs.find(q => q.effect.rule === 'weak times')?.effect, away = theirs.find(q => q.effect.rule === 'resistance counts')?.effect
     if (weak && often?.rule === 'weak times') Object.assign(weak, { sign: 'x', n: often.n }); if (strong && away?.rule === 'resistance counts') strong.n = away.n
@@ -84,7 +94,7 @@ export function damage(h: Hit): { n: number; how: string[] } {
 }
 
 /** Whether a card is weak to one of these types. */
-export const weakTo = (h: Pick<Hit, 'to' | 'theirs'>, by: Card) => !h.theirs.some(q => q.effect.rule === 'no weakness') && !!against(weakness(h as Hit), types(by))
+export const weakTo = (h: Pick<Hit, 'to' | 'theirs'>, by: Card) => !h.theirs.some(q => q.effect.rule === 'no weakness') && !!against(weaknessText(h.to, h.theirs.map(q => q.effect)), types(by))
 /** Texts that seem to change what attacks do. What is not read there is for the players to look at. */
 export const mayMatter = (line: string) => /\bdamage\b/i.test(line) && /\battacks?\b|Weakness|Resistance/i.test(line) && !/damage counters? (on|from)|is Knocked Out/i.test(line)
 /** "[R][C] Name 30+", as it is shown to choose from. */
