@@ -18,9 +18,11 @@ interface Theme {
   duty?: number; warm?: true
 }
 /** Steps the chords stand on, one for each bar; `M` makes the third major. */
-interface Part { chords: string; tune: string }
+export interface Part { chords: string; tune: string }
 
-const MAJOR = [0, 2, 4, 5, 7, 9, 11], MINOR = [0, 2, 3, 5, 7, 8, 10], DORIAN = [0, 2, 3, 5, 7, 9, 10], PHRYGIAN = [0, 1, 3, 5, 7, 8, 10], LYDIAN = [0, 2, 4, 6, 7, 9, 11], MIXOLYDIAN = [0, 2, 4, 5, 7, 9, 10]
+export type Scaled = Pick<Theme, 'name' | 'key' | 'scale'>
+
+export const MAJOR = [0, 2, 4, 5, 7, 9, 11], MINOR = [0, 2, 3, 5, 7, 8, 10], DORIAN = [0, 2, 3, 5, 7, 9, 10], PHRYGIAN = [0, 1, 3, 5, 7, 8, 10], LYDIAN = [0, 2, 4, 6, 7, 9, 11], MIXOLYDIAN = [0, 2, 4, 5, 7, 9, 10]
 
 export const THEMES: Record<string, Theme> = {
   grass: { name: 'Grass', bpm: 156, key: 67, scale: MAJOR, warm: true, bass: '0..02.0.3..02.02', harm: '.21.2.12.21.2.12',
@@ -135,9 +137,9 @@ const WAITING: Theme = { name: 'Before the match', bpm: 140, key: 60, scale: LYD
 
 /** So many eighths a bar has. */
 const EIGHTHS = 8
-const step = (t: Pick<Theme, 'key' | 'scale'>, n: number) => t.key + t.scale[(n % 7 + 7) % 7] + 12 * Math.floor(n / 7)
+export const step = (t: Pick<Theme, 'key' | 'scale'>, n: number) => t.key + t.scale[(n % 7 + 7) % 7] + 12 * Math.floor(n / 7)
 /** Melody of a part, in beats from its beginning. Throws where a bar is too long or too short. */
-export function read(t: Theme, p: Part): { at: number; beats: number; note: number; degree: number }[] {
+export function read(t: Scaled, p: Part): { at: number; beats: number; note: number; degree: number }[] {
   return p.tune.split('|').flatMap((bar, i) => {
     let at = 0; const out: ReturnType<typeof read> = []
     // Signs may stand apart from what they belong to.
@@ -150,10 +152,10 @@ export function read(t: Theme, p: Part): { at: number; beats: number; note: numb
   })
 }
 /** Root, third, fifth and octave of the chord of each bar. */
-export function chordsOf(t: Theme, p: Part): number[][] {
+export function chordsOf(t: Scaled, p: Part): number[][] {
   return p.chords.split(' ').map(c => { const n = Number(c[0]) - 1, root = step(t, n), third = c.endsWith('M') ? 4 : step(t, n + 2) - root; return [root, root + third, root + (step(t, n + 4) - root), root + 12] })
 }
-const into = (n: number, low: number, high: number) => { while (n < low) n += 12; while (n > high) n -= 12; return n }
+export const into = (n: number, low: number, high: number) => { while (n < low) n += 12; while (n > high) n -= 12; return n }
 const pattern = (p: string, bar: number, long: number) => [...p].flatMap((c, i) => (c === '.' ? [] : [{ at: bar * 4 + i * 4 / p.length, beats: 4 / p.length * long, tone: Number(c) }]))
 
 /** Writes a theme out: every tone of its fight, and the calmer version with the same tune over less of the rest. */
