@@ -65,11 +65,12 @@ export async function match(all: CardRow[], sets: DexSet[]) {
   const found = (c: (typeof cards)[number], set: DexSet, card: DexCard, sure: boolean) => { if (sure) had.add(`${set.id} ${card.localId}`); if (!same.has(c.face)) same.set(c.face, `${set.id}-${card.localId}`); if (!c.hit && card.image?.startsWith(PICTURES)) paths[c.face] = c.hit = card.image.slice(PICTURES.length) }
   for (const [k, n] of [...votes].sort((a, b) => b[1] - a[1])) {
     const [name, id, by] = k.split('\n'), set = byId.get(id)!, mine = ours.get(name)!, size = set.cards!.length, sure = n >= size * 0.6 && (n > 4 || n === size)
-    // A few cards may still fit when a promo set was only partly the same, but then the numbers have to be equal.
-    if (!sure && !(n > 4 && (n >= mine.length * 0.4 || (n > 19 && by === '0')))) continue
+    // A few cards may still fit when a promo set was only partly the same, but then the numbers have to be equal. A set can also go on with numbers like H1 after 150.
+    const goesOn = !sure && n > 4 && called.get(id) === name
+    if (!sure && !goesOn && !(n > 4 && (n >= mine.length * 0.4 || (n > 19 && by === '0')))) continue
     if (sure && !called.has(id)) called.set(id, name)
     // Some sets have two cards with the same number, such as 7 and AR7.
-    const there = Map.groupBy(set.cards!, c => digits(c.localId)); for (const c of mine) { const all = (there.get(c.n - Number(by)) ?? []).filter(d => alike(bare(d.name), c.name)), d = all.find(d => bare(d.name) === c.name) ?? all[0]; if (d) found(c, set, d, sure) }
+    const there = Map.groupBy(goesOn ? set.cards!.filter(c => /^[A-Z]+\d+$/.test(c.localId)) : set.cards!, c => digits(c.localId)); for (const c of mine) { if (goesOn && same.has(c.face)) continue; const all = (there.get(c.n - Number(by)) ?? []).filter(d => alike(bare(d.name), c.name)), d = all.find(d => bare(d.name) === c.name) ?? all[0]; if (d) found(c, set, d, sure) }
   }
   for (const set of sets) if (!called.has(set.id) && set.cards!.length > 9) for (const [name, mine] of ours) {
     const theirs = new Map(set.cards!.map(c => [bare(c.name), c])), fits = mine.filter(c => theirs.has(c.name)); if (mine.length > set.cards!.length * 1.5 || new Set(fits.map(c => c.name)).size < theirs.size * 0.8) continue
@@ -103,7 +104,7 @@ export function* untar(b: Buffer, wanted: RegExp): Generator<[string, Buffer]> {
 }
 const pause = () => new Promise(r => setImmediate(r))
 
-const WAY = 1
+const WAY = 2
 /** New Pokémon cards and large pictures for nearly all of them, from TCGdex, and what is wrong in those of the plugin. */
 export const pokemonNews = (downloads: Downloads, o: { api?: string; /** The files of pokemontcg.io, all in one. */ second?: string; now?: () => number } = {}): NewsSource => async (own, before, say) => {
   const api = o.api ?? 'https://api.tcgdex.net/v2', now = o.now?.() ?? Date.now(), day = today(now), old = before?.memory as { sets: string; own: string; read: number; /** How the check works. A new way reads everything again. */ way?: number } | undefined

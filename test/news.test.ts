@@ -14,7 +14,7 @@ import { convert, type ScryfallCard } from '../plugins/magic/card.ts'
 import { magicNews } from '../plugins/magic/news.ts'
 import { type News, withNews } from '../server/news.ts'
 import { type PluginData, Plugins } from '../server/plugins.ts'
-import { convertPokemon, pokemonNews } from '../plugins/pokemon/news.ts'
+import { convertPokemon, match, pokemonNews } from '../plugins/pokemon/news.ts'
 import type { CardRow, Pack } from '../shared/lackey/files.ts'
 
 const site = { files: new Map<string, Buffer>(), asked: [] as string[] }
@@ -97,6 +97,11 @@ test('Pokémon news: sets are recognised by their cards, new sets get boosters a
   assert.equal(got.pictures!.paths.aaa_12, 'x/gal/2'); assert.equal(got.pictures!.paths.zzz_001, 'x/sv2/1')
   const all = withNews(plugin, got); assert.deepEqual(all.formats[0].sets, ['AAA', 'ZZZ']); assert.equal(all.packs[1].title, 'Set sv2 Booster'); assert.equal(all.packs[1].common[0].data, 'ZZZ')
   site.asked.length = 0; await source(plugin, got, () => {}); assert.deepEqual(site.asked, ['/en/sets'])
+})
+test('cards numbered like H1 belong to the ones the plugin counts on with', async () => {
+  const names = ['Acra', 'Budoof', 'Combuzz', 'Dotto', 'Eevoo', 'Fadough', 'Glumm', 'Hoppo', 'Ilna', 'Jinxa', 'Klonk', 'Lampo', 'Minnu', 'Nidda', 'Oddo', 'Pikka', 'Quill', 'Rattu'], extra = names.slice(0, 5), at = (n: string, i: number) => row(`${n} (TI)`, 'TI', `TI_${String(i).padStart(3, '0')}`)
+  const { same } = await match([...names.map((n, i) => at(n, i + 1)), ...extra.map((n, i) => at(n, i + 51))], [{ id: 'e1', name: 'Tides', releaseDate: '2003-01-01', serie: { id: 'e' }, cards: [...names.map((name, i) => ({ localId: String(i + 1), name, image: null })), ...extra.map((name, i) => ({ localId: `H${i + 1}`, name, image: null }))] }])
+  assert.equal(same.get('ti_001'), 'e1-1'); assert.equal(same.get('ti_051'), 'e1-H1'); assert.equal(same.get('ti_055'), 'e1-H5')
 })
 test('cards are written the way the Pokémon plugin does it', () => {
   const c = convertPokemon({ id: 'x', localId: '003', name: 'Mega Treetoad ex', image: null, category: 'Pokemon', rarity: 'Double rare', hp: 380, types: ['Grass'], stage: 'Stage2', retreat: 4, abilities: [{ type: 'Ability', name: 'Solar', effect: 'Move a {G} Energy' }], attacks: [{ name: 'Dump', cost: ['Grass', 'Colorless'], damage: '20×', effect: 'Heal this Pokémon.' }], weaknesses: [{ type: 'Fire', value: '×2' }] }, 'MEG', false, 'Vinetoad')
