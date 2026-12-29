@@ -1051,7 +1051,7 @@ function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness a
       if (f.coin === 'until tails') { const { heads } = toss(t, to.holder, 'until tails', q.why); if (heads > 0) won.set(q, { ...f, n: typeof f.n === 'number' ? f.n * heads : f.n }) }
       else if (toss(t, to.holder, 1, q.why).heads > 0) won.set(q, f)
     }
-    if (won.size) r = worked(theirs.map(q => (won.has(q) ? { ...q, effect: won.get(q)! } : q)))
+    if (won.size) r = worked(theirs.flatMap(q => (won.has(q) ? [{ ...q, effect: won.get(q)! }] : chancy(q.effect) ? [] : [q])))
     if (r.n) {
       e.shields ??= {}; let blocked = ''
       for (const q of theirs) if (q.effect.rule === 'prevent on heads') { const key = shieldKey(to, q); if (!(key in e.shields)) e.shields[key] = toss(t, to.holder, 1, q.why).heads > 0; if (e.shields[key] && !blocked) blocked = q.why }

@@ -12,6 +12,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Surger: mon(`[W] Surge: 10+ damage. Flip a coin. If heads, this attack does 100 more damage. If this Pokemon has at least 2 extra [W] Energy attached to it (in addition to this attack's cost), flip 3 coins instead, and this attack does 100 more damage for each heads.`),
   Latch: mon("[C] Aim: During your next turn, treat any tails flipped when using Latch's Zing attack as if they were heads. (Benching or evolving either Pokemon ends this effect.) | [L][C] Zing: 50 damage. Flip 2 coins. If both of them are heads, the Defending Pokemon is now Paralyzed. If either of them is tails, this attack does nothing (not even damage)."),
   Cactus: mon("[C] Shake: During your next turn, flip 4 coins instead of 2 for Cactus's Prick attack. | [C][C] Prick: 20x damage. Flip 2 coins. This attack does 20 damage times the number of heads."),
+  Twice: mon("Ability: One. Whenever this Pokemon would be damaged by your opponent's attack (after applying Weakness and Resistance), flip a coin. If heads, reduce that damage by 20. | Ability: Two. If any damage is done to this Pokemon by attacks, flip a coin. If heads, reduce that damage by 30 (after applying Weakness and Resistance). | [C] Tap: 50 damage."),
   Sheller: mon("Ability: Shell. Whenever Sheller would be damaged by your opponent's attack, flip a coin until you get tails. For each heads, reduce that damage by 10. | [C] Tap: 10 damage."),
   Veiler: mon("Ability: Veil. Whenever an attack does anything to Veiler, flip a coin. If heads, prevent all effects of that attack, including damage, done to Veiler. This power stops working while Veiler is Asleep, Confused, or Paralyzed. | [C] Tap: 10 damage."),
   Puffer: mon("Ability: Puff. During your opponent's turn, if Puffer would be damaged or affected by an opponent's attack and it already has at least 1 damage counter on it, flip a coin. If heads, prevent all effects of that attack (including damage). | [C] Tap: 10 damage."),
@@ -132,4 +133,10 @@ test('unambiguous slips of old card data are still read', () => {
     '[C] Zap: 10x damage. Flip 2 coins. This attack does 10 damage times the number of heads. If both of them are ails, the Defending Pokemon is now Confused and Poisoned.',
     "[C] Zap: 10x damage. Your opponent flips a coin for each of their Benched Pokemon. This attack does 10 damage times the number of tails. This attacks damage isn't affected by Weakness or Resistance.",
   ]) assert.equal(readPokemon({ name: 'Zed', text, hp: '100' })[0].kind, 'attack', text)
+})
+
+test('of two coins that make damage less, only the one with heads counts', t => {
+  for (const [one, two, dmg] of [[true, false, 30], [false, true, 20], [true, true, 0], [false, false, 50]] as const) {
+    const g = match(t, ['Plain', 'Next'], ['Twice'], { a: ['Fire Energy'] }, [one, two]); g.use('Tap', g.a); assert.equal(g.harm('Twice'), dmg)
+  }
 })
