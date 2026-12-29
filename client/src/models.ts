@@ -8,7 +8,7 @@ const FILES = [
   new URL('./models/leg.glb', import.meta.url), new URL('./models/table_apron.glb', import.meta.url), new URL('./models/table_edge.glb', import.meta.url), new URL('./models/table_leg.glb', import.meta.url), new URL('./models/torso.glb', import.meta.url),
 ]
 type Paint = 'skin' | 'joint' | 'wood' | 'chair' | 'cushion' | 'cord' | 'paper' | 'metal' | 'shoe' | 'face'
-export const COLORS: Record<Paint, string> = { skin: '#f3ead6', joint: '#c9b48f', wood: '#7d4e2e', chair: '#6d4d38', cushion: '#8a4038', cord: '#b5463c', paper: '#d9d2c0', metal: '#b08d4f', shoe: '#4a3a30', face: '#fbf8f0' }
+export const COLORS: Record<Paint, string> = { skin: '#f3ead6', joint: '#c9b48f', wood: '#7d4e2e', chair: '#7d4e2e', cushion: '#8a4038', cord: '#b5463c', paper: '#d9d2c0', metal: '#b08d4f', shoe: '#4a3a30', face: '#fbf8f0' }
 const parts = new Map<string, { paint: Paint; geometry: BufferGeometry }[]>()
 
 async function read(file: ArrayBuffer) {

@@ -7,6 +7,7 @@ import { TOUCH } from './bumps.ts'
 import { options } from './options.ts'
 import { assemble, COLORS, maskSheet } from './models.ts'
 import { paint } from './textures.ts'
+import { wood } from './wood.ts'
 
 const v = (x: number, y: number, z: number) => new Vector3(x, y, z)
 const UP = v(0, 1, 0), X = v(1, 0, 0), Z = v(0, 0, 1), about = (axis: Vector3, a: number) => new Quaternion().setFromAxisAngle(axis, a)
@@ -18,11 +19,14 @@ const BONE = 0.72
 
 /** For the neck, and for all models, which bring their own colours. */
 const skin = new MeshLambertMaterial({ color: COLORS.skin }), painted = new MeshLambertMaterial({ vertexColors: true })
-const move = (p: Vector3) => new Matrix4().setPosition(p)
+const move = (p: Vector3) => new Matrix4().setPosition(p), CHAIR = move(v(0, FLOOR, HIPS.z))
+/** These belong to everybody, and stay when a player leaves. */
+const shared = new Set<unknown>([skin, painted, wood])
 /** What all figures are made of. Whatever moves together is one piece. */
-let made: Record<'body' | 'chest' | 'upper' | 'elbow' | 'fore' | 'holding' | 'resting' | 'head' | 'mask', BufferGeometry> | null = null
+let made: Record<'frame' | 'body' | 'chest' | 'upper' | 'elbow' | 'fore' | 'holding' | 'resting' | 'head' | 'mask', BufferGeometry> | null = null
 const shapes = () => made ??= {
-  body: assemble([{ part: 'chair', at: move(v(0, FLOOR, HIPS.z)) }, ...['legs', 'pelvis', 'spine'].map(part => ({ part, at: move(HIPS) }))]), chest: assemble([{ part: 'chest' }, { part: 'collar' }]),
+  frame: assemble([{ part: 'chair', at: CHAIR, only: 'chair' }], true),
+  body: assemble([...(['cushion', 'metal'] as const).map(only => ({ part: 'chair', at: CHAIR, only })), ...['legs', 'pelvis', 'spine'].map(part => ({ part, at: move(HIPS) }))]), chest: assemble([{ part: 'chest' }, { part: 'collar' }]),
   upper: assemble([{ part: 'upper_arm' }]), elbow: assemble([{ part: 'elbow' }]), fore: assemble([{ part: 'forearm' }]), holding: assemble([{ part: 'hold' }]), resting: assemble([{ part: 'rest' }]),
   head: assemble([{ part: 'head' }, { part: 'mask_back' }, { part: 'string' }]), mask: maskSheet(),
 }
@@ -98,7 +102,7 @@ function write(name: Sprite, text: string, color: string) {
 }
 function discard(root: Group) {
   root.removeFromParent()
-  root.traverse(o => { if ((o instanceof Mesh || o instanceof Sprite) && o.material !== skin && o.material !== painted) for (const m of [o.material].flat()) { m.map?.dispose(); m.dispose() } })
+  root.traverse(o => { if ((o instanceof Mesh || o instanceof Sprite) && !shared.has(o.material)) for (const m of [o.material].flat()) { m.map?.dispose(); m.dispose() } })
 }
 /** The mask stretches while they speak. Returns whether that changed. */
 function stretch(head: Group, loud: number): boolean {
@@ -204,7 +208,8 @@ class Figure {
     const tex = patches.clone(); tex.wrapS = tex.wrapT = RepeatWrapping
     this.spots = new Mesh(undefined, new MeshLambertMaterial({ map: tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }))
     this.neck.frustumCulled = this.spots.frustumCulled = false; r.add(this.neck, this.spots)
-    const all = shapes(); piece(all.body, r); this.chest = piece(all.chest, r); this.chest.position.copy(CHEST)
+    const all = shapes(); piece(all.body, r); piece(all.frame, r, wood).receiveShadow = true
+    this.chest = piece(all.chest, r); this.chest.position.copy(CHEST)
     const bones = this.green.map(g => limb(g, true)), joints = this.green.map(g => limb(g, false))
     this.arms = [all.upper, all.fore, all.upper, all.fore].map((g, i) => piece(g, r, bones[i >> 1])); this.elbows = joints.map(m => piece(all.elbow, r, m)); this.hands = joints.map(m => piece(all.resting, r, m))
     // A hand over the table is not in the way of a click on what lies there.

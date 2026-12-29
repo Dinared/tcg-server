@@ -27,6 +27,7 @@ import { profileForm, readPicture, sharePicture } from './profile.ts'
 import { loadModels } from './models.ts'
 import { Shy } from './reach.ts'
 import { Room } from './room.ts'
+import { setGrain } from './wood.ts'
 import { loadSurroundings } from './surroundings.ts'
 import { loadPicture, loadTexture, paint } from './textures.ts'
 import { Speech } from './speech.ts'
@@ -97,7 +98,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const look = () => { gl.setPixelRatio(options.quality === 'low' ? Math.min(devicePixelRatio, 1) * 0.75 : Math.min(devicePixelRatio, options.quality === 'medium' ? 1 : 2)); room.shadows = options.quality !== 'low'; document.body.classList.toggle('calm', options.calm); awake = true }
   look()
   const redraw = () => { awake = true }
-  loadTexture(new URL('./wood.jpg', import.meta.url).href, undefined, detailed() ? 0 : 512).then(t => { room.grain = t; redraw() }, e => console.warn('wood', e))
+  loadTexture(new URL('./wood.jpg', import.meta.url).href, undefined, detailed() ? 0 : 512).then(t => { setGrain(t); redraw() }, e => console.warn('wood', e))
   // The table can do without the room: until it is here there is a plain floor.
   loadSurroundings().then(m => { room.surround(m); redraw() }, e => console.warn('surroundings', e))
   // Outside of the windows it is as late as where you are.
