@@ -119,6 +119,8 @@ export interface PlayTable {
   flip(seat: number, n: number | 'until tails', why: string, as?: 'heads' | 'tails'): { coins: number; heads: number }
   /** Cards of a player in the zone with this label, and how they get there: some of them, or one in play with all that is on it. */
   lying(seat: number, label: string): GameCard[]; banish(c: GameCard, label: string): void
+  /** Turns cards in a zone of a player face up, all of them or only those with these ids, and gives back those that were turned. */
+  turnUp(seat: number, label: string, ids?: string[]): GameCard[]
   /** Everybody sees these cards of somebody's deck or hand, which stay where they are. */ expose(seat: number, zone: 'deck' | 'hand', ids: string[]): void
   /** Prizes that a player gets without having beaten a card. */ prize(seat: number, n: number): void
   /** Puts cards of a player face down as their Prize cards. Returns how many moved. */ addPrizes(seat: number, ids: string[]): number

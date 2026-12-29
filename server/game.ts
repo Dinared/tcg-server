@@ -147,7 +147,7 @@ export class Game {
     && !(viewer === seat && !zone.owner)
   private isPublic = (z: Zone) => z.owner && z.others
   sees(viewer: number | null, c: GameCard): boolean {
-    if (c.zone !== TABLE) return this.seesZone(viewer, c.holder, this.zone(c.zone))
+    if (c.zone !== TABLE) return c.up || this.seesZone(viewer, c.holder, this.zone(c.zone))
     return c.up && (!this.data.seats[c.holder]?.hidden || viewer === c.holder)
   }
   /** Everyone sees this card right now. */
@@ -161,7 +161,10 @@ export class Game {
   /** `front` is told which cards lie face up in play. */
   view(viewer: number | null, front: (p: Print, inPlay: boolean) => CardFront, back: (p: Print) => string | null = () => null): TableView {
     const zones: TableView['zones'] = {}
-    for (const [seat, z, pile] of this.piles()) zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map((c): SeenCard => ({ id: c.id, front: front(this.data.prints[c.print], this.inPlay(z)), ...(z.shared ? { owner: c.owner } : {}), ...(c.tax === undefined ? {} : { tax: c.tax }) })) : pile.length
+    for (const [seat, z, pile] of this.piles()) {
+      const seen = (c: GameCard): SeenCard => ({ id: c.id, front: front(this.data.prints[c.print], this.inPlay(z)), ...(z.shared ? { owner: c.owner } : {}), ...(c.tax === undefined ? {} : { tax: c.tax }) })
+      zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map(seen) : pile.some(c => c.up) ? pile.map(c => (c.up ? seen(c) : null)) : pile.length
+    }
     const table = this.data.table.map((c): TableCard => {
       const up = this.sees(viewer, c), print = this.data.prints[c.print], own = !up && this.rules.backs && print.faces.length > 1 ? back(print) : null
       return {
@@ -458,6 +461,12 @@ export class Game {
       laid: c => c.laid === d.turn.n,
       flip: (seat, n, why, as) => this.flip(o, seat, n, why, as),
       lying: (seat, label) => labelled(seat, label)?.cards ?? [],
+      turnUp: (seat, label, ids) => {
+        const z = labelled(seat, label); if (!z) return []
+        const cards = z.cards.filter(c => !c.up && (!ids || ids.includes(c.id)))
+        for (const c of cards) c.up = true
+        return cards
+      },
       banish: (c, label) => { const seat = c.holder, z = labelled(seat, label); if (!z) return; also(seat, { do: 'pile', ids: [c.id], zone: z.key, at: 'top', all: true }); this.succeed(o, seat) },
       expose: (seat, zone, ids) => { const cards = piles(seat)[key[zone]].filter(c => ids.includes(c.id)); if (!cards.length) return; (o.passing ??= []).push({ by: seat, from: `their ${zone === 'hand' ? 'hand' : this.zone(deck).label}`, cards }); o.log.push({ ...this.line(`reveals ${cards.map(c => this.tell(c)).join(', ')}`), seat }) },
       prize: (seat, n) => { const zone = this.prizeZone, l = zone ? piles(seat)[zone] : []; if (!l.length) return; also(seat, { do: 'transfer', from: zone!, pick: 'top', to: HAND, at: 'top', up: true, n: Math.min(n, l.length) }); if (!piles(seat)[zone!].length) o.log.push({ seat, text: this.code!.words.prize.last }) },

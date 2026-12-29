@@ -19,10 +19,10 @@ test('no message ever tells a viewer about a card they may not see', t => {
     const known = new Map(all.map(v => [v, new Set<GameCard>()])), idNames = new Map(all.map(v => [v, new Map<string, string>()]))
     const learn = () => { for (const v of all) for (const c of cards()) if (sees(v, c)) known.get(v)!.add(c); else if (c.zone !== TABLE) known.get(v)!.delete(c) }
     const read = (v: Viewer) => {
-      const ids = idNames.get(v)!; for (const m of v.states()) for (const c of [...m.table.set, ...Object.values(m.zones).flatMap(z => (Array.isArray(z) ? z : []))]) if (c.front) ids.set(c.id, c.front.name)
+      const ids = idNames.get(v)!; for (const m of v.states()) for (const c of [...m.table.set, ...Object.values(m.zones).flatMap(z => (Array.isArray(z) ? z : []))]) if (c?.front) ids.set(c.id, c.front.name)
     }
     learn(); for (const v of all) { read(v); v.take() }
-    const pick = <T>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)], zones = [HAND, 'Deck', 'Discard', 'Prizes', 'Side', '*Stack', '*Pool', '*Known'], any = () => { const p = pick(players), mine = [...p.view.table.filter(c => c.holder === p.seat).map(c => c.id), ...zones.flatMap(z => { const at = z[0] === '*' ? SHARED : p.seat, q = p.pile(z, at); return Array.isArray(q) ? q.map(c => c.id) : Array.from({ length: q ?? 0 }, (_, i) => `~${at}.${i}.${z}`) })]; return { p, ids: Array.from({ length: 1 + Math.floor(Math.random() * 3) }, () => pick(mine) ?? 'x') } }
+    const pick = <T>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)], zones = [HAND, 'Deck', 'Discard', 'Prizes', 'Side', '*Stack', '*Pool', '*Known'], any = () => { const p = pick(players), mine = [...p.view.table.filter(c => c.holder === p.seat).map(c => c.id), ...zones.flatMap(z => { const at = z[0] === '*' ? SHARED : p.seat, q = p.pile(z, at); return Array.isArray(q) ? q.flatMap((c, i) => (c ? [c.id] : [`~${at}.${i}.${z}`])) : Array.from({ length: q ?? 0 }, (_, i) => `~${at}.${i}.${z}`) })]; return { p, ids: Array.from({ length: 1 + Math.floor(Math.random() * 3) }, () => pick(mine) ?? 'x') } }
     for (let step = 0; step < 150; step++) {
       const { p, ids } = any(), before = new Map(all.map(v => [v, new Set(cards().filter(c => sees(v, c)).map(nameOf))])), spot = () => Math.random() * 8 - 4
       const kind = pick(['draw', 'pile', 'pile', 'place', 'place', 'flip', 'shuffle', 'turn', 'counter', 'peek', 'browse', 'all', 'transfer', 'control', 'attach', 'detach', 'hide', 'show', 'swap', 'note', 'arrow', 'hands'] as const)

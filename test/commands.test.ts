@@ -247,7 +247,7 @@ test('what is dropped on a hand leaves tokens and cards of others in place, and 
 })
 test('whose card lies in a shared zone is told only to those who see the card', t => {
   const { a, b, play, said } = table(t), into = (zone: string) => b.do({ do: 'pile', ids: [play(b).id], zone, at: 'top' })
-  const drop = (zone: string) => { const pile = a.pile(zone, SHARED); a.do({ do: 'pile', ids: [Array.isArray(pile) ? pile[0].id : `~${SHARED}.0.${zone}`], zone: HAND, at: 'top', all: true, mine: true }) }
+  const drop = (zone: string) => { const pile = a.pile(zone, SHARED), top = Array.isArray(pile) ? pile[0] : null; a.do({ do: 'pile', ids: [top ? top.id : `~${SHARED}.0.${zone}`], zone: HAND, at: 'top', all: true, mine: true }) }
   into('*Stack'); into('*Pool'); assert.equal((a.pile('*Stack', SHARED) as { owner?: number }[])[0].owner, 1); assert.equal(a.pile('*Pool', SHARED), 1)
   drop('*Stack'); drop('*Pool'); assert.match(said(b), /leaves a card in place/); assert.equal(b.hand().length, 0); assert.equal(a.pile('*Pool', SHARED), 1); assert.equal((a.pile('*Stack', SHARED) as unknown[]).length, 1)
 })
