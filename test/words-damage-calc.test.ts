@@ -206,5 +206,11 @@ test('new wordings are read as their effects', () => {
     { do: 'may', steps: [{ do: 'strip', take: [{ n: 'all', of: [{ is: 'card', named: 'Future Booster Energy Capsule' }] }], from: { who: 'this' } }] },
     { do: 'if', test: { did: true }, steps: [{ do: 'lasting', until: "opponent's next turn", effect: { rule: 'takes less', on: { who: 'this' }, n: 150 } }] },
   ])
+  const scorch = readPokemon({ name: 'Scorch', hp: '120', text: "[C] Sudden Scorching: Your opponent discards a card from their hand. If this Pokemon evolved from Seed during this turn, your opponent discards 2 more cards." })[0]
+  assert.equal(scorch.kind, 'attack')
+  if (scorch.kind === 'attack') assert.deepEqual(scorch.steps, [
+    { do: 'by', who: 'opponent', steps: [{ do: 'discard', take: [{ n: 1, of: [{ is: 'card' }] }], from: { zone: 'hand', who: 'them' } }] },
+    { do: 'if', test: { on: { who: 'this' }, grew: 'Seed' }, steps: [{ do: 'by', who: 'opponent', steps: [{ do: 'discard', take: [{ n: 2, of: [{ is: 'card' }] }], from: { zone: 'hand', who: 'them' } }] }] },
+  ])
   assert.equal(readPokemon({ name: 'Zed', hp: '100', text: '[C] Odd: 10 damage. Flip 2 coins. If the first coin is tails, this attack does 20 more damage.' })[0].kind, 'manual', 'the first of two coins is not known')
 })
