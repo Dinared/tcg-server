@@ -420,6 +420,11 @@ export class Game {
   private skipBetween() { const x = this.data.extraTurn; return !!x?.skipBetween && x.seat === this.data.turn.seat }
   /** Whether this phase takes a card at its beginning. */
   private drawsAt(phase: number) { const name = this.rules.phases[phase]; return !!name && (this.rules.ours?.phases?.[name]?.draw ?? 0) > 0 }
+  /** A turn was put in before the next player's. What lasts for a later turn goes by whose turn it is, so what waits for the others comes one later, and what waits for whoever goes on comes now. */
+  private shift(now: number) {
+    const own = now - 1 + this.seats.filter(s => !this.data.seats[s].out).length
+    for (const m of [...this.data.marks ?? [], ...this.data.standing ?? []]) if (m.turn !== null && m.turn >= now && m.turn <= own) m.turn = m.turn === own ? now : m.turn + 1
+  }
   /** The next turn, or the first one, for whoever presses the button. */
   private nextTurn(o: Outcome, seat: number) {
     const { turn } = this.data, given = this.data.extraTurn, extra = given && this.data.seats[given.seat] && !this.data.seats[given.seat].out ? given : undefined
@@ -432,6 +437,7 @@ export class Game {
       if (this.halt(o, 'The next turn')) return
       ;(this.data.last ??= {})[turn.seat] = turn.n
       turn.n = Math.min(9999, turn.n + 1)
+      if (extra) this.shift(turn.n)
     }
     delete this.data.extraTurn
     this.startTurn(o, next)
@@ -557,7 +563,7 @@ export class Game {
       has: (c, w) => { const by = x[w as keyof typeof x]; return typeof by === 'number' ? c.turn === by : !!c.counters[by] },
       hurt: (c, n, how, by) => { const worth = this.rules.worth[x.damage] ?? 1, now = Math.min(9999, (c.counters[x.damage] ?? 0) + Math.round(n / worth)); if (now) c.counters[x.damage] = now; o.log.push({ ...this.line(`: ${this.names([c])} takes ${n} damage${how ? ` (${how})` : ''} and now has ${now * worth}`, 'pop'), seat: c.holder }); if (by) c.struck = { by: by.id, turn: d.turn.n, damage: now * worth, n: n + (c.struck?.turn === d.turn.n && c.struck.by === by.id ? c.struck.n ?? 0 : 0) } },
       grew: c => c.grown === d.turn.n, noted: (seat, ago) => (d.noted ?? []).filter(q => q.seat === seat && q.turn === d.turn.n - ago).map(q => q.what), note: (seat, what) => { const keep = new Set([d.turn.n, ...Object.values(d.last ?? {})]); d.noted = [...(d.noted ?? []).filter(q => keep.has(q.turn)), { seat, turn: d.turn.n, what }] },
-      rose: c => c.rose === d.turn.n, healed: c => c.healed === d.turn.n, hitBefore: c => (c.struck?.turn === d.turn.n - 1 ? c.struck.n ?? 0 : 0), played: what => (d.played?.[what] ?? 0) > 0, sent: () => (d.sent ?? []).flatMap(n => d.prints[n] ?? []),
+      rose: c => c.rose === d.turn.n, healed: c => c.healed === d.turn.n, hitBefore: c => { const other = this.seats.find(s => s !== c.holder && !d.seats[s].out); return c.struck?.turn === ((other === undefined ? undefined : d.last?.[other]) ?? d.turn.n - 1) ? c.struck.n ?? 0 : 0 }, played: what => (d.played?.[what] ?? 0) > 0, sent: () => (d.sent ?? []).flatMap(n => d.prints[n] ?? []),
       marks: c => (d.marks ?? []).filter(m => m.card === c.id && (m.turn ?? d.turn.n) === d.turn.n && (m.slot === undefined || m.slot === slot(c))).map(m => m.effect), mark: (c, after, effect, follows) => { (d.marks ??= []).push({ card: c.id, ...(follows ? {} : { slot: slot(c) }), turn: after === null ? null : d.turn.n + after, effect }) },
       prizes: seat => { const n = ours.setup?.prizes.n ?? 0, left = this.prizeZone ? piles(seat)[this.prizeZone].length : 0; return { left, taken: left ? Math.max(0, n - left) : 0 } },
       opening: () => d.turn.n === 1 && this.seats.filter(s => !d.seats[s].out).length > 1, done: (seat, what) => !!d.done?.includes(`${seat} ${what}`), mean: (seat, what) => { (d.done ??= []).push(`${seat} ${what}`) },
