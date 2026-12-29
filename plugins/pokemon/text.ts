@@ -100,7 +100,7 @@ export type Step =
   | { do: 'if'; test: Test; steps: Step[] } | { do: 'may'; steps: Step[] } | { do: 'by'; who: 'opponent' | 'each'; steps: Step[] }
   | { do: 'choose'; n: number; orMore?: true; /** Those that were chosen so far, a bit for each. */ got?: number; of: Step[][]; /** What to call them, if the card has no list. */ names?: string[] } | { /** So many times. */ do: 'repeat'; n: Amount; steps: Step[] }
   /** Changes what the attack does to the Active Pokémon: instead of, or on top of, the printed damage. */
-  | { do: 'base' | 'more' | 'less'; n: Amount; most?: number } | { do: 'nothing' }
+  | { do: 'base' | 'more' | 'less'; n: Amount; most?: number } | { do: 'nothing' } | { /** After an attack's coins were flipped, they are flipped again. */ do: 'reroll' }
   | { do: 'damage'; n: Amount; to: Mon; /** Weakness and Resistance count only for the Active Pokémon. */ bench?: 'plain'; /** They count for all of them. */ apply?: true; }
   | { do: 'ignore'; what: ('weakness' | 'resistance' | 'effects')[] }
   | { do: 'heal'; n: number | 'all' | 'damage done'; on: Mon } | { do: 'counters'; n: Amount; on: Mon }
@@ -156,6 +156,7 @@ export type Line =
   | { /** When its Pokémon is Knocked Out by an attack of the opponent. */ kind: 'beaten'; /** With a side it is about another one, which is `that` in the steps. */ on: Mon; needs?: Test; /** It had no damage before. */ full?: true; /** Also by an attack of its own player. */ any?: true; steps: Step[] }
   | { /** Discarded at the end of a turn in which its Pokémon did this. */ kind: 'spent'; if: 'attacks' | 'hits' | 'hits the front' | 'is hit' } | { /** Discarded when its Pokémon retreats. */ kind: 'retreated' } | { /** It goes to the hand instead of the discard pile. */ kind: 'returns' }
   | { /** The same if an attack of its own Pokémon, of this kind, discards it: to the hand, or to that Pokémon again. */ kind: 'saved'; of: Kind; to: 'hand' | 'again' } | { /** Cannot be attached to one of these with so many HP left, or fewer. */ kind: 'not on'; of: Kind; left: number }
+  | { /** After coins are flipped for an attack, they may be flipped again. */ kind: 'reroll'; /** Only while attached to this Pokemon, or while this Stadium is in play. */ on?: 'attached' | 'stadium'; /** Only for an attack of this kind of Pokemon. */ of?: Kind; /** It is this Ability, which can be turned off. */ ability?: { label: string; name: string } }
   /** The small print, which every card of a kind has. */
   | { kind: 'rule'; rule: 'supporter' | 'items' | 'stadium' | 'tool' | 'one tool' | 'ace spec' | 'mega ends turn' | 'one gx' | 'bench is safe' | 'inherits' | 'star' | 'prism star' | 'unown' | 'any number' | 'one in deck' } | { kind: 'rule'; rule: 'prizes'; n: number } | { /** The turn does not end when its Pokémon becomes this one. */ kind: 'rule'; rule: 'turn goes on'; into: string } | { kind: 'rule'; rule: 'types'; types: string[] }
   | { kind: 'manual'; text: string; why: 'unknown' | 'ambiguous' | 'odd'; /** The part that no wording fits. */ rest: string }
@@ -2062,6 +2063,10 @@ say('doing', '{b:text}', s => lift(s.b)); say('doing', 'you must {b:text}', s =>
 say('using', 'you may use this <Ability|power>. {b:text}', s => { const [a, ...l] = s.b, first = a.do === 'if' && a.test.did; return first && a.steps[0].do === 'end turn' ? undefined : { steps: [{ do: 'may', steps: first ? [...a.steps, ...l] : s.b }] } }); say('using', 'you may use this <Ability|power>. If you do, your turn ends. {b:text}', s => ({ steps: [{ do: 'may', steps: s.b }], endsTurn: true })); say('using', 'you may {cost:steps} in order to use this Ability. {b:text}', s => ({ cost: s.cost, steps: [{ do: 'may', steps: s.b }] }))
 say('using', 'you may {cost:steps} in order to {b:block}', s => ({ cost: s.cost, steps: [{ do: 'may', steps: s.b }] }))
 say('able', '{w:start}, {d:doing}', s => ({ ...s.w, ...s.d }));
+say('able', '{w:start}, after you flip any coins for an attack, you may ignore all <effects|results> of those coin flips and begin flipping those coins again.', s => ({ ...s.w, when: 'flip', steps: [{ do: 'reroll' }] }));
+say('line', 'once during your turn, after you flip any coins for an attack of the Pokemon this card is attached to, you may ignore all <effects|results> of those coin flips and begin flipping those coins again. (You may only use effects that let you flip coins again, including effects from other cards, once during your turn.)', () => ({ kind: 'reroll', on: 'attached' }));
+say('line', 'once during your turn, after you flip any coins for an attack of the {p:pk} this card is attached to, you may ignore all <effects|results> of those coin flips and begin flipping those coins again.', s => ({ kind: 'reroll', on: 'attached', ...(s.p ? { of: s.p } : {}) }));
+say('stadium', 'once during your turn, after you flip any coins for an attack, you may ignore all <effects|results> of those coin <flips|flip> and begin flipping those coins again.', () => ({ kind: 'reroll', on: 'stadium' }));
 // An ability that brings its own card into play, or back.
 step('put <it|this Pokemon> onto your Bench', () => ({ do: 'come', to: 'bench' })); step('put <it|this Pokemon> on the bottom of your deck', () => ({ do: 'come', to: 'bottom' })); step('put <it|this Pokemon> into your hand', () => ({ do: 'come', to: 'hand' }))
 say('pileName', 'discard pile', () => 'discard'); say('pileName', 'hand', () => 'hand')
@@ -2412,7 +2417,7 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
     // "You can't use this attack if your Bench is full" is a condition on the attack, wherever it is printed.
     if (head && /\(You can't use this attack if your Bench is full\.\)/i.test(rest)) { const needs = (r.value as Slots).needs as Test | undefined, bench: Test = { freePlaces: 'you' }; r.value = { ...(r.value as Slots), needs: needs ? { both: [needs, bench] } : bench } }
     const v = (holds(r.value, o => o.do === 'reveal') ? shown : (q: any) => q)(resolve(noted(r.value))) as Slots; if (!sound(v, names, n) || turn && holds(v, o => o.who === 'this')) return manual('odd', rest)
-    if (able) { if ([v.limit, v.stack].some(q => q !== undefined && q !== able[2])) return manual('odd', rest); if (v.shares && !able[2].includes(v.shares)) return manual('odd', rest); const { limit, stack, ...more } = v; return clean({ kind: 'ability', label: able[1], name: able[2], ...more, ...yes(limit ?? stack ?? v.shares, { oncePerName: true }) }) }
+    if (able) { if (v.when === 'flip' && holds(v.steps, o => o.do === 'reroll')) return clean({ kind: 'reroll', ability: { label: able[1], name: able[2] } }); if ([v.limit, v.stack].some(q => q !== undefined && q !== able[2])) return manual('odd', rest); if (v.shares && !able[2].includes(v.shares)) return manual('odd', rest); const { limit, stack, ...more } = v; return clean({ kind: 'ability', label: able[1], name: able[2], ...more, ...yes(limit ?? stack ?? v.shares, { oncePerName: true }) }) }
     if (!head) return clean(v)
     if (muddled(v.steps ?? [], rest, n)) return manual('odd', rest)
     const told = /this attack's base damage is \d|this attack does \d+ damage instead/i.test(rest)

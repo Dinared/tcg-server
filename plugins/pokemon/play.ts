@@ -14,7 +14,7 @@ interface Entry { /** Who does it. */ as: number; step: Todo; /** Pokémon that 
 /** What was moved or paid while it is carried out. */
 export interface Effect { /** How many cards were just moved. */ put?: number; /** What can be paid on top was paid. */ paid?: boolean; /** What was just put onto the Bench. */ benched?: string; /** The cards just put onto the Bench, for what follows. */ justBenched?: string[] }
 /** Saved with the table while a card is being carried out. */
-export interface Effect extends Carried { todo: Entry[]; heads: number; coins: number; did: boolean; looked: string[]; /** The results of single coin flips, in order, for a later sentence about one of them. */ tosses?: boolean[]; /** How many cards were discarded for it. */ gone?: number; /** The Pokémon that does it. */ by?: string; /** What something was attached to last. */ that?: string; /** How many cards of the last take were attached to each Pokémon. */ got?: Record<string, number>; /** How often an attack was used as this one. */ copies?: number; /** What was switched to the Bench last. */ moved?: string; /** Cards from a deck that were discarded for it. */ milled?: string[]; /** Prize cards just turned face up for it. */ turned?: string[]; /** How much was chosen for it just now. */ spent?: number; /** What the Energy that was discarded for it last could provide. */ burnt?: string[]; /** Cards that were discarded for it. */ thrown?: string[]; /** Whose attack did damage, for what follows from that. */ attacker?: string; /** The card that was attached, for what follows from that. */ fed?: string; /** It is an ability of a Pokémon. */ power?: true; /** Only for abilities to choose from: those of one card, or of all of them. */ only?: string; free?: boolean; /** Only for an attack. */ hit?: { to: string | null; cost: string[]; name: string; n: number; ignore: string[]; done: number; /** What the attacker's Energy provided when it began. */ units?: string[]; /** The print of the attacker, to read it after it has left play. */ print?: number } }
+export interface Effect extends Carried { todo: Entry[]; heads: number; coins: number; did: boolean; looked: string[]; /** The results of single coin flips, in order, for a later sentence about one of them. */ tosses?: boolean[]; /** How many cards were discarded for it. */ gone?: number; /** The Pokémon that does it. */ by?: string; /** What something was attached to last. */ that?: string; /** How many cards of the last take were attached to each Pokémon. */ got?: Record<string, number>; /** How often an attack was used as this one. */ copies?: number; /** What was switched to the Bench last. */ moved?: string; /** Cards from a deck that were discarded for it. */ milled?: string[]; /** Prize cards just turned face up for it. */ turned?: string[]; /** How much was chosen for it just now. */ spent?: number; /** What the Energy that was discarded for it last could provide. */ burnt?: string[]; /** Cards that were discarded for it. */ thrown?: string[]; /** Whose attack did damage, for what follows from that. */ attacker?: string; /** The card that was attached, for what follows from that. */ fed?: string; /** It is an ability of a Pokémon. */ power?: true; /** Only for abilities to choose from: those of one card, or of all of them. */ only?: string; free?: boolean; /** Only for an attack. */ hit?: { to: string | null; cost: string[]; name: string; n: number; ignore: string[]; done: number; /** What the attacker's Energy provided when it began. */ units?: string[]; /** The print of the attacker, to read it after it has left play. */ print?: number }; /** The last coin flip of an attack, for flipping it again. */ lastFlip?: { seat: number; n: number | 'until tails'; why: string } }
 export interface Effect { /** Cards that were shown for it and stayed where they were. */ displayed?: string[] }
 // ---- Which cards are meant.
 const IS: Record<Kind['is'], (stage: string, hp: string) => boolean> = {
@@ -152,6 +152,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'each': return !s.by && mon(q.on, s) && !!q.steps.length && can(q.steps, s)
       case 'draw up to': return amount(q.n, s) && (!q.or || amount(q.or.n, s) && tests(q.or.if, s))
       case 'flip': return q.coins === 'until tails' || amount(q.coins, s)
+      case 'reroll': return true
       case 'heal amount': return !s.by && amount(q.n, s) && mon(q.on, s)
       case 'counters up to': return !s.by && single(q.on, s)
       case 'discard pokemon': return !s.by && 'side' in q.on && q.on.side === 'you' && q.on.at === 'bench' && mon(q.on, s)
@@ -362,6 +363,27 @@ const fatal = (v: unknown): boolean => !!v && typeof v === 'object' && ((v as St
 function hushed(c: GameCard, label: string, name: string, itself: boolean, t: PlayTable): string | null {
   const was = asPrinted; asPrinted = true
   try { return lasting(blankOf(c), c, t, ['no abilities'], itself).find(({ effect: f }) => f.rule === 'no abilities' && f.labels.includes(label) && f.but !== name && (!f.fatal || text(t, c).lines.some(l => l.kind === 'ability' && l.name === name && fatal([l.cost, l.steps]))) && !f.unless?.some(k => fits(k, t.print(c))))?.why ?? null } finally { asPrinted = was }
+}
+/** Cards that let the player flip an attack's coins again. */
+function rerollers(e: Effect, t: PlayTable): string[] {
+  const out: string[] = []
+  for (const c of t.all()) {
+    if (c.under) continue
+    for (const l of text(t, c).lines) if (l.kind === 'reroll') {
+      if (l.on === 'attached') {
+        if (!c.on || !e.by || t.host(c).id !== e.by || l.of && !fitsNow(l.of, t.host(c), t)) continue
+        out.push(plain(t, c))
+      } else if (l.on === 'stadium') {
+        if (!stadium(t).some(q => q.id === c.id)) continue
+        out.push(plain(t, c))
+      } else {
+        if (c.on || c.holder !== e.seat || !t.mons(c.holder).some(m => m.card.id === c.id)) continue
+        if (l.ability && hushed(c, l.ability.label, l.ability.name, false, t)) continue
+        out.push(l.ability ? `${l.ability.name} – ${plain(t, c)}` : plain(t, c))
+      }
+    }
+  }
+  return [...new Set(out)]
 }
 /** Attached cards that fit, by what they provide and not by their names. */
 const stuck = (t: PlayTable, c: GameCard, p: Pick) => t.attached(c).filter(q => !q.under && p.of.some(k => { const { type, ...rest } = k; return fits(rest, t.print(q)) && (k.is !== 'energy' || !type || countUnits(given(t, q).most, type) > 0) }))
@@ -1046,7 +1068,18 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     }
     case 'discard down': { const n = t.pile(as, 'hand').length - s.to, ids = chosen ?? (s.to || n <= 0 ? [] : t.pile(as, 'hand').map(c => c.id)); did(ids.length > 0); if (ids.length) t.move(as, ids, 'discard'); break }
     case 'raise': { const left = t.pile(as, 'deck').slice(0, s.n).map(c => c.id); did(left.length > 0); t.say(as, `looks at the bottom ${left.length === 1 ? 'card' : `${left.length} cards`} of their deck and puts them on top in any order`); t.sort(as, left); if (left.length > 1) e.todo.unshift({ as, step: { do: 'order', of: as, left, done: [] } }); break }
-    case 'flip': { const n = s.coins === 'until tails' ? s.coins : number(e, s.coins, t); if (!n) { e.heads = e.coins = 0; break } const r = toss(t, 'by' in s ? opponents(e, t)[0] : as, n, e.name); e.heads = r.heads; e.coins = r.coins; if (n === 1) (e.tosses ??= []).push(r.heads === 1); break }
+    case 'flip': {
+      const n = s.coins === 'until tails' ? s.coins : number(e, s.coins, t); if (!n) { e.heads = e.coins = 0; break }
+      const seat = 'by' in s ? opponents(e, t)[0] : as, r = toss(t, seat, n, e.name); e.heads = r.heads; e.coins = r.coins; if (n === 1) (e.tosses ??= []).push(r.heads === 1)
+      if (e.hit && rerollers(e, t).length && !t.used(`${e.seat} reroll`)) { e.lastFlip = { seat, n, why: e.name }; e.todo.unshift({ as: e.seat, step: { do: 'may', steps: [{ do: 'reroll' }] } }) }
+      break
+    }
+    case 'reroll': {
+      const f = e.lastFlip; if (!f) break
+      const r = toss(t, f.seat, f.n, f.why); e.heads = r.heads; e.coins = r.coins
+      if (f.n === 1 && e.tosses?.length) e.tosses[e.tosses.length - 1] = r.heads === 1
+      t.use(`${e.seat} reroll`); t.say(as, `: rerolls the coins for ${e.name}`); break
+    }
     case 'if': {
       if (holdsTrue(e, s.test, t)) e.todo.unshift(...entries(as, s.steps))
       // "If heads, do this. If you do, do that": with tails nothing was done.
@@ -1466,7 +1499,7 @@ function reuse(e: Effect, m: { c: GameCard; a: Attack } | undefined, t: PlayTabl
 }
 /** From here on it is this attack, with nothing counted yet. */
 function begins(e: Effect, a: Attack, t: PlayTable) {
-  Object.assign(e.hit!, { name: a.name, n: a.damage && a.damage.op !== 'x' ? a.damage.n : 0 }); Object.assign(e, { name: a.name, text: a.text, heads: 0, coins: 0, did: false, gone: 0 }); delete e.tosses
+  Object.assign(e.hit!, { name: a.name, n: a.damage && a.damage.op !== 'x' ? a.damage.n : 0 }); Object.assign(e, { name: a.name, text: a.text, heads: 0, coins: 0, did: false, gone: 0 }); delete e.tosses; delete e.lastFlip
   if (a.line.kind === 'attack' && a.line.gx || /more than 1 GX attack/.test(a.text)) t.mean(e.seat, 'gx'); if (a.line.kind === 'attack' && a.line.vstar || /more than 1 VSTAR Power/.test(a.text)) t.mean(e.seat, 'vstar')
 }
 const FIRST = /if you go first, you can use this attack|can use this attack during your first turn/i
