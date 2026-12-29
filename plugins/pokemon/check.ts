@@ -1,0 +1,109 @@
+import { pictureKey, plain } from '../../server/news.ts'
+import type { CardRow } from '../../shared/lackey/files.ts'
+import { readPokemon } from './text.ts'
+
+/**
+ * What is printed on a card, by a vote. The plugin and both card sites were typed in by hand, and each has mistakes of its own:
+ * where the two sites agree, they are right; where they do not, the one that the plugin agrees with is. The plugin's word alone counts only for what no site knows.
+ * One site alone can mend words but no numbers: each time that was compared with a picture of the card, the site was wrong.
+ */
+/** Read off pictures of the cards themselves, because both sites are wrong about these. */
+const SEEN: Record<string, Record<string, string>> = {
+  dr_004: { Resistance: 'Lightning/Fighting -30' }, dr_022: { Resistance: 'Lightning/Fighting -30' }, hsp_001: { HP: '100' }, mcd22_011: { 'Retreat Cost': '0' }, pk_094: { 'Retreat Cost': '0' }, ssh_036: { 'Retreat Cost': '1' }, tm_049: { 'Retreat Cost': '1' },
+  p6_014: { Text: '[-] Scratch: 10 damage. | [R][C] Ember: 30 damage. Flip a coin. If tails, discard a [R] Energy attached to Chimchar.' },
+}
+
+/** A card as a site describes it. */
+export interface Printed {
+  name: string
+  hp?: string; types?: string[]; weaknesses?: [string, string][]; resistances?: [string, string][]; retreat?: number; from?: string
+  attacks: { name: string; cost: string[]; damage: string; text: string }[]; abilities: { name: string; text: string }[]
+  /** Everything else, such as what a Trainer does. */
+  other: string[]
+}
+export const LETTER: Record<string, string> = { Grass: 'G', Fire: 'R', Water: 'W', Lightning: 'L', Psychic: 'P', Fighting: 'F', Darkness: 'D', Metal: 'M', Fairy: 'Y', Dragon: 'N', Colorless: 'C' }
+const TYPE = Object.keys(LETTER).join('|')
+const SYMBOL = new RegExp(`(?<!\\b(?:Double|Dark|Holon|Special) )\\b(${TYPE})(?=(?:(?:,? (?:and/or|and|or) |, | )(?:${TYPE}|\\[\\w\\]))*(?:[ -](?:Energy|Pokemon|type|Resistance|Weakness|Basic Pokemon|Evolution|Mega Evolution|basic Energy|in your opponent's)\\b| (?:more|less)\\b))|(?<=\\b(?:is|isn't|aren't) )(${TYPE})\\b`, 'g')
+const SIGNS: Record<string, string> = { '♀': 'Female', '♂': 'Male', '◇': '{*}', '☆': '{star}', '★': '{star}', δ: 'Delta', α: 'Alpha', Ω: 'Omega', Δ: 'Delta', θ: 'Theta' }
+/** Writes a text the way the plugin does: in one line, without accents, and with letters for the types of Energy. */
+export const write = (s: string | null | undefined) => plain((s ?? '').replace(/[♀♂◇☆★δαΩΔθ]/g, c => SIGNS[c])).replace(/<[^>]*>/g, '').replace(/\{(\w)\}/g, '[$1]').replaceAll('×', 'x').replace(/[−–]/g, '-').replace(/\s*\n\s*/g, ' ').replace(/[^\x01-\x7e]+/g, ' ').replace(/ {2,}/g, ' ').replace(/(?:Colorless){2,}/g, m => '[C]'.repeat(m.length / 9)).replace(SYMBOL, m => `[${LETTER[m]}]`).replace(/\bmore then (?=\d)/g, 'more than ').trim()
+const NAME = Object.fromEntries(Object.entries(LETTER).map(([n, l]) => [l, n]))
+/** Two texts with the same key say the same. Explanations in brackets do not count, nor how types of Energy are written. */
+const key = (s: string) => write(s).replace(/\[(\w)\]/g, (m, l: string) => NAME[l] ?? m).replace(/\([^()]*\)/g, '').replace(/(\d)-(?= |$)/g, '$1minus').toLowerCase().replace(/[^a-z0-9+]/g, '')
+const words = (s: string) => new Set(write(s).toLowerCase().match(/[a-z0-9+]+/g) ?? [])
+/** From 0 to 1. */
+const alike = (a: string, b: string) => { const x = words(a), y = words(b); let n = 0; for (const w of x) if (y.has(w)) n++; return x.size + y.size ? 2 * n / (x.size + y.size) : 1 }
+
+/** The plugin's text stays if one of the sites has the same. Otherwise the sites are right, and of two that differ the one that is closer to the plugin's. */
+export function vote(own: string, sites: string[], same = key): string {
+  const mine = same(own); return !sites.length || sites.some(s => same(s) === mine) ? own : sites.length > 1 && same(sites[0]) !== same(sites[1]) ? sites.toSorted((a, b) => alike(own, b) - alike(own, a))[0] : sites[0]
+}
+/** The same for a sentence. One site alone may have mixed up two cards or stopped half way, so it has to be much like the plugin's. */
+const numbers = (s: string) => (s.match(/\d+|heads|tails/g) ?? []).join()
+const say = (own: string, sites: string[]) => (sites.length === 1 && own && (alike(own, sites[0]) < 0.6 || numbers(own) !== numbers(sites[0]) || key(own).startsWith(key(sites[0]))) ? own : vote(own, sites))
+
+const ATTACK = /^((?:\[[^\]]*\])+) ?([^:]+?): ?(.*)$/, ABILITY = /^(Ability|Poke-Power|Poke-Body|Pokemon Power|Ancient Trait|[^.:|]*Ability): ([^.]+)\. ?(.*)$/
+const DAMAGE = /^(\d+)([+x-]?) damage\.? ?/
+/** Damage is often left out or loses its sign, and hardly ever made up: "20x" beats "20" if the text says what for, and "20" beats nothing. */
+const damage = (signed: boolean, all: string[]) => all.map(t => DAMAGE.exec(t)?.[0].trim() ?? '').reduce((a, b) => (!a || signed && /^\d+ /.test(a) && /^\d+[+x-]/.test(b) && parseInt(a) === parseInt(b) ? b : a))
+
+/** A symbol is missing, or it is not all in English. */
+const BROKEN = / \.(?= |$)/, CJK = /[\u3040-\u30ff\u4e00-\u9fff]/
+const damageOf = (t: string) => DAMAGE.exec(t)?.[0].trim().replace(/damage$/, 'damage.') ?? ''
+/** Lines of one kind, of the plugin and of a site: first by name, then what is left over in the same order, if it is the same number. */
+function pairs<T extends { name: string }>(own: { name: string }[], site: T[]): (T | undefined)[] {
+  const left = [...site], out = own.map(o => { const i = left.findIndex(s => key(s.name) === key(o.name)); return i < 0 ? undefined : left.splice(i, 1)[0] })
+  if (own.length === site.length) out.forEach((o, i) => { if (!o) out[i] = left.shift() })
+  return out
+}
+/** "Fire/Fighting -30", as the plugin writes it. */
+const pairsOf = (l: [string, string][] = []) => { const by = new Map<string, string[]>(); for (const [t, v] of l) { const n = write(v); by.set(n, [...(by.get(n) ?? []), t]) } return [...by].map(([v, t]) => `${t.join('/')} ${v}`.trim()).join(', ') }
+const weak = (s: string) => s.toLowerCase().split(', ').flatMap(p => { const [, t = '', v = ''] = /^(\S+)\s*(.*)$/.exec(p.trim()) ?? []; return t.split('/').map(q => `${q} ${v}`) }).sort().join()
+/** What has to change in a card of the plugin. The better site comes first. */
+export function corrections(card: Pick<CardRow, 'name' | 'faces' | 'fields'>, all: Printed[]): Record<string, string> {
+  // Some sets have several cards with one name, so a site can have been asked about the wrong one.
+  const whole = (s: Printed) => [...s.abilities, ...s.attacks].map(a => `${a.name} ${'damage' in a ? a.damage : ''} ${a.text}`).join(' '), sites = all.filter(s => !card.fields.HP || !whole(s).trim() || !card.fields.Text || alike(card.fields.Text, whole(s)) > 0.5)
+  const out: Record<string, string> = {}, f = card.fields, seen = SEEN[pictureKey(card.faces[0] ?? '')] ?? {}, set = (k: string, v: string) => { v = seen[k] ?? v; if (v !== (f[k] ?? '')) out[k] = v }
+  for (const k in seen) set(k, seen[k]); if (seen.Text || !sites.length) return out
+  // What the card calls itself stays as the plugin has it: "Golem 4", and "Metal Energy" without a symbol.
+  const me = card.name.replace(/ \([^()]*\)$/, ''), plainly = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), names = [...new Set([me, ...sites.map(s => plain(s.name ?? ''))])].filter(n => n.length > 2).sort((a, b) => b.length - a.length).map(plainly), four = / 4$/.test(me) ? [`${plainly(me.slice(0, -2))} (?:E4|4|GL)`] : []
+  const itself = new RegExp(`(?<![\\w-])(?:${[...four, ...names, '(?!)'].join('|')})(?![\\w-])(?! ex\\b| V\\b)`, 'g'), styled = (t: string) => write(plain(t).replace(itself, '\u0001')).replaceAll('\u0001', me)
+  const known = (l: (string | undefined)[]) => l.filter(v => v !== undefined), flat = (s: string) => s.toLowerCase().split(/[,/]/).sort().join()
+  if (f.HP && sites.length > 1) {
+    set('HP', vote(f.HP, known(sites.map(s => s.hp)))); if (f.Type) set('Type', vote(f.Type, known(sites.map(s => s.types?.join('/'))), flat)); if (f['Retreat Cost']) set('Retreat Cost', vote(f['Retreat Cost'], known(sites.map(s => (s.retreat === undefined ? undefined : String(s.retreat))))))
+    for (const [k, of] of [['Weakness', 'weaknesses'], ['Resistance', 'resistances']] as const) {
+      const said = sites.map(s => pairsOf(s[of])).sort((a, b) => Number(/\d/.test(b)) - Number(/\d/.test(a))); { const v = vote(f[k] ?? '', said, weak), had = weak(f[k] ?? '').split(','); // Sites like to forget the second of two types.
+        if (!v || had.length < 2 || !weak(v).split(',').every(w => had.includes(w))) set(k, v) }
+    }
+  }
+
+  const lines = (f.Text ?? '').split(' | ').map(l => l.trim()).filter(Boolean), read = lines.map((l): { kind: 'attack' | 'ability' | 'other'; head: string; name: string; text: string } => { const a = ATTACK.exec(l); if (a) return { kind: 'attack', head: a[1], name: a[2], text: a[3] }; const b = ABILITY.exec(l); return b ? { kind: 'ability', head: b[1], name: b[2], text: b[3] } : { kind: 'other', head: '', name: '', text: l } })
+  const now = [...lines]
+  for (const kind of ['attack', 'ability'] as const) {
+    const at = read.flatMap((l, i) => (l.kind === kind ? [i] : [])), said = sites.map(s => pairs(at.map(i => read[i]), (kind === 'attack' ? s.attacks : s.abilities).filter(a => a.name)))
+    at.forEach((i, n) => {
+      const l = read[i], hits = said.map(s => s[n]).filter(s => s !== undefined); if (!hits.length) return
+      const raw = hits.map(h => `${'damage' in h && h.damage ? `${styled(h.damage as string)} damage. ` : ''}${CJK.test(h.text) ? ' .' : styled(h.text)}`.trim()), rest = (t: string) => t.replace(DAMAGE, '')
+      // The damage and the words are two questions, since a site can be wrong about one of them.
+      const hit = kind !== 'attack' ? '' : hits.length < 2 ? damageOf(l.text) : damage(/\b(more|times|each|less|minus|instead)\b/.test(raw.join()), [vote(damageOf(l.text), raw.map(damageOf), s => s), ...raw.map(damageOf), damageOf(l.text)]), text = `${hit} ${say(rest(l.text), raw.filter(t => !BROKEN.test(t)).map(rest))}`.trim(), name = say(l.name, hits.map(h => styled(h.name)))
+      const cost = kind === 'attack' ? vote(l.head, hits.flatMap(h => { const c = (h as Printed['attacks'][number]).cost; return hits.length > 1 ? [c.filter(t => LETTER[t]).map(t => `[${LETTER[t]}]`).join('') || '[-]'] : [] }), s => [...s.replace('-', '').matchAll(/\w/g)].map(String).sort().join()) : l.head
+      now[i] = key(text) === key(l.text) && damageOf(text) === damageOf(l.text) && name === l.name && cost === l.head ? lines[i] : kind === 'attack' ? `${cost} ${name}: ${text}`.trim() : `${l.head}: ${name}. ${text}`.trim()
+    })
+  }
+  // An attack that both sites have can be missing, garbled, cut short, or stand in the plugin behind the end of another line.
+  const more: string[] = [], begins = now.map(l => key(l.replace(/^(?:[[{][^\]}]*[\]}])+ ?/, '')))
+  for (const a of sites.length > 1 && f.HP ? sites[0].attacks : []) {
+    const name = key(a.name), i = begins.findIndex((l, i) => l.startsWith(name) || l && read[i].kind === 'other' && name.startsWith(l)); if (!sites[1].attacks.some(b => key(b.name) === name) || i >= 0 && read[i].kind !== 'other') continue
+    const line = `${a.cost.filter(t => LETTER[t]).map(t => `[${LETTER[t]}]`).join('') || '[-]'} ${styled(a.name)}: ${a.damage ? `${styled(a.damage)} damage. ` : ''}${styled(a.text)}`.trim(); if (i < 0) more.push(line); else { now[i] = line; read[i].kind = 'attack' }
+  }
+  read.forEach((l, i) => {
+    // The small print is the plugin's own, in one wording for all cards.
+    if (l.kind !== 'other' || readPokemon({ name: card.name, text: l.text, hp: f.HP })[0]?.kind === 'rule') return
+    const mine = key(l.text); if (sites.some(s => key(s.other.join(' ')).includes(mine))) return
+    const hits = sites.flatMap(s => { const best = s.other.map(styled).map(t => ({ t, n: alike(l.text, t) })).sort((a, b) => b.n - a.n)[0]; return best && best.n > 0.8 ? [best.t] : [] })
+    if (hits.length) now[i] = say(l.text, hits)
+  })
+  if (more.length) now.splice(read.findLastIndex(l => l.kind !== 'other') + 1, 0, ...more)
+  const text = now.join(' | '); if (text !== lines.join(' | ')) out.Text = text
+  return out
+}

@@ -137,6 +137,7 @@ export class Plugins {
       const news = await source(p.own, before, t => { step.text = t }); this.newsFailed.delete(p.id)
       // Taken away while this was going on.
       if (this.installed.get(p.id) !== p) return false
+      if (news?.trouble) this.log(`${p.id}: ${news.trouble}`)
       if (news) writeNews(path, news)
       if (phase(news ?? before) === was) { if (news && p.news) p.news.checked = news.checked; return false }
       step.text = 'adding the newest cards'; await this.load(p.saved, p.own)
