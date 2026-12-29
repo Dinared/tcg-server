@@ -33,6 +33,8 @@ export interface GameCode {
     limit?(c: GameCard, t: PlayTable): number
     /** How many prizes are taken for a card, if `n` go by its own text. `by` is the one whose attack beat it, if one did. */
     spoils?(c: GameCard, by: GameCard | null, n: number, t: PlayTable): number
+    /** Where a beaten card in play and what is attached to it go, if not to the discard pile. Unset means the discard pile. */
+    departs?(c: GameCard, by: GameCard | null, t: PlayTable): { card?: 'discard' | 'lost'; attached?: 'discard' | 'lost' } | null
     /** What was said to happen at the end of a turn, before anything between turns. */
     ending?(t: PlayTable): void
     /** What cards in play do between turns by themselves. */
