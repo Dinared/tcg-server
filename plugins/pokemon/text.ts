@@ -2088,7 +2088,7 @@ g.sign('level', /[A-Zt][^.]*?(?: [A-Z0-9]\w*)*(?=\. )/, m => m[0]); rule('put th
 say('ruleBox', 'this Pokemon'); say('ruleBox', '<your |a |><Mega Evolution |>Pokemon< ex|-ex|-EX|-GX| V| VMAX| VSTAR| V-UNION>'); say('ruleBox', 'your TAG TEAM'); say('ruleBox', '1 of your Pokemon-GX')
 rule(['when {x:ruleBox} <is|has been> Knocked Out, your opponent takes {n:n} Prize ca<rd|rds|><.|>'], s => ({ rule: 'prizes', n: s.n }))
 
-const HEAD = /^((?:\[[GRWLPFDMYNC+-]\])+) ?([^:]+?): ?(?:(\d+)([+x-]?) [Dd]amage\.? ?)?(.*)$/, ABILITY = /^(Ability|Poke-Power|Poke-Body|Pokemon Power|Ancient Trait): ?([^.!?:]+[!?]?)[.:]? (.+)$/
+const HEAD = /^((?:\[[GRWLPFDMYNC+-]\])+) ?:? ?([^:]+?): ?(?:(\d+)([+x-]?)(?: [Dd]amage\.?|\.?(?=$)))? ?(.*)$/, ABILITY = /^(Ability|Poke-Power|Poke-Body|Pokemon Power|Ancient Trait): ?([^.!?:]+[!?]?)[.:]? (.+)$/
 /** What a Pokémon holds is printed on it with a name of its own, but no word before that. */
 const HELD = /^(?!Ability|Poke-|Pokemon Power|Ancient Trait)([A-Z][\w']*(?: [A-Z][\w']*)*): (?!\d+[+x-]? damage)(.+)$/
 /** Cards say the same in several ways that mean nothing by themselves. */
@@ -2108,6 +2108,21 @@ const SLIPS: [RegExp, string][] = [
 ]
 const mend = (text: string) => SLIPS.reduce((t, [from, to]) => t.replace(from, to), text)
 const plain = (text: string) => mended(mend(text)).replace(/\b(from|to|in) you (hand|deck|discard pile|Bench)\b/g, '$1 your $2').replace(/\(before your attack you may/, '(before your attack), you may').replace(/\bhis or (her|his)\b/g, 'their').replace(/\bhe or she\b/g, 'they').replace(/(\w)\((after|before) (?=applying Weakness)/g, '$1 ($2 ').replace(/\((after|before) applying Weakness and Resistance\.\)/g, '($1 applying Weakness and Resistance).').replace(/\b(on|onto|search) you (?=hand|deck|discard pile|Bench)/g, '$1 your ').replace(/\b([Yy])ou (?=opponent|turn ends)/g, '$1our ').replace(/\bthey has\b/g, 'they have').replace(/\s+/g, ' ').trim()
+/** Cut-off last words that can only mean one thing, and the bracket or full stop that was cut off too. */
+const CUTS: [RegExp, string][] = [
+  [/\bdamag$/, 'damage'], [/\bdam$/, 'damage'], [/\bPokemo$/, 'Pokemon'], [/\bActive Poke$/, 'Active Pokemon'],
+  [/\bitsel$/, 'itself'], [/\bdec$/, 'deck'], [/\bStadiu$/, 'Stadium'], [/\bretrea$/, 'retreat'],
+  [/\bConfuse$/, 'Confused'], [/\bAslee$/, 'Asleep'], [/\bResi$/, 'Resistance'],
+  [/\b(opponent's|your) ne$/, '$1 next turn'], [/\bnext tur$/, 'next turn'], [/\binto your h$/, 'into your hand'],
+  [/\b1 of your Benched$/, '1 of your Benched Pokemon'],
+]
+function whole(text: string): string {
+  let t = text
+  for (const [from, to] of CUTS) t = t.replace(from, to)
+  if (/\([^)]*$/.test(t)) { if (mend(mended(t)) === t && !/[.!?)]$/.test(t)) t += '.)' }
+  else if (!/[.!?)]$/.test(t) && (t !== text || /^\[[GRWLPFDMYNC+-]\]/.test(t) && !/\b[A-Z]$/.test(t))) t += '.'
+  return t
+}
 const DOES: Record<string, string> = { does: 'do', has: 'have', searches: 'search', discards: 'discard', shuffles: 'shuffle', attaches: 'attach', flips: 'flip', reveals: 'reveal', shows: 'show', puts: 'put', draws: 'draw', heals: 'heal', moves: 'move', switches: 'switch', removes: 'remove', attacks: 'attack' }
 /** What a Stadium says about the player whose turn it is, said to that player. Null if it is about something else. */
 export function yours(text: string): string | null {
@@ -2281,15 +2296,15 @@ function muddled(steps: any[], text: string, printed?: number): boolean {
 const INSTEAD = /\bthis attack does (?:\d+ damage instead\b|(?:no damage|nothing to the Defending)\b)|\bthis attack's base damage is \d+\.|If heads, this attack does \d+ damage\. If tails, this attack does nothing\./
 /** Reads the text of one card. `name` may have the set behind it, as in the plugin: "Name (SET)". */
 export function readPokemon(card: { name: string; text: string; /** Trainers and Energy have none. */ hp?: string }): Line[] {
-  const own = card.name.replace(/ \([^()]*\)$/, ''), lines = card.text.split(' | ').map(l => l.trim()).filter(Boolean)
+  const own = card.name.replace(/ \([^()]*\)$/, ''), raw = card.text.split(' | ').map(l => l.trim()).filter(Boolean), lines = raw.map(whole)
   const names = new Set(lines.flatMap(l => HEAD.exec(l)?.[2] ?? []))
   // Older cards call themselves by their name. What is attached says "this card" today.
   const word = own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), tied = !card.hp && new RegExp(`(?<![\\w-])${word} (is attached|provides|can be attached|can only be attached|counts as)|Attach ${word} to|discard ${word}\\.`, 'i').test(card.text), called = (s: string) => (tied ? s.replace(new RegExp(`(?<![\\w-])${word}(?![\\w-])`, 'gi'), 'this card') : s)
   const itself = new RegExp(`(?<![\\w-])${own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/^(.+) LV\\\.X$/, '$1(?: LV\\.X)?')}(?![\\w-])(?! ex\\b| V\\b)`, 'g'), body = (raw: string, s = called(raw).replace(/ \((Pokemon|Radiant)[^()]*(have|has|with) Rule Box(es)?\.?\)/, '').replace(/ \(This includes (new |all )?Pokemon that come into play[^()]*\)/, '')) => plain(card.hp ? s.replace(itself, 'this Pokemon').replace(/this Pokemon$/, 'this Pokemon.').replace(/\bthis this Pokemon/g, 'this Pokemon').replace(/''[^']*this Pokemon[^']*''/g, q => q.replace('this Pokemon', own)) : s.replace(new RegExp(`\\bthis ${word}(?![\\w-])`, 'g'), 'this card'))
-  return lines.map((text): Line => {
-    const head = HEAD.exec(text), held = !head && card.hp ? HELD.exec(text) : null, able = head ? null : ABILITY.exec(text) ?? (held && ['', 'Held item', held[1], held[2]]), rest = body(head ? head[5] : able ? able[3] : text), turn = head || able || card.hp ? null : yours(rest), n = head?.[3] ? Number(head[3]) : undefined, op = head?.[4]
+  return raw.map((text, i): Line => {
+    const line = lines[i], head = HEAD.exec(line), held = !head && card.hp ? HELD.exec(line) : null, able = head ? null : ABILITY.exec(line) ?? (held && ['', 'Held item', held[1], held[2]]), rest = body(head ? head[5] : able ? able[3] : line), turn = head || able || card.hp ? null : yours(rest), n = head?.[3] ? Number(head[3]) : undefined, op = head?.[4]
     const manual = (why: 'unknown' | 'ambiguous' | 'odd', from: string): Line => ({ kind: 'manual', text, why, rest: from })
-    if (!head && !able && /^\[[^\]]*\]\[|^(Ability|Poke-|Pokemon Power|Ancient Trait)/.test(text)) return manual('odd', text)
+    if (!head && !able && /^\[[^\]]*\]\[|^(Ability|Poke-|Pokemon Power|Ancient Trait)/.test(line)) return manual('odd', text)
     const r = head && !rest ? { ok: true as const, value: { steps: [] } } : g.read(head ? 'attack' : able ? 'ability' : turn ? 'stadium' : 'line', turn ?? rest)
     if (!r.ok) return manual(r.why, r.why === 'unknown' ? (turn ?? rest).slice(r.at) : rest)
     if (holds(r.value, o => o.named === SELF)) r.value = christen(r.value, own.replace(/ LV\.X$/, ''))
@@ -2307,7 +2322,7 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
     if (op === 'x' ? !does('base') : op === '+' ? !does('more') && !does('base') : op === '-' ? !does('less') : n !== undefined && (does('less') || !INSTEAD.test(rest) && holds(v.steps, o => o.do === 'base' && o.printed === undefined && (typeof o.n === 'number' ? !told : o.n.each !== n)))) return manual('odd', rest)
     if (op === 'x' && holds(v.steps, o => o.do === 'base' && (typeof o.n === 'number' ? o.n : o.n.each) !== n)) return manual('odd', rest)
     // Whoever attacks is never on the Bench: a name there is that of another one like it.
-    if (!/this Pokemon is on your Bench/.test(text)) v.steps = twins(v.steps, own)
+    if (!/this Pokemon is on your Bench/.test(line)) v.steps = twins(v.steps, own)
     return clean({ kind: 'attack', name: head[2], cost: [...head[1].matchAll(/\[(\w)\]/g)].map(m => m[1]), ...yes(n !== undefined, { damage: { n, ...yes(op, { op }) } }), ...v })
   })
 }
@@ -2315,8 +2330,9 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
 export interface Attack { name: string; cost: string[]; damage?: { n: number; op?: '+' | 'x' | '-' }; text: string; line: Line }
 /** The attacks of a card, also those whose text is not understood. */
 export function readAttacks(card: { name: string; text: string; hp?: string }): Attack[] {
+  const lines = card.text.split(' | ').map(l => l.trim()).filter(Boolean).map(whole)
   return readPokemon(card).flatMap((line, i) => {
-    const m = HEAD.exec(card.text.split(' | ').map(l => l.trim()).filter(Boolean)[i]); if (!m) return []
+    const m = HEAD.exec(lines[i]); if (!m) return []
     return [{ name: m[2], cost: [...m[1].matchAll(/\[(\w)\]/g)].map(q => q[1]), ...(m[3] ? { damage: { n: Number(m[3]), ...(m[4] ? { op: m[4] as '+' } : {}) } } : {}), text: m[5], line }]
   })
 }
@@ -2329,7 +2345,7 @@ export const missingRules = () => g.missing()
  */
 export function doubts(text: string, line: Line): string[] {
   if (line.kind === 'manual' || line.kind === 'rule') return []
-  const t = plain(text).replace(/\b(?:more than \d+ cards|\d+ or more cards) \(including this one\)/gi, '').replace(/\([^()]*\)/g, '').replace(HEAD, (_, _c, _n, n = '', op = '', rest) => `${n}${op} ${rest}`).replace(ABILITY, '$3').replace(/If you go first, you may (use|play) this card during your first turn\.|If you go first, you can use this attack during your first turn\./i, '').replace(/\bother \d+ cards\b|\bother \d+(?= cards)|(?<=\bchoose )\d+(?= of (them|those cards))|\b\d+ (or fewer|or less)\b/g, '').replace(/If all (?=of them are heads)|Unless all (?=damage)|if this Pokemon is in your (?=discard pile|hand)|(?<=attached to [A-Z]\w+ )\d(?=\.)/g, '').replace(/\b(put onto the|Stage \d|(on|to) each of them|another of your (?=opponent)|to each of (?=\d)|each (?=Defending)|(from )?each of your (?=Active)|, if any|setting up to(?= play))\b/g, '').replace(/\d+ damage counters instead of \d+/g, '').replace(/^Play (this Pokemon|~) as if it were .*$/i, '').replace(/, or \d of each\b/, '').replace(/ Extra \[.\] Energy after the \d\w\w (doesn't|don't) count\.|, such as discarding Energy cards|a (?=Basic Pokemon named)|(?<=Search your deck for a )Basic(?= Pokemon named)|, if any\b/g, '').replace(/base damage is \d+ instead of \d+/, '').replace(/Play this card as if it were an? [^.]*\.|At any time during your turn[^.]*, you may discard this card from play\./g, ''), data = JSON.stringify(line), out: string[] = []
+  const t = plain(whole(text)).replace(/\b(?:more than \d+ cards|\d+ or more cards) \(including this one\)/gi, '').replace(/\([^()]*\)/g, '').replace(HEAD, (_, _c, _n, n = '', op = '', rest) => `${n}${op} ${rest}`).replace(ABILITY, '$3').replace(/If you go first, you may (use|play) this card during your first turn\.|If you go first, you can use this attack during your first turn\./i, '').replace(/\bother \d+ cards\b|\bother \d+(?= cards)|(?<=\bchoose )\d+(?= of (them|those cards))|\b\d+ (or fewer|or less)\b/g, '').replace(/If all (?=of them are heads)|Unless all (?=damage)|if this Pokemon is in your (?=discard pile|hand)|(?<=attached to [A-Z]\w+ )\d(?=\.)/g, '').replace(/\b(put onto the|Stage \d|(on|to) each of them|another of your (?=opponent)|to each of (?=\d)|each (?=Defending)|(from )?each of your (?=Active)|, if any|setting up to(?= play))\b/g, '').replace(/\d+ damage counters instead of \d+/g, '').replace(/^Play (this Pokemon|~) as if it were .*$/i, '').replace(/, or \d of each\b/, '').replace(/ Extra \[.\] Energy after the \d\w\w (doesn't|don't) count\.|, such as discarding Energy cards|a (?=Basic Pokemon named)|(?<=Search your deck for a )Basic(?= Pokemon named)|, if any\b/g, '').replace(/base damage is \d+ instead of \d+/, '').replace(/Play this card as if it were an? [^.]*\.|At any time during your turn[^.]*, you may discard this card from play\./g, ''), data = JSON.stringify(line), out: string[] = []
   for (const [, n] of t.matchAll(/(?<![\w-])(\d+)/g)) if (Number(n) > 1 && !new RegExp(`:-?${n}(?!\\d)`).test(data) && !(/damage counter/.test(t) && data.includes(`:${n}0`)) && !(new RegExp(`provides (only )?${n}\\b`).test(t) && [...data.matchAll(/"units":\[([^\]]*)\]/g)].some(m => m[1].split(',').length === Number(n)))) out.push(n)
   for (const [, l] of t.matchAll(/\[([A-Z])\]/g)) if (!new RegExp(`"units":\\[[^\\]]*${l}`).test(data) && !data.includes(`"types":["${l}"`) && !data.includes(`,"${l}"]`) && !data.includes(`"type":"${l}"`) && !data.includes(`"resists":"${l}"`) && !new RegExp(`"(types|cost)":\\[[^\\]]*"${l}"`).test(data.replace(/^\{[^[]*"cost":\[[^\]]*\]/, '')) && !data.includes(`"powered":"${l}"`) && !data.includes(`"unlike":"${l}"`) && !data.includes('"count":"retreat"') && !(l === 'C' && data.includes('retreat changes')) && !(l === 'C' && data.includes('cost changes'))) out.push(l)
   const signs: [RegExp, RegExp][] = [
