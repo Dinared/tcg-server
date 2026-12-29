@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mend } from '../plugins/magic/card.ts'
-import { corrections, type Printed, write } from '../plugins/pokemon/check.ts'
+import { pagesOf, pageTitle, readPage } from '../plugins/pokemon/bulbapedia.ts'
+import { corrections, doubtful, type Printed, write } from '../plugins/pokemon/check.ts'
 import { untar } from '../plugins/pokemon/news.ts'
 import { withNews } from '../server/news.ts'
 import type { PluginData } from '../server/plugins.ts'
@@ -55,4 +56,39 @@ test('Magic cards get new wordings, not another order or another way to name the
 test('files come out of an archive', () => {
   const file = (name: string, text: string) => { const b = Buffer.alloc(512 + Math.ceil(text.length / 512) * 512); b.write(name, 0); b.write(text.length.toString(8).padStart(11, '0'), 124); b.write('0', 156); b.write(text, 512); return b }
   assert.deepEqual([...untar(Buffer.concat([file('a/x.txt', 'no'), file('a/y.json', 'z'.repeat(600)), Buffer.alloc(1024)]), /\.json$/)].map(([n, d]) => [n, d.length]), [['a/y.json', 600]])
+})
+
+const NOW = "Flip a coin. If heads, the Defending Pokemon can't retreat during your next turn.", NEXT = "Flip a coin. If heads, the Defending Pokemon can't retreat during your opponent's next turn."
+test('where the sites differ, the one that Bulbapedia agrees with is right', () => {
+  const own = card(`[W] Splash: 20 damage. ${NOW}`), both = [site('20', NOW), site('20', NEXT)]
+  assert.deepEqual(corrections(own, both), {}, 'without it the plugin decides'); assert.deepEqual(corrections(own, both, site('20', NEXT)), { Text: `[W] Splash: 20 damage. ${NEXT}` }); assert.deepEqual(corrections(own, both, site('20', NOW)), {})
+  const cost = (symbol: string) => `Discard 1 ${symbol}Energy card attached to Wavecalf.`
+  assert.deepEqual(corrections(card(`[W] Splash: 20 damage. ${cost('[W] ')}`), [site('20', cost('Water ')), site('20', cost(''))], site('20', cost('{W} '))), {}, 'a site that lost a symbol is not right')
+})
+test('the wording of Bulbapedia itself is only taken if no other one makes sense', () => {
+  const typo = 'Draw a card form your deck and is.', good = 'Draw a card.', heal = 'Heal 20 damage from this Pokemon.'
+  assert.deepEqual(corrections(card(`[W] Splash: 20 damage. ${heal}`), [site('20', heal), site('20', heal)], site('20', 'Heal 20 damagee from this Pokemon.')), {})
+  const full = "Search your deck for a Basic Pokemon and put it onto your Bench. Shuffle your deck afterward. (You can't use this attack if your Bench is full.)", slip = full.replace('Bench is', 'Bench if')
+  assert.deepEqual(corrections(card(`[W] Splash: ${slip}`), [site('', slip), site('', slip)], site('', full)), { Text: `[W] Splash: ${full}` })
+  assert.deepEqual(corrections(card(`[W] Splash: 20 damage. ${typo}`), [site('20', typo), site('20', typo)], site('20', 'Draw 3 cards form your deck.')), {}, `not a number that nobody else has: ${good}`)
+})
+test('a comma counts if both sites have it', () => {
+  const dot = 'Flip a coin. If tails. Wavecalf does 10 damage to itself.', comma = 'Flip a coin. If tails, Wavecalf does 10 damage to itself.'
+  assert.deepEqual(corrections(card(`[W] Splash: 20 damage. ${dot}`), [site('20', comma), site('20', comma)]), { Text: `[W] Splash: 20 damage. ${comma}` })
+})
+test('only cards in doubt are looked up', () => {
+  const draw = 'Shuffle your hand into your deck. Then, draw 1 card.', own = card(`[W] Splash: 20 damage. ${draw}`)
+  assert.equal(doubtful(own, [site('20', draw), site('20', draw)]), false); assert.equal(doubtful(own, [site('20', draw), site('20', draw.replace('1 card', '2 cards'))]), true); assert.equal(doubtful(own, [site('20', draw)]), true); assert.equal(doubtful(own, []), false)
+  assert.equal(doubtful(card('[W] Splash: 20 damage. Sing to a card.'), [site('20', 'Sing to a card.'), site('20', 'Sing to a card.')]), true, 'all agree on something that makes no sense')
+})
+test('pages of Bulbapedia are found by the name, the set and the number', () => {
+  const title = (name: string, id: string, set: string, n: string) => pageTitle(name, { id, name: set }, n)
+  assert.equal(title('Unown [P]', 'neo4', 'Neo Destiny', '58'), 'Unown P (Neo Destiny 58)'); assert.equal(title('Mew ★', 'ex15', 'Dragon Frontiers', '101'), 'Mew ☆ (EX Dragon Frontiers 101)')
+  assert.equal(title('Mew GX', 'smp', 'SM Black Star Promos', 'SM035'), 'Mew-GX (SM Promo 35)'); assert.equal(title('Mew', 'swsh9tg', 'Brilliant Stars Trainer Gallery', 'TG01'), 'Mew (Brilliant Stars TG01)'); assert.equal(title('Mew', 'sv1', 'Set', '007'), 'Mew (Set 7)')
+  const main = (content: string) => ({ slots: { main: { content } } }), got = pagesOf({ query: { redirects: [{ from: 'B', to: 'C' }], pages: [{ title: 'A' }, { title: 'C', revisions: [main('text')] }] } }, ['A', 'B']); assert.deepEqual([...got], [['B', 'text']])
+})
+test('a page of Bulbapedia is read as it is shown', () => {
+  const page = (effect: string) => `{{Cardtext/Header|type=Water}}\n{{Cardtext/Poké-BODY\n|type=Water\n|name=Calm\n|effect=Pay {{e}} less.\n}}\n{{Cardtext/Attack\n|type=Water\n|cost={{e|Water}}{{e|Colorless}}\n|name=Splash\n|jname=x\n|damage=20+\n|effect=${effect}\n}}\n{{Cardtext/Footer}}`
+  assert.deepEqual(readPage('Wavecalf', page("Discard a {{e|Water}} Energy from {{tt|Wavecalf {{Star}}|this Pokémon}}. ''(It is {{TCG|Special Condition|Asleep}}.)''")), { name: 'Wavecalf', attacks: [{ name: 'Splash', cost: ['Water', 'Colorless'], damage: '20+', text: 'Discard a {W} Energy from Wavecalf Star. (It is Asleep.)' }], abilities: [{ name: 'Calm', text: 'Pay {C} less.' }], other: [] })
+  assert.equal(readPage('Wavecalf', page('Draw {{mystery}}.')), null, 'nothing is left out silently'); assert.equal(readPage('Wavecalf', 'No card text'), null)
 })

@@ -14,6 +14,7 @@ import { convert, type ScryfallCard } from '../plugins/magic/card.ts'
 import { magicNews } from '../plugins/magic/news.ts'
 import { type News, withNews } from '../server/news.ts'
 import { type PluginData, Plugins } from '../server/plugins.ts'
+import { pagesUrl } from '../plugins/pokemon/bulbapedia.ts'
 import { convertPokemon, match, pokemonNews } from '../plugins/pokemon/news.ts'
 import type { CardRow, Pack } from '../shared/lackey/files.ts'
 
@@ -97,6 +98,21 @@ test('Pokémon news: sets are recognised by their cards, new sets get boosters a
   assert.equal(got.pictures!.paths.aaa_12, 'x/gal/2'); assert.equal(got.pictures!.paths.zzz_001, 'x/sv2/1')
   const all = withNews(plugin, got); assert.deepEqual(all.formats[0].sets, ['AAA', 'ZZZ']); assert.equal(all.packs[1].title, 'Set sv2 Booster'); assert.equal(all.packs[1].common[0].data, 'ZZZ')
   site.asked.length = 0; await source(plugin, got, () => {}); assert.deepEqual(site.asked, ['/en/sets'])
+})
+test('Pokémon news: cards in doubt are looked up in Bulbapedia, and numbers may go on with H1', async t => {
+  const { downloads } = setup(t), names = ['Acra', 'Budoof', 'Combuzz', 'Dotto', 'Eevoo', 'Fadough', 'Glumm', 'Hoppo', 'Ilna', 'Jinxa', 'Klonk', 'Lampo', 'Minnu', 'Nidda', 'Oddo', 'Pikka', 'Quill', 'Rattu'], extra = names.slice(0, 5), ids = [...names.map((n, i) => [n, String(i + 1)]), ...extra.map((n, i) => [n, `H${i + 1}`])]
+  const now = "Flip a coin. If heads, the Defending Pokémon can't retreat during your next turn.", next = now.replace('your next', "your opponent's next"), text = (n: string, odd: string) => (n === 'Acra' ? odd : 'Draw a card.')
+  const sets = [{ id: 'e1', name: 'Tides', releaseDate: '2003-01-01', serie: { id: 'e' }, cards: ids.map(([name, localId]) => ({ localId, name, image: null })) }]
+  const file = (name: string, v: unknown) => { const text = JSON.stringify(v), b = Buffer.alloc(512 + Math.ceil(Buffer.byteLength(text) / 512) * 512); b.write(name, 0); b.write(Buffer.byteLength(text).toString(8).padStart(11, '0'), 124); b.write('0', 156); b.write(text, 512); return b }
+  put('/en/sets', [{ id: 'e1', cardCount: { total: ids.length } }]); put('/graphql sets', { data: { sets } }); put('/graphql cards', { data: { cards: ids.map(([name, localId]) => ({ id: `e1-${localId}`, localId, name, image: null, category: 'Pokemon', hp: 60, types: ['Water'], retreat: 1, attacks: [{ name: 'Splash', cost: ['Water'], damage: 20, effect: text(name, next) }] })) } })
+  put('/second.gz', gzipSync(Buffer.concat([file('x/sets/en.json', [{ id: 'e1', name: 'Tides', releaseDate: '2003/01/01' }]), file('x/cards/en/e1.json', ids.map(([name, number]) => ({ id: `e1-${number}`, number, name, hp: '60', types: ['Water'], convertedRetreatCost: 1, attacks: [{ name: 'Splash', cost: ['Water'], damage: '20', text: text(name, now) }] }))), Buffer.alloc(1024)])))
+  const { pathname, search } = new URL(pagesUrl(['Acra (Tides 1)', 'Acra (Tides H1)'], `${base}/wiki`)), page = { slots: { main: { content: `{{Cardtext/Attack\n|cost={{e|Water}}\n|name=Splash\n|damage=20\n|effect=${next}\n}}` } } }
+  put(decodeURIComponent(pathname + search), { query: { redirects: [{ from: 'Acra (Tides H1)', to: 'Acra (Tides 1)' }], pages: [{ title: 'Acra (Tides 1)', revisions: [page] }] } })
+  const plugin = own(ids.map(([n], i) => row(`${n} (TI)`, 'TI', `TI_${String(i < names.length ? i + 1 : i - names.length + 51).padStart(3, '0')}`, { HP: '60', Type: 'Water', 'Retreat Cost': '1', Text: `[W] Splash: 20 damage. ${text(n, now).replace('é', 'e')}` }))), o = { api: base, second: `${base}/second.gz`, third: `${base}/wiki`, now: () => Date.parse('2026-03-01') }
+  const got = (await pokemonNews(downloads, o)(plugin, null, () => {}))!, right = { Text: `[W] Splash: 20 damage. ${next.replace('é', 'e')}` }
+  assert.equal(got.trouble, undefined); assert.deepEqual(got.fixes, { ti_001: right, ti_051: right }); assert.equal(site.asked.filter(p => p.startsWith('/wiki')).length, 1)
+  // Without an answer everything stays as it was.
+  site.files.delete(decodeURIComponent(pathname + search)); const later = (await pokemonNews(downloads, { ...o, now: () => Date.parse('2026-03-20') })(plugin, got, () => {}))!; assert.deepEqual(later.fixes, got.fixes); assert.match(later.trouble!, /could not be checked/)
 })
 test('cards numbered like H1 belong to the ones the plugin counts on with', async () => {
   const names = ['Acra', 'Budoof', 'Combuzz', 'Dotto', 'Eevoo', 'Fadough', 'Glumm', 'Hoppo', 'Ilna', 'Jinxa', 'Klonk', 'Lampo', 'Minnu', 'Nidda', 'Oddo', 'Pikka', 'Quill', 'Rattu'], extra = names.slice(0, 5), at = (n: string, i: number) => row(`${n} (TI)`, 'TI', `TI_${String(i).padStart(3, '0')}`)
