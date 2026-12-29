@@ -4,8 +4,8 @@ For an agent that continues this work. It tells you what is left, where things a
 
 ## Where it stands (29 December 2026)
 
-- 20,012 of 21,713 cards are read in full. 1,701 are not, and 1,205 of those are held back by a single line.
-- The lines that are not read have about 1,206 different texts. About 1,090 of them stand on one card only, and none on more than four.
+- 20,443 of 21,713 cards are read in full. 1,270 are not, and 798 of those are held back by a single line.
+- The lines that are not read have about 833 different texts. About 787 of them stand on one card only, and none on more than four.
 - So no single wording brings many cards any more. Look for **parts that several texts share**, such as a condition, a way to choose or something that lasts, and teach those.
 - A card can be read in full and still be refused, because `play.ts` cannot carry out one of its steps. There are none of these now, as far as the script below can tell. New wordings can bring new ones.
 
@@ -129,7 +129,7 @@ Run the script for cards that are read but not carried out again too: a new word
 - **"can no longer be read" must not appear.** Your wording broke another, or gave a text a second meaning.
 - **"can now be read":** look at the new readings with `--card` and compare them with the text, word by word. This finds the mistakes that tests do not.
 - **"read differently":** you must be able to explain each of them.
-- **"May have lost something"** compares words and numbers. 86 lines were listed on 29 December 2026, and those were fine. Look at every new one: either a part was lost, or `doubts` in `text.ts` has to learn your new step.
+- **"May have lost something"** compares words and numbers. 109 lines were listed on 29 December 2026, and those were fine. Look at every new one: either a part was lost, or `doubts` in `text.ts` has to learn your new step.
 
 `tools/lost.ts` checks what a reading holds. It changes or leaves out one word at a time and reads the text again. If the data stays the same, that word is not in it.
 

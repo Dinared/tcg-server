@@ -46,15 +46,17 @@ export interface GameCode {
     /** What cards in play do between turns by themselves. */
     between?(t: PlayTable): void
     /** What a card does because it was just played from the hand: begins with that, or says that the player has to do it. */
-    arrives?(card: GameCard, how: 'bench' | 'evolve' | /** From the bench to the front. */ 'front' | /** `by` went from the front to the bench in the turn of its player: this card or another one. */ 'back' | /** `by` was attached to it or to another card, or is the card itself. */ 'fed' | /** An attack of `by` beat it, or what it is attached to. */ 'beaten', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Carried | { byHand: string } | null
+    arrives?(card: GameCard, how: 'bench' | /** Onto the bench, but not played from the hand by its player: from a deck, for example. */ 'landed' | 'evolve' | /** From the bench to the front. */ 'front' | /** `by` went from the front to the bench in the turn of its player: this card or another one. */ 'back' | /** `by` was attached to it or to another card, or is the card itself. */ 'fed' | /** An attack of `by` beat it, or what it is attached to. */ 'beaten', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Carried | { byHand: string } | null
     /** How many cards of a kind can be attached to a card, if a text says something else than the limits. */
     holds?(c: GameCard, kind: string, t: PlayTable): number | null
     /** Whether a limit lets one more card be attached to a card that got one of that sort this turn. */
     twice?(c: GameCard, t: PlayTable): boolean
     /** The limits that let cards of one command be attached together beyond the count, or null. */
     together?(cards: GameCard[], to: GameCard, t: PlayTable): string[] | null
-    /** Whether a text lets this card evolve now, in its first turn or in the turn it came into play. */
-    evolves?(c: GameCard, t: PlayTable): boolean
+    /** How many cards of a limited kind a player may play in a turn, if cards say more than the usual rule does. */
+    allowance?(seat: number, t: PlayTable): Record<string, number> | undefined
+    /** Whether a text lets this card evolve now, in its first turn or in the turn it came into play, and if `next` is given, into that card. */
+    evolves?(c: GameCard, t: PlayTable, next?: GameCard): boolean
     /** Whether a card goes to the hand of its player when it is discarded from play. */
     returns?(p: Print): boolean
     /** Why somebody cannot play a card from the hand now because of what other cards say, or null. */
@@ -116,7 +118,7 @@ export interface PlayTable {
   pile(seat: number, zone: 'deck' | 'hand' | 'discard'): GameCard[]; print(c: GameCard): Print
   /** Cards with `vitals` in play that everybody sees, and where they are. */
   mons(seat: number): { card: GameCard; slot: string | null; damage: number }[]; /** How many places on the bench there are without what cards say. */ benchMax(seat: number): number; /** Free places on the bench, with what cards say. */ room(seat: number): number; stadium(): boolean
-  /** It is somebody's first turn. */ early(): boolean; /** It came into play or evolved this turn. */ fresh(c: GameCard): boolean; /** The names it evolves from, in small letters. */ from(c: GameCard): string[]; /** The same for any card with this name. */ before(name: string): string[]
+  /** It is somebody's first turn. */ early(): boolean; /** It came into play or evolved this turn. */ fresh(c: GameCard): boolean; /** A stage was taken off it this turn. */ shrunk(c: GameCard): boolean; /** The names it evolves from, in small letters. */ from(c: GameCard): string[]; /** The same for any card with this name. */ before(name: string): string[]
   /** What is attached to it; earlier stages lie under it. */ attached(c: GameCard): GameCard[]; host(c: GameCard): GameCard; /** Every card in play that everybody can read, attached ones and piles for everybody too. */ all(): GameCard[]
   /** Whether it has a condition, by its name in `texts`. */ has(c: GameCard, which: string): boolean; /** `by` is whose attack it was. */ hurt(c: GameCard, n: number, how?: string, by?: GameCard): void
   /** What lasts for a turn on a card in play. It ends when the card leaves its place, unless it follows it. */ marks(c: GameCard): unknown[]; /** `after` so many turns from now, or null for as long as it stays in its place. With `follows` it stays on the card when it moves to another place. */ mark(c: GameCard, after: number | null, effect: unknown, follows?: boolean): void
@@ -145,7 +147,7 @@ export interface PlayTable {
   /** Puts the top cards of a player's deck face down as their Prize cards. Returns how many moved. */ topToPrizes(seat: number, n: number): number
   /** Puts so many, or all, Prize cards of a player into their hand, or the one at a chosen place. Returns how many moved. */ prizesToHand(seat: number, n: number | 'all', at?: number): number
   /** Shuffles all Prize cards of a player into their deck, or puts them on the bottom. Returns how many moved. */ prizesToDeck(seat: number, to: 'deck' | 'bottom'): number
-  /** A prize that lies face down and the top card of the deck change places, and nobody sees either. Whether there were two such cards. */ tradePrize(seat: number): boolean
+  /** A prize that lies face down and the top card of the deck change places, and nobody sees either. Whether there were two such cards. */ tradePrize(seat: number, at?: number): boolean
   /** Swaps the Prize card at a place with a card of the player's hand, and says whether there were both. */ swapPrize(seat: number, at: number, id: string, up?: boolean): boolean
   /** Its player attached it this turn by themselves, and no text did. */ laid(c: GameCard): boolean
   say(seat: number, text: string): void
