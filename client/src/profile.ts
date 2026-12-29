@@ -46,7 +46,7 @@ async function send(room: string, key: string, kind: Kind) {
 
 /** Chooses the music for your turns, and lets you hear it. */
 function themePicker(chosen: string | undefined) {
-  const list = el('select', {}, new Option('From the types in my deck', ''), ...Object.entries(THEMES).map(([id, t]) => new Option(t.name, id))); list.value = chosen ?? ''
+  const list = el('select', {}, new Option('From my Pokémon in play', ''), ...Object.entries(THEMES).map(([id, t]) => new Option(t.name, id))); list.value = chosen ?? ''
   // The host may have more. One that is gone is no longer chosen.
   void fetch('/music/pokemon').then(r => (r.ok ? r.json() as Promise<string[]> : [])).then(names => { if (!names.length) return; const g = el('optgroup', { label: 'From the host' }, ...names.map(n => new Option(n.replaceAll('-', ' '), HOST + n))), now = list.value; list.append(g); list.value = now || (chosen ?? ''); if (list.selectedIndex < 0) list.value = '' }).catch(() => {})
   let music: Music | null = null, fighting = false

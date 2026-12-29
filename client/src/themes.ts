@@ -139,8 +139,10 @@ export function trackOf(t: Theme): Track {
 }
 /** Between the names of themes that are mixed. */
 const AND = '+'
-/** The theme for a deck of these types, the most common first. */
-export const themeFor = (types: string[]) => types.filter(t => Object.hasOwn(THEMES, t)).join(AND)
+/** The theme for a Pokémon in front of the first type and a bench of the others. */
+export const themeFor = ([front, ...bench]: string[]) => (bench.every(t => t === front) ? front : [front, ...bench].join(AND))
+/** Whose melody it has. */
+export const tuneOf = (id: string) => id.split(AND)[0]
 /** One theme, or several in one: the melody and its chords are those of the first, and the others share out how it is played. */
 export function themeOf(id: string): Theme | null {
   if (id === NEUTRAL) return WAITING
@@ -148,5 +150,3 @@ export function themeOf(id: string): Theme | null {
   const [tune, second = tune, third = second, fourth = third] = all
   return { ...tune, name: all.map(t => t.name).join(' and '), bpm: second.bpm, drums: second.drums, bass: third.bass, harm: fourth.harm, duty: fourth.duty, warm: fourth.warm }
 }
-/** The theme somebody gets who has neither chosen one nor a deck that tells. It stays the same for them. */
-export const anyTheme = (id: string) => { let h = 7; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return Object.keys(THEMES)[h % Object.keys(THEMES).length] }

@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { AFTER, FAST, FULL, Medley, MESH, mood, Score, type Tone, type Track } from '../client/src/music.ts'
-import { anyTheme, chordsOf, NEUTRAL, read, themeFor, themeOf, THEMES, trackOf } from '../client/src/themes.ts'
+import { chordsOf, NEUTRAL, read, themeFor, themeOf, THEMES, trackOf, tuneOf } from '../client/src/themes.ts'
 import { Music } from '../server/music.ts'
-import { ACTIVE, table } from './course.ts'
+import { ACTIVE, BENCH, table } from './course.ts'
 import { readOurs } from '../server/ours.ts'
 import { parseProfile } from '../server/rooms.ts'
 import { typesOf } from '../server/themes.ts'
@@ -52,16 +52,21 @@ test('one theme turns into another on the same beat: drums and chords first, the
   assert.ok(first('k 80') < first('bass2 80') && first('harm2 80') < first('lead2 80') && first('bass2 80') <= first('lead2 80')); assert.equal(m.now!.beat, 0, 'its beginning comes right after')
   assert.ok(m.step().sounds.every(q => q.track === b)); m.cross(null); hear(m, MESH); assert.equal(hear(m, 8).n, 0)
 })
-test('a deck of mostly one type has its theme, and others mix theirs', () => {
-  const rules = readOurs(join(import.meta.dirname, '../plugins')).get('pokemon')!.themes!, deck = (o: Record<string, number>) => Object.entries(o).flatMap(([k, n]) => { const [Type, name] = k.split(':'); return Array.from({ length: n }, () => ({ plugin: 'pokemon', name: name ?? 'X', set: '', faces: [], fields: { Type } })) })
-  const of = (o: Record<string, number>) => typesOf(rules, deck(o)).join()
-  assert.equal(of({ Fire: 8, Water: 2, ':Potion': 30 }), 'fire'); assert.equal(of({ Fire: 7, Water: 3 }), 'fire,water'); assert.equal(of({ Fire: 3, Water: 7 }), 'water,fire', 'the most common gives the melody'); assert.equal(of({ Fire: 5, ':Water Energy (BS)': 9 }), 'water,fire'); assert.equal(of({ 'Fire/Water': 4, Water: 1 }), 'water,fire')
-  assert.equal(of({ Fire: 10, Water: 7, Grass: 6, Metal: 1 }), 'fire,water,grass', 'a single card is not heard'); assert.equal(of({ Fire: 5, Water: 4, Grass: 3, Metal: 3, Psychic: 3 }).split(',').length, 4); assert.equal(of({ ':Rainbow Energy (RO)': 4, ':Potion': 3 }), ''); assert.equal(of({ ':Basic Fire Energy (SV)': 4 }), 'fire')
+test('the Active Pokemon gives the melody and the bench the rest, the most common type first', () => {
+  const rules = readOurs(join(import.meta.dirname, '../plugins')).get('pokemon')!.themes!, card = (Type: string) => ({ plugin: 'pokemon', name: 'X', set: '', faces: [], fields: { Type } })
+  const of = (front: string | null, ...bench: string[]) => { const l = typesOf(rules, front === null ? undefined : card(front), bench.map(card)); return l.length ? themeFor(l) : '' }
+  assert.equal(of('Fire'), 'fire'); assert.equal(of('Fire', 'Fire', 'Fire'), 'fire'); assert.equal(of('Fire', 'Water'), 'fire+water'); assert.equal(of('Fire', 'Water', 'Water', 'Fire'), 'fire+water+fire', 'however few it is on the field'); assert.equal(of('Water', 'Fire', 'Fire'), 'water+fire')
+  assert.equal(of('Fire', 'Metal', 'Grass', 'Water', 'Water', 'Psychic'), 'fire+water+grass+psychic', 'three of the bench at most'); assert.equal(of('Fire/Metal', 'Water/Grass', 'Grass'), 'fire+grass+water'); assert.equal(of('', 'Water'), 'water'); assert.equal(of(null, 'Water'), '')
+})
+test('with another bench the melody goes on where it was, also in a fight', () => {
+  const made = (id: string): Track => ({ ...trackOf(themeOf(id)!), tune: tuneOf(id) }), a = made('fire'), b = made('fire+water'), m = new Medley(); m.cross(a); hear(m, 20); m.now!.fighting = true; hear(m, 5); const { beat } = m.now!
+  m.cross(b); assert.deepEqual([m.now!.beat, m.now!.mix, m.now!.fighting], [beat, 1, true]); const loud = new Map<number, number>(); while (m.busy) for (const { tone } of m.step().sounds) if (tone[0] === 'lead') loud.set(tone[1], (loud.get(tone[1]) ?? 0) + tone[4])
+  assert.ok(loud.size > 4); for (const v of loud.values()) assert.ok(Math.abs(v - 0.95) < 0.04, `as loud as before: ${v}`); assert.ok(m.step().sounds.every(s => s.track === b)); assert.equal(m.goesOn(made('water+fire')), false)
 })
 test('the melody of a mix is that of the first theme, and the others share out how it is played', () => {
   const { fire, water, metal, psychic } = THEMES, two = themeOf('fire+water')!, three = themeOf('fire+water+metal')!, four = themeOf('fire+water+metal+psychic')!
   for (const t of [two, three, four]) assert.deepEqual([t.a, t.b, t.c, t.key, t.scale, t.bpm, t.drums], [fire.a, fire.b, fire.c, fire.key, fire.scale, water.bpm, water.drums])
-  assert.deepEqual([two.bass, two.harm, three.bass, three.harm, four.bass, four.harm], [water.bass, water.harm, metal.bass, metal.harm, metal.bass, psychic.harm]); assert.equal(themeOf('water+fire')!.a, water.a); assert.equal(themeOf('fire')!.bass, fire.bass); assert.equal(themeOf('fire+nothing'), null); assert.equal(themeFor(['fire', 'nothing', 'water']), 'fire+water'); assert.equal(themeFor([]), '')
+  assert.deepEqual([two.bass, two.harm, three.bass, three.harm, four.bass, four.harm], [water.bass, water.harm, metal.bass, metal.harm, metal.bass, psychic.harm]); assert.equal(themeOf('water+fire')!.a, water.a); assert.equal(themeOf('fire')!.bass, fire.bass); assert.equal(themeOf('fire+nothing'), null); assert.equal(tuneOf('fire+water'), 'fire')
   // That can be heard in the calm version too, not only in a fight.
   const has = (id: string, part: string) => trackOf(themeOf(id)!).idle.filter(e => part.split(' ').includes(e[0])).map(e => [e[0], e[1], e[3]]); for (const p of ['bass2', 'k r h']) assert.notDeepEqual(has('water+darkness', p), has('water', p), p); assert.deepEqual(has('water+darkness', 'lead2'), has('water', 'lead2'))
 })
@@ -80,14 +85,12 @@ test('there is a theme for each type, and all bars are whole and in time', () =>
     // It is the same tune, note for note.
     const tune = (a: Tone[], part: string) => a.filter(e => e[0] === part).map(e => [e[1], e[3]]); assert.deepEqual(tune(k.idle, 'lead2'), tune(k.combat, 'lead')); assert.ok(id === NEUTRAL || k.combat.length > k.idle.length * 1.3, `${id} is not much busier in a fight`)
   }
-  assert.throws(() => read(THEMES.fire, { chords: '1', tune: '1 2 3' }), /has 3 eighths/); assert.equal(anyTheme('abc'), anyTheme('abc')); assert.ok(anyTheme('x') in THEMES)
+  assert.throws(() => read(THEMES.fire, { chords: '1', tune: '1 2 3' }), /has 3 eighths/)
 })
-test('nobody is told about a deck before its Pokemon have been seen', t => {
-  const CARDS = { Ember: { Stage: 'Basic', HP: '90', Type: 'Fire' }, 'Fire Energy': { Stage: 'Energy' } }, g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, CARDS), { all: [a, b], room, load, put } = g, types = () => room.game.info().types
-  for (const v of [a, b]) load(v, { Ember: 20, 'Fire Energy': 20 }); assert.deepEqual(types(), {}, 'a deck was loaded')
-  a.do({ do: 'draw', n: 40 }); put(a, 'Fire Energy', ...ACTIVE, true); assert.deepEqual(types(), {}, 'only Energy is seen'); put(a, 'Ember', ...ACTIVE); assert.deepEqual(types(), {}, 'it lies face down')
-  put(a, 'Ember', ...ACTIVE, true); assert.deepEqual(types(), { 0: ['fire'] }); a.do({ do: 'hide' }); assert.deepEqual(types(), {})
-  assert.ok(!a.got.concat(b.got).some(m => m.t === 'players' && JSON.stringify(m).includes('types')))
+test('the table is told the types of Pokemon in play once they are seen', t => {
+  const CARDS = { Ember: { Stage: 'Basic', HP: '90', Type: 'Fire' }, Drop: { Stage: 'Basic', HP: '60', Type: 'Water' }, 'Fire Energy': { Stage: 'Energy' } }, g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, CARDS), { all: [a], room, load, put } = g, types = () => room.game.info().types
+  load(a, { Ember: 20, Drop: 20 }); a.do({ do: 'draw', n: 40 }); assert.deepEqual(types(), {}); put(a, 'Ember', ...ACTIVE); assert.deepEqual(types(), {}, 'it lies face down')
+  put(a, 'Drop', ...BENCH, true); assert.deepEqual(types(), { 0: [] }, 'none is Active'); a.do({ do: 'flip', ids: [room.game.data.table[0].id] }); assert.deepEqual(types(), { 0: ['fire', 'water'] }); a.do({ do: 'hide' }); assert.deepEqual(types(), {})
 })
 test('a theme is part of who you are, if it looks like one', () => {
   const p = (theme: unknown) => parseProfile({ name: 'Ann', color: '#112233', theme })?.theme; assert.deepEqual([p('fire'), p('host-my_song'), p('../x'), p(5), p(undefined)], ['fire', 'host-my_song', undefined, undefined, undefined])

@@ -170,11 +170,10 @@ export class Game {
   }
   /** The front of a card in play, with what it can take now. */
   private fresh(c: GameCard, f: CardFront): CardFront { const n = this.changed(c); return n === null ? f : { ...f, limit: n, ...(f.vitals ? { vitals: { ...f.vitals, health: String(n) } } : {}) } }
-  /** What the decks are made of, of all who have shown a card that can be beaten: on the table, or where everybody may look. */
+  /** The types of what each player has in play and shows. */
   private types(): Record<number, string[]> | undefined {
-    const { ours, discard } = this.rules, { prints, setup, table } = this.data; if (!ours?.themes) return
-    const shown = (c: GameCard) => this.open(c) && !!kindOf(ours, prints[c.print].fields).vitals
-    return Object.fromEntries(setup ? [] : this.seats.filter(s => table.some(c => c.owner === s && shown(c)) || discard && this.data.seats[s].piles[discard]?.some(shown)).map(s => [s, typesOf(ours.themes!, this.data.seats[s].list.map(l => prints[l.print]))]))
+    const { themes } = this.rules.ours ?? {}, print = (m: { card: GameCard }) => this.data.prints[m.card.print]; if (!themes) return
+    return Object.fromEntries((this.data.setup ? [] : this.seats).flatMap(s => { const all = this.mons(s), front = all.find(m => m.active); return all.length ? [[s, typesOf(themes, front && print(front), all.filter(m => m !== front).map(print))]] : [] }))
   }
   info(): TableInfo { const types = this.types(); return { ...(types ? { types } : {}), turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out), attacks: (this.data.attacks ?? 0) + (this.data.effect?.attacked ? 1 : 0), ...(this.data.effect?.attacked ? { attacking: true as const } : {}) } }
   /** Tells a viewer which card went where, in the names that viewer knows the cards by. */

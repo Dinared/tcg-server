@@ -3,7 +3,7 @@
   "peek": 0.13,
   "coin": 2,
   "cries": true,
-  "themes": { "field": "Type", "name": "^(?:Basic )?(\\w+) Energy\\b", "types": ["grass", "fire", "water", "lightning", "psychic", "fighting", "darkness", "metal", "fairy", "dragon", "colorless"] },
+  "themes": { "field": "Type", "types": ["grass", "fire", "water", "lightning", "psychic", "fighting", "darkness", "metal", "fairy", "dragon", "colorless"] },
   "zones": {
     "Deck": { "at": [2.65, -0.24] },
     "Discard": { "at": [2.65, 0.74] },
