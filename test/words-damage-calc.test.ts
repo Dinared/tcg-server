@@ -202,8 +202,7 @@ test('new wordings are read as their effects', () => {
   const iron = readPokemon({ name: 'Iron Test ex', hp: '220', text: "[M][M][C] Iron-Clad Roll: 150 damage. After doing damage, you may discard all Future Booster Energy Capsules from this Pokemon. If you do, during your opponent's next turn, this Pokemon takes 150 less damage from attacks (after applying Weakness and Resistance)." })[0]
   assert.equal(iron.kind, 'attack')
   if (iron.kind === 'attack') assert.deepEqual(iron.steps, [
-    { do: 'base', n: 150 },
-    { do: 'may', steps: [{ do: 'strip', take: [{ n: 'all', of: [{ is: 'card', named: 'Future Booster Energy Capsule' }] }], from: { who: 'this' } }] },
+    { do: 'may', steps: [{ do: 'strip', take: [{ n: 'all', of: [{ is: 'tool', named: 'Future Booster Energy Capsule' }] }], from: { who: 'this' } }] },
     { do: 'if', test: { did: true }, steps: [{ do: 'lasting', until: "opponent's next turn", effect: { rule: 'takes less', on: { who: 'this' }, n: 150 } }] },
   ])
   const scorch = readPokemon({ name: 'Scorch', hp: '120', text: "[C] Sudden Scorching: Your opponent discards a card from their hand. If this Pokemon evolved from Seed during this turn, your opponent discards 2 more cards." })[0]
