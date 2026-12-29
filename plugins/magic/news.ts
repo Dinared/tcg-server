@@ -6,8 +6,8 @@ import { createInterface } from 'node:readline'
 import { createGunzip, gunzipSync } from 'node:zlib'
 import type { Pack } from '../../shared/lackey/files.ts'
 import type { Downloads } from '../../server/downloads.ts'
-import { convert, isToken, keyOf, type ScryfallCard } from './card.ts'
-import { type NewCard, type News, type NewsSource, pictureKeys, plain, stampOf, today } from '../../server/news.ts'
+import { convert, isToken, keyOf, mend, type ScryfallCard } from './card.ts'
+import { type NewCard, type News, type NewsSource, pictureKey, pictureKeys, plain, stampOf, today } from '../../server/news.ts'
 
 /** Older sets are complete in the plugin, apart from promos and odd pictures. */
 const SINCE = '2024-01-01'
@@ -37,7 +37,7 @@ export const magicNews = (downloads: Downloads, o: { scryfall?: string; mtgjson?
   const sets = ((await json(`${scry}/sets`, 10e6)).data as SetInfo[]).filter(real), mine = `${own.cards.length}/${own.cards.at(-1)?.name}`
   const signature = sets.filter(s => s.released_at >= SINCE).map(s => `${s.code}${s.card_count}`).join(' ')
   const out = old && before!.cards.some(c => c.out <= day && c.out > today(old.read))
-  const stale = !old || old.sets !== signature || old.own !== mine || out || now - old.read > DAYS * DAY
+  const stale = !old || old.sets !== signature || old.own !== mine || !before!.fixes || out || now - old.read > DAYS * DAY
 
   let news = before
   if (stale) {
@@ -87,7 +87,7 @@ export const magicNews = (downloads: Downloads, o: { scryfall?: string; mtgjson?
 }
 
 /** Goes through all cards there are, line by line, so the server stays free for its games. */
-async function read(file: string, own: Parameters<NewsSource>[0], sets: SetInfo[]): Promise<Pick<News, 'cards' | 'legal' | 'from'>> {
+async function read(file: string, own: Parameters<NewsSource>[0], sets: SetInfo[]): Promise<Pick<News, 'cards' | 'legal' | 'from' | 'fixes'>> {
   const have = pictureKeys(own.cards), known = new Set(own.cards.map(c => c.name.toLowerCase())), names: Record<string, string> = {}, wanted: ScryfallCard[] = [], tokens = new Map<string, ScryfallCard>(), rows = new Map(own.cards.flatMap(c => c.faces.map(f => [f.toLowerCase(), c.name] as const)))
   // The plugin's name for a set of Scryfall, where it has one: `alpha` for `lea`. Extra pictures of a set are in sets like `1tla`.
   const called = new Map<string, Map<string, number>>()
@@ -95,6 +95,7 @@ async function read(file: string, own: Parameters<NewsSource>[0], sets: SetInfo[
   const main = new Map([...called].map(([code, m]) => [code, [...m].sort((a, b) => b[1] - a[1])[0][0]])), parent = new Map(sets.filter(s => s.set_type === 'token' && s.parent_set_code).map(s => [s.code, s.parent_set_code!]))
   const setName = (code: string) => main.get(code) ?? main.get(parent.get(code) ?? '') ?? parent.get(code) ?? code
   const sides = (c: ScryfallCard) => { const full = plain(c.name).toLowerCase(), first = full.split(' // ')[0]; return full === first ? [full] : [full, first] }
+  const mine = new Map(own.cards.flatMap(c => (c.faces[0] ? [[pictureKey(c.faces[0]), c] as const] : []))), fixes: NonNullable<News['fixes']> = {}
   let n = 0
   for await (const line of createInterface({ input: createReadStream(file).pipe(createGunzip()), crlfDelay: Infinity })) {
     if (!line.startsWith('{')) continue
@@ -102,7 +103,9 @@ async function read(file: string, own: Parameters<NewsSource>[0], sets: SetInfo[
     n++
     const made = isToken(c)
     if (c.legalities && !made) { const marks = FORMATS.map(([, f]) => LETTER[c.legalities![f]] ?? '-').join(''); if (/[^-]/.test(marks)) for (const k of sides(c)) { const was = names[k]; names[k] = was && was !== marks ? [...marks].map((m, i) => (m === '-' ? was[i] : m)).join('') : marks } }
-    if (made) tokens.set(c.id, c)
+    if (made) tokens.set(c.id, c); else for (const row of have.has(keyOf(c)) ? convert(c, setName) : []) {
+      const k = pictureKey(row.faces[0]), at = mine.has(k) ? k : k.replace(/a$/, ''), card = mine.get(at), fix = card && mend(card, row); if (fix && Object.keys(fix).length) fixes[at] = fix
+    }
     if (!real(c) || c.oversized || have.has(keyOf(c)) || c.collector_number.length > 10 || !(c.games.includes('paper') || (!c.games.length && c.released_at > today()))) continue
     // Of promos and old sets only what the plugin does not have at all.
     if (made || (c.set_type !== 'promo' && c.released_at >= SINCE) || !sides(c).some(k => known.has(k))) wanted.push(c)
@@ -120,5 +123,5 @@ async function read(file: string, own: Parameters<NewsSource>[0], sets: SetInfo[
     const added = (complete.get(c.set) ?? 0) > 20, other = !isToken(c) && sides(c).some(k => known.has(k)) && (added || c.booster === false || c.set_type === 'promo' || c.set_type === 'box' || c.set_type === 'masterpiece')
     for (const row of convert(added && !isToken(c) ? { ...c, booster: false } : c, setName, token)) cards.push({ key: keyOf(c), out: c.released_at, ...(other ? { other: true as const } : {}), row })
   }
-  return { cards, legal: { formats: FORMATS.map(f => f[0]), names }, from: 'Scryfall and MTGJSON' }
+  return { cards, fixes, legal: { formats: FORMATS.map(f => f[0]), names }, from: 'Scryfall and MTGJSON' }
 }

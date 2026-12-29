@@ -160,9 +160,13 @@ in the L window, only at the computer that runs the server, shows disk use, tabl
 The newest cards do not wait for the plugins. The server also asks [Scryfall](https://scryfall.com) and
 [MTGJSON](https://mtgjson.com) (Magic) and [TCGdex](https://tcgdex.dev) (Pokémon) once a day, and lays what is missing over the plugin:
 
-- **Cards.** They have the names, set numbers and buttons the plugin would give them. Once its author adds a card, theirs is used. For Magic
+- **Cards.** They have the names, set numbers and buttons the plugin would give them. Once its author adds a card, there is still only one. For Magic
   that is everything since 2024 and older cards the plugin lacks; without promo copies, digital-only, art and playtest cards.
   Lackey itself does not know these cards.
+- **Mistakes.** The plugins were typed in by hand, so their cards are compared with other sources and mended; the files of the plugins stay as they are.
+  A Pokémon card is compared with TCGdex and [pokemontcg.io](https://pokemontcg.io): where both say the same, that counts, and where they do not, the one that the plugin
+  agrees with. A site alone changes no numbers. Magic cards get the current wording from Scryfall. The plugin's word alone is used only for what no source knows.
+  Names, sets and rarities stay the plugin's, because decks and boosters go by them.
 - **Not out yet.** Such cards show their date and are in no format and no booster. `preview:2027` finds them.
 - **Formats.** For Magic each card says where it is legal, with bans, and the editor also knows Vintage, Commander and Pauper. `legal:modern`,
   `banned:standard` and `restricted:vintage` work in the search. For Pokémon the plugin's lists count; new sets join those that go up to today.
