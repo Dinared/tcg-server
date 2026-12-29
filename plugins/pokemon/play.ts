@@ -490,7 +490,7 @@ const grows = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) =>
   const units = s.alike ? (f => (f ? given(t, f).units : []))(t.all().find(k => k.id === e.fed)) : []; if (s.alike && !units.length) return { all, ok: [] }
   // "The same type as the Energy card": one of the types it can provide, or any for one that provides every type.
   const alike = (k: GameCard) => units.some(unit => field(t.print(k), 'type').split('/').some(name => { const letter = Object.keys(TYPES).find(q => TYPES[q] === name); return !!letter && (unit === '*' || unit.includes(letter)) }))
-  return { all, ok: all.filter(k => (!s.alike || alike(k)) && (!s.named || s.named.includes(plain(t, k))) && (!s.of || fits(s.of, t.print(k))) && mayEnter(t, c.holder, k) && (s.by ? plain(t, k) === s.by && IS.pokemon(field(t.print(k), 'stage'), field(t.print(k), 'hp')) : t.from(k).includes(plain(t, c).trim().toLowerCase()))) }
+  return { all, ok: all.filter(k => (!s.alike || alike(k)) && (!s.named || s.named.includes(plain(t, k))) && (!s.of || fits(s.of, t.print(k))) && mayEnter(t, c.holder, k) && (s.whatever || (s.by ? plain(t, k) === s.by && IS.pokemon(field(t.print(k), 'stage'), field(t.print(k), 'hp')) : t.from(k).includes(plain(t, c).trim().toLowerCase())))) }
 }
 /** What it costs to retreat now, as something that is counted. */
 function legs(c: GameCard, t: PlayTable): number {

@@ -11,6 +11,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Seed: mon(), Mid: mon(undefined, { Stage: 'Stage 1 - Seed' }), Top: mon(undefined, { Stage: 'Stage 2 - Mid' }), Branch: mon(undefined, { Stage: 'Stage 1 - Seed' }),
   PsiBase: mon(undefined, { Type: 'Psychic' }), PsiOne: mon(undefined, { Type: 'Psychic', Stage: 'Stage 1 - PsiBase' }), PsiTwo: mon(undefined, { Type: 'Psychic', Stage: 'Stage 2 - PsiOne' }),
   SecondBase: mon(), SecondTop: mon(undefined, { Stage: 'Stage 1 - SecondBase' }), GrowMid: mon(undefined, { Stage: 'Stage 1 - Grow' }),
+  Odd: { ...mon(), Stage: 'Stage 1 - Somebody Else' }, OddTwo: { ...mon(), Stage: 'Stage 2 - Odd' },
   Grow: mon('Ability: Grow. Once during your turn (before your attack), you may put any Stage 1 card from your hand onto this Pokemon to evolve it. You can\'t use this Ability during your first turn or the turn this Pokemon was put into play. | [C] Tap: 10 damage.'),
   Herb: mon('Ability: Herb. Once during your turn (before your attack), you may use this Ability. Choose 1 of your Basic Pokemon in play. If you have a Stage 2 card in your hand that evolves from that Pokemon, put that card onto the Basic Pokemon to evolve it. You can use this Ability during your first turn or on a Pokemon that was put into play this turn. | [C] Tap: 10 damage.'),
   Ascend: mon(undefined, { Stage: 'Level-Up - Seed' }),
@@ -234,3 +235,9 @@ test('a Bench lock only works while its card is Active, for cards evolved from t
   const g = match(t, { anns: ['BenchLock', 'Seed'], hand: ['Mid'] }); const c = g.a.hand().find(x => x.front.name === 'Mid')!; g.a.do({ do: 'evolve', id: c.id, on: g.card('Seed')!.id }); assert.ok(!g.card('Mid'))
   const h = match(t, { anns: ['Plain', 'BenchLock', 'Seed'], hand: ['Mid'] }); const c2 = h.a.hand().find(x => x.front.name === 'Mid')!; h.a.do({ do: 'evolve', id: c2.id, on: h.card('Seed')!.id }); assert.ok(h.card('Mid'))
 })
+
+test('"any Stage 1 card" goes on whatever it evolves from, but a Stage 2 does not', t => {
+  const g = match(t, { anns: ['Grow'], hand: ['Odd'] }); g.card('Grow')!.since = 1; g.use('Grow'); assert.equal(g.slot('Odd'), 'active')
+  const h = match(t, { anns: ['Grow'], hand: ['OddTwo'] }); h.card('Grow')!.since = 1; h.use('Grow'); assert.ok(!h.card('OddTwo'))
+})
+
