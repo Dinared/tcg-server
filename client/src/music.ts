@@ -3,13 +3,13 @@ import type { Ours } from '../../shared/ours.ts'
 import type { CardView } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
 import { options } from './options.ts'
-import { themeOf, trackOf, tuneOf } from './themes.ts'
+import { trackNamed, tuneOf } from './themes.ts'
 
 /** What plays, the beat it begins at, how many beats it lasts, the note as MIDI counts them, and how loud it is, 0 to 1. */
 export type Tone = [part: string, at: number, beats: number, note: number, loud: number]
 export type Mode = 'idle' | 'combat'
 /** Both versions have the same bars, so one can go on where the other was. */
-export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Tracks with the same one have the same melody, or stages of it over the same chords. */ tune?: string; idle: Tone[]; combat: Tone[] }
+export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Tracks with the same one have the same melody, or stages of it over the same chords. */ tune?: string; /** Speed and sound of the calm version, where they are not those of the fight. */ calm?: Pick<Track, 'bpm' | 'warm' | 'duty'>; idle: Tone[]; combat: Tone[] }
 
 const BAR = 4
 /** Beats that are planned at once. */
@@ -80,7 +80,8 @@ export class Score {
     const share = (k: number) => (p: string) => (p === 'alarm' ? fear : 1) * (GROUP[p] === 'tune' ? k : Math.sin(k * Math.PI / 2))
     const sounds = (['idle', 'combat'] as const).flatMap(m => { const k = m === 'idle' ? 1 - mix : mix; return k ? softer(due(m, fear ? alarm(t, m, bar) : []), share(k)) : [] })
     this.beat = beat + STEP >= t.len - 1e-6 ? 0 : beat + STEP
-    const slow = slowest(t.bpm), calm = slow + (t.bpm * FAST - slow) * this.now ** EARLY; return { sounds, bpm: calm + (t.bpm - calm) * mix }
+    // However slow the fight is, the calm version stays below it.
+    const own = t.calm?.bpm ?? t.bpm, slow = slowest(own), calm = slow + (Math.min(own, t.bpm) * FAST - slow) * this.now ** EARLY; return { sounds, bpm: calm + (t.bpm - calm) * mix }
   }
 }
 
@@ -107,10 +108,10 @@ export class Medley {
 interface Voice { /** A pulse wave that is high for this part of the time. */ duty?: number; loud: number; rise?: number; fall?: number; /** What is left of the loudness at the end. */ sag?: number; cut?: number; echo?: boolean; vibrato?: number; pan?: number }
 /** The sounds of an old handheld: pulse waves, a triangle and noise. */
 export class Synth {
-  readonly bus: Record<Mode, GainNode>; private c: BaseAudioContext; private warm: boolean; private duty: number; private echo: DelayNode; private hissing: AudioBuffer
+  readonly bus: Record<Mode, GainNode>; private c: BaseAudioContext; private sound: Record<Mode, Pick<Track, 'warm' | 'duty'>>; private echo: DelayNode; private hissing: AudioBuffer
   private waves = new Map<number, PeriodicWave>(); private live = new Set<AudioScheduledSourceNode>()
-  constructor(c: BaseAudioContext, out: AudioNode, { warm, duty }: Track) {
-    this.c = c; this.warm = !!warm; this.duty = duty ?? 0.25
+  constructor(c: BaseAudioContext, out: AudioNode, track: Track) {
+    this.c = c; this.sound = { idle: track.calm ?? track, combat: track }
     this.bus = { idle: new GainNode(c, { gain: LEVEL.idle }), combat: new GainNode(c, { gain: LEVEL.combat }) }; this.bus.idle.connect(out); this.bus.combat.connect(out)
     this.hissing = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = this.hissing.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
     this.echo = new DelayNode(c, { delayTime: 0.38, maxDelayTime: 1 }); const again = new GainNode(c, { gain: 0.32 }), dull = new BiquadFilterNode(c, { type: 'lowpass', frequency: 1700 })
@@ -127,7 +128,7 @@ export class Synth {
   hush() { for (const n of this.live) n.stop(); this.live.clear() }
 
   private tone(m: Mode, t: number, d: number, note: number, { duty, loud, rise = 0.004, fall = 0.03, sag = 1, cut, echo, vibrato, pan = 0 }: Voice) {
-    if (this.warm && duty) { duty = 0.5; cut = Math.min(cut ?? 2000, 2000); rise = Math.max(rise, 0.014); fall = Math.max(fall, 0.07); loud *= 0.9 }
+    if (this.sound[m].warm && duty) { duty = 0.5; cut = Math.min(cut ?? 2000, 2000); rise = Math.max(rise, 0.014); fall = Math.max(fall, 0.07); loud *= 0.9 }
     const c = this.c, o = new OscillatorNode(c, { type: 'triangle', frequency: 440 * 2 ** ((note - 69) / 12) }), g = new GainNode(c, { gain: 0 }), p = new StereoPannerNode(c, { pan }), end = t + Math.max(d, rise + 0.01), off = end + fall + 0.02
     if (duty) o.setPeriodicWave(this.pulse(duty))
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + rise); g.gain.linearRampToValueAtTime(loud * sag, end); g.gain.linearRampToValueAtTime(0, end + fall)
@@ -145,13 +146,13 @@ export class Synth {
   }
   /** `t` is when, `second` how long a beat lasts. */
   play(m: Mode, [part, , beats, n, v]: Tone, t: number, second: number) {
-    const d = beats * second
+    const d = beats * second, duty = this.sound[m].duty ?? 0.25
     switch (part) {
-      case 'lead': return this.tone(m, t, d * 0.94, n, { duty: this.duty, loud: 0.15 * v, sag: 0.7, vibrato: 9 })
+      case 'lead': return this.tone(m, t, d * 0.94, n, { duty, loud: 0.15 * v, sag: 0.7, vibrato: 9 })
       case 'harm': return this.tone(m, t, d * 0.9, n, { duty: 0.5, loud: 0.075 * v, sag: 0.6, pan: -0.3 })
       case 'extra': return this.tone(m, t, d * 0.9, n, { duty: 0.125, loud: 0.075 * v, sag: 0.6, pan: 0.35 })
       case 'bass': this.tone(m, t, d * 0.9, n, { loud: 0.27 * v, sag: 0.8 }); return this.tone(m, t, d * 0.9, n, { duty: 0.5, loud: 0.05 * v, sag: 0.5, cut: 900 })
-      case 'lead2': return this.tone(m, t, d * 0.94, n, { duty: this.duty, loud: 0.15 * v, rise: 0.008, fall: 0.08, sag: 0.6, cut: 2400, echo: true, vibrato: 8 })
+      case 'lead2': return this.tone(m, t, d * 0.94, n, { duty, loud: 0.15 * v, rise: 0.008, fall: 0.08, sag: 0.6, cut: 2400, echo: true, vibrato: 8 })
       case 'harm2': return this.tone(m, t, d * 0.7, n, { duty: 0.5, loud: 0.07 * v, fall: 0.05, sag: 0.4, cut: 1500, pan: -0.3 })
       case 'bass2': return this.tone(m, t, d * 0.85, n, { loud: 0.27 * v, rise: 0.006, sag: 0.6 })
       case 'pad': return this.tone(m, t, d, n, { duty: 0.5, loud: 0.034 * v, rise: 0.5, fall: 0.7, cut: 750, pan: (n % 3 - 1) * 0.4 })
@@ -172,26 +173,15 @@ export class Synth {
 /** What the table tells: whose theme it is, or null for silence, and what goes on. */
 export interface Now { theme: string | null; /** It is the phase for attacks, or one is being carried out. */ fighting: boolean; /** Attacks so far. */ attacks: number; heat: number; low: boolean }
 
-const tracks = new Map<string, Promise<Track | null>>()
-/** Tracks of the host have this before their name. */
-export const HOST = 'host-'
-function find(plugin: string, theme: string): Promise<Track | null> {
-  let t = tracks.get(theme)
-  if (!t) { t = theme.startsWith(HOST) ? fetch(`/music/${plugin}/${theme.slice(HOST.length)}`).then(r => (r.ok ? r.json() as Promise<Track> : null)) : Promise.resolve(themeOf(theme)).then(k => k && { ...trackOf(k), tune: tuneOf(theme) }); tracks.set(theme, t); t.catch(() => tracks.delete(theme)) }
-  return t
-}
+const tracks = new Map<string, Track | null>()
+function find(theme: string): Track | null { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }
 
 /** Plays the theme of whoever has the turn: calmer most of the time, and in full in a fight. */
 export class Music {
-  /** All there are, and the one that is tried out, which the others are quiet for. */
-  private static all = new Set<Music>(); private static solo: Music | null = null
-  private plugin: string; private alive: (() => boolean) | null
   private ctx: AudioContext | null = null; private out: GainNode | null = null; private synths = new Map<Track, Synth>(); private medley = new Medley()
   private at = 0; private ahead = AHEAD[0]; private woke = 0; private timer = 0; private now: Now | null = null; private playing: string | null = null; private next: { theme: string | null; track: Track | null } | null = null; private under = false; private closed = false
   private wake = () => this.go()
-  /** With `alive` it is for trying out: nothing else is heard until that says no. */
-  constructor(plugin: string, alive?: () => boolean) {
-    this.plugin = plugin; this.alive = alive ?? null; Music.all.add(this); if (alive) { Music.solo?.close(); Music.solo = this; for (const m of Music.all) m.go() }
+  constructor() {
     // Browsers stay silent until the first click on a page.
     for (const e of ['pointerdown', 'keydown']) addEventListener(e, this.wake); document.addEventListener('visibilitychange', this.wake)
   }
@@ -199,17 +189,12 @@ export class Music {
     // Going back a step takes attacks away, and whoever comes later has not heard the earlier ones.
     const struck = this.now !== null && now.attacks > this.now.attacks, asked = this.now?.theme; this.now = now
     if (struck) this.medley.now?.attack()
-    if (now.theme !== asked) void this.fetch(now.theme)
+    if (now.theme !== asked) this.ask(now.theme)
     this.tell()
   }
   /** An attack passes the turn on at once. Its music is that of whoever attacked, so the next one waits. */
   private tell() { const { now } = this, s = this.medley.now; if (!s || !now) return; const mine = now.theme !== null && this.playing !== null && tuneOf(now.theme) === tuneOf(this.playing); s.fighting = mine && now.fighting; s.low = mine && now.low; s.heat = now.heat }
-  private async fetch(theme: string | null) {
-    const track = theme === null ? null : await find(this.plugin, theme).catch(() => null)
-    // The turn may have passed on meanwhile.
-    if (theme !== this.now?.theme) return
-    this.next = theme === this.playing ? null : { theme, track }; if (!this.timer) this.turn(); this.go()
-  }
+  private ask(theme: string | null) { this.next = theme === this.playing ? null : { theme, track: theme === null ? null : find(theme) }; if (!this.timer) this.turn(); this.go() }
   /** Begins to turn into what is next, unless there is a fight to finish or it is still turning into something. */
   private turn() {
     const n = this.next, { medley: m } = this; if (!n || this.timer && (m.busy || m.now && !m.now.over && !m.goesOn(n.track))) return
@@ -222,14 +207,13 @@ export class Music {
   duck(on: boolean) { if (on === this.under) return; this.under = on; if (this.ctx) this.out!.gain.setTargetAtTime(this.loud(), this.ctx.currentTime, on ? 0.08 : 0.6) }
   private get silent() { return !this.medley.now && !this.medley.busy && !this.next }
   private go() {
-    if (this.silent || !options.music || document.hidden || this.closed || Music.solo && Music.solo !== this) return this.stop()
+    if (this.silent || !options.music || document.hidden || this.closed) return this.stop()
     if (this.timer || navigator.userActivation && !navigator.userActivation.hasBeenActive) return
     if (!this.ctx) { const c = this.ctx = new AudioContext(); this.out = new GainNode(c, { gain: this.loud() }); this.out.connect(new DynamicsCompressorNode(c, { threshold: -8, ratio: 8, attack: 0.003, release: 0.15 })).connect(c.destination) }
     void this.ctx.resume(); this.at = this.ctx.currentTime + 0.1; this.woke = performance.now()
     this.timer = window.setInterval(() => this.plan(), 25)
   }
   private plan() {
-    if (this.alive && !this.alive()) return this.close()
     const c = this.ctx!, woke = performance.now(), gap = (woke - this.woke) / 1000; this.woke = woke
     this.ahead = Math.min(AHEAD[1], Math.max(AHEAD[0], this.ahead * 0.999, gap * 1.5))
     // After a pause, such as a computer that slept, it goes on from now and does not catch up.
@@ -245,7 +229,6 @@ export class Music {
   /** It goes on later from the same place. */
   private stop() { if (!this.timer) return; clearInterval(this.timer); this.timer = 0; if (!this.silent) for (const y of this.synths.values()) y.hush() }
   close() {
-    if (this.closed) return; this.closed = true; this.stop(); void this.ctx?.close(); Music.all.delete(this); for (const e of ['pointerdown', 'keydown']) removeEventListener(e, this.wake); document.removeEventListener('visibilitychange', this.wake)
-    if (Music.solo === this) { Music.solo = null; for (const m of Music.all) m.go() }
+    if (this.closed) return; this.closed = true; this.stop(); void this.ctx?.close(); for (const e of ['pointerdown', 'keydown']) removeEventListener(e, this.wake); document.removeEventListener('visibilitychange', this.wake)
   }
 }

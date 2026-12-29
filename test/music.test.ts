@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { AFTER, FAST, FULL, Medley, MESH, mood, Score, type Tone, type Track } from '../client/src/music.ts'
-import { chordsOf, NEUTRAL, OWN, read, themeFor, themeOf, THEMES, trackOf, tuneOf } from '../client/src/themes.ts'
-import { Music } from '../server/music.ts'
+import { chordsOf, NEUTRAL, OWN, read, themeAgainst, themeFor, themeOf, THEMES, trackNamed, trackOf, tuneOf } from '../client/src/themes.ts'
 import { ACTIVE, BENCH, table } from './course.ts'
 import { readOurs } from '../server/ours.ts'
-import { parseProfile } from '../server/rooms.ts'
 import { typesOf } from '../server/themes.ts'
 import { seats, toTable } from '../shared/layout.ts'
 import type { CardView } from '../shared/types.ts'
@@ -77,6 +73,14 @@ test('the melody of a mix is that of the first theme, and the others share out h
   // That can be heard in the calm version too, not only in a fight.
   const has = (id: string, part: string) => trackOf(themeOf(id)!).idle.filter(e => part.split(' ').includes(e[0])).map(e => [e[0], e[1], e[3]]); for (const p of ['bass2', 'k r h']) assert.notDeepEqual(has('water+darkness', p), has('water', p), p); assert.deepEqual(has('water+darkness', 'lead2'), has('water', 'lead2'))
 })
+test('in a fight the opponents give all but the melody, and the calm version stays that of the player', () => {
+  assert.equal(themeAgainst(['fire', 'water'], ['metal']), 'fire+water>fire+metal'); assert.equal(themeAgainst(['fire', 'water'], ['fire']), 'fire+water>fire'); assert.equal(themeAgainst(['fire', 'water'], []), 'fire+water'); assert.equal(themeAgainst(['fire', 'water'], ['water', 'water']), 'fire+water')
+  assert.equal(themeAgainst(['fire'], ['metal', 'grass', 'metal', 'water', 'psychic']), 'fire>fire+metal+grass+water', 'three opponents at most')
+  const k = trackNamed('fire+water>fire+metal')!, calm = trackOf(themeOf('fire+water')!), fight = trackOf(themeOf('fire+metal')!); assert.deepEqual([k.idle, k.combat, k.bpm, k.duty, k.warm], [calm.idle, fight.combat, fight.bpm, fight.duty, fight.warm]); assert.deepEqual(k.calm, { bpm: calm.bpm, duty: calm.duty, warm: calm.warm })
+  assert.equal(k.tune, 'fire'); assert.equal(tuneOf('butterfree>butterfree+metal'), tuneOf('caterpie')); assert.equal(trackNamed('fire>nothing'), null); assert.deepEqual(trackNamed('fire'), { ...trackOf(THEMES.fire), tune: 'fire' })
+  // A slow opponent never makes the fight slower than the calm version.
+  const s = new Score({ ...track(400), bpm: 138, calm: { bpm: 180 } }); s.heat = 1; const before = hear(s, 1).bpm; s.fighting = true; assert.ok(before < 138 && hear(s, 8).bpm === 138)
+})
 test('Energy and evolutions of everybody count, and only the Active Pokemon of the turn can be close to being beaten', () => {
   const ours = readOurs(join(import.meta.dirname, '../plugins')).get('pokemon')!, all = seats(2), slot = (k: string) => ours.slots.find(q => q.key === k)!.at
   const card = (id: string, holder: number, kind: string, at: string, more: Partial<CardView> = {}): CardView => ({ id, owner: holder, holder, zone: TABLE, index: 0, faceUp: true, ...toTable(all[holder], slot(at)[0], slot(at)[1]), turn: 0, counters: {}, note: '', hover: false, still: false, on: null, front: { url: '', name: id, text: '', kind, ...(kind === 'energy' ? {} : { vitals: { health: '90' } }) }, back: null, ...more })
@@ -98,12 +102,4 @@ test('the table is told the types of Pokemon in play once they are seen', t => {
   const CARDS = { Ember: { Stage: 'Basic', HP: '90', Type: 'Fire' }, Drop: { Stage: 'Basic', HP: '60', Type: 'Water' }, 'Fire Energy': { Stage: 'Energy' } }, g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, CARDS), { all: [a], room, load, put } = g, types = () => room.game.info().types
   load(a, { Ember: 20, Drop: 20 }); a.do({ do: 'draw', n: 40 }); assert.deepEqual(types(), {}); put(a, 'Ember', ...ACTIVE); assert.deepEqual(types(), {}, 'it lies face down')
   put(a, 'Drop', ...BENCH, true); assert.deepEqual(types(), { 0: [] }, 'none is Active'); a.do({ do: 'flip', ids: [room.game.data.table[0].id] }); assert.deepEqual(types(), { 0: ['fire', 'water'] }); a.do({ do: 'hide' }); assert.deepEqual(types(), {})
-})
-test('a theme is part of who you are, if it looks like one', () => {
-  const p = (theme: unknown) => parseProfile({ name: 'Ann', color: '#112233', theme })?.theme; assert.deepEqual([p('fire'), p('host-my_song'), p('../x'), p(5), p(undefined)], ['fire', 'host-my_song', undefined, undefined, undefined])
-})
-test('only tracks of the folder are given out', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'music-')); t.after(() => rmSync(dir, { recursive: true })); mkdirSync(join(dir, 'pokemon')); for (const f of ['b.json', 'a.json', 'notes.txt']) writeFileSync(join(dir, 'pokemon', f), '{}'); writeFileSync(join(dir, 'secret.json'), '{}')
-  const m = new Music(dir); assert.deepEqual(m.names('pokemon'), ['a', 'b']); assert.equal(m.path('pokemon', 'a'), join(dir, 'pokemon', 'a.json'))
-  assert.deepEqual([m.path('pokemon', '../secret'), m.path('..', 'secret'), m.path('pokemon', 'c'), m.names('magic').length], [null, null, null, 0])
 })

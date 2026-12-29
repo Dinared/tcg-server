@@ -54,7 +54,7 @@ export function parseProfile(v: unknown): Profile | null {
   const p = v as Profile | null
   if (!p || typeof p.name !== 'string' || typeof p.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(p.color)) return null
   const name = p.name.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, 24)
-  return name ? { name, color: p.color, theme: typeof p.theme === 'string' && /^[\w-]{1,60}$/.test(p.theme) ? p.theme : undefined } : null
+  return name ? { name, color: p.color } : null
 }
 const said = (v: unknown) => (typeof v === 'string' ? clean(v, 500) : '')
 export function parseGaze(v: unknown): Gaze | null {
@@ -168,7 +168,7 @@ export class Room {
   }
   private tellPlayers() {
     const players = Object.entries(this.saved.players).map(([s, p]): PlayerInfo => ({
-      seat: Number(s), id: idOf(p.key), name: p.name, color: p.color, theme: p.theme, portrait: p.portrait && `/up/${p.portrait}`, mat: p.mat && `/up/${p.mat}`, online: this.online(Number(s)), stats: this.game.data.seats[Number(s)].stats, damage: this.game.data.seats[Number(s)].damage ?? {}, deck: p.deck,
+      seat: Number(s), id: idOf(p.key), name: p.name, color: p.color, portrait: p.portrait && `/up/${p.portrait}`, mat: p.mat && `/up/${p.mat}`, online: this.online(Number(s)), stats: this.game.data.seats[Number(s)].stats, damage: this.game.data.seats[Number(s)].damage ?? {}, deck: p.deck,
     }))
     this.all({ t: 'players', players, watching: [...this.clients].filter(c => c.seat === null).length, watchers: [...this.clients].flatMap(({ watcher: w }) => (w ? [{ seat: w.n, id: idOf(w.key), name: w.name, color: w.color, portrait: w.portrait && `/up/${w.portrait}` }] : [])), unnamed: [...this.clients].flatMap(({ unnamed: u }) => (u ? [{ id: u.id, n: u.n }] : [])), host: this.saved.host, locked: !!this.saved.password, playersOnly: !!this.saved.playersOnly })
   }
