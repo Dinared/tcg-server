@@ -202,7 +202,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'mimic': return !!s.attack && !s.by && (typeof q.of === 'string' || mon(q.of, s))
       case 'copy': return !!s.attack && !s.by && mon(q.from, s); case 'forbid': return !!s.attack && !s.by && single(q.on, s)
       case 'evolve': return !s.by && (!q.of || known(q.of)) && mon(q.on, s) && (!('side' in q.on) || q.on.side === 'you' && (q.on.pick === 1 || q.on.at === 'active'))
-      case 'pick up': return !s.by && (q.to.who === 'you' || q.to.who === 'opponent' && (q.from ? sideOf(q.from) : !Array.isArray(q.take) && sideOf(q.take)) === 'opponent') && (q.to.zone === 'hand' || q.to.zone === 'deck' || q.to.zone === 'top' || q.to.zone === 'bottom' || q.to.zone === 'discard' && !Array.isArray(q.take)) && (Array.isArray(q.take) ? !!q.from && (source(q.from, q.take, s) || emptied(q) && mon(q.from, s)) && q.take.length === 1 && q.take[0].of.every(known) : 'who' in q.take ? q.take.who === 'this' && mon(q.take, s) : q.take.side === (q.to.who === 'you' ? 'you' : 'opponent') && (typeof q.take.pick === 'number' || q.take.at === 'active') && mon(q.take, s))
+      case 'pick up': return !s.by && (q.to.who === 'you' || q.to.who === 'opponent' && (q.from ? sideOf(q.from) : !Array.isArray(q.take) && sideOf(q.take)) === 'opponent') && (q.to.zone === 'hand' || q.to.zone === 'deck' || q.to.zone === 'top' || q.to.zone === 'bottom' || q.to.zone === 'discard' && !Array.isArray(q.take)) && (Array.isArray(q.take) ? !!q.from && (source(q.from, q.take, s) || emptied(q) && mon(q.from, s)) && q.take.length === 1 && q.take[0].of.every(known) : 'who' in q.take ? q.take.who === 'this' && mon(q.take, s) : q.take.side === (q.to.who === 'you' ? 'you' : 'opponent') && (typeof q.take.pick === 'number' || q.take.pick === 'all' || q.take.at === 'active') && mon(q.take, s))
       case 'lasting': return !s.by && lasts(q.effect, s) && !(q.effect.rule === 'lost' && q.effect.attack && !s.attack) && (stands(q.effect) || !!s.attack || 'on' in q.effect && ('who' in q.effect.on || q.effect.on.at === 'active' || typeof q.effect.on.pick === 'number'))
       default: return false
     }
@@ -1003,7 +1003,11 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
   if (s.do === 'base' && s.most !== undefined) { e.hit!.n = Math.min(s.most, number(e, s.n, t)); return }
   if (s.do === 'look' && s.open && s.of === 'you') { const l = t.pile(as, 'deck'); e.looked = (s.bottom ? l.slice(0, s.top) : l.slice(-s.top)).map(c => c.id); t.expose(as, 'deck', e.looked); return }
   if (s.do === 'pick up' && s.to.zone === 'lost') {
-    if (!Array.isArray(s.take)) { const [c] = on(s.take), kept = !!c && safe(e, c, t); did(!!c && !kept); if (kept) t.say(c.holder, `: ${plain(t, c)} is not affected`); else if (c) { if (s.alone) { const away = t.attached(c).filter(k => !k.under).map(k => k.id); if (away.length) t.move(c.holder, away, 'discard') } t.banish(c, LOST) } return }
+    if (!Array.isArray(s.take)) {
+      const all = on(s.take), some = 'side' in s.take && typeof s.take.pick === 'number' ? all.slice(0, s.take.pick) : 'side' in s.take && s.take.pick === 'all' ? all : all.slice(0, 1), gone = some.filter(c => !safe(e, c, t)); did(gone.length > 0)
+      for (const c of some) if (gone.includes(c)) t.leave(c, 'lost', !!s.alone); else t.say(c.holder, `: ${plain(t, c)} is not affected`)
+      return
+    }
     const o = toStrip(e, t, s.from!, s.take[0]), hosts = new Map(o.ok.map(c => [c.id, t.host(c)])), ids = (chosen ?? o.ok.map(c => c.id).slice(0, o.least)).filter(id => !safe(e, hosts.get(id)!, t)); did(ids.length > 0); e.gone = (e.gone ?? 0) + ids.length; if (ids.length) t.move(hosts.get(ids[0])!.holder, ids, 'lost'); return
   }
   if (s.do === 'discard stadium' && firm(e, t)) { did(false); t.say(as, `: ${stadium(t).map(c => plain(t, c)).join(' and ')} is not affected`); return }
@@ -1270,7 +1274,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
       const o = outside(e, s, t); let ids = chosen ?? o.ok.slice(0, o.least).map(c => c.id); if (s.random) ids = mixed(o.ok).slice(0, o.least).map(c => c.id)
       const { n, upTo } = s.take[0]; did(ids.length > 0 && (typeof n !== 'number' || !!upTo || ids.length === n)); e.gone = (e.gone ?? 0) + ids.length; if (ids.length) t.move(s.from.who === 'opponent' ? opponents(e, t)[0] : as, ids, 'lost'); break
     }
-    case 'lose top': { const ids = t.pile(theirs, 'deck').slice(-s.n).map(c => c.id).reverse(); did(ids.length > 0); if (ids.length) t.move(theirs, ids, 'lost'); break }
+    case 'lose top': { const ids = t.pile(theirs, 'deck').slice(-s.n).map(c => c.id).reverse(); did(ids.length > 0); e.gone = (e.gone ?? 0) + ids.length; if (ids.length) t.move(theirs, ids, 'lost'); break }
     case 'take prize': did(t.prizes(as).left > 0); t.prize(as, s.n); break
     case 'look at prize': { const n = t.lying(theirs, PRIZES).length; if (n) t.say(as, `looks at ${s.n === 1 ? 'one' : 'all'} of ${theirs === as ? 'their' : 'the other'} Prize cards`); break }
     case 'add prize': {

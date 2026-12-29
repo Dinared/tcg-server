@@ -271,7 +271,7 @@ export class Game {
     Object.assign(to, { x: from.x, z: from.z, turn: 0, on: null, under: false, counters: { ...from.counters }, note: from.note, hover: from.hover, still: from.still }); Object.assign(from, { counters: {}, note: '', turn: 0, hover: false, still: false })
   }
   private root(c: GameCard): GameCard { const h = c.on && this.data.table.find(q => q.id === c.on); return h ? h : c }
-  private names(cards: GameCard[], seen: boolean[] = []) { return cards.length === 1 && (seen[0] || this.open(cards[0])) ? this.tell(cards[0]) : many(cards.length) }
+  private names(cards: GameCard[], seen: boolean[] = []) { return cards.length === 1 && (seen.length ? seen[0] || cards[0].zone === TABLE && this.open(cards[0]) : this.open(cards[0])) ? this.tell(cards[0]) : many(cards.length) }
   /** The name of a card, for the log. The next line that is written knows which cards it names. */
   private tell(c: GameCard) { const p = this.data.prints[c.print]; this.told.push(p); return p.name }
   private told: Print[] = []
