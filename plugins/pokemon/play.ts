@@ -145,7 +145,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'shared': return !s.by && q.n >= 2 && q.to === 'hand'
       case 'thin bench': return !!s.by
       case 'come back': return !s.by && !s.attack && !s.ability
-      case 'at turn end': return !s.by && can(q.steps) && q.steps.every(quiet)
+      case 'at turn end': return !s.by && can(q.steps)
       case 'play no more': return !s.by && q.of.every(known)
       case 'mill bottom': case 'leave on top': return true
       case 'turn prize': return s.by ? q.who === 'them' : q.who === 'you' || q.who === 'opponent'
@@ -169,7 +169,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'shed': return !!s.tied
       case 'skip stage': return !s.by
       case 'no more gx': return !s.by; case 'spend attack': return !!s.attack && !s.by
-      case 'exchange': return !s.by && !!s.ability
+      case 'exchange': return !s.by && (!!s.ability || !!s.attack)
       case 'draw': return amount(q.n, s) && (!q.or || amount(q.or.n, s) && tests(q.or.if, s))
       // Whoever plays a card does what it says, unless they were asked whether they want to.
       case 'if': return ('used' in q.test && !s.by && !live(s) && !s.hurt && !steps.slice(0, i).some(l => l.do === 'may') || tests(q.test, s)) && can(q.steps, s)
@@ -759,7 +759,7 @@ export function ending(t: PlayTable): Effect | undefined {
     const lines = text(t, c).lines
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i]; if (l.kind !== 'ability' || l.when !== 'end' || !l.steps) continue
-      if (l.turn === 'mine' ? c.holder !== turn : l.turn === 'theirs' ? c.holder === turn : c.holder !== turn) continue
+      if (l.turn ? (l.turn === 'mine') !== (c.holder === turn) : c.holder !== turn) continue
       const key = `${c.id} end ability ${i}`; if (t.used(key)) continue
       const p = { card: c, line: l, i, text: linesOf(t, c)[i].replace(/^[^:]*: ?/, '') }, e: Effect = { ...blank(c.holder, c, l.name, 0), by: c.id, ...(l.label === STADIUM ? {} : { power: true }) }
       if (hinders(e, p, t)) continue
@@ -767,6 +767,15 @@ export function ending(t: PlayTable): Effect | undefined {
       if (l.steps[0]?.do === 'may' || l.cost) { Object.assign(e, { name: titled(t, p), text: p.text, todo: [{ as: c.holder, step: { do: 'use', line: i } }] }); return e }
       employ(e, p, t); return e
     }
+  }
+  // What is done at the end of this turn but needs a choice: it is asked before the turns between happen.
+  for (const s of t.standing()) {
+    const f = s.effect as { rule: string; steps?: Step[]; done?: true }
+    if (f.rule !== 'at turn end' || s.seat !== turn || f.done || !f.steps || f.steps.every(quiet)) continue
+    const e: Effect = { seat: s.seat, card: '', name: s.why, text: '', step: 0, heads: 0, coins: 0, did: false, looked: [], todo: entries(s.seat, f.steps), stays: true }
+    if (!f.steps.some(q => works(e, q, t))) continue
+    f.done = true; t.say(s.seat, `: ${s.why}`)
+    return e
   }
   // What is done between turns but needs a choice: it is asked at the end of the turn, before the rest happens by itself.
   for (const c of t.all().filter(q => !q.under)) {
@@ -784,7 +793,7 @@ export function ending(t: PlayTable): Effect | undefined {
 /** What cards in play do between turns, if nobody has to be asked for it. */
 export function checkup(t: PlayTable) {
   for (const { card } of t.seats().flatMap(s => t.mons(s))) for (const { effect: f } of lasting(blankOf(card), card, t, ['hurts later'])) if (f.rule === 'hurts later') t.hurt(card, f.n * 10, 'from an attack before')
-  for (const s of t.standing()) { const f = s.effect as { rule: string; steps: Step[] }; if (f.rule === 'at turn end' && s.seat === t.whose()) { t.say(s.seat, `: ${s.why}`); const e: Effect = { seat: s.seat, card: '', name: s.why, text: '', step: 0, heads: 0, coins: 0, did: false, looked: [], todo: entries(s.seat, f.steps), stays: true }; run(e, t) } }
+  for (const s of t.standing()) { const f = s.effect as { rule: string; steps: Step[]; done?: true }; if (f.rule === 'at turn end' && s.seat === t.whose() && !f.done && f.steps.every(quiet)) { t.say(s.seat, `: ${s.why}`); const e: Effect = { seat: s.seat, card: '', name: s.why, text: '', step: 0, heads: 0, coins: 0, did: false, looked: [], todo: entries(s.seat, f.steps), stays: true }; run(e, t) } }
   const once = new Set<string>(), turn = t.whose()
   for (const c of t.all().filter(q => !q.under)) for (const l of text(t, c).lines) {
     if ((l.kind === 'checkup' || l.kind === 'ability') && l.turn && (turn === null || (turn === c.holder) !== (l.turn === 'mine'))) continue
