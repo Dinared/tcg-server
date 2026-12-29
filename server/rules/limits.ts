@@ -11,7 +11,7 @@ export interface CardPlayed {
   /** Put on the table, attached to another card, put on top of one, or put on a pile that everybody shares. */
   readonly as: 'put' | 'attach' | 'evolve' | 'share'
   /** It comes from the hand. If not, it was on the table already and is only moved. */ readonly fresh: boolean
-  readonly onto: { name: string; fields: Fields; /** It came into play or evolved this turn. */ fresh: boolean; /** The kinds of the cards attached to it. */ has: string[]; /** So many cards of this kind can be attached to it, if a text says so. */ most?: number } | null
+  readonly onto: { name: string; fields: Fields; /** It came into play or evolved this turn. */ fresh: boolean; /** The kinds of the cards attached to it. */ has: string[]; /** So many cards of this kind can be attached to it, if a text says so. */ most?: number; /** Limits that let one more card go here, because one that they count went here this turn. */ again?: string[] } | null
   /** Names of the cards on the shared pile. */ readonly lies: string[]
   /** What the game is waiting for. */ readonly busy: string | null
   readonly own: boolean; /** It is their first turn. */ readonly first: boolean; /** The first turn of all, with others at the table. */ readonly begins: boolean
@@ -33,7 +33,7 @@ export function limitRules(ours: Ours | null): Rule<CardPlayed>[] {
   no('Nothing is played while the game waits for an answer', s => s.fresh && !!s.busy, s => s.busy!, HIGH)
   for (const e of l.each) {
     const is = (s: CardPlayed) => s.fresh && fits(s.fields, e.when)
-    no(`Only ${e.n} ${e.what} each turn`, s => is(s) && (s.played[e.what] ?? 0) >= e.n, () => `You have played ${e.n === 1 ? an(e.what) : `${e.n} ${e.what} cards`} this turn already`)
+    no(`Only ${e.n} ${e.what} each turn`, s => is(s) && (s.played[e.what] ?? 0) >= e.n + (s.onto?.again?.includes(e.what) ? 1 : 0), () => `You have played ${e.n === 1 ? an(e.what) : `${e.n} ${e.what} cards`} this turn already`)
     if (e.beginner !== undefined) no(`Whoever begins the game plays no ${e.what} in the first turn, unless the card says so`, s => is(s) && s.begins && !new RegExp(e.beginner!, 'i').test(text(s.fields)), () => `Whoever begins cannot play ${an(e.what)} in the first turn`)
     if (e.other) no(`No ${e.what} with the name of the one in play`, s => is(s) && s.lies.some(n => plain(n) === plain(s.name)), s => `${plain(s.name)} is in play already`)
     rules.push({ name: `${e.what} cards are counted`, priority: MEDIUM, check: is, execute: s => { s.counts.push(e.what); return 'next' } })
