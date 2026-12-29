@@ -173,26 +173,15 @@ export class Synth {
 /** What the table tells: whose theme it is, or null for silence, and what goes on. */
 export interface Now { theme: string | null; /** It is the phase for attacks, or one is being carried out. */ fighting: boolean; /** Attacks so far. */ attacks: number; heat: number; low: boolean }
 
-const tracks = new Map<string, Promise<Track | null>>()
-/** Tracks of the host have this before their name. */
-export const HOST = 'host-'
-function find(plugin: string, theme: string): Promise<Track | null> {
-  let t = tracks.get(theme)
-  if (!t) { t = theme.startsWith(HOST) ? fetch(`/music/${plugin}/${theme.slice(HOST.length)}`).then(r => (r.ok ? r.json() as Promise<Track> : null)) : Promise.resolve(trackNamed(theme)); tracks.set(theme, t); t.catch(() => tracks.delete(theme)) }
-  return t
-}
+const tracks = new Map<string, Track | null>()
+function find(theme: string): Track | null { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }
 
 /** Plays the theme of whoever has the turn: calmer most of the time, and in full in a fight. */
 export class Music {
-  /** All there are, and the one that is tried out, which the others are quiet for. */
-  private static all = new Set<Music>(); private static solo: Music | null = null
-  private plugin: string; private alive: (() => boolean) | null
   private ctx: AudioContext | null = null; private out: GainNode | null = null; private synths = new Map<Track, Synth>(); private medley = new Medley()
   private at = 0; private ahead = AHEAD[0]; private woke = 0; private timer = 0; private now: Now | null = null; private playing: string | null = null; private next: { theme: string | null; track: Track | null } | null = null; private under = false; private closed = false
   private wake = () => this.go()
-  /** With `alive` it is for trying out: nothing else is heard until that says no. */
-  constructor(plugin: string, alive?: () => boolean) {
-    this.plugin = plugin; this.alive = alive ?? null; Music.all.add(this); if (alive) { Music.solo?.close(); Music.solo = this; for (const m of Music.all) m.go() }
+  constructor() {
     // Browsers stay silent until the first click on a page.
     for (const e of ['pointerdown', 'keydown']) addEventListener(e, this.wake); document.addEventListener('visibilitychange', this.wake)
   }
@@ -200,17 +189,12 @@ export class Music {
     // Going back a step takes attacks away, and whoever comes later has not heard the earlier ones.
     const struck = this.now !== null && now.attacks > this.now.attacks, asked = this.now?.theme; this.now = now
     if (struck) this.medley.now?.attack()
-    if (now.theme !== asked) void this.fetch(now.theme)
+    if (now.theme !== asked) this.ask(now.theme)
     this.tell()
   }
   /** An attack passes the turn on at once. Its music is that of whoever attacked, so the next one waits. */
   private tell() { const { now } = this, s = this.medley.now; if (!s || !now) return; const mine = now.theme !== null && this.playing !== null && tuneOf(now.theme) === tuneOf(this.playing); s.fighting = mine && now.fighting; s.low = mine && now.low; s.heat = now.heat }
-  private async fetch(theme: string | null) {
-    const track = theme === null ? null : await find(this.plugin, theme).catch(() => null)
-    // The turn may have passed on meanwhile.
-    if (theme !== this.now?.theme) return
-    this.next = theme === this.playing ? null : { theme, track }; if (!this.timer) this.turn(); this.go()
-  }
+  private ask(theme: string | null) { this.next = theme === this.playing ? null : { theme, track: theme === null ? null : find(theme) }; if (!this.timer) this.turn(); this.go() }
   /** Begins to turn into what is next, unless there is a fight to finish or it is still turning into something. */
   private turn() {
     const n = this.next, { medley: m } = this; if (!n || this.timer && (m.busy || m.now && !m.now.over && !m.goesOn(n.track))) return
@@ -223,14 +207,13 @@ export class Music {
   duck(on: boolean) { if (on === this.under) return; this.under = on; if (this.ctx) this.out!.gain.setTargetAtTime(this.loud(), this.ctx.currentTime, on ? 0.08 : 0.6) }
   private get silent() { return !this.medley.now && !this.medley.busy && !this.next }
   private go() {
-    if (this.silent || !options.music || document.hidden || this.closed || Music.solo && Music.solo !== this) return this.stop()
+    if (this.silent || !options.music || document.hidden || this.closed) return this.stop()
     if (this.timer || navigator.userActivation && !navigator.userActivation.hasBeenActive) return
     if (!this.ctx) { const c = this.ctx = new AudioContext(); this.out = new GainNode(c, { gain: this.loud() }); this.out.connect(new DynamicsCompressorNode(c, { threshold: -8, ratio: 8, attack: 0.003, release: 0.15 })).connect(c.destination) }
     void this.ctx.resume(); this.at = this.ctx.currentTime + 0.1; this.woke = performance.now()
     this.timer = window.setInterval(() => this.plan(), 25)
   }
   private plan() {
-    if (this.alive && !this.alive()) return this.close()
     const c = this.ctx!, woke = performance.now(), gap = (woke - this.woke) / 1000; this.woke = woke
     this.ahead = Math.min(AHEAD[1], Math.max(AHEAD[0], this.ahead * 0.999, gap * 1.5))
     // After a pause, such as a computer that slept, it goes on from now and does not catch up.
@@ -246,7 +229,6 @@ export class Music {
   /** It goes on later from the same place. */
   private stop() { if (!this.timer) return; clearInterval(this.timer); this.timer = 0; if (!this.silent) for (const y of this.synths.values()) y.hush() }
   close() {
-    if (this.closed) return; this.closed = true; this.stop(); void this.ctx?.close(); Music.all.delete(this); for (const e of ['pointerdown', 'keydown']) removeEventListener(e, this.wake); document.removeEventListener('visibilitychange', this.wake)
-    if (Music.solo === this) { Music.solo = null; for (const m of Music.all) m.go() }
+    if (this.closed) return; this.closed = true; this.stop(); void this.ctx?.close(); for (const e of ['pointerdown', 'keydown']) removeEventListener(e, this.wake); document.removeEventListener('visibilitychange', this.wake)
   }
 }

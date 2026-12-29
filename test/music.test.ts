@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { AFTER, FAST, FULL, Medley, MESH, mood, Score, type Tone, type Track } from '../client/src/music.ts'
 import { chordsOf, NEUTRAL, OWN, read, themeAgainst, themeFor, themeOf, THEMES, trackNamed, trackOf, tuneOf } from '../client/src/themes.ts'
-import { Music } from '../server/music.ts'
 import { ACTIVE, BENCH, table } from './course.ts'
 import { readOurs } from '../server/ours.ts'
-import { parseProfile } from '../server/rooms.ts'
 import { typesOf } from '../server/themes.ts'
 import { seats, toTable } from '../shared/layout.ts'
 import type { CardView } from '../shared/types.ts'
@@ -106,12 +102,4 @@ test('the table is told the types of Pokemon in play once they are seen', t => {
   const CARDS = { Ember: { Stage: 'Basic', HP: '90', Type: 'Fire' }, Drop: { Stage: 'Basic', HP: '60', Type: 'Water' }, 'Fire Energy': { Stage: 'Energy' } }, g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, CARDS), { all: [a], room, load, put } = g, types = () => room.game.info().types
   load(a, { Ember: 20, Drop: 20 }); a.do({ do: 'draw', n: 40 }); assert.deepEqual(types(), {}); put(a, 'Ember', ...ACTIVE); assert.deepEqual(types(), {}, 'it lies face down')
   put(a, 'Drop', ...BENCH, true); assert.deepEqual(types(), { 0: [] }, 'none is Active'); a.do({ do: 'flip', ids: [room.game.data.table[0].id] }); assert.deepEqual(types(), { 0: ['fire', 'water'] }); a.do({ do: 'hide' }); assert.deepEqual(types(), {})
-})
-test('a theme is part of who you are, if it looks like one', () => {
-  const p = (theme: unknown) => parseProfile({ name: 'Ann', color: '#112233', theme })?.theme; assert.deepEqual([p('fire'), p('host-my_song'), p('../x'), p(5), p(undefined)], ['fire', 'host-my_song', undefined, undefined, undefined])
-})
-test('only tracks of the folder are given out', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'music-')); t.after(() => rmSync(dir, { recursive: true })); mkdirSync(join(dir, 'pokemon')); for (const f of ['b.json', 'a.json', 'notes.txt']) writeFileSync(join(dir, 'pokemon', f), '{}'); writeFileSync(join(dir, 'secret.json'), '{}')
-  const m = new Music(dir); assert.deepEqual(m.names('pokemon'), ['a', 'b']); assert.equal(m.path('pokemon', 'a'), join(dir, 'pokemon', 'a.json'))
-  assert.deepEqual([m.path('pokemon', '../secret'), m.path('..', 'secret'), m.path('pokemon', 'c'), m.names('magic').length], [null, null, null, 0])
 })

@@ -102,7 +102,7 @@ export type ToServer =
   /** For the host: frees the seat of a player who is not connected. They can come back. */
   | { do: 'remove'; seat: number }
 
-export interface Profile { name: string; color: string; /** Music for their turns, in games that have it. Without one it follows from their deck. */ theme?: string }
+export interface Profile { name: string; color: string }
 export interface PlayerInfo extends Profile { seat: number; /** Another one after they left and sat down again. */ id: string; portrait: string | null; mat: string | null; online: boolean; stats: number[]; /** Such as commander damage, by the seat it came from. */ damage: Record<number, number>; deck: string | null }
 /** Somebody who watches, as a head that flies around. `seat` tells them apart from players wherever a message has a seat; it starts at `WATCHERS`. */
 export interface WatcherInfo extends Profile { seat: number; /** Stays the same when the same browser comes back. */ id: string; portrait: string | null }
