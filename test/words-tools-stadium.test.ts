@@ -145,7 +145,7 @@ test('the new tool, stadium and attached-card wordings are read into the shared 
   const caster = read("Until the end of your opponent's next turn, each Pokemon in play, in each player's hand, and in each player's discard pile has no Abilities. (This includes cards that come into play on that turn.)")
   assert.equal(caster.kind, 'play'); if (caster.kind === 'play') assert.deepEqual(caster.steps.map(s => s.do), ['lasting', 'lasting'])
   const duo = read('You cannot play this card by itself. You must combine 2 different Twin Core from your hand to play as 1 Stadium card.')
-  assert.equal(duo.kind, 'ability'); if (duo.kind === 'ability') assert.deepEqual(duo.steps, [{ do: 'combine', n: 2, from: 'hand' }])
+  assert.deepEqual(duo, { kind: 'rule', rule: 'halves' })
 })
 
 test('a search for a Stadium puts it in the hand and discards one in play; a Stadium can return to the hand', t => {
