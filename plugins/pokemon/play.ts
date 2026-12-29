@@ -755,10 +755,10 @@ export function ending(t: PlayTable): Effect | undefined {
     if (l.kind === 'leaves' && (turn === c.holder) === (l.after === 'your turn')) shed(c.id, t)
   }
   for (const c of t.all().filter(q => !q.under && !q.on)) {
-    if (c.holder !== turn) continue
     const lines = text(t, c).lines
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i]; if (l.kind !== 'ability' || l.when !== 'end' || !l.steps) continue
+      if (l.turn === 'mine' ? c.holder !== turn : l.turn === 'theirs' ? c.holder === turn : c.holder !== turn) continue
       const key = `${c.id} end ability ${i}`; if (t.used(key)) continue
       const p = { card: c, line: l, i, text: linesOf(t, c)[i].replace(/^[^:]*: ?/, '') }, e: Effect = { ...blank(c.holder, c, l.name, 0), by: c.id, ...(l.label === STADIUM ? {} : { power: true }) }
       if (hinders(e, p, t)) continue
@@ -987,6 +987,9 @@ const shieldKey = (c: GameCard, q: Lasts) => `${c.id}|${q.card ?? q.host ?? ''}|
 const shield = (e: Effect, q: Lasts, c: GameCard, seat: number, t: PlayTable): boolean => { const key = shieldKey(c, q); e.shields ??= {}; if (!(key in e.shields)) e.shields[key] = toss(t, seat, 1, q.why).heads > 0; return e.shields[key] }
 /** Whether effects of this attack, other than damage, do nothing to a card. */
 const safe = (e: Effect, c: GameCard, t: PlayTable) => { if (!e.hit) return c.holder !== e.seat && (e.power ? untouched(c, t) : ignores(e, c, t)); const [by] = targets(e, { who: 'this' }, t); return !!by && by.id !== c.id && lasting(e, c, t).some(q => { const f = q.effect; if (!applies(e, q, by, c, t)) return false; if (f.rule === 'prevent' && f.what !== 'damage') return true; if (f.rule !== 'prevent on heads' || (f.what ?? 'damage') === 'damage') return false; if (e.shields?.[`seen|${c.id}`]) return !!e.shields[shieldKey(c, q)]; return shield(e, q, c, c.holder, t) }) }
+/** Whether a lasting effect keeps damage counters from being put on this card by that one. */
+const noCountersFrom = (t: PlayTable, c: GameCard, by: GameCard | undefined, attack: boolean) => lasting(blankOf(c), c, t, ['no counters']).some(({ effect: f }) => f.rule === 'no counters' && (!f.attacks || attack) && (!f.from || (!!by && f.from.some(k => fitsNow(k, by, t)))))
+const blocksCounters = (e: Effect, c: GameCard, t: PlayTable) => c.holder !== e.seat && (e.hit || e.power) && noCountersFrom(t, c, e.by ? t.all().find(q => q.id === e.by) : undefined, !!e.hit)
 const immune = (e: Effect, c: GameCard, w: Special, t: PlayTable) => lasting(e, c, t).some(q => q.effect.rule === 'no conditions' && (!q.effect.which || q.effect.which.includes(w)))
 /** Abilities that wait for a Pokémon to be Knocked Out by an attack. */
 function beatenAbilities(to: GameCard, by: GameCard, active: boolean, t: PlayTable) {
@@ -1041,7 +1044,7 @@ function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness a
     if (f.rule === 'pays back') { if (f.coin && !toss(t, to.holder, 1, why).heads) continue; const target = f.typed ? targets(blankOf(to), { side: 'opponent', at: 'active' }, t)[0] ?? by : by, n = r.n * (f.twice ? 2 : 1), hit = f.typed ? damage({ by: face(t, to), to: face(t, target), n, active: true, ignore: [], mine: [], theirs: [] }) : { n }; if (hit.n) t.hurt(target, hit.n, why) } if (f.rule === 'takes along' && cap && had + r.n >= cap) e.todo.push({ as: e.seat, step: { do: 'knock out', on: { who: 'this' } } })
     if (f.rule === 'falls when hit' && cap && had + r.n < cap && (!f.from || f.from.some(k => fitsNow(k, by, t)))) t.beat(to)
   }
-  if (attack && r.n && by.holder !== to.holder) for (const { effect: f, why, ability } of lasting(blankOf(to), to, t, ['strikes back'])) if (f.rule === 'strikes back' && !(ability && rules(by, t, 'no counters').length) && (!f.from || f.from.some(k => fitsNow(k, by, t))) && !(ability && untouched(by, t))) { const n = f.dealt ? r.n : typeof f.n === 'number' ? f.n * 10 : 0; if (n) t.hurt(by, n, why) }
+  if (attack && r.n && by.holder !== to.holder) for (const { effect: f, why, ability } of lasting(blankOf(to), to, t, ['strikes back'])) if (f.rule === 'strikes back' && !(ability && noCountersFrom(t, by, to, false)) && (!f.from || f.from.some(k => fitsNow(k, by, t))) && !(ability && untouched(by, t))) { const n = f.dealt ? r.n : typeof f.n === 'number' ? f.n * 10 : 0; if (n) t.hurt(by, n, why) }
   return r.n
 }
 /** What attached cards do because an attack beat a Pokémon. The one that takes it out of play comes last. */
@@ -1232,7 +1235,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     case 'heal': case 'each': case 'cure only': case 'knock out': case 'devolve': return on(s.on)
     case 'heal amount': case 'trade counters': return null
     case 'discard pokemon': return on(s.on)
-    case 'counters up to': return s.put !== undefined || !targets(e, s.on, t).length ? null : { seat: q.as, text: 'How many damage counters?', choices: Array.from({ length: s.n + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) }
+    case 'counters up to': { const [c] = targets(e, s.on, t); if (s.put !== undefined || !c) return null; const max = s.n === 'any' ? Math.max(0, Math.floor((capacity(c, t) - harm(t, c)) / 10)) : s.n; return { seat: q.as, text: 'How many damage counters?', choices: Array.from({ length: max + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) } }
     case 'volley': { const { all, left } = shots(e, s, t); return q.ids || left < 1 || all.length <= 1 ? null : choose(q.as, `Choose a Pokémon for ${s.n} damage. ${left === 1 ? 'This is the last one' : `${left} are left`}.`, all.map(card => ({ card, ok: true })), 1, 1) }
     case 'scatter counters': { const all = hurting(e, s.from, t).filter(c => goals(e, s.to, c.id, t).length); return q.ids || !all.length ? null : choose(q.as, 'Choose a Pokémon to move damage counters from, or none if that is enough.', all.map(card => ({ card, ok: true })), 0, 1) }
     case 'damage': return on(s.to)
@@ -1652,7 +1655,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'counters': {
       const n = Math.min(number(e, s.n, t), s.most ?? Infinity); did(n > 0 && targets(e, s.on, t).length > 0); if ('side' in s.on && s.on.spread) { const { spread: _, ...one } = s.on; e.todo.unshift(...Array.from({ length: n }, (): Entry => ({ as, step: { do: 'counters', n: 1, on: { ...one, pick: 1 } } }))); break }
       if (n) for (const c of on(s.on)) {
-        if (safe(e, c, t) || c.holder !== e.seat && (e.hit || e.power) && rules(c, t, 'no counters').length) t.say(c.holder, `: ${plain(t, c)} is not affected`)
+        if (safe(e, c, t) || blocksCounters(e, c, t)) t.say(c.holder, `: ${plain(t, c)} is not affected`)
         else { const cap = capacity(c, t), had = harm(t, c); t.hurt(c, n * 10); if (c.holder !== e.seat && cap > 0 && had < cap && harm(t, c) >= cap) (e.ko ??= []).push(c.id) }
       } break
     }
