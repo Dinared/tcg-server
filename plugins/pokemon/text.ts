@@ -2131,6 +2131,8 @@ function resolve(v: any, up: { who?: string; bench?: string } = {}): any {
   if (at >= 0 && v[at + 1]?.do === 'flip' && v[at + 2]?.do === 'if' && holds(v[at + 2].steps, o => o.do === 'strip' && (o.from as Slots).who === 'that')) v = hit?.do === 'damage' && hit.to.pick === 1 ? [...v.slice(0, at), same(hit.to, [{ ...hit, to: THAT }, ...v.slice(at + 1)])] : hit?.do === 'condition' && one(hit.on) ? [...v.slice(0, at + 1), ...put(v.slice(at + 1), 'that', hit.on)] : v
   // "You may look at cards. Choose one of them": the rest is only done by whoever looked.
   const seen = v.findIndex((q: any, i: number) => q?.do === 'may' && q.steps.length === 1 && q.steps[0].do === 'look' && holds(v.slice(i + 1), o => o.from === 'looked')); if (seen >= 0) v = [...v.slice(0, seen), { do: 'may', steps: [...v[seen].steps, ...v.slice(seen + 1)] }]
+  // "Discard 2 cards, and Knock Out that Pokemon. If you can't discard them, this does nothing" is about the cards, so it is asked before anybody is beaten.
+  const fails = v.findIndex((q: any, i: number) => i > 1 && q?.do === 'if' && q.test.not?.did && q.steps.length === 1 && q.steps[0].do === 'nothing' && v[i - 1].do === 'knock out' && v[i - 2].do === 'discard'); if (fails > 0) v = [...v.slice(0, fails - 1), v[fails], v[fails - 1], ...v.slice(fails + 1)]
   const out: any[] = []
   for (let s of v) {
     // "For each [P] Pokemon you find there. Shuffle those Pokemon back": only the ones that were counted.
