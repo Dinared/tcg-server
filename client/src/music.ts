@@ -9,7 +9,15 @@ import { trackNamed, tuneOf } from './themes.ts'
 export type Tone = [part: string, at: number, beats: number, note: number, loud: number]
 export type Mode = 'idle' | 'combat'
 /** Both versions have the same bars, so one can go on where the other was. */
-export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Tracks with the same one have the same melody, or stages of it over the same chords. */ tune?: string; /** Speed and sound of the calm version, where they are not those of the fight. */ calm?: Pick<Track, 'bpm' | 'warm' | 'duty'>; idle: Tone[]; combat: Tone[] }
+export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Tracks with the same one have the same melody, or stages of it over the same chords. */ tune?: string; /** Speed and sound of the calm version, where they are not those of the fight. */ calm?: Pick<Track, 'bpm' | 'warm' | 'duty'>; /** Beats a minute of the calm version with nothing on the field and with all that counts, where they do not follow from the fight. */ pace?: [number, number]; /** Who plays which part, for music with real instruments. */ band?: Record<Mode, Band>; idle: Tone[]; combat: Tone[] }
+
+/** An instrument in a part, by the name of its recording. */
+export interface Player { of: string; /** Steps up or down. */ up?: number; loud: number; /** -1, left, to 1. */ pan?: number; /** How much of it goes into the hall, 0 to 1. */ hall?: number; /** Seconds to swell and to die away. */ rise?: number; fall?: number; /** Part of the length of a note it is held. */ hold?: number; /** Highest frequency that comes through. */ dull?: number }
+export type Band = Record<string, Player[]>
+/** What plays the tones of a track. */
+export interface Instruments { play(m: Mode, tone: Tone, t: number, second: number): void; hush(): void; leave(): void }
+/** The music of a game: its themes, and what they are played with. */
+export interface Style { find(theme: string): Track | null; tuneOf(theme: string): string; instruments(c: BaseAudioContext, out: AudioNode, track: Track): Instruments; /** Whether everything for a track is loaded. Begins to load it otherwise. */ ready?(c: BaseAudioContext, track: Track): boolean; /** Another theme does not wait until the fight is over. */ atOnce?: true }
 
 const BAR = 4
 /** Beats that are planned at once. */
@@ -54,7 +62,7 @@ export function alarm(t: Track, mode: Mode, bar: number): Tone[] {
 
 export interface Sound { mode: Mode; tone: Tone }
 /** Melody, drums, bass and the rest change places one after the other. */
-const GROUP: Record<string, 'tune' | 'drums' | 'bass'> = { lead: 'tune', lead2: 'tune', extra: 'tune', alarm: 'tune', bass: 'bass', bass2: 'bass', k: 'drums', t: 'drums', s: 'drums', r: 'drums', h: 'drums', o: 'drums', c: 'drums' }
+const GROUP: Record<string, 'tune' | 'drums' | 'bass'> = { lead: 'tune', lead2: 'tune', extra: 'tune', leadB: 'tune', duet: 'tune', motif: 'tune', alarm: 'tune', bass: 'bass', bass2: 'bass', k: 'drums', t: 'drums', s: 'drums', r: 'drums', h: 'drums', o: 'drums', c: 'drums', drum: 'drums', timpani: 'drums' }
 const toward = (from: number, to: number, by: number) => from + Math.max(-by, Math.min(by, to - from)), part = (from: number, to: number, x: number) => Math.max(0, Math.min(1, (x - from) / (to - from)))
 const softer = (list: Sound[], by: (part: string) => number) => list.flatMap(({ mode, tone }): Sound[] => { const k = by(tone[0]); return k > 0.03 ? [{ mode, tone: [tone[0], tone[1], tone[2], tone[3], tone[4] * k] }] : [] })
 
@@ -81,7 +89,7 @@ export class Score {
     const sounds = (['idle', 'combat'] as const).flatMap(m => { const k = m === 'idle' ? 1 - mix : mix; return k ? softer(due(m, fear ? alarm(t, m, bar) : []), share(k)) : [] })
     this.beat = beat + STEP >= t.len - 1e-6 ? 0 : beat + STEP
     // However slow the fight is, the calm version stays below it.
-    const own = t.calm?.bpm ?? t.bpm, slow = slowest(own), calm = slow + (Math.min(own, t.bpm) * FAST - slow) * this.now ** EARLY; return { sounds, bpm: calm + (t.bpm - calm) * mix }
+    const own = t.calm?.bpm ?? t.bpm, [slow, fast] = t.pace ?? [slowest(own), Math.min(own, t.bpm) * FAST], calm = slow + (fast - slow) * this.now ** EARLY; return { sounds, bpm: calm + (t.bpm - calm) * mix }
   }
 }
 
@@ -107,7 +115,7 @@ export class Medley {
 
 interface Voice { /** A pulse wave that is high for this part of the time. */ duty?: number; loud: number; rise?: number; fall?: number; /** What is left of the loudness at the end. */ sag?: number; cut?: number; echo?: boolean; vibrato?: number; pan?: number }
 /** The sounds of an old handheld: pulse waves, a triangle and noise. */
-export class Synth {
+export class Synth implements Instruments {
   readonly bus: Record<Mode, GainNode>; private c: BaseAudioContext; private sound: Record<Mode, Pick<Track, 'warm' | 'duty'>>; private echo: DelayNode; private hissing: AudioBuffer
   private waves = new Map<number, PeriodicWave>(); private live = new Set<AudioScheduledSourceNode>()
   constructor(c: BaseAudioContext, out: AudioNode, track: Track) {
@@ -175,13 +183,19 @@ export interface Now { theme: string | null; /** It is the phase for attacks, or
 
 const tracks = new Map<string, Track | null>()
 function find(theme: string): Track | null { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }
+/** The music of Pokémon. */
+const HANDHELD: Style = { find, tuneOf, instruments: (c, out, track) => new Synth(c, out, track) }
 
 /** Plays the theme of whoever has the turn: calmer most of the time, and in full in a fight. */
 export class Music {
-  private ctx: AudioContext | null = null; private out: GainNode | null = null; private synths = new Map<Track, Synth>(); private medley = new Medley()
+  private ctx: AudioContext | null = null; private out: GainNode | null = null; private synths = new Map<Track, Instruments>(); private medley = new Medley()
   private at = 0; private ahead = AHEAD[0]; private woke = 0; private timer = 0; private now: Now | null = null; private playing: string | null = null; private next: { theme: string | null; track: Track | null } | null = null; private under = false; private closed = false
   private wake = () => this.go()
-  constructor() {
+  private style: Style
+  /** Where in which track it is, or null while nothing plays. */
+  get place() { const s = this.medley.now; return s && this.timer ? { track: s.track, beat: s.beat, mix: s.mix } : null }
+  constructor(style: Style = HANDHELD) {
+    this.style = style
     // Browsers stay silent until the first click on a page.
     for (const e of ['pointerdown', 'keydown']) addEventListener(e, this.wake); document.addEventListener('visibilitychange', this.wake)
   }
@@ -193,13 +207,14 @@ export class Music {
     this.tell()
   }
   /** An attack passes the turn on at once. Its music is that of whoever attacked, so the next one waits. */
-  private tell() { const { now } = this, s = this.medley.now; if (!s || !now) return; const mine = now.theme !== null && this.playing !== null && tuneOf(now.theme) === tuneOf(this.playing); s.fighting = mine && now.fighting; s.low = mine && now.low; s.heat = now.heat }
-  private ask(theme: string | null) { this.next = theme === this.playing ? null : { theme, track: theme === null ? null : find(theme) }; if (!this.timer) this.turn(); this.go() }
+  private tell() { const { now } = this, s = this.medley.now; if (!s || !now) return; const mine = now.theme !== null && this.playing !== null && this.style.tuneOf(now.theme) === this.style.tuneOf(this.playing); s.fighting = mine && now.fighting; s.low = mine && now.low; s.heat = now.heat }
+  private ask(theme: string | null) { this.next = theme === this.playing ? null : { theme, track: theme === null ? null : this.style.find(theme) }; if (!this.timer) this.turn(); this.go() }
   /** Begins to turn into what is next, unless there is a fight to finish or it is still turning into something. */
   private turn() {
-    const n = this.next, { medley: m } = this; if (!n || this.timer && (m.busy || m.now && !m.now.over && !m.goesOn(n.track))) return
+    const n = this.next, { medley: m } = this; if (!n || this.timer && (m.busy || m.now && !m.now.over && !m.goesOn(n.track) && !this.style.atOnce || !this.loaded(n.track))) return
     this.next = null; this.playing = n.theme; m.cross(n.track); this.tell()
   }
+  private loaded(track: Track | null | undefined) { return !track || !this.ctx || (this.style.ready?.(this.ctx, track) ?? true) }
   private loud() { return options.music * (this.under ? UNDER : 1) }
   /** After a change of the volume. At 0 nothing is played at all. */
   volume() { if (this.ctx) this.out!.gain.setTargetAtTime(this.loud(), this.ctx.currentTime, 0.05); this.go() }
@@ -220,8 +235,9 @@ export class Music {
     if (this.at < c.currentTime) this.at = c.currentTime + 0.05
     while (this.at < c.currentTime + this.ahead) {
       this.turn(); if (this.silent) return this.stop()
+      if (!this.loaded(this.medley.now?.track)) { this.at = c.currentTime + 0.1; return }
       const { sounds, second } = this.medley.step(), inside = (at: number) => { const k = at % STEP; return k > STEP - 1e-6 ? 0 : k }
-      for (const { track, mode, tone } of sounds) { let y = this.synths.get(track); if (!y) this.synths.set(track, y = new Synth(c, this.out!, track)); y.play(mode, tone, this.at + inside(tone[1]) * second, second) }
+      for (const { track, mode, tone } of sounds) { let y = this.synths.get(track); if (!y) this.synths.set(track, y = this.style.instruments(c, this.out!, track)); y.play(mode, tone, this.at + inside(tone[1]) * second, second) }
       this.at += STEP * second
     }
     if (!this.medley.busy) for (const [t, y] of this.synths) if (t !== this.medley.now?.track) { y.leave(); this.synths.delete(t) }
