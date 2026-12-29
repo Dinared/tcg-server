@@ -34,7 +34,7 @@ export const spare = (l: string[], cost: string[], type?: string) => Math.max(0,
 
 const types = (p: Card) => field(p, 'type').split('/').filter(Boolean)
 /** What texts say it is, or what is printed. */
-const weakness = (h: Hit) => { const e = h.theirs.find(q => q.effect.rule === 'weakness is')?.effect; return e?.rule === 'weakness is' ? `${TYPES[e.types[0]]} x${e.x ?? 2}` : field(h.to, 'weakness') }
+const weakness = (h: Hit) => { const e = h.theirs.find(q => q.effect.rule === 'weakness is')?.effect; if (e?.rule === 'weakness is' && e.kept) return field(h.to, 'weakness').replace(/^[A-Za-z/]+/, TYPES[e.types[0]]); return e?.rule === 'weakness is' ? `${TYPES[e.types[0]]} x${e.x ?? 2}` : field(h.to, 'weakness') }
 const against = (says: string, of: string[]) => { const m = /^([A-Za-z/]+) ?([x×+-]) ?(\d+)/.exec(says.trim()); return m && m[1].split('/').some(t => of.includes(t)) ? { sign: m[2], n: Number(m[3]) } : null }
 
 export interface Hit { by: Card; to: Card; n: number; /** Weakness and Resistance only count there. */ active: boolean; ignore: readonly string[]; /** What else changes it: for the one who attacks, and for the one that is hit. */ mine: { effect: Lasting; why: string }[]; theirs: { effect: Lasting; why: string }[] }
@@ -43,18 +43,30 @@ const sure = (n: Amount) => (typeof n === 'number' ? n : 0)
 /** Works out the damage in the order of the rules, and says how. */
 export function damage(h: Hit): { n: number; how: string[] } {
   const how: string[] = []; let { n } = h; if (n <= 0) return { n: 0, how }
+  if (h.mine.some(q => q.effect.rule === 'ignores resistance') || h.theirs.some(q => q.effect.rule === 'no resistance')) h = { ...h, ignore: [...h.ignore, 'resistance'] }
   const change = (by: number, why: string) => { n = Math.max(0, n + by); how.push(`${by < 0 ? '−' : '+'}${Math.abs(by)} ${why}`) }, theirs = h.ignore.includes('effects') ? [] : h.theirs
-  for (const { effect: e, why } of h.mine) if (e.rule === 'deals more') change(sure(e.n), why); else if (e.rule === 'deals less') change(-sure(e.n), why)
+  // Some of what makes it less comes first, and is multiplied with the rest then.
+  for (const { effect: e, why } of theirs) if (e.rule === 'takes less' && e.early) change(-sure(e.n), why)
+  for (const { effect: e, why } of h.mine) if ('late' in e && e.late) continue; else if (e.rule === 'deals more') change(sure(e.n), why); else if (e.rule === 'deals less') change(-sure(e.n), why)
   if (h.active && n) {
-    const of = types(h.by), weak = h.ignore.includes('weakness') || theirs.some(q => q.effect.rule === 'no weakness') ? null : against(weakness(h), of), strong = h.ignore.includes('resistance') ? null : against(field(h.to, 'resistance'), of)
-    if (weak) if (weak.sign === '+') change(weak.n, 'Weakness'); else { n *= weak.n; how.push(`×${weak.n} Weakness`) }
+    const of = types(h.by); let weak = h.ignore.includes('weakness') || theirs.some(q => q.effect.rule === 'no weakness') ? null : against(weakness(h), of), strong = h.ignore.includes('resistance') || h.mine.some(q => q.effect.rule === 'ignores resistance') ? null : against(field(h.to, 'resistance'), of)
+    // How much Weakness and Resistance count can be said by others, and Resistance can be gone.
+    const through = h.mine.flatMap(q => (q.effect.rule === 'hits through' ? q.effect.what : [])), often = theirs.find(q => q.effect.rule === 'weak times')?.effect, away = theirs.find(q => q.effect.rule === 'resistance counts')?.effect
+    if (weak && often?.rule === 'weak times') Object.assign(weak, { sign: 'x', n: often.n }); if (strong && away?.rule === 'resistance counts') strong.n = away.n
+    if (through.includes('weakness')) weak = null; if (through.includes('resistance')) strong = null
+    if (weak) if (weak.sign === '+') change(weak.n, 'Weakness'); else { const own = h.mine.find(q => q.effect.rule === 'weakness counts')?.effect, x = own?.rule === 'weakness counts' ? own.x : weak.n; n *= x; how.push(`×${x} Weakness`) }
     if (strong) change(-strong.n, 'Resistance')
   }
-  for (const { effect: e, why } of theirs) if (e.rule === 'takes less') change(-sure(e.n), why)
-  const stops = theirs.find(q => q.effect.rule === 'prevent' && q.effect.what !== 'effects' && n <= (q.effect.most ?? n) && n >= (q.effect.least ?? n)); if (stops && n) { n = 0; how.push(`prevented by ${stops.why}`) }
+  if (n) for (const { effect: e, why } of h.mine) if (e.rule === 'deals more' && e.late) change(sure(e.n), why); else if (e.rule === 'deals less' && e.late) change(-sure(e.n), why)
+  if (h.active && n) for (const { effect: e, why } of h.mine) if (e.rule === 'adds damage') change(sure(e.n), why)
+  for (const { effect: e, why } of theirs) if (e.rule === 'takes less' && !e.early && (n || sure(e.n) > 0)) change(-sure(e.n), why)
+  if (n && theirs.some(q => q.effect.rule === 'halved')) { n = Math.floor(n / 20) * 10; how.push('half of it') }
+  const stops = theirs.find(q => q.effect.rule === 'prevent' && q.effect.what !== 'effects' && n <= (q.effect.most ?? n) && n >= (q.effect.least ?? n) && (!q.effect.exact || q.effect.exact.includes(n))); if (stops && n) { n = 0; how.push(`prevented by ${stops.why}`) }
   return { n, how }
 }
 
+/** Whether a card is weak to one of these types. */
+export const weakTo = (h: Pick<Hit, 'to' | 'theirs'>, by: Card) => !h.theirs.some(q => q.effect.rule === 'no weakness') && !!against(weakness(h as Hit), types(by))
 /** Texts that seem to change what attacks do. What is not read there is for the players to look at. */
 export const mayMatter = (line: string) => /\bdamage\b/i.test(line) && /\battacks?\b|Weakness|Resistance/i.test(line) && !/damage counters? (on|from)|is Knocked Out/i.test(line)
 /** "[R][C] Name 30+", as it is shown to choose from. */

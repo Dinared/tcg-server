@@ -80,6 +80,9 @@ Many more older cards are carried out too. An attack can let you put the top car
 
 Some abilities work from the discard pile or from your hand, for example to put that Pokémon onto your Bench. They are in the list of your abilities while they can be used. Pokémon can also devolve: the top card goes away, the damage stays, and that Pokémon can't evolve again in the same turn. When Energy is moved "in any way you like", you choose the cards first, then a Pokémon for each of them. If a card asks for different types, two of the same type are refused.
 
+About nine in ten Pokémon cards are carried out by now ([docs/card-rules.md](docs/card-rules.md) has the numbers); for the rest you are told to do it by hand. Among what cards can do: use the effect of another card, dig through the deck until they find something, let the opponent choose, move damage around, change types, Weakness, costs or Energy, and put cards in the Lost Zone. What an attack leaves behind for a later turn ends when it says so, also when that Pokémon leaves the Active Spot.
+When a text lets your opponent choose from their own hand or deck, they are asked, and you do not see those cards.
+
 When a Pokémon has no HP left, its player is asked whether it is Knocked Out, and nothing goes on until then. It goes to the discard pile with all that is attached, the opponent takes as many prizes as its text says,
 and its player chooses a new Active Pokémon. After a slip, take the damage off again and the question is gone; "It has more HP than that" is for cards that raise the HP. The log says who has won.
 
