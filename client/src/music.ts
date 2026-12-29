@@ -3,13 +3,13 @@ import type { Ours } from '../../shared/ours.ts'
 import type { CardView } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
 import { options } from './options.ts'
-import { themeOf, trackOf, tuneOf } from './themes.ts'
+import { trackNamed, tuneOf } from './themes.ts'
 
 /** What plays, the beat it begins at, how many beats it lasts, the note as MIDI counts them, and how loud it is, 0 to 1. */
 export type Tone = [part: string, at: number, beats: number, note: number, loud: number]
 export type Mode = 'idle' | 'combat'
 /** Both versions have the same bars, so one can go on where the other was. */
-export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Tracks with the same one have the same melody, or stages of it over the same chords. */ tune?: string; idle: Tone[]; combat: Tone[] }
+export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Tracks with the same one have the same melody, or stages of it over the same chords. */ tune?: string; /** Speed and sound of the calm version, where they are not those of the fight. */ calm?: Pick<Track, 'bpm' | 'warm' | 'duty'>; idle: Tone[]; combat: Tone[] }
 
 const BAR = 4
 /** Beats that are planned at once. */
@@ -80,7 +80,8 @@ export class Score {
     const share = (k: number) => (p: string) => (p === 'alarm' ? fear : 1) * (GROUP[p] === 'tune' ? k : Math.sin(k * Math.PI / 2))
     const sounds = (['idle', 'combat'] as const).flatMap(m => { const k = m === 'idle' ? 1 - mix : mix; return k ? softer(due(m, fear ? alarm(t, m, bar) : []), share(k)) : [] })
     this.beat = beat + STEP >= t.len - 1e-6 ? 0 : beat + STEP
-    const slow = slowest(t.bpm), calm = slow + (t.bpm * FAST - slow) * this.now ** EARLY; return { sounds, bpm: calm + (t.bpm - calm) * mix }
+    // However slow the fight is, the calm version stays below it.
+    const own = t.calm?.bpm ?? t.bpm, slow = slowest(own), calm = slow + (Math.min(own, t.bpm) * FAST - slow) * this.now ** EARLY; return { sounds, bpm: calm + (t.bpm - calm) * mix }
   }
 }
 
@@ -107,10 +108,10 @@ export class Medley {
 interface Voice { /** A pulse wave that is high for this part of the time. */ duty?: number; loud: number; rise?: number; fall?: number; /** What is left of the loudness at the end. */ sag?: number; cut?: number; echo?: boolean; vibrato?: number; pan?: number }
 /** The sounds of an old handheld: pulse waves, a triangle and noise. */
 export class Synth {
-  readonly bus: Record<Mode, GainNode>; private c: BaseAudioContext; private warm: boolean; private duty: number; private echo: DelayNode; private hissing: AudioBuffer
+  readonly bus: Record<Mode, GainNode>; private c: BaseAudioContext; private sound: Record<Mode, Pick<Track, 'warm' | 'duty'>>; private echo: DelayNode; private hissing: AudioBuffer
   private waves = new Map<number, PeriodicWave>(); private live = new Set<AudioScheduledSourceNode>()
-  constructor(c: BaseAudioContext, out: AudioNode, { warm, duty }: Track) {
-    this.c = c; this.warm = !!warm; this.duty = duty ?? 0.25
+  constructor(c: BaseAudioContext, out: AudioNode, track: Track) {
+    this.c = c; this.sound = { idle: track.calm ?? track, combat: track }
     this.bus = { idle: new GainNode(c, { gain: LEVEL.idle }), combat: new GainNode(c, { gain: LEVEL.combat }) }; this.bus.idle.connect(out); this.bus.combat.connect(out)
     this.hissing = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = this.hissing.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
     this.echo = new DelayNode(c, { delayTime: 0.38, maxDelayTime: 1 }); const again = new GainNode(c, { gain: 0.32 }), dull = new BiquadFilterNode(c, { type: 'lowpass', frequency: 1700 })
@@ -127,7 +128,7 @@ export class Synth {
   hush() { for (const n of this.live) n.stop(); this.live.clear() }
 
   private tone(m: Mode, t: number, d: number, note: number, { duty, loud, rise = 0.004, fall = 0.03, sag = 1, cut, echo, vibrato, pan = 0 }: Voice) {
-    if (this.warm && duty) { duty = 0.5; cut = Math.min(cut ?? 2000, 2000); rise = Math.max(rise, 0.014); fall = Math.max(fall, 0.07); loud *= 0.9 }
+    if (this.sound[m].warm && duty) { duty = 0.5; cut = Math.min(cut ?? 2000, 2000); rise = Math.max(rise, 0.014); fall = Math.max(fall, 0.07); loud *= 0.9 }
     const c = this.c, o = new OscillatorNode(c, { type: 'triangle', frequency: 440 * 2 ** ((note - 69) / 12) }), g = new GainNode(c, { gain: 0 }), p = new StereoPannerNode(c, { pan }), end = t + Math.max(d, rise + 0.01), off = end + fall + 0.02
     if (duty) o.setPeriodicWave(this.pulse(duty))
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + rise); g.gain.linearRampToValueAtTime(loud * sag, end); g.gain.linearRampToValueAtTime(0, end + fall)
@@ -145,13 +146,13 @@ export class Synth {
   }
   /** `t` is when, `second` how long a beat lasts. */
   play(m: Mode, [part, , beats, n, v]: Tone, t: number, second: number) {
-    const d = beats * second
+    const d = beats * second, duty = this.sound[m].duty ?? 0.25
     switch (part) {
-      case 'lead': return this.tone(m, t, d * 0.94, n, { duty: this.duty, loud: 0.15 * v, sag: 0.7, vibrato: 9 })
+      case 'lead': return this.tone(m, t, d * 0.94, n, { duty, loud: 0.15 * v, sag: 0.7, vibrato: 9 })
       case 'harm': return this.tone(m, t, d * 0.9, n, { duty: 0.5, loud: 0.075 * v, sag: 0.6, pan: -0.3 })
       case 'extra': return this.tone(m, t, d * 0.9, n, { duty: 0.125, loud: 0.075 * v, sag: 0.6, pan: 0.35 })
       case 'bass': this.tone(m, t, d * 0.9, n, { loud: 0.27 * v, sag: 0.8 }); return this.tone(m, t, d * 0.9, n, { duty: 0.5, loud: 0.05 * v, sag: 0.5, cut: 900 })
-      case 'lead2': return this.tone(m, t, d * 0.94, n, { duty: this.duty, loud: 0.15 * v, rise: 0.008, fall: 0.08, sag: 0.6, cut: 2400, echo: true, vibrato: 8 })
+      case 'lead2': return this.tone(m, t, d * 0.94, n, { duty, loud: 0.15 * v, rise: 0.008, fall: 0.08, sag: 0.6, cut: 2400, echo: true, vibrato: 8 })
       case 'harm2': return this.tone(m, t, d * 0.7, n, { duty: 0.5, loud: 0.07 * v, fall: 0.05, sag: 0.4, cut: 1500, pan: -0.3 })
       case 'bass2': return this.tone(m, t, d * 0.85, n, { loud: 0.27 * v, rise: 0.006, sag: 0.6 })
       case 'pad': return this.tone(m, t, d, n, { duty: 0.5, loud: 0.034 * v, rise: 0.5, fall: 0.7, cut: 750, pan: (n % 3 - 1) * 0.4 })
@@ -177,7 +178,7 @@ const tracks = new Map<string, Promise<Track | null>>()
 export const HOST = 'host-'
 function find(plugin: string, theme: string): Promise<Track | null> {
   let t = tracks.get(theme)
-  if (!t) { t = theme.startsWith(HOST) ? fetch(`/music/${plugin}/${theme.slice(HOST.length)}`).then(r => (r.ok ? r.json() as Promise<Track> : null)) : Promise.resolve(themeOf(theme)).then(k => k && { ...trackOf(k), tune: tuneOf(theme) }); tracks.set(theme, t); t.catch(() => tracks.delete(theme)) }
+  if (!t) { t = theme.startsWith(HOST) ? fetch(`/music/${plugin}/${theme.slice(HOST.length)}`).then(r => (r.ok ? r.json() as Promise<Track> : null)) : Promise.resolve(trackNamed(theme)); tracks.set(theme, t); t.catch(() => tracks.delete(theme)) }
   return t
 }
 

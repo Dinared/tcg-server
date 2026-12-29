@@ -21,7 +21,7 @@ import { remember } from './lobby.ts'
 import { Marks } from './marks.ts'
 import { detailed, options, setOption, sound, soundsOf } from './options.ts'
 import { mood, Music } from './music.ts'
-import { NEUTRAL, themeFor } from './themes.ts'
+import { NEUTRAL, themeAgainst } from './themes.ts'
 import { profileForm, readPicture, sharePicture } from './profile.ts'
 import { loadModels } from './models.ts'
 import { Shy } from './reach.ts'
@@ -125,11 +125,16 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const speech = new Speech({ distance: s => (s === me || s < 0 ? 0 : figures.mouth(s, new Vector3()).distanceTo(camera.cam.position)), notice: text => log(text) })
 
   let heard: { seat: number; theme: string } | null = null
+  /** What each player had in front last: in a fight that is still heard after it is beaten, until the next one comes. */
+  const fronts = new Map<number, string>()
   const music = new Music(info.plugin), hum = () => {
     if (!info.ours?.themes) return
     const { turn, attacks, attacking } = game.info, who = turn.seat === null ? null : game.player(turn.seat), shown = who && game.info.types?.[who.seat]
+    for (const seat of seats.keys()) { const t = game.info.types?.[seat]; if (!t || game.info.out.includes(seat)) fronts.delete(seat); else if (t.length) fronts.set(seat, t[0]) }
+    // The opponents, beginning with whoever is next.
+    const foes = who ? [...fronts].filter(([s]) => s !== who.seat).sort(([a], [b]) => Number(a < who.seat) - Number(b < who.seat) || a - b).map(([, t]) => t) : []
     // Between two Active Pokémon the theme stays what it was.
-    const theme = !shown ? NEUTRAL : who.theme ?? (shown.length ? themeFor(shown) : heard?.seat === who.seat ? heard.theme : NEUTRAL); heard = who ? { seat: who.seat, theme } : null
+    const theme = !shown ? NEUTRAL : who.theme ?? (shown.length ? themeAgainst(shown, foes) : heard?.seat === who.seat ? heard.theme : NEUTRAL); heard = who ? { seat: who.seat, theme } : null
     music.follow({ theme, fighting: !!shown && (!!attacking || !!info.ours.phases?.[info.phases[turn.phase]]?.attack), attacks, ...(shown ? mood(info.ours, game.views(), who.seat, seats[who.seat]) : { heat: 0, low: false }) })
   }
 

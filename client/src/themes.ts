@@ -184,16 +184,27 @@ export function trackOf(t: Theme): Track {
   }
   const inOrder = (a: Tone[]) => a.sort((p, q) => p[1] - q[1]); return { len: bar * 4, bpm: t.bpm, duty: t.duty, warm: t.warm, idle: inOrder(idle), combat: inOrder(combat) }
 }
-/** Between the names of themes that are mixed. */
-const AND = '+'
+/** Between the names of themes that are mixed, and between the calm version and the fight where they are mixed from different ones. */
+const AND = '+', VERSUS = '>'
 /** The theme for a Pokémon in front of the first type and a bench of the others. */
 export const themeFor = ([front, ...bench]: string[]) => (bench.every(t => t === front) ? front : [front, ...bench].join(AND))
+/** So many opponents are heard in a fight. */
+const FOES = 3
+/** The theme of a turn: calm it is that of `mine`, the Pokémon in front and the bench, and in a fight those the opponents have in front take the place of the bench. */
+export function themeAgainst(mine: string[], foes: string[]): string {
+  const calm = themeFor(mine), fight = foes.length ? themeFor([mine[0], ...[...new Set(foes)].slice(0, FOES)]) : calm; return fight === calm ? calm : calm + VERSUS + fight
+}
 /** Whose melody it has. That of one line of evolutions counts as the same. */
-export const tuneOf = (id: string) => { const first = id.split(AND)[0]; return themeNamed(first)?.line ?? first }
+export const tuneOf = (id: string) => { const first = id.split(VERSUS)[0].split(AND)[0]; return themeNamed(first)?.line ?? first }
 /** One theme, or several in one: the melody and its chords are those of the first, and the others share out how it is played. */
 export function themeOf(id: string): Theme | null {
   if (id === NEUTRAL) return WAITING
   const all = id.split(AND).map(themeNamed); if (!all.every(t => t !== null)) return null
   const [tune, second = tune, third = second, fourth = third] = all
   return { ...tune, name: all.map(t => t.name).join(' and '), bpm: second.bpm, drums: second.drums, bass: third.bass, harm: fourth.harm, duty: fourth.duty, warm: fourth.warm }
+}
+/** The track of a theme by its name. Both versions have the same melody and chords, so they can come from different mixes. */
+export function trackNamed(id: string): Track | null {
+  const [calm, fight = calm] = id.split(VERSUS).map(themeOf); if (!calm || !fight) return null
+  const tune = tuneOf(id), track = { ...trackOf(fight), tune }; return calm === fight ? track : { ...track, idle: trackOf(calm).idle, calm: { bpm: calm.bpm, duty: calm.duty, warm: calm.warm } }
 }

@@ -128,6 +128,7 @@ Players hold their cards with both hands. While somebody drags a card, everybody
 An arm that has to stretch turns green, the more the farther it goes. Which card of a hand is dragged stays hidden: the others are only told a place on the table, and for cards from a hand not before the mouse has stopped somewhere away from it.
 
 In Pokémon the music follows the turns: each player has a theme, and everybody at the table hears that of whoever has the turn. The type of their Active Pokémon gives the melody, and those on their Bench the tempo and the instruments, the most common type first. Caterpie, Venonat, Wurmple and what they evolve into, Beautifly but not Dustox, have themes of their own in place of their type, which grow when they evolve.
+In a fight the melody stays, and the tempo and the instruments come from the Active Pokémon of the opponents instead of the Bench.
 When only the Bench changes, the melody goes on and other instruments take over.
 Until a player's Pokémon have been seen, and before the first turn, a neutral theme plays. Under "You" you can choose one theme instead, and hear it there first.
 It is calm at first and gets faster with every Energy and evolution on the field, whoever they belong to. In the Attack phase, and for a moment after an attack, it is played in full. While the Active Pokémon of that player has a third of its HP left or less, one more instrument joins in.

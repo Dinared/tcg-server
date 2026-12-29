@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { AFTER, FAST, FULL, Medley, MESH, mood, Score, type Tone, type Track } from '../client/src/music.ts'
-import { chordsOf, NEUTRAL, OWN, read, themeFor, themeOf, THEMES, trackOf, tuneOf } from '../client/src/themes.ts'
+import { chordsOf, NEUTRAL, OWN, read, themeAgainst, themeFor, themeOf, THEMES, trackNamed, trackOf, tuneOf } from '../client/src/themes.ts'
 import { Music } from '../server/music.ts'
 import { ACTIVE, BENCH, table } from './course.ts'
 import { readOurs } from '../server/ours.ts'
@@ -76,6 +76,14 @@ test('the melody of a mix is that of the first theme, and the others share out h
   assert.deepEqual([two.bass, two.harm, three.bass, three.harm, four.bass, four.harm], [water.bass, water.harm, metal.bass, metal.harm, metal.bass, psychic.harm]); assert.equal(themeOf('water+fire')!.a, water.a); assert.equal(themeOf('fire')!.bass, fire.bass); assert.equal(themeOf('fire+nothing'), null); assert.equal(tuneOf('fire+water'), 'fire')
   // That can be heard in the calm version too, not only in a fight.
   const has = (id: string, part: string) => trackOf(themeOf(id)!).idle.filter(e => part.split(' ').includes(e[0])).map(e => [e[0], e[1], e[3]]); for (const p of ['bass2', 'k r h']) assert.notDeepEqual(has('water+darkness', p), has('water', p), p); assert.deepEqual(has('water+darkness', 'lead2'), has('water', 'lead2'))
+})
+test('in a fight the opponents give all but the melody, and the calm version stays that of the player', () => {
+  assert.equal(themeAgainst(['fire', 'water'], ['metal']), 'fire+water>fire+metal'); assert.equal(themeAgainst(['fire', 'water'], ['fire']), 'fire+water>fire'); assert.equal(themeAgainst(['fire', 'water'], []), 'fire+water'); assert.equal(themeAgainst(['fire', 'water'], ['water', 'water']), 'fire+water')
+  assert.equal(themeAgainst(['fire'], ['metal', 'grass', 'metal', 'water', 'psychic']), 'fire>fire+metal+grass+water', 'three opponents at most')
+  const k = trackNamed('fire+water>fire+metal')!, calm = trackOf(themeOf('fire+water')!), fight = trackOf(themeOf('fire+metal')!); assert.deepEqual([k.idle, k.combat, k.bpm, k.duty, k.warm], [calm.idle, fight.combat, fight.bpm, fight.duty, fight.warm]); assert.deepEqual(k.calm, { bpm: calm.bpm, duty: calm.duty, warm: calm.warm })
+  assert.equal(k.tune, 'fire'); assert.equal(tuneOf('butterfree>butterfree+metal'), tuneOf('caterpie')); assert.equal(trackNamed('fire>nothing'), null); assert.deepEqual(trackNamed('fire'), { ...trackOf(THEMES.fire), tune: 'fire' })
+  // A slow opponent never makes the fight slower than the calm version.
+  const s = new Score({ ...track(400), bpm: 138, calm: { bpm: 180 } }); s.heat = 1; const before = hear(s, 1).bpm; s.fighting = true; assert.ok(before < 138 && hear(s, 8).bpm === 138)
 })
 test('Energy and evolutions of everybody count, and only the Active Pokemon of the turn can be close to being beaten', () => {
   const ours = readOurs(join(import.meta.dirname, '../plugins')).get('pokemon')!, all = seats(2), slot = (k: string) => ours.slots.find(q => q.key === k)!.at
