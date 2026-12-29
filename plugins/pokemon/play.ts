@@ -2169,7 +2169,7 @@ function greet(card: GameCard, how: string, t: PlayTable, by?: GameCard) {
     t.say(card.holder, `: ${why}`); run(e, t)
   }
   for (const from of stadium(t)) text(t, from).lines.forEach((l, i) => {
-    if (l.kind !== 'whenever' || l.how !== how || !can(l.steps) || !l.of.some(k => fitsNow(k, c, t)) || l.at === 'bench' && t.mons(c.holder).find(m => m.card.id === c.id)?.slot === 'active') return
+    if (l.kind !== 'whenever' || (how === 'landed' ? l.how !== 'bench' || !l.anywhere : l.how !== how) || !can(l.steps) || !l.of.some(k => fitsNow(k, c, t)) || l.at === 'bench' && t.mons(c.holder).find(m => m.card.id === c.id)?.slot === 'active') return
     const e: Effect = { ...blank(c.holder, from, plain(t, from), 0), that: c.id }, key = `${from.id} ${i} ${c.holder}`, steps = l.steps.flatMap(s => (s.do === 'each' ? s.steps : [s]))
     // It does not count as used when there is nothing to remove.
     if (steps.every(s => s.do === 'heal' && !harm(t, c) || s.do === 'cure' && !SPECIAL.some(w => t.has(c, w))) || l.use && t.used(key)) return
@@ -2198,7 +2198,8 @@ function greet(card: GameCard, how: string, t: PlayTable, by?: GameCard) {
 /** Whether it waits for this. Of one that goes to the Bench, `by` is the card itself or another one. */
 const awaits = (l: Ability, how: string, card: GameCard, by?: GameCard) => how === 'back' ? l.when === (by?.id === card.id ? 'back' : 'foe back') && (by?.id === card.id || by?.holder !== card.holder) : l.when === how || l.when === 'played' && (how === 'bench' || how === 'evolve') || !!l.orBeaten && how === 'beaten'
 /** An ability that works when its Pokémon comes from the hand. `null` if there is none, and a text if the player has to do it. */
-export function arrives(card: GameCard, how: 'bench' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Effect | { byHand: string } | null {
+export function arrives(card: GameCard, how: 'bench' | 'landed' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Effect | { byHand: string } | null {
+  if (how === 'landed') { greet(card, how, t); return null }
   const e = comes(card, how, first, t, by, victim); if (how !== 'evolve' || card.on || e && 'byHand' in e) return e
   // Some end the turn when they come, unless a card that is attached says otherwise.
   const name = plain(t, card); if (!text(t, card).lines.some(l => l.kind === 'rule' && l.rule === 'mega ends turn') || t.attached(card).some(q => !q.under && text(t, q).lines.some(l => l.kind === 'rule' && l.rule === 'turn goes on' && l.into === name))) return e

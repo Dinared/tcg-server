@@ -45,6 +45,8 @@ const CARDS: Record<string, Record<string, string>> = {
   PulseC: able('Pulse', "Whenever your opponent plays a Pokemon from their hand to evolve 1 of their Pokemon, put 4 damage counters on that Pokemon. The effect of Pulse doesn't stack."),
   Shock: able('Shock', 'Whenever any player attaches an Energy card from their hand to 1 of their Pokemon V, put 2 damage counters on that Pokemon.'),
   Vee: mon(undefined, { Stage: 'Basic (V)' }), Rally: stadium('Whenever any player puts a Basic non-[D] Pokemon onto their Bench during their turn, place 2 damage counters on that Pokemon.'),
+  Finder: { Stage: 'Trainer - Item', Text: 'Search your deck for a Basic Pokemon and put it onto your Bench. Then, shuffle your deck.' },
+  Caller: mon('[C] Call: Search your deck for a Basic Pokemon and put it onto your Bench. Then, shuffle your deck.'),
   DarkBasic: mon(undefined, { Type: 'Darkness' }),
   LostClaw: mon('[C] Claw: 70 damage. Choose 1 Pokemon from your hand and put it in the Lost Zone. (If you can\'t put a Pokemon in the Lost Zone, this attack does nothing.)'),
 }
@@ -209,4 +211,11 @@ test('the new wordings read as whole cards', () => {
   assert.ok(read(CARDS.Eyer.Text).every(l => l.kind !== 'manual'))
   assert.ok(read(CARDS.Kiln.Text).every(l => l.kind !== 'manual'))
   assert.ok(read(CARDS.PulseC.Text).every(l => l.kind !== 'manual'))
+})
+
+test('a Stadium that does not name the hand also sees Pokemon from the deck, other wordings do not', t => {
+  const find = (g: ReturnType<typeof match>) => { const q = g.q()!; g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards!.find(c => c.ok && c.front.name === 'Next')!.id] }) }
+  const g = match(t, ['Plain'], ['Plain'], {}, ['Rally', 'Finder']); g.give(['Next'], 0, g.rules.deck!); g.lay('Rally'); g.put(g.a, 'Finder', 1.32, -0.72, true); find(g); assert.equal(g.harm('Next', 0), 20)
+  const h = match(t, ['Caller'], ['Plain'], { a: ['Fire Energy'] }, ['Rally']); h.give(['Next'], 0, h.rules.deck!); h.lay('Rally'); h.attack('Call'); find(h); assert.equal(h.harm('Next', 0), 20, 'also when that ends the turn'); assert.equal(h.data.turn.seat, 1)
+  const i = match(t, ['Plain'], ['Eyer'], {}, ['Finder']); i.give(['Next'], 0, i.rules.deck!); i.put(i.a, 'Finder', 1.32, -0.72, true); find(i); assert.ok(i.card('Next')); assert.equal(i.harm('Next', 0), 0, 'only from the hand')
 })

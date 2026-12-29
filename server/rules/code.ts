@@ -46,7 +46,7 @@ export interface GameCode {
     /** What cards in play do between turns by themselves. */
     between?(t: PlayTable): void
     /** What a card does because it was just played from the hand: begins with that, or says that the player has to do it. */
-    arrives?(card: GameCard, how: 'bench' | 'evolve' | /** From the bench to the front. */ 'front' | /** `by` went from the front to the bench in the turn of its player: this card or another one. */ 'back' | /** `by` was attached to it or to another card, or is the card itself. */ 'fed' | /** An attack of `by` beat it, or what it is attached to. */ 'beaten', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Carried | { byHand: string } | null
+    arrives?(card: GameCard, how: 'bench' | /** Onto the bench, but not played from the hand by its player: from a deck, for example. */ 'landed' | 'evolve' | /** From the bench to the front. */ 'front' | /** `by` went from the front to the bench in the turn of its player: this card or another one. */ 'back' | /** `by` was attached to it or to another card, or is the card itself. */ 'fed' | /** An attack of `by` beat it, or what it is attached to. */ 'beaten', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Carried | { byHand: string } | null
     /** How many cards of a kind can be attached to a card, if a text says something else than the limits. */
     holds?(c: GameCard, kind: string, t: PlayTable): number | null
     /** Whether a limit lets one more card be attached to a card that got one of that sort this turn. */
