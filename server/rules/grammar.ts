@@ -33,6 +33,9 @@ function compile(wording: string): Node[] {
   return read(false)
 }
 
+/** The order in which something is said about a card makes no difference. */
+const sorted = (value: unknown) => JSON.stringify(value, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v))
+
 export class Grammar {
   private rules = new Map<string, Way[]>()
   private ways(rule: string) { return this.rules.get(rule) ?? this.rules.set(rule, []).get(rule)! }
@@ -62,7 +65,7 @@ export class Grammar {
       const key = `${name} ${at}`, old = known.get(key); if (old) return old
       if (busy.has(key)) throw new Error(`The rule "${name}" begins with itself`)
       const out: Found[] = [], seen = new Set<string>(); busy.add(key)
-      const add = (end: number, value: unknown) => { const id = `${end} ${JSON.stringify(value)}`; if (value !== undefined && !seen.has(id)) { seen.add(id); out.push({ end, value }) } }
+      const add = (end: number, value: unknown) => { const id = `${end} ${sorted(value)}`; if (value !== undefined && !seen.has(id)) { seen.add(id); out.push({ end, value }) } }
       const all: Found[] = []
       for (const w of this.rules.get(name) ?? []) {
         if ('nodes' in w) follow(w.nodes, 0, at, {}, (end, s) => { all.push({ end, value: w.build(s) }) })
