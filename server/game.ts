@@ -6,6 +6,7 @@ import { allOnTable, clockwise, seats as allSeats, tableTop, toTable } from '../
 import type { Arrow, Asked, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
 import { homeOf, homePlaces, kindOf, type Ours, slotOf } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
+import { typesOf } from './themes.ts'
 import { Trace } from './rules/rulebook.ts'
 import { type Carried, codeOf, type GameCode, type PlayTable, type Setup, type SetupSubject } from './rules/code.ts'
 import type { CardPlayed } from './rules/limits.ts'
@@ -41,7 +42,7 @@ export interface GameCard {
   tax?: number
 }
 export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** Gets no more turns, but stays at the table. */ out?: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
-export interface GameData { prints: Print[]; seats: Record<number, SeatState>; shared: Record<string, GameCard[]>; table: GameCard[]; globals: number[]; turn: TableInfo['turn']; arrows: Arrow[]; /** Only while a game is set up with questions. */ setup?: Setup; /** Only while a card is carried out and waits for somebody. */ effect?: Carried; /** What was played this turn, by the names of the limits. */ played?: Record<string, number>; /** Who may play one card against the limits. */ allow?: number; /** Whoever has to choose another card for the place in front. */ fallen?: number[]; /** The turn goes on once nobody has a beaten card any more. */ halted?: true; /** Goes up with every answer about that. */ falls?: number; /** What lasts on a card in this place during one turn. */ marks?: { card: string; slot: string | null; /** Null for as long as it stays there. */ turn: number | null; effect: unknown }[]; /** What is true for a turn whichever cards there are. `by` is the card that said so. */ standing?: { seat: number; by?: string; why: string; turn: number; effect: unknown }[]; /** What players have done that they can do once in a game. */ done?: string[]; /** The same for this turn. */ used?: string[]; /** Cards that came from the hand while another one was carried out, or just now. */ came?: { card: string; how: 'bench' | 'evolve' | 'front' | 'fed' | 'beaten'; /** What was attached, or whose attack it was. */ by?: string }[]; /** Cards of a player that were beaten, in the last turn in which that happened. */ lost?: Record<number, { turn: number; cards: { print: number; attack?: true }[] }>; /** Who may attack a second time in this turn. */ again?: number }
+export interface GameData { prints: Print[]; seats: Record<number, SeatState>; shared: Record<string, GameCard[]>; table: GameCard[]; globals: number[]; turn: TableInfo['turn']; arrows: Arrow[]; /** Only while a game is set up with questions. */ setup?: Setup; /** Only while a card is carried out and waits for somebody. */ effect?: Carried; /** What was played this turn, by the names of the limits. */ played?: Record<string, number>; /** Who may play one card against the limits. */ allow?: number; /** Whoever has to choose another card for the place in front. */ fallen?: number[]; /** The turn goes on once nobody has a beaten card any more. */ halted?: true; /** Goes up with every answer about that. */ falls?: number; /** What lasts on a card in this place during one turn. */ marks?: { card: string; slot: string | null; /** Null for as long as it stays there. */ turn: number | null; effect: unknown }[]; /** What is true for a turn whichever cards there are. `by` is the card that said so. */ standing?: { seat: number; by?: string; why: string; turn: number; effect: unknown }[]; /** What players have done that they can do once in a game. */ done?: string[]; /** The same for this turn. */ used?: string[]; /** Cards that came from the hand while another one was carried out, or just now. */ came?: { card: string; how: 'bench' | 'evolve' | 'front' | 'fed' | 'beaten'; /** What was attached, or whose attack it was. */ by?: string }[]; /** Cards of a player that were beaten, in the last turn in which that happened. */ lost?: Record<number, { turn: number; cards: { print: number; attack?: true }[] }>; /** Who may attack a second time in this turn. */ again?: number; /** Attacks that are over, of all matches. */ attacks?: number }
 export interface Rules extends ZoneSet {
   version: 2
   stats: { label: string; initial: number }[]; globals: { label: string; initial: number }[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]
@@ -169,7 +170,13 @@ export class Game {
   }
   /** The front of a card in play, with what it can take now. */
   private fresh(c: GameCard, f: CardFront): CardFront { const n = this.changed(c); return n === null ? f : { ...f, limit: n, ...(f.vitals ? { vitals: { ...f.vitals, health: String(n) } } : {}) } }
-  info(): TableInfo { return { turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out) } }
+  /** What the decks are made of, of all who have shown a card that can be beaten: on the table, or where everybody may look. */
+  private types(): Record<number, string[]> | undefined {
+    const { ours, discard } = this.rules, { prints, setup, table } = this.data; if (!ours?.themes) return
+    const shown = (c: GameCard) => this.open(c) && !!kindOf(ours, prints[c.print].fields).vitals
+    return Object.fromEntries(setup ? [] : this.seats.filter(s => table.some(c => c.owner === s && shown(c)) || discard && this.data.seats[s].piles[discard]?.some(shown)).map(s => [s, typesOf(ours.themes!, this.data.seats[s].list.map(l => prints[l.print]))]))
+  }
+  info(): TableInfo { const types = this.types(); return { ...(types ? { types } : {}), turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out), attacks: (this.data.attacks ?? 0) + (this.data.effect?.attacked ? 1 : 0), ...(this.data.effect?.attacked ? { attacking: true as const } : {}) } }
   /** Tells a viewer which card went where, in the names that viewer knows the cards by. */
   moves(viewer: number | null, o: Outcome): StateMessage['moves'] {
     return o.moved.map(({ card, from, order }) => {
@@ -490,7 +497,7 @@ export class Game {
     const label = this.code!.cards!.away?.(this.data.prints[c.print].fields), star = label && this.rules.zones.find(z => z.label === label); this.also(o, e.seat, { do: 'pile', ids: [c.id], zone: star ? star.key : discard, at: 'top', all: true })
   }
   /** There is no other attack this turn, and it is now in the phase for that, if there is one. */
-  private attacked() { (this.data.played ??= {})[ATTACK] = 1; delete this.data.again; this.past() }
+  private attacked() { (this.data.played ??= {})[ATTACK] = 1; this.data.attacks = (this.data.attacks ?? 0) + 1; delete this.data.again; this.past() }
   /** Nothing else can be done in this turn. */
   private past() { const { turn } = this.data, at = this.rules.phases.findIndex(n => this.rules.ours?.phases?.[n]?.attack); if (at > turn.phase) turn.phase = at }
   /** Somebody has nothing left to play with, so there is no next turn. */

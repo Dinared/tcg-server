@@ -45,7 +45,7 @@ export const forget = (room: string) => localStorage.removeItem(seatKey(room))
 export class RemoteGame {
   readonly id: string
   me = -1; /** Your number while you watch. */ head: number | null = null; /** Lets you share your portrait. */ key: string | null = null; watchers: WatcherInfo[] = []; unnamed: UnnamedInfo[] = []; host: number | null = null; room!: RoomInfo; players: PlayerInfo[] = []; watching = 0; locked = false; playersOnly = false
-  info: TableInfo = { turn: { n: 1, phase: 0, seat: null }, globals: [], arrows: [], hidden: [], out: [] }
+  info: TableInfo = { turn: { n: 1, phase: 0, seat: null }, globals: [], arrows: [], hidden: [], out: [], attacks: 0 }
   /** Waits for the list of tokens asked for. */
   private tokensFor: ((l: FoundCard[]) => void)[] = []
   readonly clock = new ServerClock()

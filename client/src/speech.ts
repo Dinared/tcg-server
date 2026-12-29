@@ -51,6 +51,7 @@ export class Speech {
   }
   /** The volume was changed. What is being read keeps the volume it began with, but at 0 it stops, and nothing that waits follows. */
   volume() { if (options.aloud) return; this.waiting = []; if (this.now === null) clearTimeout(this.timer); else { speechSynthesis.cancel(); this.done() } }
+  get reading() { return this.now !== null }
   /** Moves the mask of whoever is read. */
   level(seat: number) { return this.now === seat ? 0.35 + 0.35 * Math.sin(performance.now() / 55) : 0 }
 }

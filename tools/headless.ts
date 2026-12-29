@@ -107,7 +107,7 @@ export class HeadlessClient {
   host: number | null = null
   watching = 0
   locked = false
-  info: TableInfo = { turn: { n: 1, phase: 0, seat: null }, globals: [], arrows: [], hidden: [], out: [] }
+  info: TableInfo = { turn: { n: 1, phase: 0, seat: null }, globals: [], arrows: [], hidden: [], out: [], attacks: 0 }
   view: TableView = { zones: {}, table: [] }
   log: LogLine[] = []
   notices: string[] = []
