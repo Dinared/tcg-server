@@ -22,6 +22,12 @@ const CARDS: Record<string, Record<string, string>> = {
   StartMon: mon('Ability: Start. If you go second, and if this Pokemon is in your hand when you are setting up to play, you may put it face down as your Active Pokemon or on your Bench. | [C] Tap: 10 damage.', { Stage: 'Stage 1 - Plain' }),
   FrontMon: mon('Ability: Front. If this Pokemon is in your hand when you are setting up to play, you may put it face down as your Active Pokemon. | [C] Tap: 10 damage.', { Stage: 'Stage 1 - Plain' }),
   DollItem: item("If this card is in your hand when you are setting up to play, you may put it face down in the Active Spot or on your Bench as if it were a 120-HP Basic [C] Pokemon. (You can do this only when you are setting up to play.) At any time during your turn, you may discard this card from play. This card can't be affected by any Special Conditions and can't retreat. If this card is Knocked Out, your opponent can't take any Prize cards for it. | You may play any number of Item cards during your turn.", { HP: '120', Type: 'Colorless' }),
+  RpsDraw: item('Draw 2 cards. You and your opponent play Rock-Paper-Scissors until someone wins. If you win, draw 2 more cards.'),
+  RpsRedraw: item("You and your opponent play a game of Rock-Paper-Scissors. The winner shuffles their hand into their deck and draws a new hand of 5 cards. (If you don't know how to play Rock-Paper-Scissors, flip a coin to decide who's the winner.)"),
+  RpsBoth: item('Each player shuffles their hand into their deck, and you and your opponent play "Rock-Paper-Scissors." The player who wins draws up to 6 cards. The player who loses draws up to 3 cards. (You draw your cards first.)'),
+  RpsAtk: mon('[C] Rps: 60+ damage. You and your opponent play Rock-Paper-Scissors. If you win, this attack does 60 more damage.'),
+  RpsMill: mon('[C] Pair: 20 damage. You and your opponent play Rock-Paper-Scissors. The player who wins draws 4 cards. The player who loses discards the top 2 cards of their deck.'),
+  RpsWin: mon('[C] End: 20 damage. You and your opponent play Rock-Paper-Scissors until someone wins. If you win, during your opponent\'s next turn, prevent all damage from and effects of attacks done to this Pokemon.'),
   Fossil30: item("Play this card as if it were a 30-HP Basic [C] Pokemon. At any time during your turn (before your attack), you may discard this card from play. This card can't retreat. If this card is Knocked Out, your opponent can't take any Prize cards for it. | You may play as many Item cards as you like during your turn (before your attack).", { HP: '30', Type: 'Colorless' }),
   Fossil70: item('Play this card as if it were a 70-HP Basic [C] Pokemon. At any time during your turn, you may discard this card from play. This card can\'t be affected by any Special Conditions, and it can\'t retreat. | You may play any number of Item cards during your turn.', { HP: '70', Type: 'Colorless' }),
   NoStart: mon("Ability: Rest. Put this Pokemon into play only with the effect of Helper's Boost Ability. (When you are setting up to play, you cannot put it face down as your Active Pokemon or on your Bench.) | [C] Tap: 10 damage."),
@@ -46,6 +52,8 @@ test('the new Trainer rule wordings are read and carried out when they can be', 
     const lines = readPokemon({ name, text: CARDS[name].Text }); assert.ok(lines.every(l => l.kind !== 'manual'), name); assert.ok(playable(lines), name)
   }
   for (const name of ['PrizeMon', 'StartMon', 'FrontMon', 'DollItem']) assert.ok(readPokemon({ name, text: CARDS[name].Text, hp: CARDS[name].HP }).every(l => l.kind !== 'manual'), name)
+  for (const name of ['RpsDraw', 'RpsRedraw', 'RpsBoth']) { const lines = readPokemon({ name, text: CARDS[name].Text }); assert.ok(lines.every(l => l.kind !== 'manual'), name); assert.ok(playable(lines), name) }
+  for (const name of ['RpsAtk', 'RpsMill', 'RpsWin']) assert.ok(readPokemon({ name, text: CARDS[name].Text, hp: '100' }).every(l => l.kind !== 'manual'), name)
   for (const name of ['Fossil30', 'Fossil70', 'NoStart']) assert.ok(readPokemon({ name, text: CARDS[name].Text, hp: CARDS[name].HP }).every(l => l.kind !== 'manual'), name)
 })
 
@@ -120,6 +128,34 @@ test('a Pokemon taken face down from the prizes may come onto the Bench and take
 
   const h = match(t, { hand: ['PrizeMon'] }); h.a.got = []; h.a.do({ do: 'ability', id: h.a.hand().find(c => c.front.name === 'PrizeMon')!.id })
   assert.match(h.said() ?? '', /can't be used now/); assert.ok(!h.data.table.some(c => h.data.prints[c.print].name === 'PrizeMon'))
+})
+
+test('Rock-Paper-Scissors uses a fair coin when needed and the same side acts again and again', t => {
+  for (const [win, left] of [[true, 2], [false, 4]] as const) {
+    const g = match(t, { hand: ['RpsDraw'], deck: Array<string>(6).fill('Plain') }); g.room.game.coin = () => win; g.play('RpsDraw')
+    assert.equal(g.deck().length, left); assert.ok(g.gone().includes('RpsDraw'))
+  }
+  const redraw = match(t, { hand: ['RpsRedraw', 'Zed'], deck: Array<string>(8).fill('Plain') }); redraw.add(['Plain', 'Plain'], 1, HAND); redraw.room.game.coin = () => true; redraw.play('RpsRedraw')
+  assert.deepEqual([redraw.hand().length, redraw.hand(1).length], [5, 2])
+  const opp = match(t, { hand: ['RpsRedraw', 'Zed'], deck: Array<string>(8).fill('Plain') }); opp.add(['Plain', 'Plain'], 1, HAND); opp.add(Array<string>(8).fill('Plain'), 1); opp.room.game.coin = () => false; opp.play('RpsRedraw')
+  assert.deepEqual([opp.hand(), opp.hand(1).length], [['Zed'], 5])
+
+  const both = match(t, { hand: ['RpsBoth'], deck: Array<string>(8).fill('Plain') }); both.add(Array<string>(8).fill('Plain'), 1); both.add(['Plain', 'Plain', 'Plain', 'Plain'], 1, HAND); both.room.game.coin = () => true; both.play('RpsBoth')
+  const qa = both.q(both.a)!; both.a.do({ do: 'answer', step: qa.step, port: qa.choices[0].port, value: qa.choices[0].value })
+  const qb = both.q(both.b)!; assert.equal(qb.choices[0].value, 3); both.b.do({ do: 'answer', step: qb.step, port: qb.choices[0].port, value: qb.choices[0].value })
+  assert.deepEqual([both.hand().length, both.hand(1).length], [6, 3])
+
+  for (const [win, harm] of [[true, 120], [false, 60]] as const) {
+    const g = match(t, { anns: ['RpsAtk'], bobs: ['Next'], on: { a: ['Fire Energy'] } }); g.room.game.coin = () => win; g.hit(); assert.equal(g.harm('Next'), harm)
+  }
+  // The winner draws and the loser mills, then Bob draws 1 at the start of their turn.
+  for (const [win, decks, gone] of [[true, [1, 2], 2], [false, [3, 0], 0]] as const) {
+    const mill = match(t, { anns: ['RpsMill'], bobs: ['Next'], on: { a: ['Fire Energy'] }, deck: Array<string>(5).fill('Plain') }); mill.add(Array<string>(5).fill('Plain'), 1); mill.room.game.coin = () => win; mill.hit()
+    assert.deepEqual([mill.deck().length, mill.deck(1).length, mill.gone(1).length], [decks[0], decks[1], gone])
+  }
+  const guard = match(t, { anns: ['RpsWin'], bobs: ['Next'], on: { a: ['Fire Energy'] } }); guard.room.game.coin = () => true; guard.hit()
+  guard.b.do({ do: 'allow' }); guard.b.do({ do: 'attack' }); if (guard.q(guard.b)) guard.answer(guard.b)
+  assert.equal(guard.harm('RpsWin', 0), 0)
 })
 
 test('cards in hand may be put down while setting up, as their text allows', t => {

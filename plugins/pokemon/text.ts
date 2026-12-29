@@ -1774,6 +1774,26 @@ say('line', 'you must <play|use> {n:n} {x:cardTitle} cards at once. (this effect
 say('line', "play this card as if it were a <{n:n}-HP|{n:n} HP> <Basic {t:type}|{t:type} Basic> Pokemon. {x:away} This card can't retreat. If this card is Knocked Out, your opponent can't take any Prize cards for it.", () => ({ kind: 'always', effect: { rule: 'no retreat', on: { who: 'this' } }, also: [{ rule: 'prizes', on: { who: 'this' }, n: 'none' }] }))
 say('line', "play this card as if it were a <{n:n}-HP|{n:n} HP> <Basic {t:type}|{t:type} Basic> Pokemon. {x:away} This card can't be affected by any Special Conditions<,|> and<,|> it can't retreat.", () => ({ kind: 'always', effect: { rule: 'no conditions', on: { who: 'this' } }, also: [{ rule: 'no retreat', on: { who: 'this' } }] }))
 step("choose 1 of your opponent's Benched Pokemon and switch it with 1 of your opponent's Active Pokemon", () => pull('you'))
+
+say('block', 'you and your opponent play rock-paper-scissors< until someone wins|>. if you win, {b:block}', s => [{ do: 'flip', coins: 1 }, { do: 'if', test: { coins: 'heads' }, steps: s.b }])
+say('block', 'you and your opponent play a game of rock-paper-scissors. if you win, {b:block}', s => [{ do: 'flip', coins: 1 }, { do: 'if', test: { coins: 'heads' }, steps: s.b }])
+say('block', 'you and your opponent play rock-paper-scissors. the player who wins draws {w:n} cards. the player who loses discards the top {l:n} cards of their deck.', s => [
+  { do: 'flip', coins: 1 },
+  { do: 'if', test: { coins: 'heads' }, steps: [{ do: 'draw', n: s.w }, { do: 'mill', n: s.l, who: 'opponent' }], else: [{ do: 'by', who: 'opponent', steps: [{ do: 'draw', n: s.w }] }, { do: 'mill', n: s.l, who: 'you' }] },
+])
+say('line', "you and your opponent play a game of rock-paper-scissors. the winner shuffles their hand into their deck and draws a new hand of {n:n} cards. (if you don't know how to play rock-paper-scissors, flip a coin to decide who's the winner.)", s => ({
+  kind: 'play', steps: [
+    { do: 'flip', coins: 1 },
+    { do: 'if', test: { coins: 'heads' }, steps: [{ do: 'shuffle in', from: { zone: 'hand', who: 'you' } }, { do: 'draw', n: s.n }], else: [{ do: 'by', who: 'opponent', steps: [{ do: 'shuffle in', from: { zone: 'hand', who: 'them' } }, { do: 'draw', n: s.n }] }] },
+  ],
+}))
+say('line', 'each player shuffles their hand into their deck, and you and your opponent play "rock-paper-scissors." the player who wins draws up to {a:n} cards. the player who loses draws up to {b:n} cards. (you draw your cards first.)', s => ({
+  kind: 'play', steps: [
+    { do: 'by', who: 'each', steps: [{ do: 'shuffle in', from: { zone: 'hand', who: 'them' } }] },
+    { do: 'flip', coins: 1 },
+    { do: 'if', test: { coins: 'heads' }, steps: [{ do: 'draw some', n: s.a }, { do: 'by', who: 'opponent', steps: [{ do: 'draw some', n: s.b }] }], else: [{ do: 'draw some', n: s.b }, { do: 'by', who: 'opponent', steps: [{ do: 'draw some', n: s.a }] }] },
+  ],
+}))
 }
 
 // ---- Attacks that last, limit or prevent.
@@ -3189,7 +3209,7 @@ export const missingRules = () => g.missing()
  */
 export function doubts(text: string, line: Line): string[] {
   if (line.kind === 'manual' || line.kind === 'rule') return []
-  const t = plain(whole(text)).replace(/\b(?:more than \d+ cards|\d+ or more cards) \(including this one\)/gi, '').replace(/\([^()]*\)/g, '').replace(HEAD, (_, _c, _n, n = '', op = '', rest) => `${n}${op} ${rest}`).replace(ABILITY, '$3').replace(/\bThis power can be used even if [^.]*\./gi, '').replace(/If you go first, you may (use|play) this card during your first turn\.|If you go first, you can use this attack during your first turn\./i, '').replace(/\bother \d+ cards\b|\bother \d+(?= cards)|\b\d+ other cards\b|(?<=\bchoose )\d+(?= of (them|those cards))|\b\d+ (or fewer|or less)\b/g, '').replace(/If all (?=of them are heads)|Unless all (?=damage)|if this Pokemon is in your (?=discard pile|hand)|(?<=attached to [A-Z]\w+ )\d(?=\.)|\bafter the \d+(?:st|nd|rd|th)\b/g, '').replace(/\b(put onto the|Stage \d|(on|to) each of them|another of your (?=opponent)|to each of (?=\d)|each (?=Defending)|(from )?each of your (?=Active)|, if any|setting up to(?= play))\b/g, '').replace(/\d+ damage counters instead of \d+/g, '').replace(/^Play (this Pokemon|~) as if it were .*$/i, '').replace(/, or \d of each\b/, '').replace(/ Extra \[.\] Energy after the \d\w\w (doesn't|don't) count\.|, such as discarding Energy cards|a (?=Basic Pokemon named)|(?<=Search your deck for a )Basic(?= Pokemon named)|, if any\b/g, '').replace(/base damage is \d+ instead of \d+/, '').replace(/Play this card as if it were an? [^.]*\.|At any time during your turn[^.]*, you may discard this card from play\./g, ''), data = JSON.stringify(line), out: string[] = []
+  const t = plain(whole(text)).replace(/\b(?:more than \d+ cards|\d+ or more cards) \(including this one\)/gi, '').replace(/\([^()]*\)/g, '').replace(/\byou and your opponent play (?:a game of )?["“]?rock-paper-scissors["”]?(?: until someone wins)?\.?/gi, '').replace(HEAD, (_, _c, _n, n = '', op = '', rest) => `${n}${op} ${rest}`).replace(ABILITY, '$3').replace(/\bThis power can be used even if [^.]*\./gi, '').replace(/If you go first, you may (use|play) this card during your first turn\.|If you go first, you can use this attack during your first turn\./i, '').replace(/\bother \d+ cards\b|\bother \d+(?= cards)|\b\d+ other cards\b|(?<=\bchoose )\d+(?= of (them|those cards))|\b\d+ (or fewer|or less)\b/g, '').replace(/If all (?=of them are heads)|Unless all (?=damage)|if this Pokemon is in your (?=discard pile|hand)|(?<=attached to [A-Z]\w+ )\d(?=\.)|\bafter the \d+(?:st|nd|rd|th)\b/g, '').replace(/\b(put onto the|Stage \d|(on|to) each of them|another of your (?=opponent)|to each of (?=\d)|each (?=Defending)|(from )?each of your (?=Active)|, if any|setting up to(?= play))\b/g, '').replace(/\d+ damage counters instead of \d+/g, '').replace(/^Play (this Pokemon|~) as if it were .*$/i, '').replace(/, or \d of each\b/, '').replace(/ Extra \[.\] Energy after the \d\w\w (doesn't|don't) count\.|, such as discarding Energy cards|a (?=Basic Pokemon named)|(?<=Search your deck for a )Basic(?= Pokemon named)|, if any\b/g, '').replace(/base damage is \d+ instead of \d+/, '').replace(/Play this card as if it were an? [^.]*\.|At any time during your turn[^.]*, you may discard this card from play\./g, ''), data = JSON.stringify(line), out: string[] = []
   for (const m of t.matchAll(/(?<![\w-])(\d+)/g)) {
     const n = m[1]
     if (!(Number(n) > 1) || new RegExp(`:-?${n}(?!\\d)`).test(data) || (t.slice(0, m.index).endsWith('more than ') && new RegExp(`:${Number(n) + 1}(?!\\d)`).test(data)) || (/damage counter/.test(t) && data.includes(`:${n}0`)) || (/does \d+ damage/.test(t) && Number(n) % 10 === 0 && data.includes(`"do":"counters","n":${Number(n) / 10}`)) || (/attach up to 2 Energy cards/.test(t) && data.includes('"feeds twice"')) || (new RegExp(`(?:provides (?:only )?|but (?:only )?)${n}\\b`).test(t) && [...data.matchAll(/"units":\[([^\]]*)\]/g)].some(q => q[1].split(',').length === Number(n)))) continue
