@@ -199,5 +199,12 @@ test('new wordings are read as their effects', () => {
   const stand = readPokemon({ name: 'Zed', hp: '100', text: "[W] Stand: During your next turn, this Pokemon's Shot attack does 120 damage instead of 40. | [W] Shot: This attack does 40 damage to 1 of your opponent's Pokemon. (Don't apply Weakness and Resistance for Benched Pokemon.)" })[0]
   assert.equal(stand.kind, 'attack')
   if (stand.kind === 'attack') assert.deepEqual(stand.steps, [{ do: 'lasting', until: 'your next turn', effect: { rule: 'deals more', on: { who: 'this' }, n: 80, attack: 'Shot' } }])
+  const iron = readPokemon({ name: 'Iron Test ex', hp: '220', text: "[M][M][C] Iron-Clad Roll: 150 damage. After doing damage, you may discard all Future Booster Energy Capsules from this Pokemon. If you do, during your opponent's next turn, this Pokemon takes 150 less damage from attacks (after applying Weakness and Resistance)." })[0]
+  assert.equal(iron.kind, 'attack')
+  if (iron.kind === 'attack') assert.deepEqual(iron.steps, [
+    { do: 'base', n: 150 },
+    { do: 'may', steps: [{ do: 'strip', take: [{ n: 'all', of: [{ is: 'card', named: 'Future Booster Energy Capsule' }] }], from: { who: 'this' } }] },
+    { do: 'if', test: { did: true }, steps: [{ do: 'lasting', until: "opponent's next turn", effect: { rule: 'takes less', on: { who: 'this' }, n: 150 } }] },
+  ])
   assert.equal(readPokemon({ name: 'Zed', hp: '100', text: '[C] Odd: 10 damage. Flip 2 coins. If the first coin is tails, this attack does 20 more damage.' })[0].kind, 'manual', 'the first of two coins is not known')
 })

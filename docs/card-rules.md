@@ -5,9 +5,9 @@ Made by `node tools/cardrules.ts` on 2026-12-29. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 20,449 of 21,284 | 96% |
-| Whole cards with regulation mark G or later | 5,012 of 5,072 | 98% |
-| Attacks | 28,884 of 29,262 | 98% |
+| **Whole cards** | 20,451 of 21,284 | 96% |
+| Whole cards with regulation mark G or later | 5,014 of 5,072 | 98% |
+| Attacks | 28,886 of 29,262 | 98% |
 | Abilities, Poké-Powers and Poké-Bodies | 4,035 of 4,342 | 92% |
 | Everything else, such as Trainers | 3,047 of 3,241 | 94% |
 
@@ -61,4 +61,4 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 2 | effects of attacks on you and each of | UNM_190 |
 | 2 | Energy cards attached to it to your hand. | G2_096 |
 | 2 | Energy cards attached to them. Choose N of | AQ_022 |
-| 2 | from this Pokemon. If you do, during your | SVP_073 |
+| 2 | go second, and if this Pokemon is in | CES_052 |
