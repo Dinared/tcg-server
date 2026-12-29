@@ -61,6 +61,8 @@ export interface GameCode {
     returns?(p: Print): boolean
     /** Why somebody cannot play a card from the hand now because of what other cards say, or null. */
     bars?(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, /** What it would be attached to, or evolve. */ to?: GameCard): string | null
+    /** Where a card of the hand may be put down while setting up, if not as a basic card by its fields: active, bench or both; null if not by a text. `second` is whether its player goes second. */
+    starts?(card: Print, second: boolean): ('active' | 'bench')[] | null
     /** Which of these cards comes into play together with this one, as they are only one card there, or -1. */
     mate?(card: Print, among: Print[]): number
     /** Puts right what cannot stay as it is by what cards say. Asked after everything that is done, unless a card is still being carried out. Returns what waits for the players, if anything. */
@@ -75,7 +77,7 @@ export interface GameCode {
   words: Words
 }
 export interface Words {
-  setup: { poor: string; noPrizes: string; notBasic: string; many: string; none: string }
+  setup: { poor: string; noPrizes: string; notBasic: string; wrong: string; many: string; none: string }
   /** For a card that has taken all it can. */
   beaten: { text(damage: number): string; out: string; stays: string; gone(name: string): string; stayed(name: string, damage: number): string; pending(name: string): string; waits(what: string, names: string[]): string }
   /** For whoever has to choose the next one. */

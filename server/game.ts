@@ -660,9 +660,15 @@ export class Game {
 
   // ---- Setting up a game with questions.
   private basic(c: GameCard) { return Object.entries(this.rules.ours!.setup!.basic).every(([f, p]) => new RegExp(p, 'i').test(field(this.data.prints[c.print], f.toLowerCase()))) }
+  /** Where a card may be put down before the game begins, if anywhere. */
+  private startAt(c: GameCard, second: boolean): ('active' | 'bench')[] | null {
+    const said = this.code?.cards?.starts?.(this.data.prints[c.print], second)
+    return said !== null && said !== undefined ? said : this.basic(c) ? ['active', 'bench'] : null
+  }
+  private canStart(c: GameCard) { return [true, false].some(second => !!this.startAt(c, second)?.length) }
   private beginSetup(o: Outcome) {
     delete this.data.setup; delete this.data.effect; const rules = this.code?.setup && this.rules.ours?.setup, d = this.data, seats = this.seats.filter(s => d.seats[s].list.length); if (!rules || !seats.length) return
-    const poor = seats.filter(s => { const l = d.seats[s].piles[this.rules.deck]; return l.length <= rules.hand + rules.prizes.n || !l.some(c => this.basic(c)) })
+    const poor = seats.filter(s => { const l = d.seats[s].piles[this.rules.deck]; return l.length <= rules.hand + rules.prizes.n || !l.some(c => this.canStart(c)) })
     if (poor.length || !this.prizeZone) { o.log.push({ text: `Set up by hand this time: ${poor.length ? `the deck of ${poor.map(seatName).join(' and ')} ${this.code!.words.setup.poor}` : this.code!.words.setup.noPrizes}` }); return }
     const winner = seats[randomInt(seats.length)]
     d.setup = { winner, first: seats.length === 1 ? winner : null, seats: Object.fromEntries(seats.map(s => [s, { ...this.code!.setup!.begin(), redrawn: 0 }])) }
@@ -673,11 +679,14 @@ export class Game {
   private subject(o: Outcome, seat: number, value = 0): SetupSubject {
     const rules = this.rules.ours!.setup!, d = this.data, { piles } = this.seat(seat), mat = { ours: this.rules.ours!, me: seat, seat: SEATS[seat] }, say = this.code!.words.setup
     const draw = (n: number) => { if (piles[this.rules.deck].length) this.also(o, seat, { do: 'draw', n }) }
+    const second = () => seat !== d.setup!.first
     return {
-      seat, value, setup: d.setup!, name: seatName, draw, deal: () => draw(rules.hand), basic: () => piles[HAND].some(c => this.basic(c)),
+      seat, value, setup: d.setup!, name: seatName, draw, deal: () => draw(rules.hand), basic: () => piles[HAND].some(c => !!this.startAt(c, second())?.length),
       fault: () => {
         const own = d.table.filter(c => c.holder === seat && !this.isToken(c)), active = own.filter(c => slotOf(mat, c) === rules.active).length
-        return own.some(c => !this.basic(c)) ? say.notBasic : active === 1 ? null : active ? say.many : say.none
+        if (own.some(c => !this.startAt(c, second()))) return say.notBasic
+        if (own.some(c => !this.startAt(c, second())!.includes(slotOf(mat, c) === rules.active ? 'active' : 'bench'))) return say.wrong
+        return active === 1 ? null : active ? say.many : say.none
       },
       redraw: () => {
         this.also(o, seat, { do: 'show', zone: HAND, to: null })

@@ -987,6 +987,18 @@ function forbids(f: Lasting, by: number, seat: number, card: { name: string; fie
 }
 /** Which of these cards is the other half of a Stadium, or -1. */
 export const mate = (card: { name: string; fields: Record<string, string> }, among: { name: string }[]) => (textOf(card).lines.some(l => l.kind === 'rule' && l.rule === 'halves') ? among.findIndex(c => other(c.name, card.name)) : -1)
+/** Where a card of the hand may be put down while setting up, if its text says so. */
+export const starts = (card: { name: string; fields: Record<string, string> }, second: boolean): ('active' | 'bench')[] | null => {
+  let said = false
+  for (const l of textOf(card).lines) {
+    const s = l.kind === 'setup' ? l : l.kind === 'ability' && l.setup ? l.setup : null
+    if (!s) continue
+    said = true
+    if (s.second && !second) continue
+    return s.where === 'either' ? ['active', 'bench'] : [s.where]
+  }
+  return said ? [] : null
+}
 /** Why somebody cannot play a card from the hand now, or null. `to` is what it would be attached to. */
 export function bars(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, to?: GameCard): string | null {
   if (to && !suits(textOf(card).lines, to, t, seat, card)) return `${card.name.replace(/ \([^()]*\)$/, '')} can't be attached to ${plain(t, to)}, by what it says`
@@ -2136,7 +2148,7 @@ type Ability = Line & { kind: 'ability' }
 interface Power { card: GameCard; line: Ability; /** Which line of the card. */ i: number; text: string }
 const HERE: Scene = { ability: true }, unwrap = (l: Step[]): Step[] => (l[0]?.do === 'may' ? [...l[0].steps, ...l.slice(1)] : l)
 /** Whether all of an ability that somebody uses can be carried out. */
-export const usable = (l: Line): l is Ability | (Line & { kind: 'stadium' }) => (l.kind !== 'ability' || !l.orBeaten || can(l.steps ?? [], { ability: true, hurt: true })) && (l.kind === 'stadium' || l.kind === 'ability' && l.when !== 'damaged' && l.when !== 'checkup') && !!l.steps && [HERE].every(s => { const here = l.kind === 'ability' && l.when === 'beaten' ? { ...s, hurt: true as const } : s; return can(l.cost ?? [], here) && can(l.steps!, here) && (!l.needs || tests(l.needs, here)) }) && !(l.kind === 'ability' && l.fed && !l.fed.of.every(known))
+export const usable = (l: Line): l is Ability | (Line & { kind: 'stadium' }) => (l.kind !== 'ability' || (!l.setup && (!l.orBeaten || can(l.steps ?? [], { ability: true, hurt: true })))) && (l.kind === 'stadium' || l.kind === 'ability' && l.when !== 'damaged' && l.when !== 'checkup') && !!l.steps && [HERE].every(s => { const here = l.kind === 'ability' && l.when === 'beaten' ? { ...s, hurt: true as const } : s; return can(l.cost ?? [], here) && can(l.steps!, here) && (!l.needs || tests(l.needs, here)) }) && !(l.kind === 'ability' && l.fed && !l.fed.of.every(known))
 const linesOf = (t: PlayTable, c: GameCard) => text(t, c).texts
 const STADIUM = 'Stadium', titled = (t: PlayTable, p: Power) => (p.line.label === STADIUM ? p.line.name : `${p.line.name} – ${plain(t, p.card)}`)
 /** The Stadium in play, which everybody can use. */

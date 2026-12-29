@@ -10,6 +10,7 @@ export const extraCards = ({ setup, seat }: Pick<S, 'setup' | 'seat'>) => Math.m
 
 const guard = (name: string, why: string, ok: (s: S) => boolean): Guard<S> => ({ name, why: s => (ok(s) ? null : why) })
 const chooses = guard('they choose who begins', 'Somebody else chooses', s => s.setup.first === null && s.setup.winner === s.seat), others = guard('they do not choose who begins', 'You choose who begins', s => chooses.why(s) !== null)
+const known = guard('it is known who begins', 'Nobody has been chosen to begin', s => s.setup.first !== null)
 const basic = guard('the hand has a Basic Pokémon', 'There is no Basic Pokémon in your hand', s => s.basic()), none = guard('the hand has no Basic Pokémon', 'There is a Basic Pokémon in your hand', s => !s.basic())
 const right: Guard<S> = { name: 'one Basic Pokémon is Active and nothing but Basic Pokémon is on the table', why: s => s.fault() }
 const all = guard('everybody has put down their Pokémon and it is known who begins', 'The others are not ready', s => s.setup.first !== null && Object.values(s.setup.seats).every(q => PLACED.includes(q.at)))
@@ -31,7 +32,7 @@ export const POKEMON_SETUP = new Gate<S>('Setting up Pokémon', 'begin', [
 ], [
   { from: 'begin', port: 'on', to: 'first', when: [chooses] }, { from: 'begin', port: 'on', to: 'hand', when: [others], then: [deal] },
   { from: 'first', port: 'choose', to: 'hand', then: [effect('write down who begins', s => { s.setup.first = s.value }), deal] },
-  { from: 'hand', port: 'on', to: 'place', when: [basic] }, { from: 'hand', port: 'on', to: 'again', when: [none] },
+  { from: 'hand', port: 'on', to: 'place', when: [known, basic] }, { from: 'hand', port: 'on', to: 'again', when: [known, none] },
   { from: 'again', port: 'redraw', to: 'hand', then: [effect('show the hand, shuffle it into the deck and draw a new one', s => { me(s).redrawn++; s.redraw() })] },
   { from: 'place', port: 'done', to: 'placed', when: [right], then: [effect('lay out the prizes', s => s.prizes())] },
   { from: 'placed', port: 'on', to: 'extra', when: [all, extra] }, { from: 'placed', port: 'on', to: 'ready', when: [all, noExtra] },
