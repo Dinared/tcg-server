@@ -76,6 +76,19 @@ test('a comma counts if both sites have it', () => {
   const dot = 'Flip a coin. If tails. Wavecalf does 10 damage to itself.', comma = 'Flip a coin. If tails, Wavecalf does 10 damage to itself.'
   assert.deepEqual(corrections(card(`[W] Splash: 20 damage. ${dot}`), [site('20', comma), site('20', comma)]), { Text: `[W] Splash: 20 damage. ${comma}` })
 })
+test('before or after Weakness counts, although it stands in brackets', () => {
+  const by = (w: string) => `This attack's damage is reduced by 10 (${w} applying Weakness and Resistance).`, rainbow = (w: string) => `Damage done by Wave Energy is reduced by 10 (${w} applying Weakness and Resistance).`
+  assert.deepEqual(corrections(card(`[W] Splash: 20 damage. ${by('before')}`), [site('20', by('after')), site('20', by('after'))]), { Text: `[W] Splash: 20 damage. ${by('after')}` })
+  const energy = { name: 'Wave Energy (AAA)', faces: ['AAA_002'], fields: { Text: rainbow('before') } }, said = (w: string): Printed => ({ name: 'Wave Energy', attacks: [], abilities: [], other: [rainbow(w)] })
+  assert.deepEqual(corrections(energy, [said('after'), said('after')]), { Text: rainbow('after') }); assert.deepEqual(corrections(energy, [said('after'), said('before')]), {})
+})
+test("the attacks of another card are replaced if both sites agree on the card's own", () => {
+  const own = card("[W][W] Moon Beam: 10 damage. Your opponent's Active Pokemon is now Asleep. | This card is a sample.", { 'Set #': '#007' })
+  const right = (number: string, more: Partial<Printed> = {}): Printed => site('', '', { number, attacks: [{ name: 'Mend', cost: ['Colorless'], damage: '', text: 'Heal 30 damage from this Pokémon.' }, { name: 'Pound', cost: ['Water', 'Colorless'], damage: '20', text: '' }], ...more })
+  assert.deepEqual(corrections(own, [right('7'), right('007')]), { Text: '[C] Mend: Heal 30 damage from this Pokemon. | [W][C] Pound: 20 damage. | This card is a sample.' })
+  assert.deepEqual(corrections(own, [right('7')]), {}, 'one site alone may have mixed up two cards'); assert.deepEqual(corrections(own, [right('17'), right('17')]), {}, 'another number is another card')
+  assert.deepEqual(corrections(own, [right('7', { hp: '90' }), right('7', { hp: '90' })]), {}, 'and so is another HP'); assert.deepEqual(corrections(own, [right('7'), right('7', { attacks: [{ name: 'Pound', cost: ['Water'], damage: '20', text: '' }] })]), {}, 'the sites differ')
+})
 test('only cards in doubt are looked up', () => {
   const draw = 'Shuffle your hand into your deck. Then, draw 1 card.', own = card(`[W] Splash: 20 damage. ${draw}`)
   assert.equal(doubtful(own, [site('20', draw), site('20', draw)]), false); assert.equal(doubtful(own, [site('20', draw), site('20', draw.replace('1 card', '2 cards'))]), true); assert.equal(doubtful(own, [site('20', draw)]), true); assert.equal(doubtful(own, []), false)

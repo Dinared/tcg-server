@@ -82,7 +82,7 @@ export async function match(all: CardRow[], sets: DexSet[]) {
 }
 
 const printed = (c: DexDetails): Printed => ({
-  name: c.name, hp: c.hp ? String(c.hp) : undefined, types: c.types ?? undefined, weaknesses: c.weaknesses?.map(w => [w.type, w.value ?? '']), resistances: c.resistances?.map(w => [w.type, w.value ?? '']), retreat: c.retreat ?? undefined,
+  name: c.name, number: c.localId, hp: c.hp ? String(c.hp) : undefined, types: c.types ?? undefined, weaknesses: c.weaknesses?.map(w => [w.type, w.value ?? '']), resistances: c.resistances?.map(w => [w.type, w.value ?? '']), retreat: c.retreat ?? undefined,
   attacks: (c.attacks ?? []).filter(a => a?.name).map(a => ({ name: a.name, cost: a.cost ?? [], damage: String(a.damage ?? ''), text: a.effect ?? '' })), abilities: (c.abilities ?? []).filter(a => a?.name).map(a => ({ name: a.name, text: a.effect ?? '' })), other: c.effect ? [c.effect] : [],
 })
 /** A card in the files behind pokemontcg.io. */
@@ -91,7 +91,7 @@ interface TcgCard {
   attacks?: { name: string; cost?: string[]; damage?: string; text?: string }[]; abilities?: { name: string; text?: string }[]
 }
 const printedTcg = (c: TcgCard): Printed => ({
-  name: c.name, hp: c.hp, types: c.types, weaknesses: c.weaknesses?.map(w => [w.type, w.value]), resistances: c.resistances?.map(w => [w.type, w.value]), retreat: c.convertedRetreatCost ?? (c.hp ? 0 : undefined),
+  name: c.name, number: c.number, hp: c.hp, types: c.types, weaknesses: c.weaknesses?.map(w => [w.type, w.value]), resistances: c.resistances?.map(w => [w.type, w.value]), retreat: c.convertedRetreatCost ?? (c.hp ? 0 : undefined),
   attacks: (c.attacks ?? []).map(a => ({ name: a.name, cost: a.cost ?? [], damage: a.damage ?? '', text: a.text ?? '' })), abilities: [...(c.ancientTrait ? [c.ancientTrait] : []), ...(c.abilities ?? [])].map(a => ({ name: a.name, text: a.text ?? '' })), other: c.rules ?? [],
 })
 /** The files in a .tar whose names fit. */
@@ -105,7 +105,7 @@ export function* untar(b: Buffer, wanted: RegExp): Generator<[string, Buffer]> {
 }
 const pause = () => new Promise(r => setImmediate(r))
 
-const WAY = 2
+const WAY = 3
 /** New Pokémon cards and large pictures for nearly all of them, from TCGdex, and what is wrong in those of the plugin. */
 export const pokemonNews = (downloads: Downloads, o: { api?: string; /** The files of pokemontcg.io, all in one. */ second?: string; /** Bulbapedia. */ third?: string; now?: () => number } = {}): NewsSource => async (own, before, say) => {
   const api = o.api ?? 'https://api.tcgdex.net/v2', now = o.now?.() ?? Date.now(), day = today(now), old = before?.memory as { sets: string; own: string; read: number; /** How the check works. A new way reads everything again. */ way?: number } | undefined
