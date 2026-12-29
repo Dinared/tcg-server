@@ -97,6 +97,12 @@ export interface PlayQuestion { seat: number; text: string; choices: Choice[]; /
 export interface PlayTable {
   /** Everybody still in the game, clockwise. */
   seats(): number[]; /** Whose turn it is. */ whose(): number | null
+  /** The same player takes another turn right after this one, without what lies between turns if asked. */
+  anotherTurn(skipBetween?: boolean): void
+  /** The next turn of a player ends right after they have drawn at its beginning. */
+  endAfterDraw(seat: number): void
+  /** What a player did in their last turn before this one. */
+  lastTurn(seat: number): unknown[]
   pile(seat: number, zone: 'deck' | 'hand' | 'discard'): GameCard[]; print(c: GameCard): Print
   /** Cards with `vitals` in play that everybody sees, and where they are. */
   mons(seat: number): { card: GameCard; slot: string | null; damage: number }[]; /** How many places on the bench there are without what cards say. */ benchMax(seat: number): number; /** Free places on the bench, with what cards say. */ room(seat: number): number; stadium(): boolean
