@@ -193,7 +193,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'switch': return !s.by && (!q.of || known(q.of)) && (!q.out || known(q.out)) && (!q.what || live(s)) && (q.who === 'you' || q.who === 'opponent') && (q.by === 'you' || q.by === 'opponent')
       case 'base': case 'more': case 'less': return !!s.attack && (!s.by && amount(q.n, s) || !!s.foe && !!s.shown && typeof q.n === 'object' && q.n.per.count === 'found' && known(q.n.per.of))
       case 'nothing': case 'ignore': return !!s.attack && !s.by
-      case 'damage': return !!s.attack && !s.by && amount(q.n, s) && mon(q.to, s)
+      case 'damage': return (!!s.attack || !!s.ability) && !s.by && amount(q.n, s) && mon(q.to, s)
       case 'counters': return !s.by && amount(q.n, s) && (mon(q.on, s) || spread(q.on))
       // They choose the card, but it is still known whose it is.
       case 'strip': if (!s.by && !q.cost && 'side' in q.from && q.from.side === 'both' && q.from.at === 'active' && q.take.length === 1 && q.take[0].n === 'all') return mon(q.from, s) && q.take[0].of.every(k => known(k) && k.is === 'energy'); return s.by ? !q.cost && 'who' in q.from && (q.from.who === 'defending' && live(s) || q.from.who === 'that') && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy') : (single(q.from, s) || !q.cost && (source(q.from, q.take, s) || 'side' in q.from && q.from.pick === 'all' && mon(q.from, s))) && q.take.length === 1 && q.take[0].of.every(k => known(k) && (k.is === 'energy' || k.is === 'tool'))
@@ -365,6 +365,16 @@ function face(t: PlayTable, c: GameCard): ReturnType<PlayTable['print']> {
   return { ...p, fields: { ...Object.fromEntries(Object.entries(p.fields).filter(([k]) => k.toLowerCase() !== 'type')), Type: now.join('/') } }
 }
 const fitsNow = ({ fed, of, ill, fuelMost, left, tooled, attachSide, but, ...k }: Partial<Kind> & { of?: Kind[] }, c: GameCard, t: PlayTable, ignore?: string): boolean => { if (of && !of.some(q => fitsNow(q, c, t, ignore))) return false; if (but && but.some(q => fitsNow(q, c, t, ignore))) return false; if (ill && !(ill === 'any' ? SPECIAL : [ill]).some(w => t.has(c, w)) || fuelMost !== undefined && unitsOn(t, c).length > fuelMost || left !== undefined && (capacity(c, t) || Infinity) - harm(t, c) > left || tooled !== undefined && (stuck(t, c, { n: 1, of: [{ is: 'tool' }] }).filter(q => q.id !== ignore).length > 0) !== tooled) return false; if (fed && !stuck(t, c, { n: 1, of: [{ is: 'energy', special: true }] }).length) return false; const p = k.type || k.unlike ? face(t, c) : t.print(c), basic = (t.marks(c) as { rule?: string }[]).some(q => q.rule === 'counts as basic'), q = basic ? { ...p, fields: { ...p.fields, Stage: 'Basic' } } : p; return fits(k, /^(Trainer|Item)/.test(field(q, 'stage')) && /as if it were a/.test(field(q, 'text')) ? { ...q, fields: { HP: field(q, 'hp'), Text: field(q, 'text'), Type: field(q, 'type') || TYPES.C, Stage: 'Basic' } } : q) }
+/** Whether a Pokémon that was Knocked Out is the one an ability waits for. */
+const koMatches = (m: Mon, victim: GameCard, holder: number, t: PlayTable): boolean => {
+  if (!('side' in m)) return false
+  const side = m.side === 'you' ? holder : m.side === 'opponent' ? t.seats().find(s => s !== holder) : undefined
+  if (side === undefined || victim.holder !== side) return false
+  const slot = t.mons(victim.holder).find(q => q.card.id === victim.id)?.slot
+  if (m.at === 'active' && slot !== 'active' || m.at === 'bench' && slot === 'active') return false
+  const { side: _, at: _a, pick: _p, spread: _s, ...kind } = m
+  return fitsNow(kind, victim, t)
+}
 /** Whether something beats the Pokémon that does it. */
 const fatal = (v: unknown): boolean => !!v && typeof v === 'object' && ((v as Step).do === 'knock out' && 'who' in (v as Step & { on: Mon }).on && ((v as Step & { on: Mon }).on as { who: string }).who === 'this' || Object.values(v).some(fatal))
 /** What takes this ability away from its card, or null. One that takes abilities away itself loses only to other kinds of card. */
@@ -828,7 +838,7 @@ function unread(e: Effect, to: GameCard, t: PlayTable): string[] {
 }
 const applies = (e: Effect, q: Lasts, by: GameCard, to: GameCard, t: PlayTable) => { const f = q.effect
   if (f.rule === 'hits through') return !f.to || targets({ ...e, seat: by.holder }, f.to, t).some(c => c.id === to.id)
-  if (f.rule === 'deals more') return (!f.attack || f.attack === e.hit!.name) && (!f.to || targets({ ...e, seat: by.holder }, f.to, t).some(c => c.id === to.id))
+  if (f.rule === 'deals more') return (!f.attack || f.attack === e.hit?.name) && (!f.to || targets({ ...e, seat: by.holder }, f.to, t).some(c => c.id === to.id))
   if (f.rule === 'deals less' && f.to) return targets({ ...e, seat: by.holder }, f.to, t).some(c => c.id === to.id)
   if (f.rule === 'survives') return !f.foe || by.holder !== to.holder
   if (f.rule !== 'prevent' && f.rule !== 'takes less' || !f.from && !f.foe) return true
@@ -840,6 +850,14 @@ const ignores = (e: Effect, c: GameCard, t: PlayTable) => { const by = t.all().f
 /** Whether effects of this attack, other than damage, do nothing to a card. */
 const safe = (e: Effect, c: GameCard, t: PlayTable) => { if (!e.hit) return c.holder !== e.seat && (e.power ? untouched(c, t) : ignores(e, c, t)); const [by] = targets(e, { who: 'this' }, t); return !!by && by.id !== c.id && lasting(e, c, t).some(q => q.effect.rule === 'prevent' && q.effect.what !== 'damage' && applies(e, q, by, c, t)) }
 const immune = (e: Effect, c: GameCard, w: Special, t: PlayTable) => lasting(e, c, t).some(q => q.effect.rule === 'no conditions' && (!q.effect.which || q.effect.which.includes(w)))
+/** Abilities that wait for a Pokémon to be Knocked Out by an attack. */
+function beatenAbilities(to: GameCard, by: GameCard, active: boolean, t: PlayTable) {
+  if (by.holder === to.holder) return
+  const lines = (c: GameCard) => text(t, c).lines
+  const own = lines(to).some(l => l.kind === 'ability' && l.when === 'beaten' && (!l.ko || koMatches(l.ko, to, to.holder, t))) || active && lines(to).some(l => l.kind === 'ability' && l.orBeaten)
+  if (own) t.later(to, 'beaten', by, to)
+  for (const m of t.mons(to.holder)) if (m.card.id !== to.id && lines(m.card).some(l => l.kind === 'ability' && l.when === 'beaten' && l.ko && koMatches(l.ko, to, m.card.holder, t))) t.later(m.card, 'beaten', by, to)
+}
 /** Damage from this attack to one card. */
 function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness and Resistance count on the Bench too. */ apply = false): number {
   const by = attackerOf(e, t), slot = t.mons(to.holder).find(m => m.card.id === to.id)?.slot; if (!by || n <= 0) return 0
@@ -851,7 +869,7 @@ function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness a
   const active = slot === 'active' && to.holder !== by.holder
   if (!active && /As long as this Pokemon is on your Bench, prevent all damage done to this Pokemon by attacks/i.test(field(t.print(to), 'text'))) { t.say(to.holder, `: ${plain(t, to)} takes no damage on the Bench`); return 0 }
   const chancy = (f: Lasting) => f.rule === 'takes less' && !!f.coin, worked = (l: Lasts[]) => damage({ by: face(t, by), to: face(t, to), n, active: active || apply && to.holder !== by.holder, ignore, mine, theirs: l })
-  const l = (c: GameCard) => lasting(e, c, t).filter(q => applies(e, q, by, to, t)), [mine, theirs] = [l(by), l(to)], ignore = [...e.hit!.ignore, ...(active && mine.some(q => q.effect.rule === 'ignores effects') ? ['effects'] : [])]; let r = worked(theirs.filter(q => !chancy(q.effect)))
+  const l = (c: GameCard) => lasting(e, c, t).filter(q => applies(e, q, by, to, t)), [mine, theirs] = [l(by), l(to)], ignore = [...(e.hit?.ignore ?? []), ...(active && mine.some(q => q.effect.rule === 'ignores effects') ? ['effects'] : [])]; let r = worked(theirs.filter(q => !chancy(q.effect)))
   // A coin is only flipped if there is damage it could be about.
   if (r.n && !ignore.includes('effects')) { const won = theirs.filter(q => chancy(q.effect) && toss(t, to.holder, 1, q.why).heads); if (won.length) r = worked(theirs.filter(q => !chancy(q.effect) || won.includes(q))) }
   const luck = r.n && !ignore.includes('effects') && theirs.find(q => q.effect.rule === 'prevent on heads'); if (luck && toss(t, to.holder, 1, luck.why).heads) { r.n = 0; r.how.push(`prevented by ${luck.why}`) }
@@ -865,12 +883,11 @@ function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness a
   if (r.n && active) react(to, by, t, r.n)
   if (r.n && active) for (const { effect: f } of mine) if (f.rule === 'afflicts') for (const w of f.which) if (!immune(e, to, w, t)) t.afflict(to, w)
   for (const id of spent) shed(id, t)
-  if (r.n && cap && had + r.n >= cap && by.holder !== to.holder && text(t, to).lines.some(l => l.kind === 'ability' && l.when === 'beaten')) t.later(to, 'beaten', by)
-  else if (r.n && cap && had + r.n >= cap && active && text(t, to).lines.some(l => l.kind === 'ability' && l.orBeaten)) t.later(to, 'beaten', by)
+  if (r.n && cap && had + r.n >= cap) beatenAbilities(to, by, active, t)
   if (r.n && cap && had < cap && had + r.n >= cap) fell(to, by, had, slot === 'active', t)
   // What an attack before made of it.
   if (r.n && by.holder !== to.holder) for (const { effect: f, why } of lasting(blankOf(to), to, t, ['pays back', 'takes along', 'falls when hit'])) {
-    if (f.rule === 'pays back') t.hurt(by, r.n, why); if (f.rule === 'takes along' && cap && had + r.n >= cap) e.todo.push({ as: e.seat, step: { do: 'knock out', on: { who: 'this' } } })
+    if (f.rule === 'pays back') { if (f.coin && !toss(t, to.holder, 1, why).heads) continue; const target = f.typed ? targets(blankOf(to), { side: 'opponent', at: 'active' }, t)[0] ?? by : by, n = r.n * (f.twice ? 2 : 1), hit = f.typed ? damage({ by: face(t, to), to: face(t, target), n, active: true, ignore: [], mine: [], theirs: [] }) : { n }; if (hit.n) t.hurt(target, hit.n, why) } if (f.rule === 'takes along' && cap && had + r.n >= cap) e.todo.push({ as: e.seat, step: { do: 'knock out', on: { who: 'this' } } })
     if (f.rule === 'falls when hit' && cap && had + r.n < cap && (!f.from || f.from.some(k => fitsNow(k, by, t)))) t.beat(to)
   }
   if (r.n && by.holder !== to.holder) for (const { effect: f, why, ability } of lasting(blankOf(to), to, t, ['strikes back'])) if (f.rule === 'strikes back' && !(ability && rules(by, t, 'no counters').length) && (!f.from || f.from.some(k => fitsNow(k, by, t))) && !(ability && untouched(by, t))) { const n = f.dealt ? r.n : typeof f.n === 'number' ? f.n * 10 : 0; if (n) t.hurt(by, n, why) }
@@ -1826,16 +1843,16 @@ function greet(card: GameCard, how: string, t: PlayTable, by?: GameCard) {
 /** Whether it waits for this. Of one that goes to the Bench, `by` is the card itself or another one. */
 const awaits = (l: Ability, how: string, card: GameCard, by?: GameCard) => how === 'back' ? l.when === (by?.id === card.id ? 'back' : 'foe back') && (by?.id === card.id || by?.holder !== card.holder) : l.when === how || l.when === 'played' && (how === 'bench' || how === 'evolve') || !!l.orBeaten && how === 'beaten'
 /** An ability that works when its Pokémon comes from the hand. `null` if there is none, and a text if the player has to do it. */
-export function arrives(card: GameCard, how: 'bench' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten', first: number, t: PlayTable, by?: GameCard): Effect | { byHand: string } | null {
-  const e = comes(card, how, first, t, by); if (how !== 'evolve' || card.on || e && 'byHand' in e) return e
+export function arrives(card: GameCard, how: 'bench' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Effect | { byHand: string } | null {
+  const e = comes(card, how, first, t, by, victim); if (how !== 'evolve' || card.on || e && 'byHand' in e) return e
   // Some end the turn when they come, unless a card that is attached says otherwise.
   const name = plain(t, card); if (!text(t, card).lines.some(l => l.kind === 'rule' && l.rule === 'mega ends turn') || t.attached(card).some(q => !q.under && text(t, q).lines.some(l => l.kind === 'rule' && l.rule === 'turn goes on' && l.into === name))) return e
   const now = e ?? { ...blank(card.holder, card, name, first), by: card.id }; now.todo.push({ as: card.holder, step: { do: 'end turn' } }); t.say(card.holder, `: the turn ends with ${name}`); return now
 }
-function comes(card: GameCard, how: 'bench' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten', first: number, t: PlayTable, by?: GameCard): Effect | { byHand: string } | null {
+function comes(card: GameCard, how: 'bench' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Effect | { byHand: string } | null {
   greet(card, how, t, by)
   if (card.on) return how === 'fed' || how === 'beaten' ? joined(card, how, first, t, by) : null
-  const seat = card.holder, name = plain(t, card), host = how === 'fed' && by ? t.host(by) : null, near = host?.id === card.id, p = powers(t, [card]).find(q => awaits(q.line, how, card, by) && (!host || feeds(q.line, card, by!, host, t))), e: Effect = { ...blank(seat, card, name, first), by: card.id, ...(host ? { fed: by!.id, that: host.id } : how === 'back' ? { that: by!.id } : by ? { attacker: by.id } : {}) }
+  const seat = card.holder, name = plain(t, card), host = how === 'fed' && by ? t.host(by) : null, near = host?.id === card.id, p = powers(t, [card]).find(q => awaits(q.line, how, card, by) && (!host || feeds(q.line, card, by!, host, t))), e: Effect = { ...blank(seat, card, name, first), by: card.id, ...(host ? { fed: by!.id, that: host.id } : how === 'back' ? { that: by!.id } : { ...(by ? { attacker: by.id } : {}), ...(victim ? { that: victim.id } : {}) }) }
   let over = false
   if (near && IS.energy(field(t.print(by!), 'stage'), '')) for (const { effect: f } of lasting(blankOf(card), card, t, ['bites when fed'])) if (f.rule === 'bites when fed') { if (f.counters) t.hurt(card, f.counters * 10, 'from an attack before'); if (f.special && !immune(blankOf(card), card, f.special, t)) t.afflict(card, f.special); over ||= !!f.ends }
   if (over) { if (p) e.ends = true; else return { ...e, name: 'An attack before', text: '', todo: [{ as: seat, step: { do: 'end turn' } }] } }
