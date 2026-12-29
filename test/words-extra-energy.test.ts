@@ -16,13 +16,14 @@ const CARDS: Record<string, Record<string, string>> = {
   Typed: mon(`[R][C] Knock: 10+ damage. If this Pokemon has at least 1 extra [R] Energy attached to it${EXTRA}, this attack does 20 more damage.`),
   Plain: mon(`[C] Knock: 10+ damage. If this Pokemon has at least 2 extra Energy attached${EXTRA}, this attack does 20 more damage.`),
   Note: mon(`[C][C][C][+] Last GX: This attack does 50 damage to each of your opponent's Pokemon. If this Pokemon has at least 2 extra Energy attached to it${EXTRA}, heal all damage from all of your Pokemon. (Don't apply Weakness and Resistance for Benched Pokemon.) (You can't use more than 1 GX attack in a game.)`),
-  Foe: mon(),
+  'Shuffle-GX': mon(`[C][+] Shuffle Away GX: Shuffle this Pokemon and all cards attached to it into your deck. If this Pokemon has at least 1 extra [R], [W], and [L] Energy attached to it${EXTRA}, this attack does 110 damage to 3 of your opponent's Pokemon. (Don't apply Weakness and Resistance for Benched Pokemon.) (You can't use more than 1 GX attack in a game.)`),
+  Foe: mon(), Rival: mon(), Crag: mon(), Rest: mon(),
   'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' }, 'Psychic Energy': { Stage: 'Energy' }, 'Darkness Energy': { Stage: 'Energy' },
   'Lightning Energy': { Stage: 'Energy' }, 'Grass Energy': { Stage: 'Energy' }, 'Fighting Energy': { Stage: 'Energy' },
   'Any Energy': { Stage: 'Energy - Special', Text: 'While in play, Any Energy provides every type of Energy but provides only 1 Energy at a time.' },
 }
-const match = (t: TestContext, name: string, on: string[], bobs: string[] = ['Foe']) => {
-  const g = duel(t, CARDS, [name], bobs, { a: on })
+const match = (t: TestContext, name: string, on: string[], bobs: string[] = ['Foe'], bench: string[] = []) => {
+  const g = duel(t, CARDS, [name, ...bench], bobs, { a: on })
   const go = () => { g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); const q = g.q(); if (q?.choices[0]?.port === 'attack') g.a.do({ do: 'answer', step: q.step, port: 'attack', value: q.choices[0].value }) }
   return { ...g, does: (foe = 'Foe') => { go(); assert.ok(!g.q(), g.q()?.text); return g.harm(foe) } }
 }
@@ -74,4 +75,15 @@ test('untyped extras, and a bench note before a GX suffix', t => {
     assert.equal(g.harm('Foe'), 50)
     assert.equal(g.harm('Note', 0), left, n === 5 ? 'with 2 extra Energy it heals' : 'without them it does not')
   }
+})
+
+test('extra Energy is counted before the attacker shuffles itself into the deck', t => {
+  const g = match(t, 'Shuffle-GX', ['Fire Energy', 'Water Energy', 'Lightning Energy', 'Grass Energy'], ['Foe', 'Rival', 'Crag'], ['Rest'])
+  g.does()
+  assert.deepEqual(['Foe', 'Rival', 'Crag'].map(n => g.harm(n)), [110, 110, 110])
+  assert.equal(g.card('Shuffle-GX'), undefined, 'it shuffled itself into the deck')
+  const h = match(t, 'Shuffle-GX', ['Fire Energy', 'Water Energy', 'Lightning Energy'], ['Foe', 'Rival', 'Crag'], ['Rest'])
+  h.does()
+  assert.deepEqual(['Foe', 'Rival', 'Crag'].map(n => h.harm(n)), [0, 0, 0])
+  assert.equal(h.card('Shuffle-GX'), undefined, 'it shuffled itself into the deck')
 })
