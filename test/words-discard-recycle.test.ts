@@ -77,7 +77,7 @@ const match = (t: TestContext, anns: string[], bobs: string[], opts: { on?: { a?
 test('a basic Energy is moved from one of your Pokemon to another from the discard pile', t => {
   const g = match(t, ['Shift', 'Next'], ['Zed'], { hand: ['Fire Energy'], discard: ['Water Energy'] })
   g.tie('Fire Energy', 'Next'); g.useAbility('Shift')
-  if (g.q()?.cards) g.pick(['Next'])
+  if (g.q()?.cards?.some(c => c.ok && c.front.name === 'Next')) g.pick(['Next'])
   if (g.q()?.cards) g.pick(['Water Energy'])
   assert.ok(!g.q()); assert.deepEqual(g.tied('Next'), ['Water Energy']); assert.deepEqual(g.tied('Shift'), [])
   assert.ok(g.cardPile().includes('Fire Energy')); assert.ok(!g.cardPile().includes('Water Energy'))
