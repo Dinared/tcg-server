@@ -95,7 +95,7 @@ export type Step =
   | { /** The cards that were looked at stay where they are. */ do: 'leave on top' } | { /** It is of the types of that one for this turn. */ do: 'copy types'; of: Mon } | { /** All but so many on the Bench are discarded. */ do: 'keep benched'; n: number }
   | { do: 'flip'; coins: Amount | 'until tails' } | { /** For one Pokémon after the other, which is `that` in the steps. */ do: 'each'; on: Mon; steps: Step[] }
   | { do: 'if'; test: Test; steps: Step[] } | { do: 'may'; steps: Step[] } | { do: 'by'; who: 'opponent' | 'each'; steps: Step[] }
-  | { do: 'choose'; n: number; orMore?: true; of: Step[][]; /** What to call them, if the card has no list. */ names?: string[] } | { /** So many times. */ do: 'repeat'; n: Amount; steps: Step[] }
+  | { do: 'choose'; n: number; orMore?: true; /** Those that were chosen so far, a bit for each. */ got?: number; of: Step[][]; /** What to call them, if the card has no list. */ names?: string[] } | { /** So many times. */ do: 'repeat'; n: Amount; steps: Step[] }
   /** Changes what the attack does to the Active Pokémon: instead of, or on top of, the printed damage. */
   | { do: 'base' | 'more' | 'less'; n: Amount; most?: number } | { do: 'nothing' }
   | { do: 'damage'; n: Amount; to: Mon; /** Weakness and Resistance count only for the Active Pokémon. */ bench?: 'plain'; /** They count for all of them. */ apply?: true; }
@@ -1556,7 +1556,8 @@ say('block', '{n:mills}. If <<that card is|it\'s> <a |an |>{k:energy}|any of tho
 // Cards that everybody sees, of the deck or of the hand
 say('text', 'reveal the <top|bottom{low:yes}> {n:n} cards of your deck<.|, and| and> {b:text}', s => [{ do: 'look', top: s.n, of: 'you', open: true, ...yes(s.low, { bottom: true }) }, ...s.b]); say('test', 'you find <any|a|an> {k:kind} there', s => ({ found: [s.k] }))
 say('count', '{k:energy} you find there', s => ({ count: 'found', of: s.k })); const every = (k: Kind, to: Place): Step => ({ do: 'take', take: [{ n: 'any', of: [k] }], from: 'looked', to, every: true })
-say('block', 'discard those {k:kind} and shuffle the <other|revealed> cards back into your deck.', s => [every(s.k, YOU('discard')), { do: 'rest', to: 'shuffle' }]); say('block', 'shuffle <those|any revealed> {k:kind} back into your deck<, and| and|. Discard{x:yes}>< discard|> the other cards.', s => [every(s.k, YOU('top')), { do: 'rest', to: 'discard' }, MIX]); say('after', 'shuffle the revealed cards <back |>into your deck.', () => [{ do: 'rest', to: 'shuffle' }]); step('put all {k:kind} you find there into your hand', s => every(s.k, YOU('hand')))
+const those = (st: Step): Step => ({ ...st, those: true } as unknown as Step)
+say('block', 'discard those {k:kind} and shuffle the <other|revealed> cards back into your deck.', s => [those(every(s.k, YOU('discard'))), { do: 'rest', to: 'shuffle' }]); say('block', 'shuffle <those{t:yes}|any revealed> {k:kind} back into your deck<, and| and|. Discard{x:yes}>< discard|> the other cards.', s => [s.t ? those(every(s.k, YOU('top'))) : every(s.k, YOU('top')), { do: 'rest', to: 'discard' }, MIX]); say('after', 'shuffle the revealed cards <back |>into your deck.', () => [{ do: 'rest', to: 'shuffle' }]); step('put all {k:kind} you find there into your hand', s => every(s.k, YOU('hand')))
 step('reveal {take:picks} <from|in> your hand', s => ({ do: 'show cards', take: s.take })); step('reveal {n:nameMany} <from|in> your hand', s => ({ do: 'show cards', take: [s.n] }))
 // The other cards that were looked at
 say('after', 'put the other cards in the Lost Zone.', () => [{ do: 'rest', to: 'lost' }]); say('after', 'put the other {n:n} cards back on top of your deck. Shuffle your deck afterward.', () => [{ do: 'rest', to: 'shuffle' }]); say('after', 'put the other cards back on top of your deck. Shuffle your deck afterward.', () => [{ do: 'rest', to: 'shuffle' }]); say('after', 'shuffle the rest into your deck afterward.', () => [{ do: 'rest', to: 'shuffle' }]); say('after', 'shuffle {who:deck} afterwards.', s => [{ do: 'shuffle', who: s.who }]); say('after', 'your opponent shuffles their deck afterward.', () => [{ do: 'shuffle', who: 'opponent' }])
@@ -2130,8 +2131,12 @@ function resolve(v: any, up: { who?: string; bench?: string } = {}): any {
   if (at >= 0 && v[at + 1]?.do === 'flip' && v[at + 2]?.do === 'if' && holds(v[at + 2].steps, o => o.do === 'strip' && (o.from as Slots).who === 'that')) v = hit?.do === 'damage' && hit.to.pick === 1 ? [...v.slice(0, at), same(hit.to, [{ ...hit, to: THAT }, ...v.slice(at + 1)])] : hit?.do === 'condition' && one(hit.on) ? [...v.slice(0, at + 1), ...put(v.slice(at + 1), 'that', hit.on)] : v
   // "You may look at cards. Choose one of them": the rest is only done by whoever looked.
   const seen = v.findIndex((q: any, i: number) => q?.do === 'may' && q.steps.length === 1 && q.steps[0].do === 'look' && holds(v.slice(i + 1), o => o.from === 'looked')); if (seen >= 0) v = [...v.slice(0, seen), { do: 'may', steps: [...v[seen].steps, ...v.slice(seen + 1)] }]
+  // "Discard 2 cards, and Knock Out that Pokemon. If you can't discard them, this does nothing" is about the cards, so it is asked before anybody is beaten.
+  const fails = v.findIndex((q: any, i: number) => i > 1 && q?.do === 'if' && q.test.not?.did && q.steps.length === 1 && q.steps[0].do === 'nothing' && v[i - 1].do === 'knock out' && v[i - 2].do === 'discard'); if (fails > 0) v = [...v.slice(0, fails - 1), v[fails], v[fails - 1], ...v.slice(fails + 1)]
   const out: any[] = []
   for (let s of v) {
+    // "For each [P] Pokemon you find there. Shuffle those Pokemon back": only the ones that were counted.
+    if (s?.those) { const { those: _, ...more } = s, kind = more.take[0].of[0], counted = out.map(q => q.n?.per).findLast(c => (c?.count === 'found' || c?.count === 'looked') && c.of.is === kind.is); s = counted && !only(kind) ? { ...more, take: [{ ...more.take[0], of: [counted.of] }] } : more }
     // "Discard cards from it" is about the hand that was shown, or about the one that everything here is done to.
     if (s?.do === 'strip' && s.from.who === 'it' && out.some(q => holds(q, o => o.do === 'reveal'))) s = { do: 'discard', take: s.take, from: { zone: 'hand', who: 'opponent' }, seen: true }
     if (s?.do === 'each') s = { ...s, steps: put(s.steps, 'it', THAT) }
