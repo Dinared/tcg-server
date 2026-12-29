@@ -30,6 +30,7 @@ export interface GameCard {
   /** The attack that did damage to it last: whose it was, the turn, and how much damage there was then. */
   struck?: { by: string; turn: number; damage: number; /** How much of it was from that attack. */ n?: number }
   /** The turn in which it was put on an earlier stage. */ grown?: number
+  /** The turn in which a stage on it was taken off by a card. */ shrunk?: number
   /** The slot it was in after the last command, so that one notices when it comes from the bench to the front. */ was?: string | null
   /** The turns in which it came to the front, and in which damage on it was healed. */ rose?: number; healed?: number
   /** The turn in which its player attached it, and no text did. */ laid?: number
@@ -225,7 +226,7 @@ export class Game {
       if (target && c.zone === TABLE && this.isToken(c)) return
       c.zone = to; c.holder = seat
       if (target) {
-        Object.assign(c, { turn: 0, counters: {}, note: '', hover: false, still: false, on: null, under: false, up: false }); delete c.since; delete c.spared; delete c.struck; delete c.was; delete c.rose; delete c.healed; delete c.grown; delete c.worse; delete c.deep
+        Object.assign(c, { turn: 0, counters: {}, note: '', hover: false, still: false, on: null, under: false, up: false }); delete c.since; delete c.spared; delete c.struck; delete c.was; delete c.rose; delete c.healed; delete c.grown; delete c.shrunk; delete c.worse; delete c.deep
         // A new name in every zone that somebody cannot see into: whoever saw this card before cannot recognise it later.
         if (!inside && !this.isPublic(target)) c.id = randomUUID()
       }
@@ -487,7 +488,7 @@ export class Game {
       stack: (seat, ids) => { const l = piles(seat)[deck], put = l.filter(c => ids.includes(c.id)); l.splice(0, l.length, ...l.filter(c => !put.includes(c))); this.mix(seat, deck); for (const c of put) c.id = randomUUID(); l.push(...put); o.shuffled = `${seat}/${deck}`; o.log.push({ ...this.line(`shuffles their deck and puts ${put.length === 1 ? 'a card' : many(put.length)} on top`, 'shuffle'), seat }) },
       devolve: (c, to) => {
         const seat = c.holder, below = d.table.filter(q => q.on === c.id && q.under).at(-1); if (!below) return null
-        also(seat, { do: 'devolve', id: c.id }); below.since = d.turn.n; if (to === 'deck') { also(seat, { do: 'pile', ids: [c.id], zone: deck, at: 'top' }); also(seat, { do: 'shuffle', zone: deck }) } else if (to === 'discard') also(seat, { do: 'pile', ids: [c.id], zone: key.discard, at: 'top' }); return below.id
+        also(seat, { do: 'devolve', id: c.id }); below.since = below.shrunk = d.turn.n; if (to === 'deck') { also(seat, { do: 'pile', ids: [c.id], zone: deck, at: 'top' }); also(seat, { do: 'shuffle', zone: deck }) } else if (to === 'discard') also(seat, { do: 'pile', ids: [c.id], zone: key.discard, at: 'top' }); return below.id
       },
       // The cards are somebody else once they are shuffled, so nothing that moved before can be followed.
       hand: (seat, to) => { if (!piles(seat)[HAND].length) return; also(seat, { do: 'hand', to: key[to], at: to === 'deck' ? 'shuffle' : 'top' }); if (to === 'deck') o.moved = [] },
@@ -496,7 +497,7 @@ export class Game {
       show: seat => { if (piles(seat)[HAND].length) also(seat, { do: 'show', zone: HAND, to: null }) },
       bench: (seat, ids) => { const p = toTable(SEATS[seat], ...bench.at); also(seat, { do: 'place', moves: ids.map(id => ({ id, ...p })), up: true, home: true }) },
       attach: (seat, ids, to) => also(seat, { do: 'attach', ids, to }), evolve: (seat, id, on) => also(seat, { do: 'evolve', id, on }),
-      early: () => d.turn.n <= this.seats.filter(s => !d.seats[s].out).length, fresh: c => c.since === d.turn.n, from: c => names(kindOf(ours, print(c).fields).from), before: name => this.before(name).flatMap(names),
+      early: () => d.turn.n <= this.seats.filter(s => !d.seats[s].out).length, fresh: c => c.since === d.turn.n, shrunk: c => c.shrunk === d.turn.n, from: c => names(kindOf(ours, print(c).fields).from), before: name => this.before(name).flatMap(names),
       swap: (seat, a, b) => { const at = { x: a.x, z: a.z }; Object.assign(a, { x: b.x, z: b.z }); Object.assign(b, at); well(a); this.arrange(a); this.arrange(b); say(seat, `: ${this.names([b])} is now Active instead of ${this.names([a])}`); this.notice() },
       discardStadium: () => { for (const [, z, l] of this.piles()) if (this.inPlay(z) && l.length) { const [c] = l; also(this.data.seats[c.owner] ? c.owner : this.seats[0], { do: 'pile', ids: l.map(q => q.id), zone: key.discard, at: 'top' }) } },
       heal: (c, n) => { const worth = this.rules.worth[x.damage] ?? 1, old = c.counters[x.damage] ?? 0, now = n === 'all' ? 0 : Math.max(0, old - Math.round(n / worth)); if (now < old) c.healed = d.turn.n; if (now) c.counters[x.damage] = now; else delete c.counters[x.damage]; say(c.holder, `: ${this.names([c])} is healed of ${(old - now) * worth} damage and has ${now * worth} left`) },

@@ -12,6 +12,8 @@ const CARDS: Record<string, Record<string, string>> = {
   PsiBase: mon(undefined, { Type: 'Psychic' }), PsiOne: mon(undefined, { Type: 'Psychic', Stage: 'Stage 1 - PsiBase' }), PsiTwo: mon(undefined, { Type: 'Psychic', Stage: 'Stage 2 - PsiOne' }),
   SecondBase: mon(), SecondTop: mon(undefined, { Stage: 'Stage 1 - SecondBase' }), GrowMid: mon(undefined, { Stage: 'Stage 1 - Grow' }),
   Odd: { ...mon(), Stage: 'Stage 1 - Somebody Else' }, OddTwo: { ...mon(), Stage: 'Stage 2 - Odd' },
+  Leaf: mon(undefined, { Type: 'Grass' }), LeafOne: { ...mon(undefined, { Type: 'Grass' }), Stage: 'Stage 1 - Leaf' }, Unwind: { Stage: 'Trainer - Item', Text: "Devolve 1 of your evolved Pokemon and put the highest Stage Evolution card on it into your hand. (That Pokemon can't evolve this turn.)" },
+  Forest: { Stage: 'Trainer - Stadium', Text: "Each player's [G] Pokemon can evolve during his or her first turn or the turn he or she plays those Pokemon." },
   Grow: mon('Ability: Grow. Once during your turn (before your attack), you may put any Stage 1 card from your hand onto this Pokemon to evolve it. You can\'t use this Ability during your first turn or the turn this Pokemon was put into play. | [C] Tap: 10 damage.'),
   Herb: mon('Ability: Herb. Once during your turn (before your attack), you may use this Ability. Choose 1 of your Basic Pokemon in play. If you have a Stage 2 card in your hand that evolves from that Pokemon, put that card onto the Basic Pokemon to evolve it. You can use this Ability during your first turn or on a Pokemon that was put into play this turn. | [C] Tap: 10 damage.'),
   Ascend: mon(undefined, { Stage: 'Level-Up - Seed' }),
@@ -241,3 +243,9 @@ test('"any Stage 1 card" goes on whatever it evolves from, but a Stage 2 does no
   const h = match(t, { anns: ['Grow'], hand: ['OddTwo'] }); h.card('Grow')!.since = 1; h.use('Grow'); assert.ok(!h.card('OddTwo'))
 })
 
+test('a Pokemon that was devolved cannot evolve in that turn, even if a Stadium lets it evolve at once', t => {
+  const g = match(t, { anns: ['LeafOne', 'Leaf'], hand: ['LeafOne', 'Unwind', 'Forest'] }); g.link1('LeafOne', 'Leaf'); g.stadium('Forest')
+  const up = () => g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'LeafOne')!.id, on: g.card('Leaf')!.id })
+  g.play('Unwind'); assert.ok(!g.card('LeafOne')); up(); assert.ok(!g.card('LeafOne')); assert.match(g.said() ?? '', /devolved this turn/)
+  g.data.turn.n += 2; up(); assert.ok(g.card('LeafOne'))
+})
