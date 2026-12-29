@@ -14,8 +14,8 @@ export interface GameCode {
   cards?: {
     /** What a card does once it is played, or null if the players have to do it. */
     read(card: { name: string; fields: Record<string, string> }): unknown
-    /** Begins with that, or says why it cannot. */
-    begin(card: { seat: number; id: string; name: string; text: string; /** It came from the hand of its player, not from an effect. */ fromHand?: boolean }, play: unknown, first: number, t: PlayTable): Carried | string
+    /** Begins with that, or says why it cannot. `count` is how many cards were played together as one. */
+    begin(card: { seat: number; id: string; name: string; text: string; /** It came from the hand of its player, not from an effect. */ fromHand?: boolean; count?: number }, play: unknown, first: number, t: PlayTable): Carried | string
     /** Goes on until somebody has to be asked, and says whether it is over. */
     run(e: Carried, t: PlayTable): boolean
     asks(e: Carried, t: PlayTable): PlayQuestion | null
@@ -61,6 +61,8 @@ export interface GameCode {
     returns?(p: Print): boolean
     /** Why somebody cannot play a card from the hand now because of what other cards say, or null. */
     bars?(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, /** What it would be attached to, or evolve. */ to?: GameCard): string | null
+    /** How many cards of the hand are played as one with this card, if its text says so: how many in all, whether that is required, and where in `hand` the same ones are. */
+    playGroup?(card: Print, hand: Print[]): { n: number; must?: true; same: number[] } | null
     /** Where a card of the hand may be put down while setting up, if not as a basic card by its fields: active, bench or both; null if not by a text. `second` is whether its player goes second. */
     starts?(card: Print, second: boolean): ('active' | 'bench')[] | null
     /** Which of these cards comes into play together with this one, as they are only one card there, or -1. */
@@ -105,6 +107,7 @@ export interface SetupSubject {
 // ---- Carrying out cards.
 /** Saved with the table while a card is being carried out, with whatever else the game keeps there. */
 export interface Carried { /** Who played it. */ seat: number; card: string; name: string; text: string; /** Goes up with every answer. */ step: number
+  /** So many cards were played together as one, and the others that came with it. */ count?: number; also?: string[]
   /** The card stays where it is afterwards. */ stays?: true; /** It was an attack, so there is no other this turn. */ attacked?: true; /** The turn goes on once it is over. */ ends?: true; /** There may be a second attack, so it does not go on yet. */ again?: true }
 export interface PlayQuestion { seat: number; text: string; choices: Choice[]; /** What to choose from: only those that are `ok`, from `least` to `most`. */ cards?: { card: GameCard; ok: boolean; /** The name of the card it is on, where that makes a difference. */ on?: string }[]; least?: number; most?: number }
 /** What happens to a condition when its phase recovers from it. */
@@ -124,6 +127,7 @@ export interface PlayTable {
   mons(seat: number): { card: GameCard; slot: string | null; damage: number }[]; /** How many places on the bench there are without what cards say. */ benchMax(seat: number): number; /** Free places on the bench, with what cards say. */ room(seat: number): number; stadium(): boolean
   /** It is somebody's first turn. */ early(): boolean; /** It came into play or evolved this turn. */ fresh(c: GameCard): boolean; /** A stage was taken off it this turn. */ shrunk(c: GameCard): boolean; /** The names it evolves from, in small letters. */ from(c: GameCard): string[]; /** The same for any card with this name. */ before(name: string): string[]
   /** What is attached to it; earlier stages lie under it. */ attached(c: GameCard): GameCard[]; host(c: GameCard): GameCard; /** Every card in play that everybody can read, attached ones and piles for everybody too. */ all(): GameCard[]
+  /** Where this card lay before its last move into the hand, if that was this turn: the zone's label, whether it lay face up, and whether it was a draw at the turn's start. */ cameFrom(c: GameCard): { zone: string; up: boolean; start?: true } | null
   /** Whether it has a condition, by its name in `texts`. */ has(c: GameCard, which: string): boolean; /** `by` is whose attack it was. */ hurt(c: GameCard, n: number, how?: string, by?: GameCard): void
   /** What lasts for a turn on a card in play. It ends when the card leaves its place, unless it follows it. */ marks(c: GameCard): unknown[]; /** `after` so many turns from now, or null for as long as it stays in its place. With `follows` it stays on the card when it moves to another place. */ mark(c: GameCard, after: number | null, effect: unknown, follows?: boolean): void
   /** The same for no card in particular, so that it is also true for those that come later. `by` is the card that said so. */ standing(): { seat: number; by?: string; why: string; effect: unknown }[]; stand(seat: number, /** Or null for the rest of the game. */ after: number | null, effect: unknown, why: string, by?: string): void
