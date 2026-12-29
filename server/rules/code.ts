@@ -99,6 +99,7 @@ export interface PlayTable {
   /** Takes a card with all that is on it out of play. */ leave(c: GameCard, to: 'deck' | 'hand' | 'discard', /** What is on it is discarded. */ alone?: boolean): void
   /** A card from the deck takes the place of one in play, with all that is on it, and that one is in the deck. */ exchange(c: GameCard, id: string): void; /** Something may happen for this card once nothing else is carried out. */ later(c: GameCard, how: 'beaten', by: GameCard): void
   move(seat: number, ids: string[], to: 'deck' | 'bottom' | 'hand' | 'discard', reveal?: boolean): void
+  /** The cards that lie on top of the deck, the first one on top. Tells nobody. */ sort(seat: number, ids: string[]): void
   hand(seat: number, to: 'deck' | 'discard'): void; draw(seat: number, n: number): void; shuffle(seat: number): void; mill(seat: number, n: number): void; show(seat: number): void
   bench(seat: number, ids: string[]): void; attach(seat: number, ids: string[], to: string): void; evolve(seat: number, id: string, on: string): void; swap(seat: number, a: GameCard, b: GameCard): void; discardStadium(): void
   heal(c: GameCard, n: number | 'all'): void; cure(c: GameCard): void; /** One of the conditions named in `texts`. */ afflict(c: GameCard, which: string, /** Damage between turns, if it is not as much as usual. */ n?: number): void
