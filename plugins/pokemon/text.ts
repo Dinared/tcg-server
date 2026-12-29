@@ -2228,13 +2228,9 @@ function follows(last: any, s: any, may: boolean): any {
 const selves = (v: any, own: string): any => (Array.isArray(v) ? v.map(q => selves(q, own)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, q]) => [k, k === 'but' && Array.isArray(q) ? q.map(b => (b.same ? { is: b.is, named: own } : b)) : selves(q, own)])) : v)
 /** A note that damage to Benched Pokémon is plain comes after the damage of earlier sentences too. */
 function noted(v: any): any {
-  if (!Array.isArray(v)) return v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, q]) => [k, noted(q)])) : v
-  const out: any[] = []
-  for (const q of v) {
-    if (q && typeof q === 'object' && q.do === 'note') { for (let i = 0; i < out.length; i++) out[i] = plainDamage(out[i]); continue }
-    out.push(noted(q))
-  }
-  return out
+  if (!holds(v, o => o.do === 'note')) return v
+  const strip = (x: any): any => (Array.isArray(x) ? x.filter(q => !(q && typeof q === 'object' && q.do === 'note')).map(strip) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, q]) => [k, strip(q)])) : x)
+  return plainDamage(strip(v))
 }
 /** Puts in what "it", "that Pokemon" and "the new Active Pokemon" stand for, and joins "draw 3 cards" with "if so, draw 5 instead". What stays open is found by `sound`. */
 function resolve(v: any, up: { who?: string; bench?: string } = {}): any {
