@@ -6,6 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { CARD_H, CARD_T, CARD_W, FLOOR } from '../../shared/layout.ts'
 import { apply, type Board, boardAfter, GATHER, LOOK, type Match, movesBy, ownerOf, type Showing, showing } from '../../shared/replay.ts'
 import { options } from './options.ts'
+import { porcelain } from './porcelain.ts'
 import { assemble } from './models.ts'
 import { paint } from './textures.ts'
 
@@ -144,7 +145,7 @@ const RIFFLES = 9
 const mixing = (t: number) => Math.abs(Math.sin(t * 4)) * 0.36
 
 // ---- Drawing. Everything that looks alike is one mesh for all tables together.
-const SKINS = ['#f3ead6', '#e9d3b4', '#d8b48c', '#f0dfc8'], MATS = ['#7d3b46', '#35577d', '#3d6b4f', '#6d4a80', '#8a6330', '#2f6d73'], ENERGY: Record<string, string> = { G: '#8cc66b', R: '#e8795a', W: '#6fb3e6', L: '#f2d35c', P: '#b98ad0', F: '#cf9560', D: '#6d7487', M: '#b4bcc4' }
+const SKINS = ['#f3f1ec', '#ece2d6', '#e6e9ec', '#f1eadb'], MATS = ['#7d3b46', '#35577d', '#3d6b4f', '#6d4a80', '#8a6330', '#2f6d73'], ENERGY: Record<string, string> = { G: '#8cc66b', R: '#e8795a', W: '#6fb3e6', L: '#f2d35c', P: '#b98ad0', F: '#cf9560', D: '#6d7487', M: '#b4bcc4' }
 const PASTELS = ['#f6d7a8', '#cfe6b8', '#bcdcf2', '#e6c6ea', '#f4bfb2', '#f3eab0', '#d3cdf0']
 /** Plain colours, so no picture of a card is downloaded for this. */
 function tint([kind, by]: Match['looks'][number]): string {
@@ -217,7 +218,7 @@ export class Background {
     const quad = (up: boolean) => new PlaneGeometry(CARD_W, CARD_H).rotateX(-Math.PI / 2).applyQuaternion(up ? new Quaternion() : UPSIDE)
     this.fronts = many(quad(true), new MeshLambertMaterial({ map: front() }), CARDS); this.backs = many(quad(false), new MeshLambertMaterial({ map: back() }), CARDS)
     this.stacks = many(new BoxGeometry(CARD_W, 1, CARD_H), new MeshLambertMaterial({ color: '#e8e4da' }), 6)
-    const pale = (part: string) => assemble([{ part, colors: { skin: '#fff' } }]), skin = new MeshLambertMaterial({ vertexColors: true })
+    const pale = (part: string) => assemble([{ part, colors: { skin: '#fff' } }]), skin = porcelain(new MeshLambertMaterial({ vertexColors: true }))
     this.limbs = many(pale('crowd_limb'), skin, 8); this.balls = many(pale('crowd_hand'), skin, 8); this.heads = many(pale('crowd_head'), skin, 2); this.masks = many(maskShape(), new MeshLambertMaterial({ map: face() }), 2)
     const c = new Color()
     for (let t = 0; t < n; t++) for (let seat = 0; seat < 2; seat++) {

@@ -1,6 +1,7 @@
 import { Color, DirectionalLight, DoubleSide, HemisphereLight, Mesh, MeshBasicMaterial, Path, type Scene, Shape, ShapeGeometry, SpotLight, Vector2, Vector3 } from 'three'
 import { FLOOR, HOME } from '../../shared/layout.ts'
 import type { Day } from './daytime.ts'
+import { gleam } from './porcelain.ts'
 
 /** One length of the model of the room: how high the eyes are over the floor. Its middle is on the floor under the table. */
 export const UNIT = HOME.y - FLOOR
@@ -55,6 +56,7 @@ export class Lights {
     })
     bounce.intensity = 1.4 + 0.85 * cool + (1.4 - 0.5 * cool) * (1 - on); bounce.color.set('#fff2e2').lerp(new Color('#ffffff'), cool); bounce.groundColor.set('#c4ab8c').lerp(new Color('#cfc6ba'), cool)
     sun.color.copy(d.shine); sun.intensity = !sun.castShadow ? 0 : d.sun * (4 + 7 * (1 - d.lamps)); sun.target.position.copy(at(0, 1, 0)); sun.position.copy(sun.target.position).addScaledVector(d.to, 150)
+    gleam.windows.value.copy(d.low).lerp(d.high, 0.3).multiplyScalar(1.5 + 12 * d.light); gleam.lamps.value = d.lamps
     this.fit()
   }
   /** Spends the shadows of the sun on the inside of the room only. The wall above the windows is much nearer to it. */

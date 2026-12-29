@@ -7,6 +7,7 @@ import { TOUCH } from './bumps.ts'
 import { options } from './options.ts'
 import { upholstery } from './cloth.ts'
 import { assemble, COLORS, CUSHION, maskSheet } from './models.ts'
+import { porcelain } from './porcelain.ts'
 import { paint } from './textures.ts'
 import { wood } from './wood.ts'
 
@@ -19,7 +20,7 @@ const SPRING = 75, DAMPING = 8
 const BONE = 0.72
 
 /** For the neck, and for all models, which bring their own colours. */
-const skin = new MeshLambertMaterial({ color: COLORS.skin }), painted = new MeshLambertMaterial({ vertexColors: true })
+const skin = porcelain(new MeshLambertMaterial({ color: COLORS.skin })), painted = porcelain(new MeshLambertMaterial({ vertexColors: true }))
 const move = (p: Vector3) => new Matrix4().setPosition(p), CHAIR = move(v(0, FLOOR, HIPS.z))
 /** What the cushions of all chairs are covered with. */
 const fabric = upholstery(new MeshLambertMaterial({ vertexColors: true }), CUSHION.clone().applyMatrix4(CHAIR))
@@ -74,8 +75,7 @@ function limb(green: { value: number }, bones: boolean): MeshLambertMaterial {
         diffuseColor.rgb = mix(diffuseColor.rgb, skin, green);
       }`)
   }
-  m.customProgramCacheKey = () => `limb ${bones}`
-  return m
+  return porcelain(m, bones ? 'bones' : 'joint')
 }
 
 const piece = (g: BufferGeometry, parent: Object3D, of = painted) => { const m = new Mesh(g, of); m.castShadow = true; parent.add(m); return m }
@@ -209,7 +209,7 @@ class Figure {
     // The shadow of your own neck would fall on the cards you lean over to read.
     this.neck = new Mesh(undefined, skin); this.neck.castShadow = !own
     const tex = patches.clone(); tex.wrapS = tex.wrapT = RepeatWrapping
-    this.spots = new Mesh(undefined, new MeshLambertMaterial({ map: tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false }))
+    this.spots = new Mesh(undefined, porcelain(new MeshLambertMaterial({ map: tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false })))
     this.neck.frustumCulled = this.spots.frustumCulled = false; r.add(this.neck, this.spots)
     const all = shapes(); piece(all.body, r); for (const m of [piece(all.frame, r, wood), piece(all.cushion, r, fabric)]) m.receiveShadow = true
     this.chest = piece(all.chest, r); this.chest.position.copy(CHEST)
