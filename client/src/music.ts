@@ -3,13 +3,13 @@ import type { Ours } from '../../shared/ours.ts'
 import type { CardView } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
 import { options } from './options.ts'
-import { themeOf, trackOf } from './themes.ts'
+import { themeOf, trackOf, tuneOf } from './themes.ts'
 
 /** What plays, the beat it begins at, how many beats it lasts, the note as MIDI counts them, and how loud it is, 0 to 1. */
 export type Tone = [part: string, at: number, beats: number, note: number, loud: number]
 export type Mode = 'idle' | 'combat'
 /** Both versions have the same bars, so one can go on where the other was. */
-export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; idle: Tone[]; combat: Tone[] }
+export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Tracks with the same one have the same melody. */ tune?: string; idle: Tone[]; combat: Tone[] }
 
 const BAR = 4
 /** Beats that are planned at once. */
@@ -65,6 +65,8 @@ export class Score {
   mix = 0
   private left = 0; private now: number | null = null; private fear = 0; readonly track: Track
   constructor(track: Track, beat = 0) { this.track = track; this.beat = beat }
+  /** Goes on in the same place with other instruments. */
+  with(track: Track) { const s = new Score(track, this.beat); s.fighting = this.fighting; s.heat = this.heat; s.low = this.low; s.mix = this.mix; s.left = this.left; s.now = this.now; s.fear = this.fear; return s }
   attack() { this.left = AFTER }
   /** Nothing of a fight is left to play. */
   get over() { return !this.fighting && this.left <= 0 }
@@ -84,16 +86,18 @@ export class Score {
 
 /** Turns one theme into another. Both run on the same beat meanwhile: first come the drums and chords of the new one, then its bass, and last its melody. */
 export class Medley {
-  now: Score | null = null; private old: Score | null = null; private at = 1; private long = MESH; private bpm = 0
+  now: Score | null = null; private old: Score | null = null; private at = 1; private long = MESH; private same = false; private bpm = 0
   get busy() { return this.at < 1 }
-  /** Null fades out. The new one comes in with its last two bars, which lead into its beginning. */
+  /** Whether this has the melody that plays already. */
+  goesOn(track: Track | null) { return !!track?.tune && track.tune === this.now?.track.tune }
+  /** Null fades out. The new one comes in with its last two bars, which lead into its beginning, unless only the instruments change: then the melody goes on. */
   cross(track: Track | null) {
-    const beat = this.now?.beat ?? 0; this.old = this.now; this.long = MESH - beat % BAR; this.at = 0; this.now = track && new Score(track, track.len - this.long)
+    const beat = this.now?.beat ?? 0; this.old = this.now; this.long = MESH - beat % BAR; this.at = 0; this.same = this.goesOn(track); this.now = track && (this.same ? this.old!.with(track) : new Score(track, track.len - this.long))
   }
   /** What to play next, from which of the two, and how many seconds a beat lasts. */
   step(): { sounds: (Sound & { track: Track })[]; second: number } {
     const p = this.at, { now, old } = this, a = p < 1 ? old?.step() : undefined, b = now?.step(); this.at = Math.min(1, p + STEP / this.long)
-    const come = (g: string) => (GROUP[g] === 'tune' ? part(0.45, 1, p) : GROUP[g] === 'drums' ? part(0, 0.6, p) : GROUP[g] === 'bass' ? (p < 0.5 ? 0 : 1) : Math.sin(p * Math.PI / 2)), go = (g: string) => (GROUP[g] === 'tune' ? 1 - part(0.25, 0.8, p) : GROUP[g] === 'drums' ? 1 - part(0.1, 0.7, p) : GROUP[g] === 'bass' ? (p < 0.5 ? 1 : 0) : Math.cos(p * Math.PI / 2))
+    const come = (g: string) => (GROUP[g] === 'tune' ? (this.same ? p : part(0.45, 1, p)) : GROUP[g] === 'drums' ? part(0, 0.6, p) : GROUP[g] === 'bass' ? (p < 0.5 ? 0 : 1) : Math.sin(p * Math.PI / 2)), go = (g: string) => (GROUP[g] === 'tune' ? 1 - (this.same ? p : part(0.25, 0.8, p)) : GROUP[g] === 'drums' ? 1 - part(0.1, 0.7, p) : GROUP[g] === 'bass' ? (p < 0.5 ? 1 : 0) : Math.cos(p * Math.PI / 2))
     const sounds = [...(a ? softer(a.sounds, go).map(s => ({ ...s, track: old!.track })) : []), ...(b ? (p < 1 ? softer(b.sounds, come) : b.sounds).map(s => ({ ...s, track: now!.track })) : [])]
     this.bpm = a && b ? a.bpm + (b.bpm - a.bpm) * p : b?.bpm ?? a?.bpm ?? this.bpm; if (this.at >= 1) this.old = null
     return { sounds, second: 60 / (this.bpm || 100) }
@@ -173,7 +177,7 @@ const tracks = new Map<string, Promise<Track | null>>()
 export const HOST = 'host-'
 function find(plugin: string, theme: string): Promise<Track | null> {
   let t = tracks.get(theme)
-  if (!t) { t = theme.startsWith(HOST) ? fetch(`/music/${plugin}/${theme.slice(HOST.length)}`).then(r => (r.ok ? r.json() as Promise<Track> : null)) : Promise.resolve(themeOf(theme)).then(k => k && trackOf(k)); tracks.set(theme, t); t.catch(() => tracks.delete(theme)) }
+  if (!t) { t = theme.startsWith(HOST) ? fetch(`/music/${plugin}/${theme.slice(HOST.length)}`).then(r => (r.ok ? r.json() as Promise<Track> : null)) : Promise.resolve(themeOf(theme)).then(k => k && { ...trackOf(k), tune: tuneOf(theme) }); tracks.set(theme, t); t.catch(() => tracks.delete(theme)) }
   return t
 }
 
@@ -199,7 +203,7 @@ export class Music {
     this.tell()
   }
   /** An attack passes the turn on at once. Its music is that of whoever attacked, so the next one waits. */
-  private tell() { const { now } = this, s = this.medley.now; if (!s || !now) return; const mine = now.theme === this.playing; s.fighting = mine && now.fighting; s.low = mine && now.low; s.heat = now.heat }
+  private tell() { const { now } = this, s = this.medley.now; if (!s || !now) return; const mine = now.theme !== null && this.playing !== null && tuneOf(now.theme) === tuneOf(this.playing); s.fighting = mine && now.fighting; s.low = mine && now.low; s.heat = now.heat }
   private async fetch(theme: string | null) {
     const track = theme === null ? null : await find(this.plugin, theme).catch(() => null)
     // The turn may have passed on meanwhile.
@@ -208,7 +212,7 @@ export class Music {
   }
   /** Begins to turn into what is next, unless there is a fight to finish or it is still turning into something. */
   private turn() {
-    const n = this.next, { medley: m } = this; if (!n || this.timer && (m.busy || m.now && !m.now.over)) return
+    const n = this.next, { medley: m } = this; if (!n || this.timer && (m.busy || m.now && !m.now.over && !m.goesOn(n.track))) return
     this.next = null; this.playing = n.theme; m.cross(n.track); this.tell()
   }
   private loud() { return options.music * (this.under ? UNDER : 1) }
