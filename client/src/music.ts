@@ -12,7 +12,7 @@ export type Mode = 'idle' | 'combat'
 export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Tracks with the same one have the same melody, or stages of it over the same chords. */ tune?: string; /** Speed and sound of the calm version, where they are not those of the fight. */ calm?: Pick<Track, 'bpm' | 'warm' | 'duty'>; /** Beats a minute of the calm version with nothing on the field and with all that counts, where they do not follow from the fight. */ pace?: [number, number]; /** Who plays which part, for music with real instruments. */ band?: Record<Mode, Band>; idle: Tone[]; combat: Tone[] }
 
 /** An instrument in a part, by the name of its recording. */
-export interface Player { of: string; /** Steps up or down. */ up?: number; loud: number; /** -1, left, to 1. */ pan?: number; /** How much of it goes into the hall, 0 to 1. */ hall?: number; /** Seconds to swell and to die away. */ rise?: number; fall?: number; /** Part of the length of a note it is held. */ hold?: number; /** Highest frequency that comes through. */ dull?: number }
+export interface Player { of: string; /** Steps up or down. */ up?: number; loud: number; /** -1, left, to 1. */ pan?: number; /** How much of it goes into the hall, 0 to 1. */ hall?: number; /** Seconds to swell and to die away. */ rise?: number; fall?: number; /** Part of the length of a note it is held. */ hold?: number; /** Highest frequency that comes through. */ dull?: number; /** Begins so many steps away from the note, and is there after so many seconds or at its end. */ slide?: readonly [steps: number, seconds: number]; /** How far a held note rocks, in hundredths of a step. */ sway?: number }
 export type Band = Record<string, Player[]>
 /** What plays the tones of a track. */
 export interface Instruments { play(m: Mode, tone: Tone, t: number, second: number): void; hush(): void; leave(): void }
@@ -216,6 +216,8 @@ export class Music {
   }
   private loaded(track: Track | null | undefined) { return !track || !this.ctx || (this.style.ready?.(this.ctx, track) ?? true) }
   private loud() { return options.music * (this.under ? UNDER : 1) }
+  /** Goes on from another beat of the track. */
+  seek(beat: number) { const s = this.medley.now; if (!s) return; s.beat = beat; for (const y of this.synths.values()) y.hush() }
   /** After a change of the volume. At 0 nothing is played at all. */
   volume() { if (this.ctx) this.out!.gain.setTargetAtTime(this.loud(), this.ctx.currentTime, 0.05); this.go() }
   /** Makes way for somebody who speaks. */

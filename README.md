@@ -135,7 +135,7 @@ It is calm at first and gets faster with every Energy and evolution on the field
 One theme flows into the next: both are heard for about two bars. Music has its own volume in Options, where 0 turns it off, and gets quieter while somebody else speaks or a message is read aloud.
 These themes were written for this project, in `client/src/themes.ts`.
 
-Magic has music too, but the game does not play it yet. To listen to it, run `npx vite` and open `/mana-music.html` at the address it shows. There is a theme for each color of mana and one for colorless, each calm and for combat, in `client/src/manaThemes.ts`.
+Magic has music too, but the game does not play it yet. To listen to it, run `npx vite` and open `/mana-music.html` at the address it shows. There is a theme for each color of mana and one for colorless, each calm and for combat, in `client/src/manaThemes.ts`. With Fire Lord Azula as the first theme you can choose her instruments while it plays, from `client/src/azulaSounds.ts`.
 Choose several colors to mix them: the first gives the melody, and the others bring their own instruments, drums, accompaniment and a second melody into it.
 
 New visual effects are tried out on a page of their own first: run `npx vite` and open `/effects.html`. It shows several looks for the Burn marker, and a green aura for playable cards of each type, with sliders. The game does not use the ones for the Burn marker yet. They are in `client/src/effects.ts`.
@@ -214,7 +214,7 @@ viewer, so it sees no hidden cards; `next` waits for the end of a turn or for so
 The table, the chairs and the players are models as well. Each script in `tools/models` builds one file in `client/src/models` with Blender, such as `blender -b --factory-startup -P tools/models/chair.py`;
 with `-- preview chair.png` behind it, it only makes a picture. The table is put together from pieces for the number of players, so the sizes in the scripts have to stay as they are. `crowd.py` makes the simple ones for the tables in the background.
 
-`python3 tools/orchestra.py` records the instruments for the music of Magic again, `client/public/orchestra`, after a change to that script. They come from the SoundFont FluidR3 by Frank Wen, whose MIT license is kept next to them.
+`python3 tools/orchestra.py` records the instruments for the music of Magic again, `client/public/orchestra`, after a change to that script. They come from the SoundFont FluidR3 by Frank Wen, whose MIT license is kept next to them. The [erhu](https://github.com/sfzinstruments/aliexpress-erhu), and the gong and zither from [VCSL](https://github.com/sgossner/VCSL), are CC0: give their folders with `--erhu=` and `--vcsl=`, or the files that are there stay. `--only=tuba,saw` records only some instruments of the SoundFont.
 
 `node tools/compat.ts` loads every plugin on Lackey's public list and writes [docs/compatibility.md](docs/compatibility.md).
 

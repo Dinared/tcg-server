@@ -26,7 +26,7 @@ function band(fight: boolean, nation: boolean): Band {
 
 // The flute takes three pitches from the horn call.
 const call = [52, 59, 53, 58]
-const roots = [
+export const roots = [
   40, 40, 34, 35, 40, 41, 38, 34,
   40, 35, 40, 34, 38, 39, 35, 42,
   28, 28, 34, 29, 28, 31, 35, 39,
