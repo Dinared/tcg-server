@@ -309,6 +309,7 @@ A test keeps words of a game out of `server/`.
 What happens by itself is decided by rulebooks (`server/rules/rulebook.ts`): the game asks a question, such as what is added to a card between turns, and small rules with names answer it.
 [docs/rulebooks.md](docs/rulebooks.md) lists them all. Each table has its own, and a trace of what each rule did, which only the recording gets because it can name hidden cards.
 Poison, Burn, the commander tax and what a phase does by itself work this way. When a phase begins, the rules say what happens and whether it waits; a phase that waits for nobody is passed.
+The [Magic automation plan](docs/magic-automation.md) covers the default actions and phases to revisit, priority, the stack and how to use rulebooks and gates for them.
 
 The limits on playing cards (`limits` in the plugin, `server/rules/limits.ts`) are a rulebook as well. It is asked before a command changes anything (`act` in `server/game.ts`), but not for what a card does while it is carried out.
 
