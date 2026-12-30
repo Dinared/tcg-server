@@ -29,8 +29,8 @@ export type Side = 'front' | 'back'
 /** Where the opaque art of a picture is, in pixels from its top left corner. `right` and `bottom` are just past the last pixel. */
 export interface Box { left: number; top: number; right: number; bottom: number }
 
-/** How far the feet are from the middle of the card towards the edge, as part of the whole length of the card in that direction. */
-const REACH = 0.4
+/** How far the feet are from the middle of the card, as part of the way to the edge. */
+const REACH = 0.8
 /** The opaque art of a sprite fits within this many widths and heights of the card, at full height. */
 const FIT = { w: 1.6, h: 1.1 }
 /** The eye must be this far on the other side of a figure before that side's picture is shown, so that it does not flicker when seen from the edge. */
@@ -60,17 +60,15 @@ export function eligible(cards: Iterable<DrawnCard>, only: ReadonlySet<string> |
   return out
 }
 
-/**
- * The foot of the figure: from the middle of the card, 80% of the way to the edge that is furthest from its player, just above the card. On a card that is not turned that is the printed
- * top. It stays on the card when that is turned, tilted or moved.
- */
-export function anchorOf(pose: CardPose, facing = turnOf(pose)): Vector3 {
+/** The point on a card, just above it, that lies `part` of the way from its middle to its edge in the direction of `facing`, a yaw. It stays on the card when that is turned, tilted or moved. */
+export function towards(pose: CardPose, facing: number, part: number): Vector3 {
   const to = new Vector3(-Math.sin(facing), 0, -Math.cos(facing)).applyQuaternion(pose.q.clone().invert()); to.y = 0
   if (to.lengthSq() < 1e-9) to.set(0, 0, -1)
-  // How far the edge is along this way.
-  to.normalize().multiplyScalar(2 * REACH * Math.min(CARD_H / 2 / Math.max(1e-9, Math.abs(to.z)), CARD_W / 2 / Math.max(1e-9, Math.abs(to.x)))); to.y = CARD_T
+  to.normalize().multiplyScalar(part * Math.min(CARD_H / 2 / Math.max(1e-9, Math.abs(to.z)), CARD_W / 2 / Math.max(1e-9, Math.abs(to.x)))); to.y = CARD_T
   return to.multiplyScalar(pose.s).applyQuaternion(pose.q).add(pose.p)
 }
+/** The foot of the figure, near the edge that is furthest from its player. On a card that is not turned that is the printed top. */
+export const anchorOf = (pose: CardPose, facing = turnOf(pose)): Vector3 => towards(pose, facing, REACH)
 
 /** The side that `eye` sees of a figure: its front from where it looks to, its back from behind. Seen right from its edge or from straight above, the side before stays. */
 export function sideOf(pose: CardPose, eye: Vector3, before: Side | null, facing = turnOf(pose)): Side {

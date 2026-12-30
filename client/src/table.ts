@@ -121,8 +121,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   loadSurroundings().then(m => { room.surround(m); redraw() }, e => console.warn('surroundings', e))
   // Outside of the windows it is as late as where you are.
   const daylight = () => { room.time = dayAt(hourNow()); redraw() }; daylight(); setInterval(daylight, 60_000)
-  // A card with a sprite of its own has no art as a hologram; its label stays.
-  const sprites = new CardSprites(room.scene, redraw), holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw, undefined, v => vitalsOf(info.ours, v), info.ours?.vitals?.unit, f => options.sprites && sprites.ready(f))
+  // A card with a sprite of its own has no art as a hologram, and its numbers are on a piece of paper.
+  const sprites = new CardSprites(room.scene, redraw), holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw, undefined, v => vitalsOf(info.ours, v), info.ours?.vitals?.unit, f => options.sprites && sprites.ready(f), { home: watching ? null : seats[me].yaw, of: holder => seats[holder]?.yaw })
   // Off the table, or disconnected, no sprite is kept.
   let linked = true
   /** Draws the sprites for the picture that is drawn now. During a shot of an animation only its cards have one; during an ordinary close look none; without a shot all of them. */

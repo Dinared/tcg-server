@@ -3,8 +3,10 @@ import { CARD_H, CARD_T, CARD_W } from '../../shared/layout.ts'
 import { TABLE } from '../../shared/zones.ts'
 import type { Vitals } from '../../shared/ours.ts'
 import type { CardFront, CardView } from '../../shared/types.ts'
+import { towards } from './cardSprites.ts'
 import type { Card } from './cards.ts'
 import { detailed, options } from './options.ts'
+import { type Paper, paper, write as scribble } from './paper.ts'
 import { type Front, loadTexture, paint } from './textures.ts'
 
 /** How long cards show their art when they are played, unless their kind keeps it. */
@@ -19,6 +21,10 @@ const KEPT = 1.5, BRIEF = 2
 const SOLID = 0.94
 /** It stands on the far half of the card, so that less of the card is behind it. */
 const BACK = 0.18
+/** Where the paper with the numbers of a card with a figure stands, as part of the way from its middle to the edge at the reader: on the card, or in front of the figure when that is there too. */
+const NOTE = { own: 0.92, theirs: 1.35 }
+/** How much larger the papers across the table are, to be read from there. */
+const AFAR = 1.25
 /** How much is left of a hologram that is in front of the card you point at. */
 const FAINT = 0.22
 
@@ -102,8 +108,10 @@ interface Hologram {
   until: number; seen: boolean
   /** Its sprite is ready, so the art is left out and only the label stays. */
   bare: boolean; /** 0 to 1: how much of the art is left, which fades when it goes. */ art: number
-  /** Which way the printed bottom of the card lies, flat. */
-  down: Vector3
+  /** How much larger its paper is. */
+  far: number
+  /** The numbers instead, once its sprite is ready. */
+  paper: Paper | null; note: { text: string; hurt: boolean } | null
 }
 
 /** Shows the art of cards in play standing over them. It only looks: nothing here can be clicked. */
@@ -114,13 +122,16 @@ export class Holograms {
   private spare: Hologram['mesh'][] = []
   /** Cards that show theirs only for a moment, and until when. */
   private showing = new Map<string, number>()
+  private sides: { home: number | null; of(holder: number): number | undefined }
+  /** The yaw of the seat that papers are turned to: yours, or that of the players on whose side you watch. */
+  private reader: number
   private time = 0; private on = options.holograms; private off = false
   private scene: Scene; private cards: Map<string, Card>; private stay: string[]; private redraw: () => void; private now: () => number; private vitals: (v: CardView) => Vitals | null; private unit: string; private ready: (front: CardFront | null) => boolean
-  /** `ready` says that a card has a sprite of its own, which takes the place of the art. Without it, every hologram has its art. */
-  constructor(scene: Scene, cards: Map<string, Card>, stay: string[], redraw: () => void, now = () => performance.now(), vitals: (v: CardView) => Vitals | null = () => null, unit = '', ready: (front: CardFront | null) => boolean = () => false) { this.vitals = vitals; this.unit = unit; this.scene = scene; this.cards = cards; this.stay = stay; this.redraw = redraw; this.now = now; this.ready = ready; this.arts = new Arts(redraw) }
+  /** `ready` says that a card has a sprite of its own, which takes the place of the art. Without it, every hologram has its art. `sides` tells the yaw of your own seat, null when you only watch, and of the seat of others. */
+  constructor(scene: Scene, cards: Map<string, Card>, stay: string[], redraw: () => void, now = () => performance.now(), vitals: (v: CardView) => Vitals | null = () => null, unit = '', ready: (front: CardFront | null) => boolean = () => false, sides: { home: number | null; of(holder: number): number | undefined } = { home: 0, of: () => 0 }) { this.sides = sides; this.reader = sides.home ?? 0; this.vitals = vitals; this.unit = unit; this.scene = scene; this.cards = cards; this.stay = stay; this.redraw = redraw; this.now = now; this.ready = ready; this.arts = new Arts(redraw) }
 
   /** Hides all of them at once, and shows them again, without changing which there are. */
-  set hidden(off: boolean) { this.off = off; for (const h of this.all) { h.mesh.visible = !off; if (h.label) h.label.visible = !off }; this.redraw() }
+  set hidden(off: boolean) { this.off = off; for (const h of this.all) { h.mesh.visible = !off; if (h.label) h.label.visible = !off && !h.bare; if (h.paper) h.paper.visible = !off && h.bare }; this.redraw() }
   /** Call it after the cards have changed. `played` are those that everybody at the table has just seen come. */
   sync(played: string[] = []) {
     for (const id of played) this.showing.set(id, this.now() + SHOWN)
@@ -134,7 +145,7 @@ export class Holograms {
     }
     for (const v of want.values()) {
       const art = v.front!.art!, url = 'url' in art ? art.url : null
-      const h: Hologram = { id: v.id, label: null, mesh: this.body(), stand: new Vector3(), url, own: url === null ? null : this.arts.take(url), front: null, at: 'at' in art ? art.at : [0, 0, 1, 1], k: 0, light: 1, leaving: false, until: this.end(v), seen: false, bare: false, art: 1, down: new Vector3() }; this.write(h, v); this.all.push(h)
+      const h: Hologram = { id: v.id, label: null, mesh: this.body(), stand: new Vector3(), url, own: url === null ? null : this.arts.take(url), front: null, at: 'at' in art ? art.at : [0, 0, 1, 1], k: 0, light: 1, leaving: false, until: this.end(v), seen: false, bare: false, art: 1, far: 1, paper: null, note: null }; this.write(h, v); this.all.push(h)
     }
     this.redraw()
   }
@@ -149,8 +160,9 @@ export class Holograms {
     const now = this.vitals(v); if (!now) { this.erase(h); return }
     if (!h.label) { h.label = new Mesh(geometry, new MeshBasicMaterial({ transparent: true, depthWrite: false })); h.label.raycast = () => {} }
     h.label.material.map = label(now, this.unit)
+    h.note = { text: `${now.power === null ? '' : `${now.power}/`}${now.health}${this.unit ? ` ${this.unit}` : ''}`, hurt: now.hurt }; if (h.paper) scribble(h.paper, h.note.text, h.note.hurt)
   }
-  private erase(h: Hologram) { h.label?.removeFromParent(); h.label?.material.dispose(); h.label = null }
+  private erase(h: Hologram) { h.label?.removeFromParent(); h.label?.material.dispose(); h.label = null; h.paper?.removeFromParent(); h.paper?.material.dispose(); h.paper = h.note = null }
   private hold(h: Hologram, f: Front | null) { if (f) f.users++; if (h.front) h.front.users--; h.front = f }
   private free(h: Hologram) {
     h.mesh.removeFromParent(); this.erase(h); h.mesh.material.uniforms.map.value = null; this.spare.push(h.mesh)
@@ -163,6 +175,8 @@ export class Holograms {
     const now = this.now(), simple = options.quality === 'low', at = pointed ? this.cards.get(pointed) : undefined
     const look = at ? [-0.4, 0, 0.4].map(z => new Vector3(0, 0, z * CARD_H).applyQuaternion(at.now.q).add(at.now.p)) : []; let moving = false
     if (!options.calm) this.time += dt
+    // Whoever watches flies around; over the middle of the table nothing changes.
+    if (this.sides.home === null && Math.abs(eye.z) > 0.4) this.reader = eye.z > 0 ? 0 : Math.PI
     this.all = this.all.filter(h => {
       const c = this.cards.get(h.id); if (now >= h.until) h.leaving = true
       if (!h.leaving && c) {
@@ -179,7 +193,7 @@ export class Holograms {
         }
         const { width, height } = picture ? picture.image as { width: number; height: number } : { width: 3, height: 4 }, [l, t, r, b] = h.at, shape = (r - l) * width / ((b - t) * height), big = h.until < Infinity ? BRIEF : KEPT, w = big * Math.min(WIDE, HIGH * shape), foot = big * FOOT, tall = w / shape
         if (picture) { u.map.value = picture; (u.box.value as Vector4).set(l, 1 - b, r, 1 - t); u.foot.value = foot / (foot + tall) }
-        h.mesh.scale.set(w, foot + tall, 1); h.stand.copy(c.now.p); h.stand.y += CARD_T; h.down.set(0, 0, 1).applyQuaternion(c.now.q); if (!h.mesh.parent) this.scene.add(h.mesh)
+        h.mesh.scale.set(w, foot + tall, 1); h.stand.copy(c.now.p); h.stand.y += CARD_T; if (!h.mesh.parent) this.scene.add(h.mesh)
       }
       const goal = h.leaving ? 0 : 1; h.k = options.calm ? goal : h.leaving ? Math.max(0, h.k - dt / 0.4) : Math.min(1, h.k + dt / 0.7)
       if (h.leaving && !h.k) { this.free(h); return false }
@@ -193,11 +207,18 @@ export class Holograms {
       // Close to your eyes it would fill the screen.
       u.power.value = h.k * h.art; u.light.value = h.light * Math.max(0.1, Math.min(1, (eye.distanceTo(p) - 0.5) / 0.9)); u.time.value = this.time; u.plain.value = simple
       if (h.label && h.mesh.parent) {
-        // As high as the light below the art, right under its edge, and a little nearer to you. Without art, a tenth of a card high, a fifth of it towards the printed bottom, out of the way of the figure, which stands towards the top.
-        const bare = h.bare, tall = bare ? CARD_H * 0.1 : h.mesh.scale.y * (u.foot.value as number) * 0.94, wide = tall * LABEL.w / LABEL.h, side = bare ? 0 : (h.mesh.scale.x - wide) / 2, far = Math.hypot(x, z) || 1
-        const lx = bare ? h.stand.x + h.down.x * CARD_H * 0.2 : p.x, lz = bare ? h.stand.z + h.down.z * CARD_H * 0.2 : p.z
-        h.label.scale.set(wide, tall, 1); h.label.rotation.y = h.mesh.rotation.y; h.label.position.set(lx + (z * side + x * 0.01) / far, bare ? h.stand.y : p.y, lz + (z * 0.01 - x * side) / far)
-        h.label.material.opacity = h.k * (u.light.value as number); h.label.visible = !this.off; if (!h.label.parent) this.scene.add(h.label)
+        // As high as the light below the art, right under its edge, and a little nearer to you.
+        const tall = h.mesh.scale.y * (u.foot.value as number) * 0.94, wide = tall * LABEL.w / LABEL.h, side = (h.mesh.scale.x - wide) / 2, far = Math.hypot(x, z) || 1
+        h.label.scale.set(wide, tall, 1); h.label.rotation.y = h.mesh.rotation.y; h.label.position.set(p.x + (z * side + x * 0.01) / far, p.y, p.z + (z * 0.01 - x * side) / far)
+        h.label.material.opacity = h.k * (u.light.value as number); h.label.visible = !this.off && !h.bare; if (!h.label.parent) this.scene.add(h.label)
+      }
+      if (h.bare && h.note && !h.paper) { h.paper = paper(); scribble(h.paper, h.note.text, h.note.hurt) }
+      if (h.paper && h.mesh.parent) {
+        // At the edge that is nearest to the reader, whoever has the card and however it lies. It does not turn to the eye.
+        if (c) { const yaw = this.sides.of(c.view.holder) ?? 0, across = Math.cos(yaw - this.reader) < 0; h.paper.position.copy(towards(c.now, this.reader + Math.PI, across ? NOTE.theirs : NOTE.own)); h.far = across ? AFAR : 1 }
+        // Put down by hand, so a little askew, and always the same for a card.
+        h.paper.rotation.y = this.reader + ((h.id.charCodeAt(0) + h.id.charCodeAt(h.id.length - 1)) % 7 - 3) * 0.02
+        h.paper.scale.setScalar(Math.max(0.001, h.k * h.far)); h.paper.visible = !this.off && h.bare; if (!h.paper.parent) this.scene.add(h.paper)
       }
       return true
     })

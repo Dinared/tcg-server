@@ -85,11 +85,11 @@ test('each card is listed once, however many copies and poses it has', () => {
 const eye = new Vector3(0, 2, 5)
 const beside = { power: null, health: '40', hurt: false, beaten: false }
 /** One creature on the table, with a hologram, and a `ready` check. The holograms are on, and nothing is calm. */
-function holo(ready?: (front: CardFront | null) => boolean) {
+function holo(ready?: (front: CardFront | null) => boolean, sides?: { home: number | null; of(holder: number): number }, holder = 0, turned = 0) {
   const before = { ...options }; Object.assign(options, { calm: false, holograms: true, quality: 'high' })
-  const v = view('elf', { front: { ...front, name: 'Elf' } }), scene = new Scene(), cards = new Map<string, Card>()
-  cards.set('elf', { view: v, t: 1, now: { p: new Vector3(0, CARD_T, 0), q: new Quaternion(), s: 1 }, front: { picture: { image: { width: 600, height: 840 } } as Texture, users: 1 } } as unknown as Card)
-  const h = new Holograms(scene, cards, ['creature'], () => {}, () => 0, () => beside, '', ready)
+  const v = view('elf', { holder, front: { ...front, name: 'Elf' } }), scene = new Scene(), cards = new Map<string, Card>()
+  cards.set('elf', { view: v, t: 1, now: { p: new Vector3(0, CARD_T, 0), q: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), turned), s: 1 }, front: { picture: { image: { width: 600, height: 840 } } as Texture, users: 1 } } as unknown as Card)
+  const h = new Holograms(scene, cards, ['creature'], () => {}, () => 0, () => beside, '', ready, sides)
   h.sync()
   type Piece = { material: { uniforms: Record<string, { value: number }>; opacity?: number }; position: Vector3 }
   // The art comes first, then the label; both are there once the hologram has been drawn.
@@ -100,12 +100,24 @@ test('without a ready sprite a hologram has its art and its label, as before', t
   const r = holo(); t.after(r.restore); r.run(1); const { art, label } = r.pieces()
   assert.equal(r.scene.children.length, 2); assert.ok(Math.abs(art.material.uniforms.power.value - 1) < 1e-9, 'the art is there'); assert.ok(label.material.opacity! > 0.5)
 })
-test('a ready sprite takes the art away, and the label stays below the figure', t => {
-  const r = holo(f => f?.name === 'Elf'); t.after(r.restore); r.run(1); const { art, label } = r.pieces()
-  assert.equal(r.scene.children.length, 2, 'the label is still there'); assert.ok(art.material.uniforms.power.value < 1e-9, 'no art')
-  assert.ok(label.material.opacity! > 0.5, 'the label is readable')
-  // The printed top is at -z, where the figure stands; the label lies on the other side of the card.
-  assert.ok(label.position.z > 0.1 && label.position.z < 0.3, `${label.position.z}`); assert.ok(Math.abs(label.position.x) < 0.05)
+type Note = { visible: boolean; position: Vector3; rotation: { y: number } }
+test('a ready sprite takes the art away, and the numbers move to a paper at the bottom of the card', t => {
+  const r = holo(f => f?.name === 'Elf'); t.after(r.restore); r.run(1); const { art, label } = r.pieces(), note = r.scene.children[2] as unknown as Note
+  assert.equal(r.scene.children.length, 3); assert.ok(art.material.uniforms.power.value < 1e-9, 'no art'); assert.equal((label as unknown as Note).visible, false)
+  // The printed top is at -z, where the figure stands.
+  assert.equal(note.visible, true); assert.ok(note.position.z > 0.35 && note.position.z < 0.45, `${note.position.z}`); assert.ok(Math.abs(note.rotation.y) < 0.1, 'it looks to the reader')
+  for (const off of [true, false]) { r.h.hidden = off; assert.equal(note.visible, !off); assert.equal((label as unknown as Note).visible, false, 'the hologram does not come back after a close look') }
+})
+test('papers stand on the side of whoever reads them, also on cards of others and on cards that lie turned', t => {
+  for (const home of [0, Math.PI]) for (const holder of [0, 1]) for (const turn of [0, 1, 2]) {
+    const yaw = holder * Math.PI, r = holo(() => true, { home, of: h => h * Math.PI }, holder, yaw - turn * Math.PI / 2); r.run(1); r.restore()
+    const note = r.scene.children[2] as unknown as Note, mine = Math.cos(home), across = yaw !== home, at = note.position.z * mine
+    assert.ok(Math.abs(note.position.x) < 1e-6); assert.ok(at > (turn === 1 ? 0.25 : 0.35) && (across ? at > 0.4 : at < 0.45), `reader ${home}, card of ${holder}, turn ${turn}: ${at}`); assert.ok(Math.abs(Math.cos(note.rotation.y) - mine) < 0.01)
+  }
+})
+test('whoever only watches reads the papers from the side they are on', t => {
+  const r = holo(() => true, { home: null, of: () => 0 }); t.after(r.restore); r.run(1); const note = r.scene.children[2] as unknown as Note
+  assert.ok(note.position.z > 0); r.h.update(0.05, new Vector3(0, 2, 0.1)); assert.ok(note.position.z > 0); r.h.update(0.05, new Vector3(0, 2, -3)); assert.ok(note.position.z < 0); r.h.update(0.05, new Vector3(0, 2, -0.1)); assert.ok(note.position.z < 0, 'over the middle nothing changes')
 })
 test('the art fades out, rather than popping, and a sprite that is not ready leaves it be', t => {
   let on = false; const r = holo(() => on); t.after(r.restore); const power = () => r.pieces().art.material.uniforms.power.value
