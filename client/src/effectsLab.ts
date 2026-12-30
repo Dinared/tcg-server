@@ -1,11 +1,17 @@
-import { PCFShadowMap, Quaternion, Vector3, WebGLRenderer } from 'three'
-import { CARD_H, seats as makeSeats } from '../../shared/layout.ts'
+import { Mesh, MeshBasicMaterial, PCFShadowMap, PlaneGeometry, Quaternion, Texture, Vector3, WebGLRenderer } from 'three'
+import { CARD_H, CARD_W, seats as makeSeats } from '../../shared/layout.ts'
 import type { Ours } from '../../shared/ours.ts'
+import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, type BattleKey, type BattleOutcome, type BattlePlace, type Condition } from '../../shared/battle.ts'
+import type { ActionCue } from '../../shared/messages.ts'
 import type { CardFront, CardView } from '../../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../../shared/zones.ts'
 import { SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
 import { dayAt, hourNow } from './daytime.ts'
+import type { CardPose } from './actionCam.ts'
+import { animate } from './battle/animations.ts'
+import { Stage } from './battle/stage.ts'
+import type { Cast, Timeline } from './battle/types.ts'
 import { AURA, AURAS, type AuraTune, BURNS, BURST, type BurstTune, Effects } from './effects.ts'
 import { loadModels } from './models.ts'
 import { options } from './options.ts'
@@ -60,10 +66,81 @@ const cards = new CardTable(room.scene, seats, 0, camera.cam, back, 64, { zones,
 cards.raise = 0.75
 loadTexture(new URL('./wood.jpg', import.meta.url).href).then(t => setGrain(t), e => console.warn('wood', e)); loadSurroundings().then(m => room.surround(m), e => console.warn('surroundings', e))
 
+// ---- Battle: the timelines that the game plays, for one action, outcome and seat chosen here. Cards are plain, drawn with their painted fronts.
+const FLOWS: BattleKey[] = ['UNB_009/Radar Eyes', 'SSH_178', 'SSH_165', 'LOT_187', 'SSH_171', 'TWM_143', 'SSH_163', 'RCL_170', 'UNB_176']
+const OUTCOMES: [id: string, title: string][] = [['hit', 'Hit'], ['miss', 'Miss'], ['prevented', 'Prevented'], ['zero', 'Zero damage'], ['none', 'No outcome'], ['ko', 'Knocked out'], ['poisoned', 'Poisoned'], ['burned', 'Burned'], ['confused', 'Confused'], ['asleep', 'Asleep'], ['paralyzed', 'Paralyzed'], ['rotated', 'Rotated defender'], ['bench', 'Bench target']]
+const CONDITION_OF: Record<string, Condition> = { poisoned: 'poisoned', burned: 'burned', confused: 'confused', asleep: 'asleep', paralyzed: 'paralyzed' }
+const ALL_BATTLE: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
+const UP = new Vector3(0, 1, 0)
+let battle = false, bkey: BattleKey = ALL_BATTLE[0], boutcome = 'hit', bfar = false, tl: Timeline | null = null, btime = 0, bdone = -1, muteUntil = 0
+const tex: Texture[] = await Promise.all(fronts.map(f => loadTexture(f.url)))
+const plate = new PlaneGeometry(CARD_W, CARD_H).rotateX(-Math.PI / 2)
+const card3 = (t: Texture) => { const m = new Mesh(plate, new MeshBasicMaterial({ map: t })); m.visible = false; room.scene.add(m); return m }
+const statics: Record<'src' | 'tgt' | 'bench', Mesh> = { src: card3(tex[0]), tgt: card3(tex[1]), bench: card3(tex[2]) }
+const moving: Mesh[] = []
+const stage = new Stage(room.scene, effects)
+
+/** The same cast the game builds: the source in front of its seat, the defender across the mat, and the Bench card to one side. */
+function battleCast(key: BattleKey, outcome: string, far: boolean) {
+  const yaw = far ? Math.PI : 0, turn = outcome === 'rotated' ? 1 : 0
+  const seat = (x: number, z: number) => new Vector3(x * Math.cos(yaw) + z * Math.sin(yaw), 0.01, -x * Math.sin(yaw) + z * Math.cos(yaw))
+  const pose = (x: number, z: number, t: number): CardPose => ({ p: seat(x, z), q: new Quaternion().setFromAxisAngle(UP, yaw + t * Math.PI / 2), s: 1 })
+  const poses = { src: pose(0, 1.5, 0), tgt: pose(0, -1.5, turn), bench: pose(2, -1.5, 0) }
+  const place = (id: 'src' | 'tgt' | 'bench', n: number): BattlePlace => ({ at: 'card', id, seat: 0, x: poses[id].p.x, z: poses[id].p.z, turn: 0, front: fronts[n] })
+  const at = (p: BattlePlace): CardPose => p.at === 'card' ? (poses[p.id as 'src' | 'tgt' | 'bench'] ?? poses.src) : pose(p.zone === 'deck' ? -3 : 3, 0, 0)
+  const src = place('src', 0), tgt = place('tgt', 1), bench = place('bench', 2)
+  const hit = (target: BattlePlace, damage: number, prevented?: true): BattleOutcome => ({ what: 'hit', target, damage, prevented })
+  const plain: Record<string, BattleOutcome[]> = { hit: [hit(tgt, 30)], miss: [hit(tgt, 30)], prevented: [hit(tgt, 0, true)], zero: [hit(tgt, 0)], none: [], ko: [hit(tgt, 120)], rotated: [hit(tgt, 30)], bench: [hit(bench, 30)] }
+  const outcomes: BattleOutcome[] = [...(plain[outcome] ?? (CONDITION_OF[outcome] ? [hit(tgt, 20), { what: 'condition', target: tgt, which: CONDITION_OF[outcome] }] : []))]
+  if (key === 'SSH_183') outcomes.push({ what: 'switch', from: src, to: bench })
+  else if (FLOWS.includes(key)) outcomes.push({ what: 'cards', from: { at: 'zone', seat: 0, zone: 'deck' }, to: { at: 'zone', seat: 0, zone: 'hand' }, n: 3 })
+  const cast: Cast = { action: { id: 'lab', key, seat: 0, cue: {} as ActionCue, source: src, missed: outcome === 'miss' ? true : undefined, outcomes }, source: at(src), at, calm: options.calm }
+  return { cast, poses }
+}
+function openBattle() { battle = true; cards.sync([], { instant: true }); effects.clear(); draw(); startBattle() }
+function leaveBattle() { battle = false; tl = null; stage.clear(); for (const m of [...Object.values(statics), ...moving]) m.visible = false }
+/** Starts the action again from its first moment. */
+function startBattle() {
+  const { cast, poses } = battleCast(bkey, boutcome, bfar)
+  tl = animate(cast); btime = 0; bdone = -1; stage.clear()
+  for (const k of ['src', 'tgt', 'bench'] as const) { statics[k].position.copy(poses[k].p); statics[k].quaternion.copy(poses[k].q) }
+  drawBattle(0, true)
+}
+/** Draws the moment `ms`: the still cards, the moving ones and the props. Sounds are left out while scrubbing. */
+function drawBattle(ms: number, mute: boolean) {
+  if (!tl) return
+  stage.show(tl, bdone, ms, mute || performance.now() < muteUntil); bdone = ms
+  const now = new Set<'src' | 'tgt' | 'bench'>(), out = { p: new Vector3(), q: new Quaternion(), s: 1 }
+  tl.motions.forEach((m, i) => {
+    const who = m.id === 'recoil' ? 'tgt' : 'src', on = ms >= m.from && ms <= m.to
+    const mesh = moving[i] ??= card3(tex[who === 'tgt' ? 1 : 0])
+    mesh.visible = on
+    if (on) { now.add(who); m.sample(ms, out); mesh.position.copy(out.p); mesh.quaternion.copy(out.q); mesh.scale.setScalar(out.s) }
+  })
+  for (const k of ['src', 'tgt', 'bench'] as const) statics[k].visible = !now.has(k) && (k !== 'bench' || boutcome === 'bench')
+  const scrub = $<HTMLInputElement>('scrub')
+  scrub.max = String(tl.length); scrub.value = String(Math.round(ms)); $('scrubOut').textContent = `${Math.round(ms)} ms`
+}
+/** Moves on with the clock of the lab, and starts again when the loop is on. */
+function battleStep(dt: number) {
+  if (!tl) return
+  btime += dt * 1000
+  if (btime > tl.length + 800 && $<HTMLInputElement>('loop').checked) return startBattle()
+  drawBattle(Math.min(btime, tl.length), false)
+}
+$<HTMLSelectElement>('bkey').replaceChildren(...ALL_BATTLE.map(k => new Option(k, k)))
+$<HTMLSelectElement>('boutcome').replaceChildren(...OUTCOMES.map(([id, title]) => new Option(title, id)))
+$<HTMLSelectElement>('bkey').onchange = e => { bkey = (e.target as HTMLSelectElement).value as BattleKey; startBattle() }
+$<HTMLSelectElement>('boutcome').onchange = e => { boutcome = (e.target as HTMLSelectElement).value; startBattle() }
+$<HTMLSelectElement>('bseat').onchange = e => { bfar = (e.target as HTMLSelectElement).value === 'far'; startBattle() }
+$<HTMLInputElement>('scrub').oninput = e => { btime = Number((e.target as HTMLInputElement).value); muteUntil = performance.now() + 200; drawBattle(btime, true) }
+$('bagain').onclick = startBattle; $('bback').onclick = () => { btime = 0; drawBattle(0, true) }
+
 // ---- Playing
 const tags = new Map([...KEYS.burn, ...KEYS.aura].map(l => { const b = document.createElement('button'); b.className = 'tag'; b.onclick = () => choose(l); $('stage').append(b); return [l, b] }))
 /** Begins from the start: the marker is taken away and dropped again, or the auras come anew. */
 function play() {
+  if (battle) return startBattle()
   clock = 0; lit = false; effects.clear(); burning = false; cards.sync(views(), { instant: true })
   if (kind === 'burn') { burning = true; cards.sync(views()) }
 }
@@ -85,6 +162,7 @@ function slider(into: HTMLElement, label: string, least: number, most: number, v
 }
 const press = (id: string, on: boolean) => $(id).setAttribute('aria-pressed', String(on))
 function draw() {
+  press('battle', battle); $('choices').hidden = battle; $('tuning').hidden = battle; $('battlePanel').hidden = !battle; if (battle) return
   const all = kind === 'burn' ? BURNS : AURAS; press('burn', kind === 'burn'); press('aura', kind === 'aura'); press('all', !only); press('one', only); $('said').textContent = ''
   $('variants').classList.toggle('few', kind === 'burn'); $('variants').replaceChildren(...KEYS[kind].map(l => { const b = document.createElement('button'), n = document.createElement('b'), t = document.createElement('span'), s = document.createElement('small'); n.textContent = kind === 'burn' ? l : ''; t.textContent = all[l].title; s.textContent = all[l].text; b.append(...(kind === 'burn' ? [n] : []), t, s); b.setAttribute('aria-pressed', String(l === chosen)); b.onclick = () => choose(l); return b }))
   for (const [l, b] of tags) if (all[l]) { b.textContent = all[l].title; b.setAttribute('aria-pressed', String(l === chosen)) }
@@ -96,8 +174,8 @@ let timer = 0; const later = () => { clearTimeout(timer); timer = window.setTime
 function choose(l: string) { chosen = l; draw(); if (only) play() }
 /** From the seat, for a burst a good deal nearer. */
 function home() { camera.reset(); if (kind === 'burn') camera.zoom(only ? -480 : -200) }
-function show(k: Kind) { kind = k; if (!KEYS[k].includes(chosen)) chosen = KEYS[k][0]; draw(); home(); play() }
-$('burn').onclick = () => show('burn'); $('aura').onclick = () => show('aura'); $('all').onclick = () => { only = false; show(kind) }; $('one').onclick = () => { only = true; show(kind) }
+function show(k: Kind) { if (battle) leaveBattle(); kind = k; if (!KEYS[k].includes(chosen)) chosen = KEYS[k][0]; draw(); home(); play() }
+$('burn').onclick = () => show('burn'); $('aura').onclick = () => show('aura'); $('battle').onclick = openBattle; $('all').onclick = () => { only = false; show(kind) }; $('one').onclick = () => { only = true; show(kind) }
 $('reset').onclick = () => { tunes[kind][chosen] = fresh(kind); draw(); play() }; $('again').onclick = play
 $('copy').onclick = async () => {
   const title = (kind === 'burn' ? BURNS : AURAS)[chosen].title, usual = fresh(kind), changed = Object.entries(tunes[kind][chosen]).filter(([k, n]) => n !== usual[k]).map(([k, n]) => `${k} ${n}`)
@@ -118,6 +196,7 @@ new ResizeObserver(resize).observe($('stage')); resize(); show(kind)
 let last = performance.now()
 function frame(t: number) {
   const dt = Math.min(0.05, (t - last) / 1000), slow = dt * pace; last = t; clock += slow
+  if (battle) { camera.update(dt); battleStep(slow); effects.update(slow); room.draw(gl, camera.cam); requestAnimationFrame(frame); return }
   camera.update(dt); cards.update(slow)
   if (!lit && clock >= (kind === 'burn' ? LANDS : 0.15)) light()
   effects.update(slow); if ($<HTMLInputElement>('loop').checked && clock > round()) play()
@@ -128,4 +207,4 @@ function frame(t: number) {
 }
 requestAnimationFrame(frame)
 /** For looking at one moment: `__lab.at('aura', 1.2)` stops there. */
-if (import.meta.env?.DEV) Object.assign(window, { __lab: { show, choose, at(k: Kind, seconds: number, one = false) { only = one; pace = 0; show(k); for (let t = 0; t < seconds; t += 1 / 60) { clock += 1 / 60; cards.update(1 / 60); if (!lit && clock >= (k === 'burn' ? LANDS : 0.15)) light(); effects.update(1 / 60) } } } })
+if (import.meta.env?.DEV) Object.assign(window, { __lab: { show, choose, battle(k: BattleKey, outcome: string, ms: number, far = false) { openBattle(); bkey = k; boutcome = outcome; bfar = far; startBattle(); pace = 0; btime = ms; drawBattle(ms, true) }, at(k: Kind, seconds: number, one = false) { only = one; pace = 0; show(k); for (let t = 0; t < seconds; t += 1 / 60) { clock += 1 / 60; cards.update(1 / 60); if (!lit && clock >= (k === 'burn' ? LANDS : 0.15)) light(); effects.update(1 / 60) } } } })
