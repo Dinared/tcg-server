@@ -5,10 +5,10 @@ Made by `node tools/cardrules.ts` on 2026-12-30. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 20,692 of 21,284 | 97% |
-| Whole cards with regulation mark G or later | 5,047 of 5,072 | 99% |
+| **Whole cards** | 20,694 of 21,284 | 97% |
+| Whole cards with regulation mark G or later | 5,049 of 5,072 | 99% |
 | Attacks | 28,984 of 29,262 | 99% |
-| Abilities, Poké-Powers and Poké-Bodies | 4,132 of 4,336 | 95% |
+| Abilities, Poké-Powers and Poké-Bodies | 4,134 of 4,336 | 95% |
 | Everything else, such as Trainers | 3,098 of 3,237 | 95% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
@@ -36,7 +36,6 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 2 | (the end) | SK_129 |
 | 2 | Active Pokemon has Weakness to [T] type, this | MD_004 |
 | 2 | Active Pokemon, if any, attacks, you may use | DR_007 |
-| 2 | and choose a Basic Pokemon you find there, | MEW_132 |
 | 2 | at least N damage counters on the Pokemon | N1_093 |
 | 2 | attacks this Pokemon during your next turn, any | JU_042 |
 | 2 | coin next to your Active Pokemon without showing | MT_030 |
@@ -62,3 +61,4 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 2 | this Pokemon. | DPP_035 |
 | 2 | treat it as if it were the same | FO_003 |
 | 2 | tries to attack, your opponent discards N card | PL_124 |
+| 2 | Ultra Beast Pokemon that have any basic [T] | UNB_179 |
