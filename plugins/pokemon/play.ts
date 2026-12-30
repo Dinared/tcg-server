@@ -180,6 +180,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'energy type': return !s.by && live(s) && !!s.ability && picks([q.take]) && mon(q.from, s)
       case 'each': { if (s.by || !mon(q.on, s) || !q.steps.length) return false; const side = 'side' in q.on && (q.on.side === 'you' || q.on.side === 'opponent') ? q.on.side : undefined; return can(side ? put(q.steps, 'that', { who: 'one', id: '~', sideOf: side }) : q.steps, s) }
       case 'draw up to': return amount(q.n, s) && (!q.or || amount(q.or.n, s) && tests(q.or.if, s))
+      case 'alternate tails': return !s.by
       case 'flip': return typeof q.coins === 'string' || amount(q.coins, s)
       case 'reroll': return true
       case 'heal amount': return !s.by && amount(q.n, s) && mon(q.on, s)
@@ -1939,6 +1940,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'remember': e.paid = e.did; e.did = false; e.gone = 0; break
     case 'at turn end': t.stand(e.seat, 0, { rule: 'at turn end', steps: s.steps }, e.name); break
     case 'play no more': t.stand(e.seat, 0, { rule: 'play no more', of: s.of }, e.name); break
+    case 'alternate tails': { let seat = as; for (let i = 0; i < 60; i++) { const r = toss(t, seat, 1, e.name); if (!r.heads) { const [c] = targets(e, { side: seat === e.seat ? 'you' : 'opponent', at: 'active' }, t); if (c) t.hurt(c, s.n, e.name); break } seat = t.seats().find(x => x !== seat) ?? seat }; did(true); break }
     case 'repeat': { const n = Math.min(60, number(e, s.n, t, as)); did(false); e.todo.unshift(...Array.from({ length: n }, () => entries(as, s.steps)).flat().map(x => ({ ...x, more: true as const }))); break }
     case 'by': e.todo.unshift(...(s.who === 'each' ? [e.seat, ...opponents(e, t)] : opponents(e, t)).flatMap((p, i) => entries(p, s.steps).map(x => (i ? { ...x, more: true as const } : x)))); break
     case 'draw': { const n = number(e, s.or && holdsTrue(e, s.or.if, t) ? s.or.n : s.n, t, as); did(n > 0 && t.pile(as, 'deck').length > 0); if (n) t.draw(as, n); break }
