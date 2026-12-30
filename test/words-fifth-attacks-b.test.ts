@@ -10,6 +10,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Mothy: mon('[G] Get Help: 30x damage. Does 30 damage times the number of different types of Gloam on your Bench.'),
   'Gloam (Grass)': mon(undefined, { Type: 'Grass' }), 'Gloam (Fire)': mon(undefined, { Type: 'Fire' }),
   Winder: mon("[C] Strong Winds: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck."),
+  Starmy: mon('[W] Cosmic Cyclone: 20x damage. Choose as many [W] Energy attached to your Pokemon as you like. This attack does 20 damage times the number of Energy you chose. Shuffle those cards back into your deck.'),
   'Fire Energy': energy, 'Water Energy': energy, 'Grass Energy': energy,
 }
 const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
@@ -56,4 +57,17 @@ test('shuffle all attached cards of each player Pokemon into that player deck, A
   assert.ok(g.card('Winder', 0) && g.card('Plain', 1), 'the Pokemon themselves stay in play')
   assert.equal(deck(g, 0), mine + 1, 'the Energy of the attacker went into its deck')
   assert.equal(deck(g, 1) + pile(g, 1, 'hand').length, theirs + 1, 'and the Energy of the Defending Pokemon, which Bob may then draw')
+})
+
+/** Ann's attacker uses its attack and the choice of Energy is made by the second step. */
+const chosen = (g: G) => { g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); g.answer(g.a); return g.q() }
+test('the Energy chosen for the attack is the damage and goes back into the deck', t => {
+  const g = start(t, ['Starmy'], ['Plain'], { a: ['Water Energy', 'Water Energy'], b: ['Fire Energy'] }); const mine = deck(g, 0)
+  const q = chosen(g); assert.ok(q?.cards, 'Ann chooses the Energy'); g.pick('Water Energy', 'Water Energy')
+  assert.equal(g.harm('Plain'), 40, 'twenty for each of the two chosen'); assert.equal(deck(g, 0), mine + 2)
+  const h = start(t, ['Starmy'], ['Plain'], { a: ['Water Energy', 'Water Energy'], b: ['Fire Energy'] }); chosen(h); h.pick('Water Energy')
+  assert.equal(h.harm('Plain'), 20, 'one chosen, twenty')
+  const k = start(t, ['Starmy'], ['Plain'], { a: ['Water Energy', 'Water Energy'], b: ['Fire Energy'] }); const q2 = chosen(k)!
+  k.a.do({ do: 'answer', step: q2.step, port: 'pick', ids: [] })
+  assert.equal(k.harm('Plain'), 0, 'none chosen, nothing'); assert.equal(deck(k, 0), 0, 'and no Energy moves')
 })
