@@ -535,7 +535,7 @@ const goals = (e: Effect, m: Mon, from: string | undefined, t: PlayTable) => tar
 const hurting = (e: Effect, m: Mon, t: PlayTable) => targets(e, m, t).filter(c => harm(t, c) > 0 && !rules(c, t, 'no moving counters').length)
 /** Pokémon that can evolve by it, or the one that was chosen. */
 /** Who evolves. A table saved by an older version has the word 'this' here. */
-const growing = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => targets(e, (s.on as unknown) === 'this' ? { who: 'this' } : s.on, t).filter(c => (!q.ids || q.ids.includes(c.id)) && !t.shrunk(c) && !(s.from === 'hand' && stuckAt(q.as, c, t)) && !(s.late && (t.early() || t.fresh(c))))
+const growing = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => targets(e, (s.on as unknown) === 'this' ? { who: 'this' } : s.on, t).filter(c => (!q.ids || q.ids.includes(c.id)) && (s.again || !t.shrunk(c)) && !(s.from === 'hand' && stuckAt(q.as, c, t)) && !(s.late && (t.early() || t.fresh(c))))
 /** Cards that this Pokémon evolves into by what its text says. */
 const grows = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => {
   const [c] = growing(e, q, s, t), all = [...t.pile(q.as, s.from)].reverse(); if (!c) return { all, ok: [] }
@@ -1997,16 +1997,17 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       for (const first of l) {
         if (safe(e, first, t)) { t.say(first.holder, `: ${plain(t, first)} is not affected`); continue }
         const limit = typeof s.n === 'number' ? s.n : s.n === 'all' ? Infinity : 1
-        let c = first, moved = false
+        let c = first, moved = false; const start = first.id; let left = start
         for (let i = 0; i < limit; i++) {
           if (whole(t, c) || !t.attached(c).some(q => q.under)) break
           if (dest && staysCard(e, c, dest, t)) { t.say(c.holder, `: ${plain(t, c)} is not affected`); break }
-          const now = t.devolve(c, s.to); if (!now) break
-          moved = true; if (e.by === c.id) e.by = now
+          // Shuffled into a deck, the card gets another id.
+          const had = c.id, now = t.devolve(c, s.to); if (!now) break
+          moved = true; left = now; if (e.by === had) e.by = now
           const next = t.all().find(x => x.id === now && !x.on && !x.under); if (!next) break
           c = next
         }
-        if (moved) did(true)
+        if (moved) { did(true); if (e.that === start) e.that = left; e.todo = JSON.parse(JSON.stringify(e.todo), (_, v) => (v?.who === 'one' && v.id === start ? { ...v, id: left } : v)) }
       }
       break
     }

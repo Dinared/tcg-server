@@ -240,16 +240,19 @@ test('a trade needs 2 other cards in hand to be played', t => {
 })
 
 const CHOP = "Choose 1 of your Evolved Pokemon, remove the highest Stage Evolution card from it, and shuffle it into your deck (this counts as devolving that Pokemon). If that Pokemon remains in play, search your deck for an Evolution card that evolves from that Pokemon and put it onto that Pokemon (this counts as evolving that Pokemon). Shuffle your deck afterward."
-test('a Trainer devolves an Evolved Pokemon by its highest Evolution card, and that Pokemon cannot evolve again this turn', t => {
+test('a Trainer devolves an Evolved Pokemon by its highest Evolution card, and the same card may come back at once', t => {
   const EVO = { Sprig: mon(), Shoot: mon(undefined, { Stage: 'Stage 1 - Sprig' }), Chop: { Stage: 'Trainer - Item', Text: CHOP } }
   const g = duel(t, { ...CARDS, ...EVO }, ['Sprig', 'Plain'], ['Plain'], {}, ['Chop', 'Shoot'])
   g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'Shoot')!.id, on: g.card('Sprig', 0)!.id })
   assert.ok(g.card('Shoot', 0), 'the Pokemon is evolved to the Stage 1')
   g.put(g.a, 'Chop', 1.32, -0.72, true)
-  const pick = g.q(g.a)
-  assert.ok(pick?.cards?.some(c => c.front.name === 'Sprig' && c.ok) === false, 'nothing to search from the deck')
+  const pick = g.q(g.a);
+  assert.ok(pick?.cards?.some(c => c.front.name === 'Shoot' && c.ok), 'the card that was shuffled in can be found again')
   g.a.do({ do: 'answer', step: pick!.step, port: 'pick', ids: [] })
   assert.ok(g.card('Sprig', 0), 'the Pokemon stays in play as its Basic')
   assert.ok(!g.card('Shoot', 0), 'the Evolution card was removed from it')
   assert.ok(g.a.hand().some(c => c.front.name === 'Shoot') === false, 'the Evolution card went to the deck, not the hand')
+  const h = duel(t, { ...CARDS, ...EVO }, ['Sprig', 'Plain'], ['Plain'], {}, ['Chop', 'Shoot'])
+  h.a.do({ do: 'evolve', id: h.a.hand().find(c => c.front.name === 'Shoot')!.id, on: h.card('Sprig', 0)!.id }); h.put(h.a, 'Chop', 1.32, -0.72, true); h.pick('Shoot')
+  assert.ok(h.card('Shoot', 0), 'it evolved again'); assert.equal(h.data.seats[0].piles.Deck?.length ?? 0, 0)
 })
