@@ -2522,7 +2522,7 @@ function launch(e: Effect, a: Mine, t: PlayTable) {
 
 // ---- Abilities.
 type Ability = Line & { kind: 'ability' }
-interface Power { card: GameCard; line: Ability; /** Which line of the card. */ i: number; text: string }
+interface Power { card: GameCard; line: Ability; /** Which line of the card. */ i: number; text: string; /** From a Tool: the Pokémon can use it, but does not have it. */ lent?: true }
 const HERE: Scene = { ability: true }, unwrap = (l: Step[]): Step[] => (l[0]?.do === 'may' ? [...l[0].steps, ...l.slice(1)] : l)
 /** Whether all of an ability that somebody uses can be carried out. */
 export const usable = (l: Line): l is Ability | (Line & { kind: 'stadium' }) => (l.kind !== 'ability' || !l.tied || ALWAYS.includes(l.tied.rule) && lastsHere(l.tied, { ability: true, tied: true })) && (l.kind !== 'ability' || (!l.setup && (!l.orBeaten || can(l.steps ?? [], { ability: true, hurt: true })))) && (l.kind === 'stadium' || l.kind === 'ability' && l.when !== 'damaged' && l.when !== 'checkup') && !!l.steps && [HERE].every(s => { const here = l.kind === 'ability' && l.when === 'beaten' ? { ...s, hurt: true as const } : s; return can(l.cost ?? [], here) && can(l.steps!, here) && (!l.needs || tests(l.needs, here)) }) && !(l.kind === 'ability' && l.fed && !l.fed.of.every(known))
@@ -2539,7 +2539,7 @@ function fieldCount(t: PlayTable, of: Kind[], seats?: number[]) {
 }
 /** Abilities on a Tool that it lends to the Pokémon it is attached to. Their numbers come after those of the Pokémon. */
 const toolPowers = (t: PlayTable, card: GameCard): Power[] => (card.on || lies(t, card) ? [] : t.attached(card).flatMap((tool, k) => {
-  const l = tool.under ? [] : text(t, tool).lines, own = l.flatMap((line, i) => (line.kind === 'ability' && !line.tied && !line.from && usable(line) ? [{ card, line, i: 100 * (k + 1) + i, text: linesOf(t, tool)[i].replace(/^[^:]*: ?/, '') }] : []))
+  const l = tool.under ? [] : text(t, tool).lines, own = l.flatMap((line, i) => (line.kind === 'ability' && !line.tied && !line.from && usable(line) ? [{ card, line, i: 100 * (k + 1) + i, lent: true as const, text: linesOf(t, tool)[i].replace(/^[^:]*: ?/, '') }] : []))
   return own.length && lasting(blankOf(card), card, t, ['borrows']).some(q => q.card === tool.id && q.effect.rule === 'borrows' && q.effect.own) ? own : []
 }))
 const powers = (t: PlayTable, cards: GameCard[]): Power[] => cards.flatMap(card => [...text(t, card).lines.flatMap((line, i) => (usable(line) && ((line.kind === 'ability' && line.from) || null) === (card.on ? null : lies(t, card)) ? [{ card, line: line.kind === 'stadium' ? { ...line, kind: 'ability' as const, label: STADIUM, name: plain(t, card) } : line, i, text: linesOf(t, card)[i].replace(/^[^:]*: ?/, '') }] : [])), ...toolPowers(t, card)])
@@ -2586,7 +2586,7 @@ function hinders(e: Effect, p: Power, t: PlayTable): string | null {
   const { line: l, card } = p, as: Effect = { ...e, by: card.id }, name = l.label === STADIUM ? l.name : `${l.name} of ${plain(t, card)}`, steps = unwrap(l.steps!)
   if (aimed(l) && opponents(e, t).length !== 1) return `${name} is only worked out between two players`
   if (!e.free) {
-    const why = l.label === STADIUM ? null : hushed(card, l.label, l.name, false, t); if (why) return `${plain(t, card)} can't use ${l.name}, because of ${why}`
+    const why = l.label === STADIUM || p.lent ? null : hushed(card, l.label, l.name, false, t); if (why) return `${plain(t, card)} can't use ${l.name}, because of ${why}`
     if (l.use === 'once' && t.used(once(p))) return `${name} has been used this turn`
     if (l.oncePerName && t.used(sort(e, p))) return `Another ${l.name} has been used this turn`
     if (l.perGame && t.done(e.seat, l.perGame)) return `You have used a ${l.perGame.toUpperCase()} Power in this game already`
