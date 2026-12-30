@@ -57,10 +57,14 @@ test('a Pokemon type can be named in words, for counts and tests', () => {
   assert.deepEqual(test.steps, [{ do: 'if', test: { inPlay: 1, of: { type: 'L' }, bench: true }, steps: [{ do: 'draw', n: 1 }] }])
 })
 
-test('two more damage amounts after a coin add up for heads', () => {
+test('two amounts that are both said to be more are left to the players', () => {
   const [line] = readPokemon({ name: 'Splasher', hp: '60', text: '[C] Splash: 20+ damage. Flip a coin. If heads, this attack does 20 more damage plus 10 more damage.' })
-  assert.equal(line.kind, 'attack')
-  assert.deepEqual(line.steps, [{ do: 'flip', coins: 1 }, { do: 'if', test: { coins: 'heads' }, steps: [{ do: 'more', n: 30 }] }])
+  assert.equal(line.kind, 'manual')
+})
+
+test('what is not evolved is still counted by its type', () => {
+  const [line] = readPokemon({ name: 'Rioter', hp: '60', text: "[C] Riot: 30+ damage. Does 30 damage plus 10 more damage for each [R] Pokemon that isn't an evolved Pokemon in play (both yours and your opponent's)." })
+  assert.match(JSON.stringify(line), /"side":"both","type":"R","but":\[/)
 })
 
 test('putting a Pokemon and its cards in your hand reads with either wording', () => {
