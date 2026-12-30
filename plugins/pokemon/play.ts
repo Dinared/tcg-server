@@ -783,9 +783,9 @@ export function capacity(c: GameCard, t: PlayTable): number {
 export function spoils(c: GameCard, by: GameCard | null, n: number, t: PlayTable): number {
   let out = n
   for (const { effect: f, why, host, ability } of lasting({ ...blank(c.holder, c, '', 0), by: c.id }, c, t, ['prizes'])) {
-    if (f.rule !== 'prizes' || !out || f.attack && !by || f.mine && host !== by?.id || f.foe && by?.holder === c.holder || f.from && !f.from.some(k => fitsNow(k, by!, t))) continue
+    if (f.rule !== 'prizes' || !out || f.attack && !by || f.mine && host !== by?.id || f.foe && by?.holder === c.holder || f.game && t.done(c.holder, `prizes ${f.game}`) || f.from && !f.from.some(k => fitsNow(k, by!, t))) continue
     if (f.coin && !toss(t, t.all().find(q => q.id === host)?.holder ?? c.holder, 1, why).heads) continue
-    const now = f.n === 'none' ? 0 : Math.max(0, out + f.n); if (now !== out) t.say(c.holder, `: ${now} Prize card${now === 1 ? '' : 's'} instead of ${out} for ${plain(t, c)}, because of ${why}`); out = now
+    const now = f.n === 'none' ? 0 : Math.max(0, out + f.n); if (now !== out) t.say(c.holder, `: ${now} Prize card${now === 1 ? '' : 's'} instead of ${out} for ${plain(t, c)}, because of ${why}`); if (f.game && now !== out) t.mean(c.holder, `prizes ${f.game}`); out = now
     const look = ability ? stoppers(t) : []; if (look.length) t.say(c.holder, `: look at ${look.join(' and ')}, whose text may change that`)
   }
   for (const { effect: f, why, host } of lasting({ ...blank(c.holder, c, '', 0), by: c.id }, c, t, ['when knocks out'])) {

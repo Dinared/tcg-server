@@ -86,7 +86,7 @@ export type Lasting =
   /** It goes to the Lost Zone instead of the discard pile when it would be Knocked Out. */
   | { rule: 'lost'; on: Mon; /** Only by damage from an attack. */ attack?: true; /** Only by an attack of the one whose text it is. */ mine?: true; /** What is attached to it goes along. */ with?: true }
   /** So many Prize cards more or fewer for one that is beaten. */
-  | { rule: 'prizes'; on: Mon; n: number | 'none'; /** Only by damage from an attack. */ attack?: true; /** Only an attack of the one whose text it is. */ mine?: true; foe?: true; from?: Kind[]; coin?: true; /** Only for this one, and as long as it stays in its place. */ pinned?: true }
+  | { rule: 'prizes'; on: Mon; n: number | 'none'; /** Only by damage from an attack. */ attack?: true; /** Only an attack of the one whose text it is. */ mine?: true; foe?: true; from?: Kind[]; coin?: true; /** Only for this one, and as long as it stays in its place. */ pinned?: true; /** Once in a game for its player, together with all others of this name. */ game?: string }
   /** Whenever one of these is Knocked Out by damage from an attack of this Pokemon, do these steps. */
   | { rule: 'when knocks out'; on: Mon; steps: Step[]; attack?: true; mine?: true }
   /** Has no abilities of these labels, but for one with this name and for these kinds. */
@@ -3188,6 +3188,7 @@ step('attach as many {k:energy} from your hand to {to:mon} as you like', s => ({
 step('choose as many {k:energy} from your hand as you like and attach them to {to:spread}', s => ({ do: 'take', take: [{ n: 'any', of: [s.k] }], from: { zone: 'hand', who: 'you' }, to: s.to }))
 say('test', 'you have <any |><{t:type} |>Energy< card| cards|> in your hand', s => ({ cards: 1, zone: { zone: 'hand', who: 'you' }, of: { is: 'energy', type: s.t } }))
 say('after', 'if you searched your deck, shuffle your deck afterward.', () => [{ do: 'shuffle', who: 'you' }]); say('after', 'if you searched your deck, you shuffle your deck afterward.', () => [{ do: 'shuffle', who: 'you' }])
+say('piece', "if the Pokemon this card is attached to is Knocked Out by damage from an attack from your opponent's Pokemon, that player takes {n:n} fewer Prize card<s|>. This effect of your {x:cardTitle} can't be applied more than once per game.", s => ({ kind: 'always', effect: { rule: 'prizes', on: { who: 'attached' }, n: -s.n, attack: true, foe: true, game: s.x } }))
 say('able', "during your opponent's turn, if this Pokemon is discarded from your deck by an effect of an attack or Ability from your opponent's Pokemon, or by an effect of your opponent's Item or Supporter cards, {b:steps}.", s => ({ when: 'thrown', thrown: { from: 'deck', foe: true }, steps: s.b }))
 say('able', 'once during your turn, when you discard this Pokemon with the effect of {x:cardTitle}, you may {b:steps}. (Place damage counters after the effect of {y:cardTitle}.)', s => (s.x === s.y ? { when: 'thrown', thrown: { by: s.x }, steps: [{ do: 'may', steps: s.b }] } : undefined))
 say('able', "during your opponent's turn, if this Pokemon is discarded from your hand by an effect of an attack or Ability from your opponent's Pokemon, or by an effect of your opponent's Item or Supporter cards, {b:steps}.", s => ({ when: 'thrown', thrown: { from: 'hand', foe: true }, steps: s.b }))
