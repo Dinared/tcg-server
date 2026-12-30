@@ -3,12 +3,12 @@ import { COLORS, counterName } from '../shared/commands.ts'
 import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
 import { allOnTable, clockwise, seats as allSeats, tableTop, toTable } from '../shared/layout.ts'
-import type { ActionCue, ActionKind, Arrow, Asked, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
+import type { ActionCue, ActionKind, Arrow, Asked, CardActionAvailability, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
 import { type Button, homeOf, homePlaces, kindOf, type Ours, slotOf } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
 import { typeOf, typesOf } from './themes.ts'
 import { Trace } from './rules/rulebook.ts'
-import { type Carried, codeOf, type GameCode, type PlayTable, type Setup, type SetupSubject } from './rules/code.ts'
+import { type CardOption, type Carried, codeOf, type GameCode, type PlayTable, type Setup, type SetupSubject } from './rules/code.ts'
 import type { CardPlayed } from './rules/limits.ts'
 import { type BetweenTurns, cameIntoPlay, type IntoPlay, type PhaseBegins, tableBooks, type TableBooks } from './rules/table.ts'
 import { HAND, parsePlace, placeId, SHARED, seatOf, sharedName, TABLE, type Zone, type ZoneSet } from '../shared/zones.ts'
@@ -101,6 +101,10 @@ const seatName = (n: number) => `\u0001${n}\u0001`
 export const withNames = (text: string, name: (seat: number) => string) => text.replace(/\u0001(\d+)\u0001/g, (_, n: string) => name(Number(n)))
 export class Refused extends Error {}
 /** What a question to a player looks like in here, with the cards themselves. */
+/** A way to play a card from the hand: the button that says it, or the command for the card with the id it is given. A place the button of the plugin finds itself. */
+interface Way { label: string; button?: Button; /** The slot it goes to, if that is one that can be full. */ slot?: string; make(id: string): Command }
+/** A card that a card can be attached or evolved onto, with the name it is shown by. */
+interface Host { card: GameCard; label: string }
 export type AskedCards = Omit<Asked, 'question'> & { question: (Omit<NonNullable<Asked['question']>, 'cards'> & { cards?: { card: GameCard; ok: boolean; on?: string }[] }) | null }
 
 /** The whole game. Nothing in here knows about connections; everything that leaves goes through `view` and `moves`. */
@@ -1017,41 +1021,68 @@ export class Game {
     const d = this.data, all = d.turn.seat !== null && !d.setup && d.seats[seat] && this.books.play.rules.length ? this.plays(seat, c, trace) : [], bars = this.code?.cards?.bars
     return { all, why: [...new Set([...all.flatMap(s => s.why), ...(bars && this.rules.ours?.texts ? all.filter(s => s.fresh).flatMap(s => bars(seat, s, this.desk({ log: [], moved: [] }), s.as === 'attach' && c.do === 'attach' ? this.root(d.table.find(q => q.id === c.to)!) : s.as === 'evolve' && c.do === 'evolve' ? this.root(d.table.find(q => q.id === c.on)!) : undefined) ?? []) : [])])] }
   }
-  /** The cards a player can do something with now, each with its type. In their hand, before the attack phase: those that at least one of their buttons would play without anything against it. In play: in the attack phase those
-   *  that can attack, and before it, wherever they are, those with an ability that can be used. Only that player may be told. None in games without limits, as nobody knows it there. */
-  playable(seat: number): Record<string, string> {
-    const d = this.data, { ours } = this.rules, s = d.seats[seat], out: Record<string, string> = {}; if (!ours || !s || s.out || d.setup || d.turn.seat !== seat || !this.books.play.rules.length || this.pending()) return out
+  /** What a player can do with each card now, by the rules: the cards in their hand that can be played, and those in play that can attack or have an ability
+   *  that can be used. `cards` gives the type of each of them. Only that player may be told. None in games without limits, as nobody knows it there. */
+  availability(seat: number): { cards: Record<string, string>; options: Record<string, CardActionAvailability> } {
+    const d = this.data, { ours, discard } = this.rules, s = d.seats[seat], cards: Record<string, string> = {}, options: Record<string, CardActionAvailability> = {}
+    if (!ours || !s || s.out || d.setup || d.turn.seat !== seat || !this.books.play.rules.length || this.pending()) return { cards, options }
+    const put = (q: GameCard, type: string, part: Partial<CardActionAvailability>) => { cards[q.id] = type; options[q.id] = { ...(options[q.id] ?? { play: [], activate: [], attack: [] }), ...part } }
     // These are only questions, so they do not belong with the rules that were carried out.
-    const quiet = new Trace(), known = new Map<number, boolean>(), hosts = ours.vitals ? this.mons(seat).map(m => m.card) : d.table.filter(q => q.holder === seat && !q.on)
+    const quiet = new Trace(), known = new Map<number, Way[]>(), hosts = this.hosts(seat), desk = this.desk({ log: [], moved: [] })
     // Cards are played before the attack, and none says otherwise.
     for (const q of this.attacking() ? [] : s.piles[HAND]) {
-      const p = d.prints[q.print], kind = kindOf(ours, p.fields).kind ?? ''; let can = known.get(q.print)
-      if (can === undefined) known.set(q.print, can = this.ways(q, ours.hand[kind] ?? ours.hand.other ?? [], hosts).some(c => { const { all, why } = this.against(seat, c, quiet); return all.length > 0 && !why.length }) && !this.idle(seat, q, kind))
-      if (can) out[q.id] = typeOf(ours.themes, p, kind)
+      const p = d.prints[q.print], kind = kindOf(ours, p.fields).kind ?? ''; let ways = known.get(q.print)
+      if (!ways) known.set(q.print, ways = this.playWays(seat, q, kind, hosts, quiet))
+      if (ways.length) put(q, typeOf(ours.themes, p, kind), { play: ways.map(w => (w.button ? { label: w.label, button: w.button } : { label: w.label, command: w.make(q.id) })) })
     }
-    for (const q of this.able(seat)) { const p = d.prints[q.print]; out[q.id] = typeOf(ours.themes, p, kindOf(ours, p.fields).kind ?? '') }
-    return out
+    const code = this.code?.cards, attack = this.attacking(), can = !attack || !d.played?.[ATTACK] || d.again === seat
+    if (!ours.texts || !code || s.hidden) return { cards, options }
+    // Abilities come before the attack, so in its phase only those shine that are used instead of one, and only while nobody has attacked.
+    const atks = attack && can ? code.attackOptions?.(seat, desk) ?? [] : [], acts = code.abilityOptions?.(seat, desk) ?? [], usable = attack ? (can ? acts.filter(o => o.instead) : []) : acts
+    const mine = this.mons(seat).map(m => m.card), others = [...desk.all().filter(q => q.zone !== TABLE), ...s.piles[HAND], ...(discard ? s.piles[discard].slice(-1) : [])]
+    for (const q of attack ? mine : [...mine, ...others]) {
+      const a = atks.filter(o => o.id === q.id), b = usable.filter(o => o.id === q.id)
+      if (!a.length && !b.length) continue
+      const p = d.prints[q.print], shown = (o: CardOption) => { const { id: _i, key: _k, instead: _n, ...rest } = o; return rest }
+      // With one option of a sort the command needs no key, so that the usual question still confirms it.
+      put(q, typeOf(ours.themes, p, kindOf(ours, p.fields).kind ?? ''), {
+        attack: a.map(o => ({ ...shown(o), command: { do: 'attack', id: q.id, ...(a.length === 1 ? {} : { key: o.key }) } })),
+        activate: b.map(o => ({ ...shown(o), command: { do: 'ability', id: q.id, ...(b.length === 1 ? {} : { key: o.key }) } })),
+      })
+    }
+    return { cards, options }
   }
+  /** The cards a player can do something with now, and the type of each. See `availability`. */
+  playable(seat: number): Record<string, string> { return this.availability(seat).cards }
   /** Whether the turn is in the phase for attacks. */
   private attacking() { return !!this.rules.ours?.phases?.[this.rules.phases[this.data.turn.phase]]?.attack }
-  /** The cards of a player that can attack now or have an ability that can be used, by what the same commands would say. Abilities come before the attack, so in its phase only those shine that are used instead of one. */
-  private able(seat: number): GameCard[] {
-    const d = this.data, { ours, discard } = this.rules, code = this.code?.cards, s = this.seat(seat); if (!ours?.texts || !code || s.hidden) return []
-    const desk = this.desk({ log: [], moved: [] }), mine = this.mons(seat).map(m => m.card)
-    if (this.attacking()) { const can = !d.played?.[ATTACK] || d.again === seat ? code.attackers?.(seat, desk) ?? [] : []; return mine.filter(q => can.includes(q.id)) }
-    // Of the discard pile only the top card can be seen.
-    const others = [...desk.all().filter(q => q.zone !== TABLE), ...s.piles[HAND], ...(discard ? s.piles[discard].slice(-1) : [])]
-    return [...mine, ...others].filter(q => code.ability && typeof code.ability(seat, q.id, 0, false, desk) !== 'string')
+  /** The cards in play that a card can be attached or evolved onto. A name shared by several is told apart by where each lies. */
+  private hosts(seat: number): Host[] {
+    const d = this.data, { ours } = this.rules, vit = !!ours?.vitals, all = vit ? this.mons(seat).map(m => ({ card: m.card, where: m.active ? 'active' : '' })) : d.table.filter(q => q.holder === seat && !q.on).map(card => ({ card, where: '' }))
+    let bench = 0; const named = all.map((h, i) => ({ card: h.card, name: d.prints[h.card.print].name.replace(/ \([^()]*\)$/, ''), where: vit ? (h.where || `bench ${++bench}`) : `card ${i + 1}` }))
+    return named.map(h => ({ card: h.card, label: named.filter(o => o.name === h.name).length > 1 ? `${h.name} (${h.where})` : h.name }))
   }
-  /** What the buttons of a card in the hand would ask for, on every card it could go on. */
-  private ways(q: GameCard, buttons: Button[], hosts: GameCard[]): Command[] {
-    return buttons.flatMap(b => [b.do ?? []].flat()).flatMap((play): Command[] => {
-      if ('place' in play) return play.down ? [] : [{ do: 'place', moves: [{ id: q.id, x: 0, z: 0 }], up: true }]
-      if ('attach' in play) return hosts.map(h => ({ do: 'attach', ids: [q.id], to: h.id }))
-      if ('evolve' in play) return hosts.map(h => ({ do: 'evolve', id: q.id, on: h.id }))
-      if ('replace' in play) { const z = this.rules.zones.find(z => z.label === play.replace); return z ? [{ do: 'pile', ids: [q.id], zone: z.key, at: 'top' }] : [] }
+  /** Whether a slot that the card would go to is full of the own cards that are not attached. Only a slot that matters in the game is checked. */
+  private fullSlot(seat: number, key?: string): boolean {
+    const { ours } = this.rules, slot = ours?.slots.find(s => s.key === key); if (!ours || !slot?.position) return false
+    return this.data.table.filter(c => c.holder === seat && !c.on && slotOf({ ours, me: seat, seat: SEATS[seat] }, c) === key).length >= slot.max
+  }
+  /** The ways a card of the hand can be played, all of them that are legal. A place that is full is left out unless that leaves no way at all. Nothing if the card is idle. */
+  private playWays(seat: number, q: GameCard, kind: string, hosts: Host[], quiet: Trace): Way[] {
+    const { ours } = this.rules, legal = this.ways(ours!.hand[kind] ?? ours!.hand.other ?? [], hosts).filter(w => { const { all, why } = this.against(seat, w.make(q.id), quiet); return all.length > 0 && !why.length })
+    if (!legal.length || this.idle(seat, q, kind)) return []
+    const open = legal.filter(w => !this.fullSlot(seat, w.slot)); return open.length ? open : legal
+  }
+  /** What the buttons of a card in the hand would ask for, on every card it could go on. Each way is listed once. */
+  private ways(buttons: Button[], hosts: Host[]): Way[] {
+    const seen = new Set<string>()
+    return buttons.flatMap(b => [b.do ?? []].flat().flatMap((play): Way[] => {
+      if ('place' in play) return play.down ? [] : [{ label: b.label, button: b, slot: play.place, make: (id: string): Command => ({ do: 'place', moves: [{ id, x: 0, z: 0 }], up: true }) }]
+      if ('attach' in play) return hosts.map(h => ({ label: `Attach to ${h.label}`, make: (id: string): Command => ({ do: 'attach', ids: [id], to: h.card.id }) }))
+      if ('evolve' in play) return hosts.map(h => ({ label: `Evolve ${h.label}`, make: (id: string): Command => ({ do: 'evolve', id, on: h.card.id }) }))
+      if ('replace' in play) { const z = this.rules.zones.find(z => z.label === play.replace); return z ? [{ label: b.label, button: b, make: (id: string): Command => ({ do: 'pile', ids: [id], zone: z.key, at: 'top' }) }] : [] }
       return []
-    })
+    })).filter(w => { const k = `${w.label}\n${JSON.stringify(w.make(''))}`; return !seen.has(k) && !!seen.add(k) })
   }
   /** Whether what a card says could not even begin, such as when its price cannot be paid. With more than one opponent the players do it by hand, so nobody knows. */
   private idle(seat: number, q: GameCard, kind: string): boolean {
@@ -1373,16 +1404,27 @@ export class Game {
         this.free(); const code = this.code?.cards; if (!code?.attack || !this.rules.ours?.texts) throw new Refused('Attacks are done by hand in this game')
         if (d.turn.seat !== seat) throw new Refused('It is not your turn'); if (s.hidden) throw new Refused('Show your cards on the table first')
         const free = d.allow === seat, tip = '. If a card says otherwise, /allow lets you do it all the same'; if (d.played?.[ATTACK] && !free && d.again !== seat) throw new Refused(`You have attacked this turn already${tip}`)
-        const e = code.attack(seat, randomInt(1e6), free, this.desk(o)); if (typeof e === 'string') throw new Refused(`${e}${free ? '' : tip}`)
+        if (c.key !== undefined && c.id === undefined) throw new Refused('Choose the card first')
+        const e = code.attack(seat, randomInt(1e6), free, this.desk(o), c.id); if (typeof e === 'string') throw new Refused(`${e}${free ? '' : tip}`)
+        // A key from the menu names the attack, so that nothing is asked. Checked before anything changes: a free attack that the key does not name just asks.
+        const at = c.key === undefined || !code.attackAt ? null : code.attackAt(e, c.key, this.desk(o))
+        if (c.key !== undefined && at === null && !free) throw new Refused('That attack cannot be used now')
         if (free) { delete d.allow; say('attacks without the limits of the rules') }
-        d.effect = e; this.goOnWith(o); break
+        // What it does is recorded for the effect on the table, so it has to be there before it is answered.
+        d.effect = e; if (at !== null) code.answer(e, seat, { port: 'attack', value: at }, this.desk(o)); this.goOnWith(o); break
       }
       case 'ability': {
         this.free(); const code = this.code?.cards; if (!code?.ability || !this.rules.ours?.texts) throw new Refused('What cards in play let you do is done by hand in this game')
         if (d.turn.seat !== seat) throw new Refused('It is not your turn'); if (s.hidden) throw new Refused('Show your cards on the table first')
-        const free = d.allow === seat, q = c.id === undefined ? null : d.table.find(q => q.id === c.id), e = code.ability(seat, q ? this.root(q).id : c.id ?? null, randomInt(1e6), free, this.desk(o)); if (typeof e === 'string') throw new Refused(e)
+        const free = d.allow === seat, q = c.id === undefined ? null : d.table.find(q => q.id === c.id), id = q ? this.root(q).id : c.id ?? null
+        if (c.key !== undefined && id === null) throw new Refused('Choose the card first')
+        const e = code.ability(seat, id, randomInt(1e6), free, this.desk(o)); if (typeof e === 'string') throw new Refused(e)
+        // As for an attack: a key names the ability, and a free one that the key does not name just asks.
+        const at = c.key === undefined || !code.abilityAt ? null : code.abilityAt(e, c.key, this.desk(o))
+        if (c.key !== undefined && at === null && !free) throw new Refused('That ability cannot be used now')
         if (free) { delete d.allow; say('uses it without the limits of the rules') }
-        d.effect = e; this.goOnWith(o); break
+        // What it does is recorded for the effect on the table, so it has to be there before it is answered.
+        d.effect = e; if (at !== null) code.answer(e, seat, { port: 'power', value: at }, this.desk(o)); this.goOnWith(o); break
       }
       case 'retreat': {
         this.free(); const code = this.code?.cards; if (!code?.retreat || !this.rules.ours?.texts) throw new Refused('This is done by hand in this game')
@@ -1494,8 +1536,8 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     case 'turnto': case 'phase': return whole(m.n, 9999, 0) ? { do: m.do, n: m.n } : m.by === 1 || m.by === -1 ? { do: m.do, by: m.by } : null
     case 'out': return typeof m.on === 'boolean' && (m.seat === undefined || whole(m.seat, 9, 0)) ? { do: 'out', on: m.on, ...(m.seat === undefined ? {} : { seat: m.seat }) } : null
     case 'answer': return whole(m.step, 1e9, 0) && str(m.port) && (m.value === undefined || whole(m.value, 9999, 0)) && (m.ids === undefined || ids) ? { do: 'answer', step: m.step, port: m.port, ...(ids ? { ids } : {}), ...(m.value === undefined ? {} : { value: m.value }) } : null
-    case 'byhand': case 'allow': case 'attack': case 'retreat': return { do: m.do }
-    case 'ability': return m.id === undefined ? { do: 'ability' } : str(m.id) ? { do: 'ability', id: m.id } : null
+    case 'byhand': case 'allow': case 'retreat': return { do: m.do }
+    case 'attack': case 'ability': return (m.id === undefined || str(m.id)) && (m.key === undefined || str(m.key)) ? { do: m.do, ...(m.id === undefined ? {} : { id: m.id }), ...(m.key === undefined ? {} : { key: m.key }) } : null
     case 'peek': return str(m.id) ? { do: 'peek', id: m.id } : null
     case 'show': {
       if (m.to !== null && !whole(m.to, 9, 0)) return null

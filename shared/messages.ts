@@ -1,7 +1,7 @@
 import type { BattleAction } from './battle.ts'
 import type { Action } from './lackey/plugininfo.ts'
 import type { CardFront, FoundCard, Gaze, RollResult } from './types.ts'
-import type { Ours } from './ours.ts'
+import type { Button, Ours } from './ours.ts'
 import type { ZoneSet } from './zones.ts'
 
 type Spot = { x: number; z: number }
@@ -9,6 +9,14 @@ type Spot = { x: number; z: number }
 interface Sum { index: number; op: '=' | '+' | '-' | '*'; n: number }
 /** Where an arrow starts or ends: a card on the table, or a place. */
 export type Point = { id: string } | Spot
+/** One thing a player can do with a card now. The server checks it again when it is done. */
+export interface ActionReference {
+  label: string; /** As `[R][C]`. */ cost?: string; damage?: string; text?: string
+  /** What to send for it, as it is. */ command?: Command
+  /** Or the button of our plugin that does it, when the player's own window has to find the place. */ button?: Button
+}
+/** What a player can do with one card by the rules. */
+export interface CardActionAvailability { play: ActionReference[]; activate: ActionReference[]; attack: ActionReference[] }
 /** What a player asks the server to do. Unless said otherwise it is about cards they hold. */
 export type Command =
   | { do: 'draw'; n: number }
@@ -52,12 +60,12 @@ export type Command =
   | { do: 'byhand' }
   /** The next card of this player that a limit forbids can be played all the same. Everybody is told. */
   | { do: 'allow' }
-  /** Asks which attack, and carries it out. */
-  | { do: 'attack' }
+  /** Asks which attack, and carries it out. With `id` only those of that card count, and `key` from an ActionReference names one, so that nothing is asked. */
+  | { do: 'attack'; id?: string; key?: string }
   /** Takes the card in the place in front back to the others, for what that costs. */
   | { do: 'retreat' }
   /** Uses what this card in play lets its player do, or asks which one of all their cards. */
-  | { do: 'ability'; id?: string }
+  | { do: 'ability'; id?: string; /** One of several on that card, from an ActionReference: nothing is asked. */ key?: string }
   | { do: 'peek'; id: string }
   | { do: 'browse'; zone: string; /** Only the top cards. */ n?: number }
   | { do: 'show'; zone?: string; n?: number; ids?: string[]; /** One player, or null for everybody. */ to: number | null }
@@ -190,7 +198,7 @@ export type ToClient =
   /** Null when nobody is asked anything any more. */
   | { t: 'asked'; asked: Asked | null }
   /** The cards in your hand that you can play now and those in play that can attack or have an ability you can use, and the type of each, or '' if it has none. Nobody else is told. */
-  | { t: 'playable'; cards: Record<string, string> }
+  | { t: 'playable'; cards: Record<string, string>; /** What can be done with each of these cards. */ options: Record<string, CardActionAvailability> }
   | { t: 'left'; n: number }
   | { t: 'notice'; text: string }
   | { t: 'saves'; saves: SavedGame[] }

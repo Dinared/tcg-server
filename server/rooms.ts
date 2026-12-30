@@ -41,7 +41,7 @@ interface Watcher extends Profile { n: number; key: string; portrait: string | n
 /** Somebody who watches without a profile. The key is the one they came with, which can be that of a seat they once had, so nothing made from it is told to anybody. */
 interface Unnamed { n: number; id: string; key: string | null }
 type Gone = Extract<ToClient, { t: 'gone' }>
-interface Client { link: Link; seat: number | null; watcher: Watcher | null; unnamed: Unnamed | null; seen: TableView | null; /** What they were last told about the setup. */ asked: string; /** And about the cards they can play. */ playable: string }
+interface Client { link: Link; seat: number | null; watcher: Watcher | null; unnamed: Unnamed | null; seen: TableView | null; /** What they were last told about the setup. */ asked: string; /** And about the cards they can play. Null until they were told anything. */ playable: string | null }
 export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; mentions: Mentions; downloads: Downloads; sounds: Pick<Sounds, 'said'>; /** By plugin. */ voices?: Map<string, Pick<Voices, 'open' | 'of'>>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours>; /** Where friends reach this server, if that was set. */ address?: string | null; /** Help browsers connect their voices. */ voice?: VoiceServer[]; /** Folder for recordings of every table, if they are wanted. */ records?: string | null }
 
 const PROPOSALS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'clear the whole table', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game', load: 'go back to a saved game' }
@@ -138,7 +138,7 @@ export class Room {
     }
     const free = (from: number, taken: (c: Client) => number | undefined) => { let n = from; while ([...this.clients].some(q => taken(q) === n)) n++; return n }, old = key && /^[\w-]{32}$/.test(key) ? key : null
     const watcher = seat === null && profile ? { ...profile, n: free(WATCHERS, q => q.watcher?.n), key: old ?? random(24), portrait: null } : null
-    const c: Client = { link, seat, watcher, unnamed: seat === null && !profile ? { n: free(1, q => q.unnamed?.n), id: random(9), key: old } : null, seen: null, asked: 'null', playable: '{}' }; this.clients.add(c); this.record?.write('comes', { seat, name: seat === null ? null : this.name(seat) })
+    const c: Client = { link, seat, watcher, unnamed: seat === null && !profile ? { n: free(1, q => q.unnamed?.n), id: random(9), key: old } : null, seen: null, asked: 'null', playable: null }; this.clients.add(c); this.record?.write('comes', { seat, name: seat === null ? null : this.name(seat) })
     const { zones, deck, discard, loads, stats, globals, phases, actions, cardActions, chat, worth, peek, ours } = this.saved.rules, p = this.s.plugins.installed.get(this.saved.plugin)
     const room: RoomInfo = { id: this.id, plugin: this.saved.plugin, zones, deck, discard, loads, stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours, back: p ? this.s.fronts.back(p) : '/img/none', address: this.s.address ?? null }
     link.send({ t: 'welcome', room, you: seat, head: watcher?.n ?? null, key: seat === null ? watcher?.key ?? null : this.saved.players[seat].key, now: Date.now() })
@@ -217,7 +217,8 @@ export class Room {
     for (const c of this.clients) {
       const now = this.game.asked(c.seat), words = (s: string) => withNames(s, this.name)
       const asked = now && { question: now.question && { ...now.question, choices: now.question.choices.map(q => ({ ...q, label: words(q.label) })), cards: now.question.cards?.map(({ card, ok, on }) => ({ id: card.id, ok, front: this.front(card.print), ...(on ? { on } : {}) })) }, card: now.card, waiting: now.waiting.map(words) }, text = JSON.stringify(asked); if (text !== c.asked) { c.asked = text; c.link.send({ t: 'asked', asked }) }
-      const cards = c.seat === null ? {} : this.game.playable(c.seat), glow = JSON.stringify(cards); if (glow !== c.playable) { c.playable = glow; c.link.send({ t: 'playable', cards }) }
+      // Only a player at the table is told, and again whenever what they can do changes, even if the same cards glow.
+      if (c.seat !== null) { const { cards, options } = this.game.availability(c.seat), glow = JSON.stringify({ cards, options }); if (glow !== c.playable) { c.playable = glow; c.link.send({ t: 'playable', cards, options }) } }
     }
   }
   private stand(seat: number, text: string, bye: Gone = { t: 'gone', text: 'You left the table' }) {
