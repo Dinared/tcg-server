@@ -3,7 +3,7 @@ import { field } from '../../server/cardDb.ts'
 import type { GameCard } from '../../server/game.ts'
 import type { Carried, PlayQuestion, PlayTable } from '../../server/rules/code.ts'
 import { countUnits, damage, halve, extras, fitsUnit, label, mayMatter, pays, provides, resistanceText, spare, TYPES, weakTo, weaknessText } from './attack.ts'
-import { type Amount, type Attack, BASICS, cardName, type Count, type Kind, type Lasting, type Line, type Mon, type Pick, type Place, put, readAttacks, readPokemon, type Special, type Step, type Test, type Who } from './text.ts'
+import { type Amount, type Attack, BASICS, cardName, linesIn, type Count, type Kind, type Lasting, type Line, type Mon, type Pick, type Place, put, readAttacks, readPokemon, type Special, type Step, type Test, type Who } from './text.ts'
 
 /**
  * Carries out what a card says, step by step. What is still to do is plain data that is saved with the table, so a card can wait for a player
@@ -330,7 +330,6 @@ const PICK = 'pick', count = (least: number, most: number, what: string) => (mos
 /** Cards that were read already: a few of them are looked at again and again. */
 const cache = new Map<string, Read>(), read = new WeakMap<object, Read>()
 interface Read { lines: Line[]; /** The lines as printed. */ texts: string[]; attacks: Attack[]; /** It has what is on its earlier stage as well. */ keeps: boolean; /** What always counts of it, once somebody asked. */ always?: Always[] }
-const splits = (text: string) => text.split(' | ').map(l => l.trim()).filter(Boolean)
 /** What a card says, with the attacks and abilities of its earlier stage if it keeps them. */
 const BLANK: Read = { lines: [], texts: [], attacks: [], keeps: false }, checkingTools = new Set<string>(), checkingQuiet = new Set<string>()
 /** Whether a Tool card is silenced by what is in play. */
@@ -371,7 +370,7 @@ function textOf(p: { name: string; fields: Record<string, string> }): Read {
   const done = read.get(p); if (done) return done
   const card = { name: p.name, text: field(p, 'text'), hp: field(p, 'hp') }, key = JSON.stringify(card), had = cache.get(key); if (had) { read.set(p, had); return had }
   // One line of an attached card can say several things. Each is looked at by itself, with the text of all of them.
-  if (cache.size > 500) cache.clear(); const said = splits(card.text), each = readPokemon(card).flatMap((l, i) => (l.kind === 'several' ? l.parts : [l]).map(line => ({ line, text: said[i] }))), lines = each.map(q => q.line), now: Read = { lines, texts: each.map(q => q.text), attacks: readAttacks(card), keeps: lines.some(l => l.kind === 'rule' && l.rule === 'inherits') }; cache.set(key, now); read.set(p, now); return now
+  if (cache.size > 500) cache.clear(); const said = linesIn(card.text), each = readPokemon(card).flatMap((l, i) => (l.kind === 'several' ? l.parts : [l]).map(line => ({ line, text: said[i] }))), lines = each.map(q => q.line), now: Read = { lines, texts: each.map(q => q.text), attacks: readAttacks(card), keeps: lines.some(l => l.kind === 'rule' && l.rule === 'inherits') }; cache.set(key, now); read.set(p, now); return now
 }
 // Track the card itself so that moving it between hosts preserves the chosen type.
 const converted = (t: PlayTable) => t.kept('converted-energy') as Record<string, string[]> | undefined
@@ -2538,7 +2537,12 @@ function fieldCount(t: PlayTable, of: Kind[], seats?: number[]) {
   const put = whose === null || seats && !seats.includes(whose) ? [] : t.sent().filter(p => IS.supporter(field(p, 'stage'), '') && of.some(k => fits(k, p)) && !lie.some(c => t.print(c).name === p.name))
   return lie.length + put.length
 }
-const powers = (t: PlayTable, cards: GameCard[]): Power[] => cards.flatMap(card => text(t, card).lines.flatMap((line, i) => (usable(line) && ((line.kind === 'ability' && line.from) || null) === (card.on ? null : lies(t, card)) ? [{ card, line: line.kind === 'stadium' ? { ...line, kind: 'ability' as const, label: STADIUM, name: plain(t, card) } : line, i, text: linesOf(t, card)[i].replace(/^[^:]*: ?/, '') }] : [])))
+/** Abilities on a Tool that it lends to the Pokémon it is attached to. Their numbers come after those of the Pokémon. */
+const toolPowers = (t: PlayTable, card: GameCard): Power[] => (card.on || lies(t, card) ? [] : t.attached(card).flatMap((tool, k) => {
+  const l = tool.under ? [] : text(t, tool).lines, own = l.flatMap((line, i) => (line.kind === 'ability' && !line.tied && !line.from && usable(line) ? [{ card, line, i: 100 * (k + 1) + i, text: linesOf(t, tool)[i].replace(/^[^:]*: ?/, '') }] : []))
+  return own.length && lasting(blankOf(card), card, t, ['borrows']).some(q => q.card === tool.id && q.effect.rule === 'borrows' && q.effect.own) ? own : []
+}))
+const powers = (t: PlayTable, cards: GameCard[]): Power[] => cards.flatMap(card => [...text(t, card).lines.flatMap((line, i) => (usable(line) && ((line.kind === 'ability' && line.from) || null) === (card.on ? null : lies(t, card)) ? [{ card, line: line.kind === 'stadium' ? { ...line, kind: 'ability' as const, label: STADIUM, name: plain(t, card) } : line, i, text: linesOf(t, card)[i].replace(/^[^:]*: ?/, '') }] : [])), ...toolPowers(t, card)])
 /** Whether the first thing it does would do nothing, and all the rest only follows from that. */
 function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
   const [s, ...rest] = steps, q: Entry = { as: e.seat, step: s }; if (!s || rest.some(r => !(r.do === 'if' && ('did' in r.test || 'used' in r.test)) && r.do !== 'shuffle' && r.do !== 'rest')) return false

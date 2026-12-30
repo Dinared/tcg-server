@@ -3324,6 +3324,10 @@ cardsStay("this card can't be put into {to:stayTo} from the discard pile", s => 
 /** The damage of an attack without a sign is not what is printed after all. */
 const INSTEAD = /\bis Knocked Out instead of damaged by this attack\b|\bthis attack does (?:\d+ damage instead\b|(?:no damage|nothing to the Defending)\b)|\bthis attack's base damage is \d+\.|If heads, this attack does \d+ damage\. If tails, this attack does nothing\./
 /** Reads the text of one card. `name` may have the set behind it, as in the plugin: "Name (SET)". */
+/** The lines of a text. What a Tool lends sometimes stands behind the sentence that lends it, and is a line of its own. */
+export const linesIn = (text: string) => text.replace(/(?<= can use the (?:attack|VSTAR Power) on this card\. \(You still need the necessary Energy to use this attack\.\))\. (?=\[)/g, ' | ')
+  .replace(/(?<= can use the VSTAR Power on this card\.) (?=[A-Z][\w' -]*\. During your turn, )/g, ' | Ability: ')
+  .split(' | ').map(l => l.trim()).filter(Boolean).map(l => l.replace(/^((?:\[[A-Z]\])+ [A-Z][^.:\d]*) (\d+)\. (?=[A-Z])/, '$1: $2 damage. '))
 const technical = (line: string) => line.replace(/^((?:\[[GRWLPFDMYNC+-]\])+) ([A-Z][^.:]*?)\. (?=\S)/, '$1 $2: ')
 /** Numbers the halves of a Stadium that faces one way, also when only one of them is understood. */
 function halves(lines: Line[]): Line[] {
@@ -3348,7 +3352,7 @@ say('block', "Search your deck for a Basic Pokemon card or Evolution card for ea
 say('block', "Choose up to 3 cards from your hand and put them on top of your deck. Then search your deck for that many basic Energy cards. Show those cards to your opponent, then put them into your hand. Shuffle your deck afterward.", () => [{ do: 'take', take: [{ n: 3, upTo: true, of: [{ is: 'card' }] }], from: { zone: 'hand', who: 'you' }, to: { zone: 'top', who: 'you' } }, { do: 'so many', n: { each: 1, per: { count: 'put' } }, of: { do: 'take', take: [{ n: 1, of: [{ is: 'energy', basic: true }] }], from: { zone: 'deck', who: 'you' }, reveal: true, to: { zone: 'hand', who: 'you' } } }, { do: 'shuffle', who: 'you' }])
 say('block', "Choose up to 3 cards in your hand and put them on top of your deck. Then, search your deck for that many cards and put them into your hand. Shuffle your deck afterward.", () => [{ do: 'take', take: [{ n: 3, upTo: true, of: [{ is: 'card' }] }], from: { zone: 'hand', who: 'you' }, to: { zone: 'top', who: 'you' } }, { do: 'so many', n: { each: 1, per: { count: 'put' } }, of: { do: 'take', take: [{ n: 1, of: [{ is: 'card' }] }], from: { zone: 'deck', who: 'you' }, to: { zone: 'hand', who: 'you' } } }, { do: 'shuffle', who: 'you' }])
 export function readPokemon(card: { name: string; text: string; /** Trainers and Energy have none. */ hp?: string }): Line[] {
-  const own = card.name.replace(/ \([^()]*\)$/, ''), raw = card.text.split(' | ').map(l => l.trim()).filter(Boolean), lines = raw.map(l => technical(whole(l)))
+  const own = card.name.replace(/ \([^()]*\)$/, ''), raw = linesIn(card.text), lines = raw.map(l => technical(whole(l)))
   const names = new Set(lines.flatMap(l => HEAD.exec(l)?.[2] ?? []))
   // Older cards call themselves by their name. What is attached says "this card" today.
   const word = own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), tied = !card.hp && new RegExp(`(?<![\\w-])${word} (is attached|provides|can be attached|can only be attached|counts as)|Attach ${word} to|discard ${word}\\.`, 'i').test(card.text), call = new RegExp(`(?<![\\w-])${word}(?![\\w-])`, 'gi'), called = (s: string) => (tied ? s.replace(call, (m, at: number, all: string) => (/provides\s+(?:only\s+)?(?:\d+\s+)?$/i.test(all.slice(0, at)) ? m : 'this card')) : s)
@@ -3393,7 +3397,7 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
 export interface Attack { name: string; cost: string[]; /** Printed separately from the Energy required to use the attack. */ costMarks?: string; damage?: { n: number; op?: '+' | 'x' | '-' }; text: string; line: Line }
 /** The attacks of a card, also those whose text is not understood. */
 export function readAttacks(card: { name: string; text: string; hp?: string }): Attack[] {
-  const lines = card.text.split(' | ').map(l => l.trim()).filter(Boolean).map(l => technical(whole(l)))
+  const lines = linesIn(card.text).map(l => technical(whole(l)))
   return readPokemon(card).flatMap((line, i) => {
     const m = HEAD.exec(lines[i]); if (!m) return []
     const costMarks = m[1].match(/\[[+-]\]/g)?.join('')
@@ -3560,3 +3564,5 @@ say('line', "look at the top card of either player's deck. you may discard that 
 say('line', "your opponent may search their deck for 1 basic pokemon card and put it onto their bench. then, you may search your deck for 1 basic pokemon card and put it onto your bench. then, each player shuffles their deck. (a player can't do any of this if their bench is full.)", () => ({ kind: 'play', steps: [{ do: 'if', test: { freePlaces: 'opponent' }, steps: [{ do: 'by', who: 'opponent', steps: [{ do: 'may', steps: [{ do: 'take', take: [{ n: 1, of: [{ is: 'pokemon', stage: 'basic' }] }], from: { zone: 'deck', who: 'them' }, to: { zone: 'bench', who: 'them' } }] }] }] }, { do: 'if', test: { freePlaces: 'you' }, steps: [{ do: 'may', steps: [{ do: 'take', take: [{ n: 1, of: [{ is: 'pokemon', stage: 'basic' }] }], from: { zone: 'deck', who: 'you' }, to: { zone: 'bench', who: 'you' } }] }] }, { do: 'by', who: 'each', steps: [{ do: 'shuffle', who: 'them' }] }] }))
 say('test', 'your opponent <has|have> {n:n} or more Pokemon in the Lost Zone', s => ({ lostCards: s.n, of: { is: 'pokemon' }, who: 'opponent' })); step('choose to win the game', () => ({ do: 'win' }))
 say('block', "for each Energy card you discarded, flip a coin. This attack does {n:n} damage times the number of heads.", s => [{ do: 'flip', coins: { each: 1, per: { count: 'discarded', of: { is: 'energy' } } } }, { do: 'base', n: { each: s.n, per: { count: 'heads' } } }])
+passive('{on:mon} can use the VSTAR Power on this card.< (You still need the necessary Energy to use this attack.)|>', s => ({ rule: 'borrows', on: s.on, from: [], own: true }))
+say('block', "during this turn, if your opponent's Active Pokemon VSTAR or Active Pokemon VMAX is Knocked Out by damage from an attack from your Basic Pokemon V, take 1 more Prize card.", () => ['VSTAR', 'VMAX'].map(tag => ({ do: 'lasting', until: 'end of turn', effect: { rule: 'prizes', on: { side: 'opponent', tag, at: 'active' }, n: 1, attack: true, from: [{ is: 'pokemon', stage: 'basic', tag: 'V' }] } }) as Step))
