@@ -8,7 +8,7 @@ const cue = (o: Partial<ActionCue> & Pick<ActionCue, 'kind' | 'name' | 'text'>):
 
 test('the panel sits left of the card, centred on it, inside the window at 1920x1080', () => {
   const at = panelPlace({ window: { width: 1920, height: 1080 }, card: card(1000, 340, 500, 400), height: 300 })
-  assert.equal(at.left, 16)
+  assert.equal(at.left + at.width, 1000 - 24)
   assert.equal(at.width, 620)
   assert.ok(at.left + at.width <= 1000 - 24)
   assert.equal(at.top, 540 - 150)

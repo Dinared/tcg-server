@@ -10,7 +10,7 @@ export function panelPlace(o: { window: { width: number; height: number }; card:
   const { window: w, card, height = 0, gap = 24, margin = 16 } = o
   const right = card ? card.left - gap : w.width * 0.3, width = Math.max(120, Math.min(620, right - margin))
   const maxHeight = Math.max(0, w.height - 2 * margin), high = Math.min(maxHeight, height || maxHeight), middle = card ? (card.top + card.bottom) / 2 : w.height / 2
-  return { left: margin, top: Math.max(margin, Math.min(w.height - margin - high, middle - high / 2)), width, maxHeight, small: w.width < 720 }
+  return { left: Math.max(margin, right - width), top: Math.max(margin, Math.min(w.height - margin - high, middle - high / 2)), width, maxHeight, small: w.width < 720 }
 }
 
 /** The words of a cue, as the panel shows them. `paragraphs` are the printed lines; the cost and damage are only for attacks. */
