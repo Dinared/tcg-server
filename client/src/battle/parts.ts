@@ -2,7 +2,7 @@ import { Vector3 } from 'three'
 import type { BattlePlace, Condition } from '../../../shared/battle.ts'
 import { BURNS, type Emitter } from '../effects.ts'
 import type { CardPose } from '../actionCam.ts'
-import { bounds, recoil, trace } from './moves.ts'
+import { bounds, cardOf, recoil, trace } from './moves.ts'
 import type { Cast, Marker, Motion, Prop, SoundName, Timeline } from './types.ts'
 
 const UP = new Vector3(0, 1, 0)
@@ -95,7 +95,7 @@ export class Scene {
       this.mark(at, o.sound, { look: o.look ?? LOOKS.impact, pose: lifted(t.pose) })
       this.add(prop('starburst', '#fff2c2', at, at + 350, (k, out) => { put(out, t.pose.p.x, t.pose.p.y + 0.04, t.pose.p.z, 0.25 + 0.35 * k, k); return 1 - k }))
       this.add(ring('#ffffff', { x: t.pose.p.x, y: t.pose.p.y + 0.03, z: t.pose.p.z }, at, at + 500, 0.2, 0.7))
-      if (o.push) this.move(recoil(t.pose, o.push, at))
+      if (o.push) this.move(recoil(cardOf(t.place), t.pose, o.push, at))
     }
     this.conditions(t, o.conditionsAt ?? at + 150, o.span ?? 900)
   }
@@ -125,8 +125,8 @@ export class Scene {
     return { length: length ?? Math.max(1000, Math.ceil(end) + 50), bounds: bounds(this.poses, path), motions, props: this.props, markers: [...this.markers].sort((a, b) => a.at - b.at) }
   }
 }
-/** When the last particle of a burst is gone, counted from its marker. */
+/** When the last particle of a burst is gone, in milliseconds from its marker. Emitters count in seconds. */
 export function burstEnd(b?: Marker['burst']): number {
   if (!b) return 0
-  return Math.max(0, ...b.look.map(e => (e.wait ?? 0) + e.over + e.life[1]))
+  return 1000 * Math.max(0, ...b.look.map(e => (e.wait ?? 0) + e.over + e.life[1]))
 }

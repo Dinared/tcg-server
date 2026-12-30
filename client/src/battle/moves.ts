@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from 'three'
 import { CARD_H, CARD_W } from '../../../shared/layout.ts'
+import type { BattlePlace } from '../../../shared/battle.ts'
 import type { CardPose } from '../actionCam.ts'
 import type { Cast, Motion } from './types.ts'
 
@@ -40,13 +41,13 @@ export function flat(from: CardPose, to: CardPose): { x: number; z: number; len:
   return len > 1e-6 ? { x: dx / len, z: dz / len, len } : { x: 0, z: 1, len }
 }
 
+/** The card that a motion moves, by its id in the game. */
+export const cardOf = (place: BattlePlace) => (place.at === 'card' ? place.id : '')
 export interface LungeOptions {
   /** It veers past the defender and comes back, touching nothing. */
   missed?: boolean
   /** How high the card lifts on its way, in world units. */
   lift?: number
-  /** Id of the motion. */
-  id?: string
 }
 /** The charge of an attacking card at `target`. It starts and ends at exactly the pose of the source. On a miss it veers to the side of the defender, without ever overlapping its corners. */
 export function lunge(cast: Cast, target: CardPose, o: LungeOptions = {}): Motion {
@@ -61,7 +62,7 @@ export function lunge(cast: Cast, target: CardPose, o: LungeOptions = {}): Motio
   const rise: Point[] = o.missed ? [[0, 0], [250, lift], [1000, lift], [END, 0]] : [[0, 0], [250, lift], [CONTACT, 0, speedUp], [END, 0]]
   const axis = new Vector3(n.x, 0, n.z), turn = new Quaternion()
   return {
-    id: o.id ?? 'lunge', from: 0, to: END,
+    id: cardOf(cast.action.source), from: 0, to: END,
     sample(ms, out) {
       const s = track(along, ms), lat = track(across, ms), h = track(rise, ms)
       out.p.set(src.p.x + x * s + n.x * lat, src.p.y + h, src.p.z + z * s + n.z * lat)
@@ -74,9 +75,9 @@ export function lunge(cast: Cast, target: CardPose, o: LungeOptions = {}): Motio
 }
 
 /** A small push of a defender along `push` after contact, back to exactly where it was. */
-export function recoil(target: CardPose, push: { x: number; z: number }, at: number, amount = 0.12): Motion {
+export function recoil(id: string, target: CardPose, push: { x: number; z: number }, at: number, amount = 0.12): Motion {
   return {
-    id: 'recoil', from: at, to: at + RECOIL,
+    id, from: at, to: at + RECOIL,
     sample(ms, out) {
       const k = (ms - at) / RECOIL, d = ms <= at || ms >= at + RECOIL ? 0 : amount * Math.sin(Math.PI * k)
       out.p.set(target.p.x + push.x * d, target.p.y, target.p.z + push.z * d); out.q.copy(target.q); out.s = target.s
@@ -84,14 +85,14 @@ export function recoil(target: CardPose, push: { x: number; z: number }, at: num
   }
 }
 
-/** A card that jumps: up on an arc from `from` to `to`, and rests at the end. Sized and turned as the source. */
-export function hop(from: CardPose, to: CardPose, at: number, span: number, height: number, id = 'hop'): Motion {
+/** A card that tumbles once in the air, on an arc from `from` to `to`, and rests at the end. */
+export function hop(id: string, from: CardPose, to: CardPose, at: number, span: number, height: number): Motion {
   return {
     id, from: at, to: at + span,
     sample(ms, out) {
       const k = Math.min(1, Math.max(0, (ms - at) / span))
       if (k <= 0) { out.p.copy(from.p); out.q.copy(from.q); out.s = from.s; return }
-      out.p.lerpVectors(from.p, to.p, k); out.p.y += height * Math.sin(Math.PI * k); out.q.copy(from.q); out.s = from.s
+      out.p.lerpVectors(from.p, to.p, k); out.p.y += height * Math.sin(Math.PI * k); out.q.copy(from.q).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), k < 1 ? k * 2 * Math.PI : 0)); out.s = from.s
       if (k >= 1) out.p.copy(to.p)
     },
   }

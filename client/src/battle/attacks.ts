@@ -2,7 +2,7 @@ import { Vector3 } from 'three'
 import type { CardPose } from '../actionCam.ts'
 import { CARD_W } from '../../../shared/layout.ts'
 import { CONDITION_COLOR, LOOKS, Scene, ahead, curve, heading, lifted, prop, put, ring, targets, wobble, type Target } from './parts.ts'
-import { CONTACT, flat, hop, lunge } from './moves.ts'
+import { cardOf, CONTACT, flat, hop, lunge } from './moves.ts'
 import type { Cast, Definition } from './types.ts'
 
 /** The place that a move aims at: the first target, or a point in front of the source. */
@@ -99,8 +99,8 @@ const radar: Definition = cast => {
 /** A tumbling hop of the card, a soft slap on landing and a small rebound. */
 const flop: Definition = cast => {
   const s = new Scene(cast), list = targets(cast), src = cast.source
-  s.move(hop(src, src, 0, 520, 0.45, 'flop'))
-  s.move({ id: 'rebound', from: 500, to: 800, sample: (ms, out) => { const k = (ms - 500) / 300; out.p.copy(src.p); if (k > 0 && k < 1) out.p.y += 0.12 * Math.sin(Math.PI * k); out.q.copy(src.q); out.s = src.s } })
+  const id = cardOf(cast.action.source); s.move(hop(id, src, src, 0, 500, 0.6))
+  s.move({ id, from: 500, to: 800, sample: (ms, out) => { const k = (ms - 500) / 300; out.p.copy(src.p); if (k > 0 && k < 1) out.p.y += 0.12 * Math.sin(Math.PI * k); out.q.copy(src.q); out.s = src.s } })
   if (list[0]) s.contact(list[0], 500, { sound: 'slap' })
   else s.impact(500, 'slap')
   return s.seal()

@@ -2,7 +2,6 @@ import { Vector3 } from 'three'
 import type { BattleOutcome } from '../../../shared/battle.ts'
 import type { CardPose } from '../actionCam.ts'
 import { LOOKS, Scene, ahead, curve, heading, lifted, prop, put, targets, wobble, type Target } from './parts.ts'
-import { hop } from './moves.ts'
 import type { Cast, Definition, SoundName } from './types.ts'
 
 type Flow = Extract<BattleOutcome, { what: 'cards' }>
@@ -76,10 +75,10 @@ const koga: Definition = cast => {
 }
 /** Professor's Research: a paper sweep toward the discard, then the draw beats. */
 const professor: Definition = cast => {
-  const s = new Scene(cast), [from, to] = pair(cast), fl = flows(cast)
-  s.mark(0, 'paper')
+  const s = new Scene(cast), fl = flows(cast), thrown = fl.find(o => o.fronts), drawn = fl.find(o => !o.fronts), [from, to] = thrown ? [cast.at(thrown.from), cast.at(thrown.to)] : pair(cast)
+  s.see(to); s.mark(0, 'paper')
   s.add(prop('sweep', '#f7f2e4', 0, 520, (k, out) => { out.p.lerpVectors(from.p, to.p, k); out.p.y += 0.25; out.q.setFromAxisAngle(new Vector3(0, 1, 0), k * Math.PI * 0.5); out.s = 0.7; return 1 - k * 0.5 }))
-  fl.forEach((o, i) => beats(s, cast, o, 560 + i * 900, 110, 220, undefined, 'tap'))
+  if (drawn) beats(s, cast, drawn, 560, 130, 260, undefined, 'tap')
   return s.seal()
 }
 /** Hop: three card backs hop one after another, each with a light tap on landing. */
@@ -87,7 +86,6 @@ const hopping: Definition = cast => {
   const s = new Scene(cast), [from, to] = pair(cast), fl = flows(cast)
   for (let i = 0; i < 3; i++) {
     const a = fl[0] ? s.see(cast.at(fl[0].from)) : from, b = fl[0] ? s.see(cast.at(fl[0].to)) : to, start = 60 + i * 150
-    s.move(hop(a, b, start, 350, 0.35, `hop${i}`))
     s.mark(start + 350, 'tap')
     s.add(prop('cardback', '#5b2333', start, start + 350, (k, out) => { out.p.lerpVectors(a.p, b.p, k); out.p.y += 0.35 * Math.sin(Math.PI * k); out.q.copy(a.q); out.s = a.s; return 1 }))
   }

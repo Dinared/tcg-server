@@ -101,24 +101,24 @@ test('every key, from both seats, is finite, covers all of its parts and stays i
 })
 test('the attacker begins and ends at exactly the pose of the source, the defender at its own', () => {
   for (const key of [TACKLE, 'RCL_002/Ram'] as BattleKey[]) for (const yaw of [0, Math.PI]) {
-    const cast = fakeCast(key, outcomesOf(key), { yaw }), tl = animate(cast), lunged = motionOf(tl, 'lunge')!
+    const cast = fakeCast(key, outcomesOf(key), { yaw }), tl = animate(cast), lunged = motionOf(tl, 'src')!
     assert.ok(lunged, key)
     const out = { p: new Vector3(), q: new Quaternion(), s: 1 }
     for (const t of [lunged.from, lunged.to]) { lunged.sample(t, out); assert.ok(near(out.p, cast.source.p) && out.q.equals(cast.source.q) && out.s === cast.source.s, `${key} at ${t}`) }
-    const recoiled = motionOf(tl, 'recoil')
+    const recoiled = motionOf(tl, 'tgt')
     if (recoiled) { const target = cast.at(tgt()); for (const t of [recoiled.from, recoiled.to]) { recoiled.sample(t, out); assert.ok(near(out.p, target.p) && out.q.equals(target.q), `recoil at ${t}`) } }
   }
 })
 test('the charge is a single motion with contact at exactly 650 and no overlap of the cards', () => {
   const src: CardPose = { p: new Vector3(0.2, 0.01, 1.3), q: new Quaternion().setFromAxisAngle(UP, 0.37), s: 1 }
   const def: CardPose = { p: new Vector3(-0.1, 0.01, -1.2), q: new Quaternion().setFromAxisAngle(UP, 1.1), s: 1 }
-  const cast = { action: { missed: undefined }, source: src, at: () => src, calm: false } as unknown as Cast
+  const cast = { action: { source: tgt('src') }, source: src, at: () => src, calm: false } as unknown as Cast
   const hitMotion = lunge(cast, def), u = flat(src, def), out = { p: new Vector3(), q: new Quaternion(), s: 1 }
   hitMotion.sample(CONTACT, out)
   const gap = gapAlong(out, def, u)
   assert.ok(gap > 0 && gap <= 0.1, `gap ${gap} at contact`)
   for (let t = 0; t <= END; t += 10) { hitMotion.sample(t, out); assert.ok(gapAlong(out, def, u) > -1e-9, `overlap at ${t}`) }
-  const missed = lunge({ ...cast, action: { missed: true } } as unknown as Cast, def)
+  const missed = lunge({ ...cast, action: { source: tgt('src'), missed: true } } as unknown as Cast, def)
   for (let t = 0; t <= END; t += 5) {
     missed.sample(t, out)
     // A miss never overlaps: it is apart along the charge or across it, which is the separating axis.
@@ -129,7 +129,7 @@ test('the charge is a single motion with contact at exactly 650 and no overlap o
 })
 test('a rotated defender still stops the charge short of it, with a small gap', () => {
   for (const turn of [0, 0.4, 0.9, Math.PI / 2, 2.2]) {
-    const src: CardPose = pose(0, 1.5, 0.3), def: CardPose = pose(0.6, -1.4, turn), u = flat(src, def), cast = { action: {}, source: src, calm: false } as unknown as Cast
+    const src: CardPose = pose(0, 1.5, 0.3), def: CardPose = pose(0.6, -1.4, turn), u = flat(src, def), cast = { action: { source: tgt('src') }, source: src, calm: false } as unknown as Cast
     const out = { p: new Vector3(), q: new Quaternion(), s: 1 }
     lunge(cast, def).sample(CONTACT, out)
     const gap = gapAlong(out, def, u)
@@ -140,7 +140,7 @@ test('a miss has no contact sound, burst or recoil on the defender, and a swish'
   for (const key of KEYS) for (const yaw of [0, Math.PI]) {
     const cast = fakeCast(key, outcomesOf(key), { yaw, missed: true }), tl = animate(cast), target = cast.at(tgt())
     assert.equal(burstAt(tl, target).length, 0, `${key} burst on target`)
-    assert.equal(motionOf(tl, 'recoil'), undefined, `${key} recoil`)
+    assert.equal(motionOf(tl, 'tgt'), undefined, `${key} recoil`)
     for (const m of tl.markers) assert.ok(!CONTACT_SOUNDS.includes(m.sound!), `${key} plays ${m.sound}`)
     assert.ok(tl.markers.some(m => m.sound === 'swish'), `${key} has no swish`)
   }
@@ -149,7 +149,7 @@ test('a prevented hit shows a shield, with no recoil and no impact burst', () =>
   for (const key of KEYS.filter(k => TARGETED.has(k))) {
     const cast = fakeCast(key, [hit(tgt(), 0, { prevented: true })]), tl = animate(cast), target = cast.at(tgt())
     assert.ok(tl.markers.some(m => m.sound === 'shield'), `${key} has no shield`)
-    assert.equal(motionOf(tl, 'recoil'), undefined, `${key} recoil`)
+    assert.equal(motionOf(tl, 'tgt'), undefined, `${key} recoil`)
     assert.equal(burstAt(tl, target).length, 0, `${key} impact on target`)
     assert.ok(tl.props.some(p => p.look === 'shield'), `${key} has no shield prop`)
   }
@@ -258,4 +258,12 @@ test('bounds keep the cards and the way between them, with room for their effect
   const a = pose(0, 1.5), b = pose(0, -1.5, 0.5), box = bounds([a, b], [new Vector3(0, 0, 0)], 0.3)
   inside([a.p, b.p], box)
   assert.ok(box.length > 8 * 5 - 1)
+})
+test('every motion moves a card of the action, by its id in the game', () => {
+  let n = 0
+  for (const key of KEYS) for (const m of animate(fakeCast(key, outcomesOf(key))).motions) { n++; assert.ok(['src', 'tgt', 'bench'].includes(m.id), `${key} moves ${m.id}`) }
+  assert.ok(n >= 6)
+})
+test('an animation is not over before its last particle', () => {
+  for (const key of KEYS) { const tl = animate(fakeCast(key, outcomesOf(key))); for (const m of tl.markers) for (const e of m.burst?.look ?? []) assert.ok(tl.length >= m.at + 1000 * ((e.wait ?? 0) + e.over + e.life[1]) - 1, key) }
 })
