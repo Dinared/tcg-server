@@ -5,7 +5,7 @@ import { match as duel } from './duel.ts'
 const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '100', Type: 'Fire', Text, ...more })
 const energy = { Stage: 'Energy' }
 const CARDS: Record<string, Record<string, string>> = {
-  Plain: mon(), Weakling: mon('[C] Poke: 10 damage.'), Hard: mon('[C] Bash: 70 damage.'), Resenter: mon("Poke-Power: Grudge Shell. Once during your opponent's turn, if Resenter would be Knocked Out by damage from an attack, you may put 4 damage counters on the Attacking Pokemon and each of your opponent's Pokemon that has the same name as the Attacking Pokemon."), Hopper: mon('[C] Hop: 100 damage. Switch this Pokemon with 1 of your Benched Pokemon.'), Diver: mon('[C] Dive: 100 damage. Shuffle this Pokemon and all cards attached to it into your deck.'),
+  Plain: mon(), Weakling: mon('[C] Poke: 10 damage.'), Hard: mon('[C] Bash: 70 damage.'), Resenter: mon("Poke-Power: Grudge Shell. Once during your opponent's turn, if Resenter would be Knocked Out by damage from an attack, you may put 4 damage counters on the Attacking Pokemon and each of your opponent's Pokemon that has the same name as the Attacking Pokemon."), Mover: mon("Poke-Power: Calm Shift. Once during your turn, if Mover is on your Bench, you may choose 1 Special Condition from 1 of your Active Pokemon and remove that Special Condition. Then, 1 of the Defending Pokemon is now affected by that Special Condition that you chose."), Hopper: mon('[C] Hop: 100 damage. Switch this Pokemon with 1 of your Benched Pokemon.'), Diver: mon('[C] Dive: 100 damage. Shuffle this Pokemon and all cards attached to it into your deck.'),
   Shifter: mon("Ability: Shift. Once during your turn (before your attack), you may choose a Stage 1 Pokemon, except any Mirage, from your discard pile. If you do, discard this Pokemon and all attached cards, and put the chosen Pokemon in its place. | [C] Nudge: 10 damage.", { HP: '100' }),
   Drifter: mon("Ability: Drift. Once during your turn (before your attack), you may search your deck for Blimp, put this Pokemon and all cards attached to it in the Lost Zone, and put that Blimp in its place. Then, shuffle your deck. | [C] Nudge: 10 damage."),
   Blimp: mon('[C] Float: 20 damage.', { Stage: 'Stage 1 - Plain' }),
@@ -118,4 +118,17 @@ test('Grudge Shell puts 4 damage counters on the attacker and on its namesakes o
   const h = start(t, ['Brute', 'Plain'], ['Resenter'], FIRE, [true]); swing(h, 'Smash'); react(h, false)
   assert.deepEqual(counted(h, 0, 'Brute'), [0], 'declined, so nothing is placed'); assert.ok(h.card('Brute'))
   const k = start(t, ['Hard', 'Plain'], ['Resenter'], FIRE, [true]); swing(k, 'Bash'); assert.equal(k.q(k.b), undefined, 'a Resenter that survives asks nothing')
+})
+
+/** The Special Conditions on a Pokemon, as the counters that stand for them. */
+const conditions = (c: { counters: Record<string, number> }) => Object.keys(c.counters).filter(k => c.counters[k] > 0).sort()
+
+test("Calm Shift moves a Special Condition of this player's Active Pokemon to the Defending Pokemon, only from the Bench", t => {
+  const g = start(t, ['Plain', 'Mover'], ['Plain'], FIRE, [true]); g.card('Plain').counters.red = 1
+  use(g, 'Mover', true); assert.deepEqual(conditions(g.card('Plain', 0)), [], 'the condition is removed from the Active Pokemon')
+  assert.deepEqual(conditions(g.card('Plain', 1)), ['red'], 'and now affects the Defending Pokemon')
+  const h = start(t, ['Mover', 'Plain'], ['Plain'], FIRE, [true]); h.card('Plain').counters.red = 1
+  use(h, 'Mover', true); assert.deepEqual(conditions(h.card('Plain', 0)), ['red'], 'Mover is in the Active Spot, so nothing moves')
+  const d = start(t, ['Plain', 'Mover'], ['Plain'], FIRE, [true]); d.card('Plain').counters.red = 1
+  use(d, 'Mover', false); assert.deepEqual(conditions(d.card('Plain', 0)), ['red'], 'declined, so nothing moves')
 })
