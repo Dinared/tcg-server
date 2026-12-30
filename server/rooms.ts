@@ -208,7 +208,7 @@ export class Room {
     const front = (p: Print, inPlay: boolean) => this.s.fronts.front(p, PRIORITY.table, inPlay), back = (p: Print) => this.s.fronts.other(p, PRIORITY.table), views = new Map<number | null, TableView>()
     for (const c of this.clients) {
       let now = views.get(c.seat); if (!now) views.set(c.seat, now = this.game.view(c.seat, front, back))
-      const d = diff(c.seen, now), seen = played.filter(q => this.game.sees(c.seat, q)).map(q => q.id), heard = cries(c.seat), cue = playing && o && !d.full ? this.game.cueFor(c.seat, o, p => this.s.fronts.front(p, PRIORITY.table).text) : undefined, actions = playing && o && !d.full ? this.game.actionsFor(c.seat, o, p => this.s.fronts.front(p, PRIORITY.table)) : []
+      const d = diff(c.seen, now), seen = played.filter(q => this.game.sees(c.seat, q)).map(q => q.id), heard = cries(c.seat), cue = playing && o && !d.full ? this.game.cueFor(c.seat, o, p => this.s.fronts.front(p, PRIORITY.table).text) : undefined, actions = playing && o && !d.full ? this.game.actionsFor(c.seat, o, (p, inPlay) => this.s.fronts.front(p, PRIORITY.table, inPlay)) : []
       if (!d.full && !Object.keys(d.zones).length && !d.table.set.length && !d.table.order && !o?.shuffled && !cue && !actions.length) continue
       c.link.send({ t: 'state', ...d, moves: o && !d.full ? this.game.moves(c.seat, o) : [], ...(o?.shuffled ? { shuffled: o.shuffled } : {}), ...(seen.length ? { played: seen } : {}), ...(heard.length ? { cries: heard } : {}), ...(cue ? { cue } : {}), ...(actions.length ? { actions } : {}) })
       c.seen = now

@@ -285,3 +285,9 @@ test('cards that have left the table stay in the picture from the first moment t
   r.pb.offer([act('a', 'src', 0, 'dst')], 0); r.tick(0); assert.deepEqual([...r.pretended.keys()], ['src', 'dst'])
   r.tick(TRAVEL_MS + HOLD_MS - 1); assert.equal(r.pretended.size, 2); r.tick(TRAVEL_MS + HOLD_MS); assert.equal(r.pretended.size, 0)
 })
+test('the participants of the animation that plays are its source, its targets and the cards that move, and none when nothing plays', () => {
+  const r = rig({ timelines: { a: timeline(1000, [], 'src') } }); assert.equal(r.pb.participants, null)
+  r.pb.offer([act('a', 'src', 0, 'dst')], 0); r.tick(0); assert.deepEqual([...r.pb.participants!].sort(), ['dst', 'src'])
+  r.tick(TRAVEL_MS + HOLD_MS); assert.equal(r.pb.participants, null, 'over, nobody takes part')
+  r.pb.cue(cue('look'), 0); r.tick(TRAVEL_MS + HOLD_MS + 1000); assert.equal(r.pb.participants, null, 'an ordinary close look has no animation')
+})

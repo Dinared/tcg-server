@@ -15,7 +15,7 @@
   button:hover { border-color: var(--quiet); } :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; } .pair button:first-child { border-radius: 8px 0 0 8px; } .pair button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
   .pair [aria-pressed=true], .tag[aria-pressed=true] { background: var(--ink); color: var(--ground); }
-  .pair.three { grid-template-columns: 1fr 1fr 1fr; } .pair.three button { border-radius: 0; border-left: 0; } .pair.three button:first-child { border-left: 1px solid var(--line); border-radius: 8px 0 0 8px; } .pair.three button:last-child { border-radius: 0 8px 8px 0; }
+  .pair.four { grid-template-columns: repeat(4, 1fr); } .pair.four button { border-radius: 0; border-left: 0; } .pair.four button:first-child { border-left: 1px solid var(--line); border-radius: 8px 0 0 8px; } .pair.four button:last-child { border-radius: 0 8px 8px 0; }
   #variants { display: grid; gap: 8px; } #variants button { text-align: left; display: grid; align-content: start; column-gap: 8px; } #variants.few button { grid-template-columns: 24px 1fr; } #variants:not(.few) { grid-template-columns: 1fr 1fr; } #variants b { grid-row: span 2; font: 700 18px/1.3 Georgia, serif; } #variants small { font-size: 13px; color: var(--quiet); }
   #variants [aria-pressed=true] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
   .sliders { display: grid; gap: 9px; } label { display: grid; grid-template-columns: 92px 1fr 42px; align-items: center; gap: 10px; } label.check { display: flex; } input { accent-color: var(--ink); min-width: 0; width: 100%; } .check input { width: auto; }
@@ -30,7 +30,7 @@
 <div id="stage"><canvas id="table"></canvas></div>
 <aside>
   <h1>Effects lab</h1>
-  <div class="pair three" role="group" aria-label="Effect"><button id="burn">Burn</button><button id="aura">Playable aura</button><button id="battle">Battle</button></div>
+  <div class="pair four" role="group" aria-label="Effect"><button id="burn">Burn</button><button id="aura">Playable aura</button><button id="battle">Battle</button><button id="sprites">Sprites</button></div>
   <section id="choices"><h2>Variants</h2><div id="variants"></div></section>
   <div class="pair" role="group" aria-label="Which are shown"><button id="all">Compare all</button><button id="one">Only the chosen</button></div>
   <section id="tuning"><h2 id="tuned"></h2><div class="sliders" id="sliders"></div><div class="row"><button id="copy">Copy my numbers</button><button id="reset">Start over</button></div><p id="said" role="status"></p></section>
@@ -38,6 +38,10 @@
     <div class="sliders"><label>Action <select id="bkey"></select></label><label>Outcome <select id="boutcome"></select></label><label>Seat <select id="bseat"><option value="near">Near</option><option value="far">Far</option></select></label><label>Time <input type="range" id="scrub" min="0" max="2600" step="10" value="0"><output id="scrubOut">0 ms</output></label></div>
     <div class="row"><button id="bagain">Play now</button><button id="bback">Back to the start</button></div>
     <p>Moves are drawn as plain cards. Sounds stay quiet while you scrub.</p></section>
+  <section id="spritePanel" hidden><h2>Sprites</h2>
+    <div class="sliders"><label>Orbit <input type="range" id="spYaw" min="0" max="360" step="1" value="0"><output id="spYawOut">0°</output></label><label>Height <input type="range" id="spPitch" min="0" max="90" step="1" value="35"><output id="spPitchOut">35°</output></label><label>Card turn <input type="range" id="spTurn" min="0" max="3" step="1" value="0"><output id="spTurnOut">0</output></label></div>
+    <p>Height runs from level to straight down. The two cards face each other: card a has its printed top away from the camera, card b towards it. Turn moves both. The sprite is an original test pair.</p>
+    <p id="sideOut" role="status"></p></section>
   <section><h2>Playback</h2><div class="sliders" id="playback"></div>
     <div class="sliders" style="margin-top:10px"><label class="check"><input type="checkbox" id="loop" checked> Play again and again</label><label class="check"><input type="checkbox" id="calm"> Reduced motion, as some players set it</label></div>
     <div class="row"><button id="again">Play now</button><button id="home">Reset the view</button></div></section>

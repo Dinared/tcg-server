@@ -7,6 +7,7 @@ import type { RoomInfo } from '../../shared/messages.ts'
 import { change, type Ours, places, vitalsOf } from '../../shared/ours.ts'
 import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
 import type { CardFront, CardView } from '../../shared/types.ts'
+import type { DrawnCard } from './cardSprites.ts'
 import { counterDie } from './dice.ts'
 import { fan, tilt } from './figures.ts'
 import { onTop } from './onTop.ts'
@@ -55,10 +56,12 @@ function cardGeometry(part: 'body' | 'open' | 'front'): BufferGeometry {
 
 interface Pose { p: Vector3; q: Quaternion; s: number }
 /** A card drawn at another pose, with a copy of its front when no live card of it is left. */
-interface Over { p: Vector3; q: Quaternion; s: number; front: Front | null; mesh: Mesh | null }
+interface Over { p: Vector3; q: Quaternion; s: number; front: Front | null; mesh: Mesh | null; /** What the card was when playback took it. */ info: CardFront | null }
 /** `view` poses are relative to the camera: your own hand. */
 type Space = 'world' | 'view'
 const pose = (): Pose => ({ p: new Vector3(), q: new Quaternion(), s: 1 })
+/** Scratch space for where a card is drawn, so that reading the poses makes no new objects. */
+const OFFSET = new Vector3()
 
 export class Card {
   view: CardView
@@ -179,6 +182,7 @@ export class CardTable {
   private counts = new Map<string, number>()
   /** Cards drawn elsewhere for a moment, by id. */
   private over = new Map<string, Over>()
+  private drawnList: DrawnCard[] = []; private drawnScratch = pose()
 
   constructor(scene: Scene, seats: Seat[], me: number, cam: PerspectiveCamera, back: Texture, capacity: number, info: Pick<RoomInfo, 'zones' | 'worth' | 'cardActions' | 'ours'>, hold: (seat: number) => Pick<Pose, 'p' | 'q'>) {
     this.hold = hold; this.zones = new Map(info.zones.map(z => [z.key, z])); this.worth = info.worth; this.ours = info.ours
@@ -459,17 +463,35 @@ export class CardTable {
     }
     return moving
   }
+  /** Where a card is really drawn: its own copy when it has one, else `now`, moved along with a host that is drawn elsewhere. Only reads; the pose goes into `out`. */
+  drawnAt(c: Card, out: Pose): Pose {
+    const own = this.over.get(c.view.id)
+    if (own) { out.p.copy(own.p); out.q.copy(own.q); out.s = own.s; return out }
+    const host = c.view.on ? this.over.get(c.view.on) : undefined, hostNow = c.view.on ? this.cards.get(c.view.on) : undefined
+    out.p.copy(c.now.p); out.q.copy(c.now.q); out.s = c.now.s
+    if (host && hostNow) out.p.add(OFFSET.subVectors(host.p, hostNow.now.p))
+    return out
+  }
+  /** Every card drawn on the table, once each, with the pose it is drawn at: not those in your hand, and a copy for each card that is gone. The entries are reused, so read them before the next call. */
+  drawn(): Iterable<DrawnCard> {
+    const out = this.drawnList; let n = 0
+    const put = (id: string, view: CardView | null, front: CardFront | null, at: Pose) => {
+      let d = out[n]; if (!d) out[n] = d = { id, view, front, faceUp: true, pose: pose() }
+      d.id = id; d.view = view; d.front = front; d.faceUp = view ? view.faceUp : true; d.pose.p.copy(at.p); d.pose.q.copy(at.q); d.pose.s = at.s; n++
+    }
+    // A card that has just left for a pile is still drawn as the one it was on the table.
+    const left = (c: Card, o = this.over.get(c.view.id)) => !!o?.info && c.view.zone !== TABLE
+    for (const c of this.cards.values()) if (!c.held && !left(c)) put(c.view.id, c.view, c.view.front, this.drawnAt(c, this.drawnScratch))
+    for (const [id, o] of this.over) { const c = this.cards.get(id); if (o.info && (c ? left(c) : o.front)) put(id, null, o.info, o) }
+    out.length = n; return out
+  }
   /** Writes every position: where a card is, or where playback shows it. What playback shows is only drawn, never stored. */
   write() {
     const nt = [0, 0], nh = [0, 0], ng = [0, 0]
-    const m = new Matrix4(), scale = new Vector3(), off = new Vector3(), pos = new Vector3()
+    const m = new Matrix4(), scale = new Vector3(), at = pose()
     for (const c of this.cards.values()) {
-      const id = c.view.id, inHand = c.held, own = this.over.get(id)
-      // A card that lies on a card drawn elsewhere takes its place along, by the same offset.
-      const host = c.view.on ? this.over.get(c.view.on) : undefined, hostNow = c.view.on ? this.cards.get(c.view.on) : undefined
-      off.set(0, 0, 0); if (!own && host && hostNow) off.subVectors(host.p, hostNow.now.p)
-      const p = own ? own.p : c.now.p, q = own ? own.q : c.now.q, s = own ? own.s : c.now.s
-      pos.copy(p).add(off)
+      const id = c.view.id, inHand = c.held
+      const { p: pos, q, s } = this.drawnAt(c, at)
       m.compose(pos, q, scale.setScalar(s))
       const k = c.mesh ? 1 : 0
       // A token with a shape of its own has no card around it.
@@ -503,9 +525,9 @@ export class CardTable {
   pretend(id: string, pose: CardPose | null, front?: CardFront) {
     const o = this.over.get(id)
     if (!pose) { if (o) this.unpretend(id, o); return }
-    const entry = o ?? { p: new Vector3(), q: new Quaternion(), s: 1, front: null, mesh: null }
+    const entry = o ?? { p: new Vector3(), q: new Quaternion(), s: 1, front: null, mesh: null, info: null }
     if (!o) this.over.set(id, entry)
-    entry.p.copy(pose.p); entry.q.copy(pose.q); entry.s = pose.s
+    entry.p.copy(pose.p); entry.q.copy(pose.q); entry.s = pose.s; if (front) entry.info = front
     if (!entry.front && front && !this.cards.has(id)) {
       entry.front = this.cache.take(front); entry.mesh = new Mesh(this.frontGeometry, entry.front.lit)
       entry.mesh.matrixAutoUpdate = false; entry.mesh.receiveShadow = true; this.scene.add(entry.mesh)

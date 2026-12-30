@@ -3,9 +3,10 @@ import { CARD_H, CARD_W, seats as makeSeats } from '../../shared/layout.ts'
 import type { Ours } from '../../shared/ours.ts'
 import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, type BattleKey, type BattleOutcome, type BattlePlace, type Condition } from '../../shared/battle.ts'
 import type { ActionCue } from '../../shared/messages.ts'
-import type { CardFront, CardView } from '../../shared/types.ts'
+import type { CardFront, CardView, SpritePair } from '../../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../../shared/zones.ts'
 import { SeatCamera } from './camera.ts'
+import { CardSprites } from './cardSprites.ts'
 import { CardTable } from './cards.ts'
 import { dayAt, hourNow } from './daytime.ts'
 import type { CardPose } from './actionCam.ts'
@@ -97,7 +98,7 @@ function battleCast(key: BattleKey, outcome: string, far: boolean) {
   const cast: Cast = { action: { id: 'lab', key, seat: 0, cue: {} as ActionCue, source: src, missed: outcome === 'miss' ? true : undefined, outcomes }, source: at(src), at, calm: options.calm }
   return { cast, poses }
 }
-function openBattle() { battle = true; cards.sync([], { instant: true }); effects.clear(); for (const b of tags.values()) b.hidden = true; draw(); home(); startBattle() }
+function openBattle() { closeSprites(); battle = true; cards.sync([], { instant: true }); effects.clear(); for (const b of tags.values()) b.hidden = true; draw(); home(); startBattle() }
 function leaveBattle() { battle = false; tl = null; stage.clear(); for (const m of [...Object.values(statics), ...moving]) m.visible = false }
 /** A battle is seen from above the middle, as a seat is too low to show what lands on the far card. Dragging goes around it, the wheel nearer. */
 const above = new PerspectiveCamera(50, 1, 0.1, 130); let turned = 0, high = 0.9, away = 5
@@ -142,6 +143,47 @@ $<HTMLSelectElement>('bseat').onchange = e => { bfar = (e.target as HTMLSelectEl
 $<HTMLInputElement>('scrub').oninput = e => { btime = Number((e.target as HTMLInputElement).value); muteUntil = performance.now() + 200; drawBattle(btime, true) }
 $('bagain').onclick = startBattle; $('bback').onclick = () => { btime = 0; drawBattle(0, true) }
 
+// ---- Sprites: two cards that face each other, with an original pair drawn here: a round creature with a flag on its front, and stripes and a tail on its back.
+const pictureOf = async (draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = 200; c.height = 260; draw(c.getContext('2d')!); return URL.createObjectURL(await new Promise<Blob>(ok => c.toBlob(b => ok(b!)))) }
+const body = (g: CanvasRenderingContext2D, colour: string) => { g.fillStyle = colour; g.beginPath(); g.ellipse(100, 150, 66, 84, 0, 0, 7); g.fill(); g.fillRect(64, 218, 24, 32); g.fillRect(112, 218, 24, 32) }
+const SPRITE: SpritePair = {
+  species: 0, height: 0.9,
+  front: { url: await pictureOf(g => { body(g, '#4f8fd6'); for (const x of [80, 120]) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, 130, 14, 0, 7); g.fill(); g.fillStyle = '#14161c'; g.beginPath(); g.arc(x + 3, 133, 7, 0, 7); g.fill() } g.fillStyle = '#6b4a2b'; g.fillRect(156, 40, 5, 150); g.fillStyle = '#e4453a'; g.beginPath(); g.moveTo(161, 40); g.lineTo(196, 56); g.lineTo(161, 72); g.closePath(); g.fill() }) },
+  back: { url: await pictureOf(g => { body(g, '#8a4fd6'); g.save(); g.beginPath(); g.ellipse(100, 150, 66, 84, 0, 0, 7); g.clip(); g.fillStyle = '#5b2fa0'; for (const y of [112, 144, 176]) g.fillRect(30, y, 140, 12); g.restore(); g.strokeStyle = '#8a4fd6'; g.lineWidth = 12; g.beginPath(); g.arc(34, 196, 18, 0.2, 4.6); g.stroke() }) },
+}
+/** Whether the sprites tab is open, and where its camera is: height in degrees, from level to straight down. */
+let sprite = false, spriteYaw = 0, spritePitch = 35, spriteTurn = 0
+const sprites = new CardSprites(room.scene, () => { /* The frame draws every time. */ })
+const looker = new PerspectiveCamera(40, 1, 0.05, 40)
+/** Card a faces the camera's side of the mat, card b the other way; the turn moves both. */
+const spriteCards = (turn: number): CardView[] => [
+  view({ id: 'a', index: 0, x: 0, z: -0.7, turn, front: { ...fronts[0], sprite: SPRITE } }),
+  view({ id: 'b', index: 1, x: 0, z: 0.7, turn: (turn + 2) % 4, front: { ...fronts[1], sprite: SPRITE } }),
+]
+/** Looks at the mat from where the sliders say, and gives the sprites the cards as they are now. Returns the side of each. */
+function spritesFrame() {
+  const e = MathUtils.degToRad(spritePitch), y = MathUtils.degToRad(spriteYaw), far = 3.4
+  looker.position.set(Math.sin(y) * Math.cos(e) * far, Math.sin(e) * far, Math.cos(y) * Math.cos(e) * far); looker.lookAt(0, 0, 0)
+  sprites.update({ cards: [...cards.cards.values()].map(c => ({ id: c.view.id, view: c.view, front: c.view.front, faceUp: c.view.faceUp, pose: c.now })), eye: looker.position, only: null, hidden: !sprite, pointed: null })
+  const sides = sprites.sides(), name: Record<string, string> = { a: 'Card A', b: 'Card B' }
+  $('sideOut').textContent = Object.entries(name).map(([id, n]) => `${n}: ${sides.get(id) ?? 'none'}`).join(' · ')
+  return sides
+}
+function setSprites(yaw: number, pitch: number, turn: number) {
+  spriteYaw = yaw; spritePitch = pitch; spriteTurn = turn
+  $<HTMLInputElement>('spYaw').value = String(yaw); $('spYawOut').textContent = `${Math.round(yaw)}°`
+  $<HTMLInputElement>('spPitch').value = String(pitch); $('spPitchOut').textContent = `${Math.round(pitch)}°`
+  $<HTMLInputElement>('spTurn').value = String(turn); $('spTurnOut').textContent = String(turn)
+  if (sprite) cards.sync(spriteCards(turn), { instant: true })
+}
+function openSprites() {
+  if (battle) leaveBattle()
+  sprite = true; effects.clear(); for (const b of tags.values()) b.hidden = true
+  cards.sync(spriteCards(spriteTurn), { instant: true }); draw()
+}
+/** Takes the sprites away when another tab opens. */
+function closeSprites() { if (!sprite) return; sprite = false; sprites.update({ cards: [], eye: looker.position, only: null, hidden: true, pointed: null }) }
+
 // ---- Playing
 const tags = new Map([...KEYS.burn, ...KEYS.aura].map(l => { const b = document.createElement('button'); b.className = 'tag'; b.onclick = () => choose(l); $('stage').append(b); return [l, b] }))
 /** Begins from the start: the marker is taken away and dropped again, or the auras come anew. */
@@ -168,7 +210,7 @@ function slider(into: HTMLElement, label: string, least: number, most: number, v
 }
 const press = (id: string, on: boolean) => $(id).setAttribute('aria-pressed', String(on))
 function draw() {
-  press('battle', battle); $('choices').hidden = battle; $('tuning').hidden = battle; $('battlePanel').hidden = !battle; if (battle) return
+  press('battle', battle); press('sprites', sprite); $('choices').hidden = battle || sprite; $('tuning').hidden = battle || sprite; $('battlePanel').hidden = !battle; $('spritePanel').hidden = !sprite; if (battle || sprite) return
   const all = kind === 'burn' ? BURNS : AURAS; press('burn', kind === 'burn'); press('aura', kind === 'aura'); press('all', !only); press('one', only); $('said').textContent = ''
   $('variants').classList.toggle('few', kind === 'burn'); $('variants').replaceChildren(...KEYS[kind].map(l => { const b = document.createElement('button'), n = document.createElement('b'), t = document.createElement('span'), s = document.createElement('small'); n.textContent = kind === 'burn' ? l : ''; t.textContent = all[l].title; s.textContent = all[l].text; b.append(...(kind === 'burn' ? [n] : []), t, s); b.setAttribute('aria-pressed', String(l === chosen)); b.onclick = () => choose(l); return b }))
   for (const [l, b] of tags) if (all[l]) { b.textContent = all[l].title; b.setAttribute('aria-pressed', String(l === chosen)) }
@@ -180,14 +222,17 @@ let timer = 0; const later = () => { clearTimeout(timer); timer = window.setTime
 function choose(l: string) { chosen = l; draw(); if (only) play() }
 /** From the seat, for a burst a good deal nearer and for a battle from above both cards. */
 function home() { if (battle) return orbit(0, 0.9, 5); camera.reset(); if (kind === 'burn') camera.zoom(only ? -480 : -200) }
-function show(k: Kind) { if (battle) leaveBattle(); kind = k; if (!KEYS[k].includes(chosen)) chosen = KEYS[k][0]; draw(); home(); play() }
-$('burn').onclick = () => show('burn'); $('aura').onclick = () => show('aura'); $('battle').onclick = openBattle; $('all').onclick = () => { only = false; show(kind) }; $('one').onclick = () => { only = true; show(kind) }
+function show(k: Kind) { closeSprites(); if (battle) leaveBattle(); kind = k; if (!KEYS[k].includes(chosen)) chosen = KEYS[k][0]; draw(); home(); play() }
+$('sprites').onclick = openSprites; $('burn').onclick = () => show('burn'); $('aura').onclick = () => show('aura'); $('battle').onclick = openBattle; $('all').onclick = () => { only = false; show(kind) }; $('one').onclick = () => { only = true; show(kind) }
 $('reset').onclick = () => { tunes[kind][chosen] = fresh(kind); draw(); play() }; $('again').onclick = play
 $('copy').onclick = async () => {
   const title = (kind === 'burn' ? BURNS : AURAS)[chosen].title, usual = fresh(kind), changed = Object.entries(tunes[kind][chosen]).filter(([k, n]) => n !== usual[k]).map(([k, n]) => `${k} ${n}`)
   const text = `${kind === 'burn' ? 'Burn' : 'Aura'} ${title}: ${changed.join(', ') || 'as it is'}`; await navigator.clipboard.writeText(text).then(() => { $('said').textContent = `Copied: ${text}` }, () => { $('said').textContent = text })
 }
 $<HTMLInputElement>('calm').onchange = e => { options.calm = (e.target as HTMLInputElement).checked; play() }
+$<HTMLInputElement>('spYaw').oninput = e => setSprites(Number((e.target as HTMLInputElement).value), spritePitch, spriteTurn)
+$<HTMLInputElement>('spPitch').oninput = e => setSprites(spriteYaw, Number((e.target as HTMLInputElement).value), spriteTurn)
+$<HTMLInputElement>('spTurn').oninput = e => setSprites(spriteYaw, spritePitch, Number((e.target as HTMLInputElement).value))
 let hour = hourNow(); room.time = dayAt(hour)
 slider($('playback'), 'Time runs', 0.1, 1, 1, n => { pace = n }, n => `${Math.round(n * 100)}%`)
 slider($('playback'), 'Hour of day', 0, 24, Math.round(hour * 2) / 2, n => { hour = n; room.time = dayAt(hour) }, n => `${Math.floor(n)}:${n % 1 ? '30' : '00'}`, 0.5)
@@ -196,12 +241,13 @@ slider($('playback'), 'Hour of day', 0, 24, Math.round(hour * 2) / 2, n => { hou
 const canvas = $<HTMLCanvasElement>('table')
 canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId); canvas.onpointermove = e => { if (!e.buttons) return; if (battle) orbit(turned - e.movementX * 0.006, high + e.movementY * 0.006, away); else camera.look(e.movementX, e.movementY) }
 canvas.addEventListener('wheel', e => { e.preventDefault(); if (battle) orbit(turned, high, away + e.deltaY * 0.004); else camera.zoom(e.deltaY) }, { passive: false }); $('home').onclick = home
-const resize = () => { const { clientWidth: w, clientHeight: h } = $('stage'); gl.setSize(w, h, false); for (const c of [camera.cam, above]) { c.aspect = w / h; c.updateProjectionMatrix() } cards.dirty = true }
+const resize = () => { const { clientWidth: w, clientHeight: h } = $('stage'); gl.setSize(w, h, false); for (const c of [camera.cam, above, looker]) { c.aspect = w / h; c.updateProjectionMatrix() } cards.dirty = true }
 new ResizeObserver(resize).observe($('stage')); resize(); show(kind)
 
 let last = performance.now()
 function frame(t: number) {
   const dt = Math.min(0.05, (t - last) / 1000), slow = dt * pace; last = t; clock += slow
+  if (sprite) { cards.update(slow); spritesFrame(); room.draw(gl, looker); requestAnimationFrame(frame); return }
   if (battle) { battleStep(slow); effects.update(slow); room.draw(gl, above); requestAnimationFrame(frame); return }
   camera.update(dt); cards.update(slow)
   if (!lit && clock >= (kind === 'burn' ? LANDS : 0.15)) light()
@@ -213,4 +259,4 @@ function frame(t: number) {
 }
 requestAnimationFrame(frame)
 /** For looking at one moment: `__lab.at('aura', 1.2)` stops there. */
-if (import.meta.env?.DEV) Object.assign(window, { __lab: { show, choose, battle(k: BattleKey, outcome: string, ms: number, far = false) { openBattle(); bkey = k; boutcome = outcome; bfar = far; startBattle(); pace = 0; btime = ms; drawBattle(ms, true) }, at(k: Kind, seconds: number, one = false) { only = one; pace = 0; show(k); for (let t = 0; t < seconds; t += 1 / 60) { clock += 1 / 60; cards.update(1 / 60); if (!lit && clock >= (k === 'burn' ? LANDS : 0.15)) light(); effects.update(1 / 60) } } } })
+if (import.meta.env?.DEV) Object.assign(window, { __lab: { show, choose, sprites(yaw: number, pitch: number, turn: number) { if (!sprite) openSprites(); setSprites(yaw, pitch, turn); cards.update(0); return Object.fromEntries(spritesFrame()) }, battle(k: BattleKey, outcome: string, ms: number, far = false) { openBattle(); bkey = k; boutcome = outcome; bfar = far; startBattle(); pace = 0; btime = ms; drawBattle(ms, true) }, at(k: Kind, seconds: number, one = false) { only = one; pace = 0; show(k); for (let t = 0; t < seconds; t += 1 / 60) { clock += 1 / 60; cards.update(1 / 60); if (!lit && clock >= (k === 'burn' ? LANDS : 0.15)) light(); effects.update(1 / 60) } } } })

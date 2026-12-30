@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { Quaternion, Scene, Vector3 } from 'three'
 import type { CardPose } from '../client/src/actionCam.ts'
 import { ANIMATIONS, animate, CALM_MS, MAIN } from '../client/src/battle/animations.ts'
-import { CONTACT, flat, lunge, trace, bounds, END } from '../client/src/battle/moves.ts'
+import { CONTACT, flat, lunge, trace, bounds, END, figure, poses } from '../client/src/battle/moves.ts'
 import { CONDITION_COLOR, LOOKS } from '../client/src/battle/parts.ts'
 import { RECIPES, play } from '../client/src/battle/sounds.ts'
 import { Stage } from '../client/src/battle/stage.ts'
@@ -12,8 +12,10 @@ import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, type BattleKey } from '../shared/batt
 import type { BattleAction, BattleOutcome, BattlePlace, Condition } from '../shared/battle.ts'
 import type { ActionCue } from '../shared/messages.ts'
 import type { CardFront } from '../shared/types.ts'
-import { CARD_H, CARD_W } from '../shared/layout.ts'
+import { CARD_H, CARD_W, seats } from '../shared/layout.ts'
 import { options } from '../client/src/options.ts'
+import { ActionCam, TRAVEL_MS } from '../client/src/actionCam.ts'
+import { SeatCamera } from '../client/src/camera.ts'
 
 const UP = new Vector3(0, 1, 0)
 const KEYS: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
@@ -274,5 +276,35 @@ test('a miss goes towards the opponent, however the attacker is turned and from 
     const cast = fakeCast('RCL_002/Ram', [], { missed: true, yaw }), src = cast.action.source as Extract<BattlePlace, { at: 'card' }>, m = (src.turn = turn, cast.source.q.setFromAxisAngle(UP, yaw - turn * Math.PI / 2), animate(cast).motions[0])
     const farthest = trace(m).reduce((a, p) => Math.min(a, p.z * Math.cos(yaw)), Infinity), side = Math.max(...trace(m).map(p => Math.abs(p.x)))
     assert.ok(farthest < -1.5, `it passes the place across: ${farthest}`); assert.ok(side < 2, `it does not run off to the side: ${side}`)
+  }
+})
+
+test('the bounds of Ram hold the whole figure of every card at each sampled time, from both seats and turned', () => {
+  for (const yaw of [0, Math.PI]) for (const turn of [0, 1, 2, 3]) {
+    const cast = fakeCast('RCL_002/Ram', [hit()], { yaw, turn }), tl = animate(cast)
+    // The attacker from its start to the return, the defender at rest; each of their figures is in the bounds exactly.
+    const stands = [cast.source, cast.at(tgt()), ...tl.motions.flatMap(m => poses(m))]
+    for (const pose of stands) for (const corner of figure(pose)) assert.ok(tl.bounds.some(b => near(b, corner)), `${yaw} ${turn}: ${corner.toArray()} is outside the bounds`)
+  }
+})
+test('the figure stands towards the printed top, 40% of the card in, and is 70% of its height and as wide as the card', () => {
+  // Corners of the bottom (0 to 3) and the top (4 to 7), from the printed bottom: the foot is the middle of the bottom.
+  const foot = (pose: CardPose) => { const pts = figure(pose); return new Vector3((pts[0].x + pts[4].x) / 2, pts[0].y, (pts[0].z + pts[4].z) / 2) }
+  const up = new Vector3(0, 0, -0.4 * CARD_H), pts = figure({ p: new Vector3(), q: new Quaternion(), s: 1 })
+  assert.ok(near(foot({ p: new Vector3(), q: new Quaternion(), s: 1 }), up), 'the foot is 40% of the height towards -z, the printed top')
+  assert.ok(Math.abs(pts[1].y - 0.7 * CARD_H) < 1e-12 && Math.abs(pts[2].x - pts[0].x - CARD_W) < 1e-12)
+  const turned = new Quaternion().setFromAxisAngle(UP, Math.PI / 2), at = new Vector3(1, 0, 2)
+  assert.ok(near(foot({ p: at, q: turned, s: 1 }), at.clone().add(up.clone().applyQuaternion(turned))), 'turned with the card')
+})
+test('on a narrow window the shot of Ram fits both cards and their figures above the panel, from both seats', () => {
+  for (const yaw of [0, Math.PI]) {
+    const mine = seats(4)[0], seat = new SeatCamera(mine)
+    for (let i = 0; i < 400; i++) seat.update(1 / 60)
+    seat.cam.aspect = 0.5; seat.cam.updateProjectionMatrix()
+    const cam = new ActionCam({ base: seat.cam, eligible: () => seat.ready, pose: () => null }), tl = animate(fakeCast('RCL_002/Ram', [hit()], { yaw }))
+    cam.show({ cue: { id: 'src', kind: 'attack', name: 'Ram', title: 'Ram', text: '' } as ActionCue, points: tl.bounds, length: tl.length }, 0); cam.update(0); cam.update(TRAVEL_MS)
+    const W = 450, H = 900, box = cam.box(W, H)!
+    const x0 = box.left / W * 2 - 1, x1 = box.right / W * 2 - 1, y0 = 1 - box.bottom / H * 2, y1 = 1 - box.top / H * 2
+    assert.ok(x0 >= -0.9 - 1e-6 && x1 <= 0.9 + 1e-6, `across: ${x0} ${x1}`); assert.ok(y0 >= -0.45 - 1e-6 && y1 <= 0.84 + 1e-6, `up: ${y0} ${y1}`)
   }
 })

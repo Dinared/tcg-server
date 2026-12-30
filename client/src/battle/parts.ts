@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import type { BattlePlace, Condition } from '../../../shared/battle.ts'
 import { BURNS, type Emitter } from '../effects.ts'
 import type { CardPose } from '../actionCam.ts'
-import { bounds, cardOf, recoil, trace } from './moves.ts'
+import { bounds, cardOf, poses, recoil, trace } from './moves.ts'
 import type { Cast, Marker, Motion, Prop, SoundName, Timeline } from './types.ts'
 
 const UP = new Vector3(0, 1, 0)
@@ -121,8 +121,8 @@ export class Scene {
     for (const m of this.motions) end = Math.max(end, m.to)
     for (const p of this.props) end = Math.max(end, p.to)
     for (const k of this.markers) end = Math.max(end, k.at + burstEnd(k.burst))
-    const motions = this.motions, path = motions.flatMap(m => trace(m))
-    return { length: length ?? Math.max(1000, Math.ceil(end) + 50), bounds: bounds(this.poses, path), motions, props: this.props, markers: [...this.markers].sort((a, b) => a.at - b.at) }
+    const motions = this.motions, path = motions.flatMap(m => trace(m)), walk = motions.flatMap(m => poses(m))
+    return { length: length ?? Math.max(1000, Math.ceil(end) + 50), bounds: bounds(this.poses, path, undefined, walk), motions, props: this.props, markers: [...this.markers].sort((a, b) => a.at - b.at) }
   }
 }
 /** When the last particle of a burst is gone, in milliseconds from its marker. Emitters count in seconds. */
