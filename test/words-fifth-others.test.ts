@@ -101,3 +101,51 @@ test('the Dojo does not add damage to an Ultra Beast Pokemon', t => {
   g.hit()
   assert.equal(g.harm('Target', 1), 20)
 })
+
+const SHUFFLE = "You can play this card only if your Active Pokemon is a [W] or [M] Pokemon. Your opponent chooses 2 Benched Pokemon and shuffles the others, and all cards attached to them, into their deck."
+const KEEP = { Cue: { Stage: 'Trainer - Supporter', Text: SHUFFLE }, Water: mon('[C] Tap: 10 damage.', { Type: 'Water' }), Aspen: mon(), Birch: mon(), Cedar: mon(), Elm: mon(), Front: mon() }
+const keep = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, inHand: string[] = []) => {
+  const g = duel(t, { ...CARDS, ...KEEP }, anns, bobs, on, inHand), { game } = g.room, { rules } = game
+  const pick = (names: string[]) => { const q = g.q(g.b)!; const ids: string[] = []; for (const n of names) ids.push(q.cards!.find(c => c.ok && c.front.name === n && !ids.includes(c.id))!.id); g.b.do({ do: 'answer', step: q.step, port: 'pick', ids }) }
+  return { ...g, rules, pick }
+}
+
+test('a Supporter lets the opponent keep 2 Benched Pokemon of their own and shuffles the rest into their deck', t => {
+  const g = keep(t, ['Water'], ['Front', 'Aspen', 'Birch', 'Cedar', 'Elm'], {}, ['Cue'])
+  g.put(g.a, 'Cue', 1.32, -0.72, true)
+  assert.ok(g.q(g.b)?.cards, 'the opponent chooses, not the player who played it')
+  assert.ok(!g.q(g.a))
+  g.pick(['Aspen', 'Elm'])
+  const deck = g.data.seats[1].piles[g.rules.deck!].map(c => g.data.prints[c.print].name).toSorted()
+  assert.deepEqual(deck, ['Birch', 'Cedar'])
+  assert.ok(g.card('Aspen', 1) && g.card('Elm', 1))
+  assert.ok(!g.card('Birch', 1) && !g.card('Cedar', 1))
+})
+
+test('the Supporter cannot be played when the Active Pokemon is not a Water or Metal Pokemon', t => {
+  const g = keep(t, ['Front'], ['Front', 'Aspen', 'Birch'], {}, ['Cue'])
+  g.put(g.a, 'Cue', 1.32, -0.72, true)
+  assert.ok(!g.q(g.b), 'nothing is asked')
+  assert.ok(g.card('Birch', 1) && g.card('Aspen', 1), 'the opponent Bench is untouched')
+})
+
+const PACT = "discard 3 cards from the top of each player's deck. When you play this card, you may discard 3 other cards from your hand. If you do, each player discards their Benched Pokemon until they have 3 Benched Pokemon. Your opponent discards first."
+const DOWN = { Pact: { Stage: 'Trainer - Supporter', Text: PACT } }
+test('a Supporter mills 3 from each deck, and after 3 cards from the hand each player keeps 3 Benched Pokemon, the opponent discarding first', t => {
+  const g = duel(t, { ...CARDS, ...KEEP, ...DOWN }, ['Water', 'Aspen', 'Birch', 'Cedar', 'Elm'], ['Front', 'Aspen', 'Birch', 'Cedar', 'Elm'], {}, ['Pact', 'Plain', 'Next', 'Fire Energy'])
+  const { game } = g.room, { rules } = game
+  game.add(0, ['Next', 'Next', 'Next', 'Next'].map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), rules.deck!, 'x')
+  game.add(1, ['Next', 'Next', 'Next', 'Next'].map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), rules.deck!, 'x')
+  g.put(g.a, 'Pact', 1.32, -0.72, true)
+  const deckOf = (seat: number) => g.data.seats[seat].piles[rules.deck!].length
+  assert.equal(deckOf(0), 1, 'three cards went from the top of the deck')
+  assert.equal(deckOf(1), 1, 'three cards went from the top of the deck of the opponent too')
+  g.a.do({ do: 'answer', step: g.q(g.a)!.step, port: 'yes' })
+  assert.equal(g.data.seats[0].piles[HAND].length, 0, 'the three other cards went from the hand without a choice')
+  assert.ok(g.q(g.b), 'the opponent discards first')
+  assert.ok(!g.q(g.a))
+  g.b.do({ do: 'answer', step: g.q(g.b)!.step, port: 'pick', ids: [g.q(g.b)!.cards!.find(c => c.ok && c.front.name === 'Elm')!.id] })
+  assert.ok(g.q(g.a), 'then the player who played it')
+  g.a.do({ do: 'answer', step: g.q(g.a)!.step, port: 'pick', ids: [g.q(g.a)!.cards!.find(c => c.ok && c.front.name === 'Elm')!.id] })
+  assert.equal(g.data.seats[1].piles[HAND].length, 0)
+})
