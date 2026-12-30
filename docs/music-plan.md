@@ -2,7 +2,26 @@
 
 A player who brings back an old lead should hear a familiar phrase. A player who spends ten minutes thinking should hear the arrangement develop. A spectator who joins during a fight should arrive on the same beat as the players.
 
-This is a proposed implementation plan. Pokémon already plays at the table through [table.ts](../client/src/table.ts). Magic uses the same player in [the music lab](../client/src/manaLab.ts). Exercise both styles throughout the work. Connecting Magic to live game events is a separate milestone.
+Pokémon already plays at the table through [table.ts](../client/src/table.ts). Magic uses the same player in [the music lab](../client/src/manaLab.ts). Exercise both styles throughout the work. Connecting Magic to live game events is a separate milestone.
+
+## Implementation status
+
+The first delivery keeps the fixed A–B–A–C form. [Shared timing](../shared/music.ts) advances in eighths of a beat. An event at step 80 takes effect after ten elapsed beats. The step count keeps increasing when a theme loops or changes. [Regression fixtures](../test/music-timeline.test.ts) compare both styles with the original player.
+
+The [clock prototype](../client/src/musicClock.ts) estimates the difference between server and listener clocks from recent round trips. The [simulation](../test/music-clock.test.ts) measures scheduled downbeats. Live rooms still use local playback. Room messages, persistence and corrections after sleep belong to the fourth delivery.
+
+Run the timing, clock and existing player tests together with `node --test test/music*.test.ts test/mana-music.test.ts`.
+
+### Trying the second delivery
+
+In development, open `/mana-music.html?adaptive=1` or add `adaptive=1` to a Pokémon table’s query string. Leave it off for the original arrangements. The pilots are **Blue** in the lab and **Fire** at the table, including mixed teams with those leads.
+
+- **Listen for the second A and the ending.** Start the Blue commander scenario. Enter combat halfway through the opening. After 32 beats of combat or at least half field intensity, the second A can thin out for eight bars. A light A separates sparse ones. The last bars of C alternate between a higher and a lower ending.
+- **Try a callback.** In Idle, send the commander to the command zone and let Red take over. Return the commander and listen for the stronger accompaniment after the handoff. Confirm the winner while Red leads to hear Blue’s opening again. The lab fades to silence. Pokémon returns to the waiting theme.
+- **Replay a decision.** Save during a handoff or partway through a section, change the board, then restore. The lab keeps one save in local browser storage, including the seed, both sides of a transition and the public cue history. Reset with a seed to start over. The same decisions can have slightly different instrument timing and room echo.
+- **At the table**, a public lead returning after a different lead and at least 32 beats away can recall its opening for two bars. Another stage of the same musical family continues the phrase. A new game resets the seed and history. A replacement player starts with no history in that seat.
+
+The development server supplies a match seed and confirmed winner. Cue history at the table starts with what the listener sees and survives a connection retry in the same page. A fresh page cannot reconstruct earlier turns. Full room recovery and clock alignment remain in delivery four.
 
 ## What to keep
 

@@ -2393,7 +2393,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       if (turned.length) t.say(as, `: turns ${turned.map(c => plain(t, c)).join(', ')} face up`)
       break
     }
-    case 'win': t.say(s.who === 'opponent' ? opponents(e, t)[0] ?? as : as, 'wins the game'); break
+    case 'win': t.win(s.who === 'opponent' ? opponents(e, t)[0] ?? as : as); break
     case 'copy from pile': {
       if (s.top === undefined) { reuse(e, lentBy(e, s, t)[0], t); break }
       const seat = s.from.who === 'opponent' ? opponents(e, t)[0] : as, l = t.pile(seat, 'deck').slice(-s.top).reverse(); reveals(seat, l, t)

@@ -202,6 +202,7 @@ export interface PlayTable {
   /** Swaps the Prize card at a place with a card of the player's, and says whether there were both. */ swapPrize(seat: number, at: number, id: string, up?: boolean): boolean
   /** Its player attached it this turn by themselves, and no text did. */ laid(c: GameCard): boolean
   say(seat: number, text: string): void
+  win(seat: number): void
   /** What the code of the game kept with the table, by a name. */ kept(key: string): unknown; /** Keeps plain data with the table, or forgets it with `undefined`. */ keep(key: string, value: unknown): void
 }
 
