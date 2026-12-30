@@ -118,3 +118,81 @@ test('namesakes from the deck count for the damage', t => {
   const g = start(t, ['Swarmling'], ['Plain'], [true], {}, ['Swarmling', 'Swarmling']); g.stow(g.deck); g.hits(g.a); g.port('yes'); const q = g.q()!; g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: q.cards!.filter(c => c.ok).map(c => c.id) }); assert.equal(g.harm('Plain'), 30)
   const no = start(t, ['Swarmling'], ['Plain'], [true], {}, ['Swarmling']); no.stow(no.deck); no.hits(no.a); no.port('no'); assert.equal(no.harm('Plain'), 10)
 })
+
+const mine = (g: ReturnType<typeof start>, seat: number, names: string[], zone: 'hand' | 'deck' | 'discard') => { const l = g.data.seats[seat]!.piles[zone === 'hand' ? 'hand' : zone === 'deck' ? g.deck : g.discard]; for (const n of names) { let print = g.data.prints.findIndex(p => p.name === n); if (print < 0) print = g.data.prints.push({ ...structuredClone(g.data.prints[0]), name: n, fields: MORE[n] ?? CARDS[n] }) - 1; l.push({ ...structuredClone(g.card(g.active(seat)[0], seat)), id: `${zone} ${seat} ${n} ${l.length}`, print, zone: zone === 'hand' ? 'hand' : zone === 'deck' ? g.deck : g.discard, up: zone === 'discard' }) } }
+const names = (g: ReturnType<typeof start>, seat: number, zone: 'hand' | 'deck' | 'discard') => g.data.seats[seat]!.piles[zone === 'hand' ? 'hand' : zone === 'deck' ? g.deck : g.discard].map(c => g.data.prints[c.print].name).sort()
+const MORE: Record<string, Record<string, string>> = {
+  Finisher: mon("[C] Crush: If your opponent has 5 or more Prizes, draw 3 cards. If your opponent has only 1 Prize, choose 2 Energy cards attached to the Defending Pokemon (1 if there is only 1). Your opponent shuffles those cards into his or her deck."),
+  Heaper: mon('[C] Pile: 40+ damage. Search your discard pile for all Energy cards and show them to your opponent. If you find any [M] Special Energy cards there this attack does 40 damage plus 30 more damage. Put all of those Energy cards on top of your deck. Shuffle your deck afterward.'),
+  Peeker: mon("[C] Peek: 30+ damage. Choose 1 card from your opponent's hand without looking. Look at the card you chose. If that card is a Trainer card, this attack does 30 damage plus 30 more damage, and discard that card. If that card is not a Trainer card, return it to your opponent's hand."),
+  Trader: mon("[C] Trade: Look at your opponent's hand and choose 1 card, then have your opponent shuffle that card into his or her deck. Then, show your opponent your hand and he or she chooses 1 card. Shuffle that card into your deck."),
+  Giver: mon("[C] Give: Flip a coin. If heads, look at the top card of your opponent's deck. If it's a Trainer card, put it in your opponent's discard pile; otherwise, put it into his or her hand."),
+  Nurse: mon('[C] Care: Remove 2 damage counters (1 if there is only 1) from each of your Pokemon. Remove no damage counters from Nurse.'),
+  Kicker: mon('[C] Kick: Flip a coin. If heads, choose an Energy card attached to the Defending Pokemon. Your opponent moves that card to 1 of his or her other Pokemon. (If your opponent has no Benched Pokemon, this attack does nothing.)'),
+  Coral: mon("[C] Glow: Draw a number of cards up to the number of your opponent's Basic Pokemon in play. (You can't have more than 10 cards in your hand in this way.)"),
+  Flash: mon("[C] Touch: If you have any Benched Pokemon, switch 1 of them with Flash. As long as that Pokemon is your Active Pokemon, it can't become Asleep, Confused, Paralyzed, or Poisoned. (All other effects of attacks, Pokemon Powers, and Trainer cards still happen.)"),
+  Baton: mon('[C] Pass: 30 damage. If you have any [W] Pokemon on your Bench, remove all [R] Energy cards from Baton and attach them to 1 of those Pokemon, then switch Baton with that Pokemon.'),
+  Bubble: mon('[C] Leap: 30 damage. If you have any Benched Pokemon, flip a coin. If heads, take 2 Energy cards attached to Bubble and attach them to 1 of your Benched Pokemon. Then return Bubble and all cards attached to it to your hand.'),
+  Miner: mon('[C] Dig: Search your deck for a Trainer card, show it to your opponent, and put it into your hand. If that card is a Pokemon Tool card, you may attach it to 1 of your Pokemon instead. Shuffle your deck afterward.'),
+  Pairing: mon("[C] Force: 30+ damage. If Pairing has any React Energy cards attached to it, this attack does 30 damage plus 10 more damage for each Plain and Pairing (both yours and your opponent's) in play."),
+  Sleeper: mon('[C] Lull: 10 damage. The Defending Pokemon is now Asleep.'),
+  Potion: { Stage: 'Trainer', Text: 'Draw a card.' }, Charm: { Stage: 'Trainer - Pokemon Tool', Text: 'The Pokemon this card is attached to gets +10 HP.' }, 'Metal Energy': { Stage: 'Energy - Special', Text: 'Provides [M] Energy.' }, 'React Energy': { Stage: 'Energy - Special', Text: 'Provides [C] Energy.' }, 'Fire Stone': { Stage: 'Energy' },
+}
+Object.assign(CARDS, MORE)
+
+test('Energy goes into the deck when the opponent has one Prize, and cards are drawn when they have five', t => {
+  const prizes = (g: ReturnType<typeof start>, n: number) => { const l = g.data.seats[1]!.piles.Prizes; for (let i = 0; i < n; i++) l.push({ ...structuredClone(g.card('Plain', 1)), id: `prize ${i}`, zone: 'Prizes', up: false }) }
+  const last = start(t, ['Finisher'], ['Plain', 'Spare'], [true], { b: ['Water Energy', 'Water Energy', 'Water Energy'] }); prizes(last, 1); last.hits(last.a); const q = last.q()!; last.a.do({ do: 'answer', step: q.step, port: 'pick', ids: q.cards!.filter(c => c.ok).slice(0, 2).map(c => c.id) }); assert.equal(last.tied('Plain', 1), 1); assert.equal(last.data.seats[1]!.piles[last.deck].length + last.b.hand().length, 2)
+  const early = start(t, ['Finisher'], ['Plain', 'Spare']); prizes(early, 5); mine(early, 0, ['Plain', 'Plain', 'Plain', 'Plain'], 'deck'); early.hits(early.a); assert.equal(names(early, 0, 'hand').length, 3); assert.equal(early.tied('Plain', 1), 1)
+})
+test('all Energy of the discard pile goes into the deck, and a special one adds damage', t => {
+  const g = start(t, ['Heaper'], ['Plain']); mine(g, 0, ['Metal Energy', 'Fire Energy', 'Plain'], 'discard'); g.hits(g.a); g.first(); assert.equal(g.harm('Plain'), 70); assert.deepEqual(names(g, 0, 'discard'), ['Plain']); assert.equal(names(g, 0, 'deck').length, 2)
+  const no = start(t, ['Heaper'], ['Plain']); mine(no, 0, ['Fire Energy'], 'discard'); no.hits(no.a); no.first(); assert.equal(no.harm('Plain'), 40); assert.deepEqual(names(no, 0, 'deck'), ['Fire Energy'])
+})
+test('only the attacker sees the card, and a Trainer is discarded for more damage', t => {
+  const g = start(t, ['Peeker'], ['Plain']); mine(g, 1, ['Potion'], 'hand'); g.lines(g.b); g.hits(g.a); assert.equal(g.q()!.cards![0].front.name, 'Potion'); assert.ok(!g.q(g.b)); assert.ok(!g.lines(g.b).some(l => l.includes('Potion'))); g.answer(g.a); assert.equal(g.harm('Plain'), 60); assert.deepEqual(names(g, 1, 'discard'), ['Potion'])
+  const no = start(t, ['Peeker'], ['Plain']); mine(no, 1, ['Spare'], 'hand'); no.lines(no.b); no.hits(no.a); no.answer(no.a); assert.equal(no.harm('Plain'), 30); assert.deepEqual(names(no, 1, 'hand'), ['Spare']); assert.ok(!no.lines(no.b).some(l => l.includes('Spare')))
+  const none = start(t, ['Peeker'], ['Plain']); none.hits(none.a); assert.equal(none.harm('Plain'), 30)
+})
+test('each player chooses a card of the other hand', t => {
+  const g = start(t, ['Trader'], ['Plain']); mine(g, 1, ['Potion', 'Spare'], 'hand'); mine(g, 0, ['Other', 'Small'], 'hand'); g.hits(g.a); g.pick('Potion'); assert.ok(!g.q(g.a)); const q = g.q(g.b)!; g.b.do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards!.find(c => c.front.name === 'Small')!.id] })
+  assert.deepEqual(names(g, 0, 'hand'), ['Other']); assert.deepEqual(names(g, 0, 'deck'), ['Small']); assert.equal(names(g, 1, 'hand').concat(names(g, 1, 'deck')).length, 2)
+})
+test('the top card of the other deck is discarded or given', t => {
+  const g = start(t, ['Giver'], ['Plain']); mine(g, 1, ['Spare', 'Potion'], 'deck'); g.hits(g.a); assert.equal(g.q()!.cards![0].front.name, 'Potion'); assert.ok(!g.q(g.b)); g.answer(g.a); assert.deepEqual(names(g, 1, 'discard'), ['Potion'])
+  const gift = start(t, ['Giver'], ['Plain']); mine(gift, 1, ['Potion', 'Potion', 'Spare'], 'deck'); gift.hits(gift.a); gift.answer(gift.a); assert.ok(names(gift, 1, 'hand').includes('Spare')); assert.deepEqual(names(gift, 1, 'discard'), [])
+  const tails = start(t, ['Giver'], ['Plain'], [false]); mine(tails, 1, ['Spare', 'Potion'], 'deck'); tails.hits(tails.a); assert.ok(!tails.q()); assert.deepEqual(names(tails, 1, 'discard'), [])
+})
+test('heals all others, also those with its name, but not itself', t => {
+  const g = start(t, ['Nurse', 'Spare', 'Nurse'], ['Plain']); for (const c of g.data.table.filter(c => c.holder === 0 && !c.on)) c.counters.white = 3
+  g.hits(g.a); assert.deepEqual(g.data.table.filter(c => c.holder === 0 && !c.on).map(c => [g.data.prints[c.print].name, c.counters.white]), g.data.table.filter(c => c.holder === 0 && !c.on).map((c) => [g.data.prints[c.print].name, c.was === 'active' ? 3 : 1]))
+})
+test('the opponent chooses where the Energy goes', t => {
+  const g = start(t, ['Kicker'], ['Plain', 'Spare', 'Other'], [true]); g.hits(g.a); assert.ok(!g.q(g.a)); const q = g.q(g.b)!; assert.equal(q.cards!.filter(c => c.ok).length, 2); g.b.do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards!.find(c => c.front.name === 'Other')!.id] }); assert.equal(g.tied('Other', 1), 1); assert.equal(g.tied('Plain', 1), 0)
+  const alone = start(t, ['Kicker'], ['Plain'], [true]); alone.hits(alone.a); assert.equal(alone.tied('Plain', 1), 1); const tails = start(t, ['Kicker'], ['Plain', 'Spare'], [false]); tails.hits(tails.a); assert.equal(tails.tied('Plain', 1), 1)
+})
+test('draws up to a number, but never more than fit into the hand', t => {
+  const g = start(t, ['Coral'], ['Plain', 'Spare', 'Other']); mine(g, 0, Array(9).fill('Plain'), 'hand'); mine(g, 0, Array(5).fill('Plain'), 'deck'); g.hits(g.a); assert.deepEqual(g.q()!.choices!.map(c => c.value), [1, 0]); g.answer(g.a); assert.equal(names(g, 0, 'hand').length, 10)
+  const few = start(t, ['Coral'], ['Plain', 'Spare', 'Other']); mine(few, 0, Array(5).fill('Plain'), 'deck'); few.hits(few.a); assert.deepEqual(few.q()!.choices!.map(c => c.value), [3, 2, 1, 0])
+})
+test('the one that came up gets no Special Conditions', t => {
+  const g = start(t, ['Flash', 'Spare', 'Other'], ['Sleeper'], [false]); g.hits(g.a); g.pick('Spare'); assert.deepEqual(g.active(0), ['Spare']); g.hits(g.b); assert.equal(g.harm('Spare', 0), 10); assert.ok(!g.card('Spare').turn)
+  const alone = start(t, ['Flash'], ['Sleeper'], [false]); alone.hits(alone.a); alone.hits(alone.b); assert.ok(alone.card('Flash').turn)
+})
+test('takes its Energy along to the one it switches with', t => {
+  const g = start(t, ['Baton', 'Spare', 'Other'], ['Plain'], [true], { a: ['Fire Energy', 'Fire Energy', 'Water Energy'] }); g.hits(g.a); g.pick('Other'); assert.equal(g.harm('Plain'), 30); assert.deepEqual(g.active(0), ['Other']); assert.equal(g.tied('Other'), 2); assert.equal(g.tied('Baton'), 1)
+  const alone = start(t, ['Baton'], ['Plain']); alone.hits(alone.a); assert.equal(alone.harm('Plain'), 30); assert.equal(alone.tied('Baton'), 1)
+})
+test('hands on two Energy and returns to the hand, only with heads', t => {
+  const g = start(t, ['Bubble', 'Spare', 'Other'], ['Plain'], [true], { a: ['Fire Energy', 'Fire Energy', 'Water Energy'] }); g.hits(g.a); const q = g.q()!; g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: q.cards!.filter(c => c.ok).slice(0, 2).map(c => c.id) }); g.pick('Other'); assert.equal(g.tied('Other'), 2); assert.equal(g.card('Bubble'), undefined); assert.ok(names(g, 0, 'hand').includes('Bubble')); assert.equal(names(g, 0, 'hand').length, 2)
+  const tails = start(t, ['Bubble', 'Spare'], ['Plain'], [false]); tails.hits(tails.a); assert.equal(tails.harm('Plain'), 30); assert.deepEqual(tails.active(0), ['Bubble'])
+})
+test('a Tool that was found may be attached at once', t => {
+  const g = start(t, ['Miner', 'Spare'], ['Plain']); mine(g, 0, ['Charm', 'Potion'], 'deck'); g.hits(g.a); g.pick('Charm'); g.port('yes'); g.pick('Spare'); assert.equal(g.tied('Spare'), 1); assert.deepEqual(names(g, 0, 'hand'), [])
+  const no = start(t, ['Miner', 'Spare'], ['Plain']); mine(no, 0, ['Charm', 'Potion'], 'deck'); no.hits(no.a); no.pick('Charm'); no.port('no'); assert.deepEqual(names(no, 0, 'hand'), ['Charm'])
+  const other = start(t, ['Miner', 'Spare'], ['Plain']); mine(other, 0, ['Charm', 'Potion'], 'deck'); other.hits(other.a); other.pick('Potion'); assert.ok(!other.q()); assert.deepEqual(names(other, 0, 'hand'), ['Potion'])
+})
+test('counts two names on both sides, with the right Energy only', t => {
+  const g = start(t, ['Pairing', 'Pairing', 'Plain'], ['Plain', 'Spare'], [true], { a: ['React Energy'] }); g.hits(g.a); assert.equal(g.harm('Plain'), 70)
+  const no = start(t, ['Pairing', 'Plain'], ['Plain']); no.hits(no.a); assert.equal(no.harm('Plain'), 30)
+})
