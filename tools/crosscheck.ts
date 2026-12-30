@@ -8,7 +8,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CardDb, field } from '../server/cardDb.ts'
-import { type Line, readPokemon } from '../plugins/pokemon/text.ts'
+import { type Line, linesIn, readPokemon } from '../plugins/pokemon/text.ts'
 
 /** Their name of a set, and the code of ours. */
 const SETS: Record<string, string> = {
@@ -122,7 +122,7 @@ if (import.meta.main) {
       n.cards++; const at = `${code}_${/^\d+$/.test(c.number) ? c.number.padStart(3, '0') : c.number}`, mine = db.coded('pokemon', at); if (!mine) { n.missing++; continue }
       const from = follow(c); if (!from) { n.elsewhere++; continue }
       const own = same(mine.name.replace(/ \([^()]*\)$/, '')), title = same(c.title); if (!own.startsWith(title) && !title.startsWith(own)) { n.other++; continue }
-      const lines = readPokemon({ name: mine.name, text: field(mine, 'text'), hp: field(mine, 'hp') }), texts = field(mine, 'text').split(' | ').map(t => t.trim()).filter(Boolean)
+      const lines = readPokemon({ name: mine.name, text: field(mine, 'text'), hp: field(mine, 'hp') }), texts = linesIn(field(mine, 'text'))
       for (const p of from.parts) {
         n.lines++; const i = texts.findIndex(t => same(/^(?:\[[^\]]*\])+ ([^:]+):/.exec(t)?.[1] ?? /^Poke-\w+: ([^.]+)\./.exec(t)?.[1] ?? '') === same(p.name)); if (i < 0) { n.unmatched++; continue }
         if (p.text && otherText(p.text, texts[i].replace(/^(?:\[[^\]]*\])+ [^:]+: |^Poke-\w+: [^.]+\. /, ''))) { reworded.push(`${at} (${lines[i].kind === 'manual' ? 'by hand' : 'read'})  ${texts[i]}\n      theirs: ${p.text}`); continue }
