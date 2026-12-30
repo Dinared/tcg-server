@@ -9,7 +9,7 @@ import { type Amount, type Attack, BASICS, cardName, type Count, type Kind, type
  * Carries out what a card says, step by step. What is still to do is plain data that is saved with the table, so a card can wait for a player
  * for as long as it takes. A card with a single step that is not known here is left to the players as a whole: half a card is worse than none.
  */
-type Todo = Step | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string } | { do: 'leap'; id: string; early?: true } | { /** Attacks of the cards revealed on top of a deck. */ do: 'copied'; ids: string[]; of: Kind; from: Place } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { /** Changes which card is saying what follows, after one effect has set off another. */ do: 'source'; card: string; seat: number; power?: true; name: string; attacker?: string; took?: number } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom'; every?: true }
+type Todo = Step | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string } | { do: 'leap'; id: string; early?: true } | { /** The Energy card that was switched, once another came for it. */ do: 'swap out'; id: string; to: 'deck' | 'discard' } | { /** Attacks of the cards revealed on top of a deck. */ do: 'copied'; ids: string[]; of: Kind; from: Place } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { /** Changes which card is saying what follows, after one effect has set off another. */ do: 'source'; card: string; seat: number; power?: true; name: string; attacker?: string; took?: number } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom'; every?: true }
 interface Entry { /** Who does it. */ as: number; step: Todo; /** Pokémon that were chosen for it. */ ids?: string[]; /** It belongs to the one before: "if you do" is about both. */ more?: true; /** It may be done for less, or not at all. */ free?: true }
 /** What was moved or paid while it is carried out. */
 export interface Effect { /** How many cards were just moved. */ put?: number; /** What can be paid on top was paid. */ paid?: boolean; /** What was just put onto the Bench. */ benched?: string; /** The cards just put onto the Bench, for what follows. */ justBenched?: string[]; /** The card was played from the hand of its player, not with an effect. */ fromHand?: boolean }
@@ -75,7 +75,7 @@ const single = (m: Mon, s: Scene) => mon(m, s) && (!('side' in m) || m.at === 'a
 const amount = (n: Amount, s: Scene) => typeof n === 'number' || counts(n.per, s)
 function counts(c: Count, s: Scene): boolean {
   if (c.count === 'put') return !c.on || mon(c.on, s)
-  if (c.count === 'turned') return true
+  if (c.count === 'turned') return true; if (c.count === 'milled hp') return !s.by
   if (c.count === 'took') return !!s.hurt
   if (c.count === 'heads' || c.count === 'prizes left') return true; if (s.by) return false
   if (c.count === 'tails' || c.count === 'spent') return true; if (c.count === 'damage done') return !!s.attack
@@ -160,7 +160,9 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'come back': return !s.by && !s.attack && !s.ability
       case 'at turn end': return !s.by && can(q.steps)
       case 'play no more': return !s.by && q.of.every(known)
-      case 'mill bottom': case 'leave on top': return true
+      case 'mill bottom': case 'leave on top': case 'step down': return true
+      case 'clear effects': return !s.by
+      case 'swap energy': return !s.by && sideOf(q.on) === 'you' && known(q.of) && known(q.for) && (single(q.on, s) || 'side' in q.on && q.on.pick === 1 && mon(q.on, s))
       case 'turn prize': return s.by ? q.who === 'them' : q.who === 'you' || q.who === 'opponent'
       case 'top to bottom': case 'trade prize': return !s.by && (q.who === 'you' || q.who === 'opponent')
       case 'sink': return !s.by && live(s) && !s.tied
@@ -242,7 +244,7 @@ const sideOf = (m: Mon): Who => ('side' in m ? m.side : 'who' in m && m.who === 
 const source = (m: Mon, take: Pick[], s: Scene) => single(m, s) || 'side' in m && m.side !== 'both' && mon(m, s) && (m.pick === 'all' || m.pick === 1 && take[0].n === 1)
 const spread = (m: Mon) => 'side' in m && !!m.spread && (m.side === 'you' || m.side === 'opponent' || m.side === 'both') && known(m) && !m.other
 /** Where cards can be attached: one Pokémon for all of them, or one after the other in any way. */
-const places = (m: Mon, s: Scene) => ('side' in m ? m.side === 'you' && (mon(m, s) && (m.pick === 1 || m.at === 'active') || !s.by && spread(m)) : single(m, s))
+const places = (m: Mon, s: Scene) => ('side' in m ? m.side === 'you' && (mon(m, s) && (m.pick === 1 || m.at === 'active') || !s.by && spread(m)) || !!s.by && !!s.foe && m.side === 'opponent' && spread(m) : single(m, s))
 /** Energy from the discard pile of the opponent goes to their Pokémon. */
 const theirPile = (s: Step) => s.do === 'take' && s.from !== 'looked' && s.from.zone === 'discard' && s.from.who === 'opponent' && !('zone' in s.to) && sideOf(s.to) === 'opponent'
 /** All of some cards on one Pokémon, which is chosen first. */
@@ -280,7 +282,7 @@ function options(e: Effect, q: Entry, p: Pick, from: Place | 'looked', t: PlayTa
   const seat = owner ?? (q.step.do === 'discard' && q.step.seen || q.as === e.seat && theirPile(q.step as Step) ? opponents(e, t)[0] : q.as)
   const all = from === 'looked' ? [...t.pile(q.as, 'discard'), ...t.pile(q.as, 'deck'), ...t.lying(q.as, PRIZES)].filter(c => e.looked.includes(c.id)).reverse() : [...t.pile(seat, from.zone as 'deck')].reverse(), me = p.of.some(k => k.same || k.evolvesFrom) && t.all().find(c => c.id === e.by)
   const enter = (q.step.do === 'take' && 'zone' in q.step.to && q.step.to.zone === 'bench') ? (seat ?? q.as) : q.step.do === 'stand in' ? targets(e, q.step.on, t)[0]?.holder : q.step.do === 'exchange' ? targets(e, { who: 'this' }, t)[0]?.holder : undefined
-  const ref = !p.like ? [] : p.like.from === 'discard' ? t.pile(e.seat, 'discard').filter(c => fits({ is: 'pokemon' }, t.print(c))) : t.mons(p.like.from === 'you' ? e.seat : opponents(e, t)[0]).map(m => m.card)
+  const ref = !p.like ? [] : p.like.from === 'discard' ? t.pile(e.seat, 'discard').filter(c => fits({ is: 'pokemon' }, t.print(c))) : typeof p.like.from === 'object' ? targets(e, p.like.from, t) : t.mons(p.like.from === 'you' ? e.seat : opponents(e, t)[0]).map(m => m.card)
   const types = (c: GameCard) => field(t.print(c), 'type').split('/').filter(Boolean)
   const likes = (c: GameCard) => !p.like || ref.some(r => p.like!.what === 'name' ? plain(t, r) === plain(t, c) : types(r).some(x => types(c).includes(x)))
   const dest = stayDest(q.step), ok = all.filter(c => p.of.some(k => fits(k, t.print(c)) && (!k.same || !!me && plain(t, me) === plain(t, c)) && (!k.evolvesFrom || !!me && t.from(c).includes(plain(t, me).trim().toLowerCase()))) && likes(c) && !('old' in q.step && q.step.old && e.thrown?.includes(c.id)) && !(p.apart && e.apart?.includes(sortOf(t, c))) && (enter === undefined || mayEnter(t, enter, c)) && (!dest || !staysCard(e, c, dest, t)))
@@ -510,7 +512,7 @@ function enough(ok: GameCard[], ids: string[], p: Pick, t: PlayTable): boolean {
 }
 function toStrip(e: Effect, t: PlayTable, from: Mon, p: Pick, to: StayTo = 'discard') {
   const shared = new Set(p.matches ? targets(e, p.matches, t).flatMap(c => unitsOn(t, c)) : [])
-  const ok = targets(e, from, t).flatMap(c => stuck(t, c, p)).filter(c => !staysCard(e, c, to, t) && (!p.matches || given(t, c).units.some(u => shared.has(u)))), most = p.n === 'all' || p.n === 'any' ? ok.length : Math.min(ok.length, p.n); return { ok, most, least: p.n === 'any' || p.upTo ? 0 : p.n === 'all' ? ok.length : fewest(t, ok, p.n) }
+  const ok = targets(e, from, t).flatMap(c => stuck(t, c, p)).filter(c => !staysCard(e, c, to, t) && (!p.matches || given(t, c).units.some(u => shared.has(u)))), most = p.n === 'all' || p.n === 'any' ? ok.length : Math.min(ok.length, p.n); return { ok, most, least: p.upTo ? Math.min(most, p.atLeast ?? 0) : p.n === 'any' ? 0 : p.n === 'all' ? ok.length : fewest(t, ok, p.n) }
 }
 /** Where a step takes the cards it moves. */
 function stayDest(s: Step | Todo): StayTo | undefined {
@@ -573,6 +575,7 @@ function number(e: Effect, n: Amount, t: PlayTable, /** Whoever does it. */ as =
     case 'turned': return e.turned?.length ?? 0
     case 'energy': return sum(c.on, q => (c.extra ? spare(unitsOn(t, q), e.hit!.cost, c.type) : countUnits(unitsOn(t, q), c.type)))
     case 'counters': return sum(c.on, q => harm(t, q) / 10)
+    case 'milled hp': return t.seats().flatMap(q => t.pile(q, 'discard')).filter(q => e.milled?.includes(q.id) && fits({ is: 'pokemon' }, t.print(q))).reduce((k, q) => k + (Number(field(t.print(q), 'hp')) || 0) / 10, 0)
     case 'retreat': return sum(c.on, q => legs(q, t))
     case 'pokemon': return targets(e, c.which, t).length
     case 'conditions': return sum(c.on, q => SPECIAL.filter(w => t.has(q, w)).length); case 'tools': return sum(c.on, q => stuck(t, q, { n: 1, of: [c.special ? { is: 'energy', special: true } : { is: 'tool' }] }).length)
@@ -716,7 +719,7 @@ function lastAttack(e: Effect, c: Extract<Test, { lastAttack: unknown }>, t: Pla
   return notes.some(n => n.kind === 'attack' && typeof n.to === 'string' && ids.includes(n.to) && (!c.move || n.attack.name === c.move))}
 const SPECIAL: Special[] = ['asleep', 'burned', 'confused', 'paralyzed', 'poisoned']
 /** What attacks before have left. It is over when the one with this bond has left its place, and those that no effects of attacks reached are spared. */
-type Kept = Lasting & { bond?: string; spares?: string[] }
+type Kept = Lasting & { bond?: string; spares?: string[]; /** An attack said so. */ hit?: true }
 const bound = (q: Kept, t: PlayTable) => !q.bond || t.all().some(c => t.marks(c).some(m => (m as { tie?: string }).tie === q.bond))
 interface Lasts { effect: Lasting; why: string; ability?: boolean; /** The Pokémon whose text it is, or that has the card. */ host?: string; /** The card itself. */ card?: string }
 const plain = (t: PlayTable, c: GameCard) => t.print(c).name.replace(/ \([^()]*\)$/, '')
@@ -729,6 +732,12 @@ const offPlay = (effect: Lasting, on: Mon, as: Effect, c: GameCard, t: PlayTable
   return fits(kind, t.print(c)) && (!of || of.some(k => fits(k, t.print(c))))
 }
 const reaches = (as: Effect, on: Mon, effect: Lasting, c: GameCard, t: PlayTable) => targets(as, on, t).some(q => q.id === c.id) || offPlay(effect, on, as, c, t)
+/** Whether Stadiums do nothing to this Pokémon. */
+const stadiumProof = (c: GameCard, t: PlayTable) => t.all().some(q => !q.under && always(q, t).some(l => l.effect.rule === 'no stadium effects')) && lasting(blankOf(c), c, t, ['no stadium effects']).length > 0
+/** What Stadiums change about attached cards is not done to the Pokémon itself. */
+const ON_CARDS: Lasting['rule'][] = ['energy gives', 'energy is', 'cards stay', 'no tools']
+/** Whether what is being carried out is the effect of a Stadium that does nothing to this one. */
+const stadiumSpares = (e: Effect, c: GameCard, t: PlayTable) => !e.hit && stadium(t).some(q => q.id === e.card) && stadiumProof(c, t)
 /** What is true for a card for now: from attacks before, and from what is in play and always counts. */
 function lasting(e: Effect, c: GameCard, t: PlayTable, only?: Lasting['rule'][], /** Leaves out abilities. */ cards = false): Lasts[] {
   const once = new Set<string>()
@@ -736,8 +745,10 @@ function lasting(e: Effect, c: GameCard, t: PlayTable, only?: Lasting['rule'][],
   for (const s of t.standing()) { const effect = s.effect as Kept; if (bound(effect, t) && !effect.spares?.includes(c.id) && (only ? only.includes(effect.rule) : !ASIDE.includes(effect.rule)) && 'on' in effect && reaches({ ...e, seat: s.seat, by: s.by }, effect.on, effect, c, t)) out.push({ effect, why: s.why, host: s.by }) }
   for (const from of t.all()) if (!from.under) for (const l of always(from, t)) {
     if (only ? !only.includes(l.effect.rule) : ASIDE.includes(l.effect.rule)) continue
-    const effect = l.effect, on = 'on' in effect ? effect.on : null, host = t.host(from), as: Effect = { ...e, seat: from.holder, by: from.id }
+    const seat = sideOfLine(from, l, from.holder, t); if (seat === null) continue
+    const effect = l.effect, on = 'on' in effect ? effect.on : null, host = t.host(from), as: Effect = { ...e, seat, by: from.id }
     if (!on || ('who' in on ? !(on.who === 'this' ? from.id === c.id : on.who === 'defending' ? targets(as, { side: 'opponent', at: 'active' }, t).some(q => q.id === c.id) : on.who === 'attached' && from.on === c.id && fitsNow((({ who: _, ...kind }) => kind)(on), c, t)) : !reaches(as, on, effect, c, t)) || l.needs && !holdsTrue({ ...as, by: host.id }, l.needs, t) || l.weak && l.weak.some(w => t.has(host, w))) continue
+    if (!ON_CARDS.includes(effect.rule) && IS.stadium(field(t.print(from), 'stage'), '') && stadiumProof(c, t)) continue
     // While it is worked out who has abilities, only what takes them away is looked at once more. Two of them would ask each other for ever.
     const silences = effect.rule === 'no abilities'; if (l.ability && (cards || (silences || !asPrinted) && hushed(from, l.label, l.name, silences, t) || from.holder !== c.holder && untouched(c, t))) continue
     if (l.once) { if (once.has(l.once)) continue; once.add(l.once) }
@@ -782,9 +793,9 @@ export function capacity(c: GameCard, t: PlayTable): number {
 export function spoils(c: GameCard, by: GameCard | null, n: number, t: PlayTable): number {
   let out = n
   for (const { effect: f, why, host, ability } of lasting({ ...blank(c.holder, c, '', 0), by: c.id }, c, t, ['prizes'])) {
-    if (f.rule !== 'prizes' || !out || f.attack && !by || f.mine && host !== by?.id || f.foe && by?.holder === c.holder || f.from && !f.from.some(k => fitsNow(k, by!, t))) continue
+    if (f.rule !== 'prizes' || !out || f.attack && !by || f.mine && host !== by?.id || f.foe && by?.holder === c.holder || f.game && t.done(c.holder, `prizes ${f.game}`) || f.from && !f.from.some(k => fitsNow(k, by!, t))) continue
     if (f.coin && !toss(t, t.all().find(q => q.id === host)?.holder ?? c.holder, 1, why).heads) continue
-    const now = f.n === 'none' ? 0 : Math.max(0, out + f.n); if (now !== out) t.say(c.holder, `: ${now} Prize card${now === 1 ? '' : 's'} instead of ${out} for ${plain(t, c)}, because of ${why}`); out = now
+    const now = f.n === 'none' ? 0 : Math.max(0, out + f.n); if (now !== out) t.say(c.holder, `: ${now} Prize card${now === 1 ? '' : 's'} instead of ${out} for ${plain(t, c)}, because of ${why}`); if (f.game && now !== out) t.mean(c.holder, `prizes ${f.game}`); out = now
     const look = ability ? stoppers(t) : []; if (look.length) t.say(c.holder, `: look at ${look.join(' and ')}, whose text may change that`)
   }
   for (const { effect: f, why, host } of lasting({ ...blank(c.holder, c, '', 0), by: c.id }, c, t, ['when knocks out'])) {
@@ -874,15 +885,15 @@ const works = (e: Effect, s: Step, t: PlayTable): boolean => s.do === 'if' ? hol
 const auto = (s: Step): boolean => s.do === 'mill' || s.do === 'draw' || s.do === 'discard hand' || s.do === 'shuffle' || s.do === 'if' && s.steps.every(auto) || s.do === 'by' && s.steps.every(auto)
 const lastsHere = (e: Lasting, s: Scene) => e.rule === 'cards stay' ? ('on' in e ? mon(e.on, s) && (!e.of || e.of.every(known)) : true) && (!e.from || e.from.every(known)) : e.rule === 'when knocks out' ? e.steps.every(auto) && mon(e.on, s) : e.rule === 'no tools' ? (!('on' in e) || mon(e.on, s)) && (!('but' in e) || e.but!.every(known)) : e.rule === 'bench limit' ? (!e.having || known(e.having)) && (!e.only || known(e.only)) : e.rule === 'cannot evolve' || e.rule === 'treat as tails' ? true : e.rule === 'cannot play' || e.rule === 'cannot attach' ? e.of.every(known) : e.rule === 'play limit' ? e.of.every(known) && e.n > 0 && (e.who === 'you' || e.who === 'opponent' || e.who === 'both') : e.rule === 'turn goes on' ? mon(e.on, s) : e.rule === 'discards held' ? mon(e.on, s) && e.of.every(known) : 'on' in e && mon(e.on, s) && !('side' in e.on && typeof e.on.pick === 'number') && (!('n' in e) || e.n === 'none' || amount(e.n, s)) && !(e.rule === 'hp like' && !mon(e.like, s)) && !(e.rule === 'borrows' ? !e.from.every(m => mon(m, s)) || !!e.pile?.some(k => !known(k)) : 'from' in e && typeof e.from !== 'string' && e.from && !e.from.every(known)) && !((e.rule === 'deals more' || e.rule === 'deals less') && e.to && !mon(e.to, s))
 /** Lines of a card that always count and can be worked out here. */
-const ALWAYS: Lasting['rule'][] = ['takes less', 'deals less', 'deals more', 'prevent', 'prevent on heads', 'no healing', 'no weakness', 'no conditions', 'no retreat', 'no attack', 'no switch', 'free retreat', 'retreat costs', 'retreat changes', 'hp changes', 'hp becomes', 'hp like', 'survives', 'lost', 'prizes', 'when knocks out', 'no abilities', 'no ability effects', 'types', 'weakness is', 'energy is', 'alternate cost', 'cost changes', 'ignores effects', 'strikes back', 'cannot play', 'play limit', 'turn goes on', 'when benched', 'attacks twice', 'attacks need heads', 'attacks at once', 'costs nothing', 'tools', 'no card effects', 'cards stay', 'borrows', 'evolves from hand', 'evolves at once', 'no tools', 'no resistance', 'hits through', 'weak times', 'resistance counts', 'energy gives', 'cannot attach', 'cannot evolve', 'comes only by', 'treat as tails', 'bench limit', 'takes machines', 'discards held', 'keeps conditions', 'condition coins', 'condition recovery', 'retreat trigger', 'retreat needs heads'], HP: Lasting['rule'][] = ['hp changes', 'hp becomes', 'hp like'], /** Only looked at when asked for. */ ASIDE: Lasting['rule'][] = [...HP, 'cards stay', 'lost', 'prizes', 'when knocks out', 'no abilities', 'no ability effects', 'types', 'energy is', 'alternate cost', 'cost changes', 'strikes back', 'hurts later', 'attacks twice', 'attacks at once', 'costs nothing', 'tools', 'no card effects', 'borrows', 'evolves from hand', 'evolves at once', 'energy gives', 'comes only by', 'base is', 'not fed', 'not evolved', 'bites when fed', 'pays back', 'takes along', 'falls when hit', 'befalls', 'treat as tails', 'keeps conditions', 'condition coins', 'condition recovery', 'retreat trigger', 'retreat needs heads', 'turn goes on', 'when benched'], TURNED: Special[] = ['asleep', 'confused', 'paralyzed']
+const ALWAYS: Lasting['rule'][] = ['takes less', 'deals less', 'deals more', 'prevent', 'prevent on heads', 'no healing', 'no weakness', 'no conditions', 'no retreat', 'no attack', 'no switch', 'free retreat', 'retreat costs', 'retreat changes', 'hp changes', 'hp becomes', 'hp like', 'survives', 'lost', 'prizes', 'when knocks out', 'no abilities', 'no ability effects', 'types', 'weakness is', 'energy is', 'alternate cost', 'cost changes', 'ignores effects', 'strikes back', 'cannot play', 'play limit', 'turn goes on', 'when benched', 'attacks twice', 'attacks need heads', 'attacks at once', 'costs nothing', 'tools', 'no card effects', 'cards stay', 'borrows', 'evolves from hand', 'evolves at once', 'no tools', 'no resistance', 'hits through', 'weak times', 'resistance counts', 'energy gives', 'cannot attach', 'cannot evolve', 'comes only by', 'treat as tails', 'bench limit', 'takes machines', 'discards held', 'keeps conditions', 'condition coins', 'condition recovery', 'retreat trigger', 'retreat needs heads', 'no stadium effects'], HP: Lasting['rule'][] = ['hp changes', 'hp becomes', 'hp like'], /** Only looked at when asked for. */ ASIDE: Lasting['rule'][] = [...HP, 'cards stay', 'lost', 'prizes', 'when knocks out', 'no abilities', 'no ability effects', 'types', 'energy is', 'alternate cost', 'cost changes', 'strikes back', 'hurts later', 'attacks twice', 'attacks at once', 'costs nothing', 'tools', 'no card effects', 'borrows', 'evolves from hand', 'evolves at once', 'energy gives', 'comes only by', 'base is', 'not fed', 'not evolved', 'bites when fed', 'pays back', 'takes along', 'falls when hit', 'befalls', 'treat as tails', 'keeps conditions', 'condition coins', 'condition recovery', 'retreat trigger', 'retreat needs heads', 'turn goes on', 'when benched', 'no stadium effects'], TURNED: Special[] = ['asleep', 'confused', 'paralyzed']
 ALWAYS.push('adds damage', 'no resistance', 'ignores resistance')
-interface Always { effect: Lasting; needs?: Test; /** It does not count while its Pokémon has one of these. */ weak?: Special[]; /** Counts only once, however many there are. */ once?: string; ability: boolean; label: string; name: string; text: number }
+interface Always { effect: Lasting; needs?: Test; /** It does not count while its Pokémon has one of these. */ weak?: Special[]; /** Counts only once, however many there are. */ once?: string; ability: boolean; label: string; name: string; text: number; /** Which half of a Stadium that faces one way. */ half?: 1 | 2 }
 function always(c: GameCard, t: PlayTable): Always[] {
   const all = text(t, c); return all.always ??= all.lines.flatMap((l, text) => {
     const first = l.kind === 'always' ? l.effect : l.kind === 'ability' ? l.always : undefined, all = first ? [first, ...('also' in l && l.also || [])] : [], once = l.kind === 'ability' && l.oncePerName ? l.name : l.kind === 'always' && l.single ? JSON.stringify(l.effect) : undefined, needs = l.kind === 'ability' || l.kind === 'always' ? l.needs : undefined, s: Scene = { ability: true }, weak = l.kind === 'ability' && l.notSpecial ? l.notSpecial === 'turned' ? TURNED : SPECIAL : undefined
     // How much HP there is cannot depend on how much is left.
     const fits = (q: Lasting) => ALWAYS.includes(q.rule) && lastsHere(q, s) && !((HP.includes(q.rule) || q.rule === 'no abilities') && needs && JSON.stringify(needs).includes('"hp"')) && !(q.rule === 'types' && 'type' in q.on && q.on.type)
-    return all.length && all.every(fits) && (!needs || tests(needs, s)) ? all.map(effect => ({ effect, ...(needs ? { needs } : {}), ...(weak ? { weak } : {}), ...(once ? { once } : {}), ability: l.kind === 'ability', label: l.kind === 'ability' ? l.label : '', name: l.kind === 'ability' ? l.name : '', text })) : []
+    return all.length && all.every(fits) && (!needs || tests(needs, s)) ? all.map(effect => ({ effect, ...(needs ? { needs } : {}), ...(weak ? { weak } : {}), ...(once ? { once } : {}), ability: l.kind === 'ability', label: l.kind === 'ability' ? l.label : '', name: l.kind === 'ability' ? l.name : '', text, ...(l.kind === 'always' && l.half ? { half: l.half } : {}) })) : []
   })
 }
 ALWAYS.push('moves anyway', 'no moving counters', 'no counters', 'heals double', 'ignores resistance', 'weakness counts', 'cost any less', 'retreat to hand', 'no own damage', 'feeds twice', 'halved', 'turn goes on', 'mirrors conditions'); ASIDE.push('moves anyway', 'no counters', 'heals double', 'cost any less', 'retreat to hand', 'no own damage', 'feeds twice', 'turn goes on', 'mirrors conditions')
@@ -981,6 +992,15 @@ export function together(cards: GameCard[], to: GameCard, t: PlayTable): string[
 }
 /** How many cards of a limited kind a player may play in a turn, if cards say more than the usual rule does. */
 export function allowance(seat: number, t: PlayTable): Record<string, number> | undefined {
+  const out = playLimits(seat, t); if (replaces(seat, t)) out.Stadium = Math.max(out.Stadium ?? 0, 2)
+  return Object.keys(out).length ? out : undefined
+}
+/** The Stadium whose place this one takes, if it cannot be played otherwise. */
+const overStadium = (p: { name: string; fields: Record<string, string> }) => textOf(p).lines.flatMap(l => (l.kind === 'rule' && l.rule === 'only over' ? [l.card] : []))[0]
+/** Whether they have a Stadium in the hand that may take the place of the one they played this turn. */
+const replaces = (seat: number, t: PlayTable) => t.whose() === seat && t.pile(seat, 'hand').some(c => { const over = overStadium(t.print(c)); return !!over && stadium(t).some(q => sameName(plain(t, q), over)) && t.sent().some(p => sameName(cardName(p.name), over)) })
+/** How many cards a player may play in a turn by what lasts or is in play. */
+function playLimits(seat: number, t: PlayTable): Record<string, number> {
   const LABEL: [string, Kind['is']][] = [['Supporter', 'supporter'], ['Stadium', 'stadium'], ['Energy', 'energy']], out: Record<string, number> = {}
   const add = (e: Lasting, from: number) => {
     if (e.rule !== 'play limit' || (e.who === 'you' ? from !== seat : e.who === 'opponent' ? from === seat : false)) return
@@ -991,7 +1011,7 @@ export function allowance(seat: number, t: PlayTable): Record<string, number> | 
     const host = t.host(c), e: Effect = { ...blank(c.holder, c, '', 0), seat: c.holder, by: host.id }
     for (const l of always(c, t)) if (l.effect.rule === 'play limit' && !(l.ability && hushed(c, l.label, l.name, false, t)) && !l.weak?.some(w => t.has(host, w)) && !(l.needs && !holdsTrue({ ...e, by: host.id }, l.needs, t))) add(l.effect, c.holder)
   }
-  return Object.keys(out).length ? out : undefined
+  return out
 }
 /** Whether it goes to the hand when it is discarded from play. */
 export const returns = (p: { name: string; fields: Record<string, string> }) => textOf(p).lines.some(l => l.kind === 'returns')
@@ -1011,7 +1031,7 @@ function liveBench(t: PlayTable): LiveBench[] {
       const effect = l.effect; if (effect.rule !== 'bench limit') continue
       if (l.ability && hushed(c, l.label, l.name, false, t)) continue
       if (l.weak?.some(w => t.has(host, w))) continue
-      const owner = t.seats().includes(host.holder) ? host.holder : host.owner
+      const owner = sideOfLine(c, l, t.seats().includes(host.holder) ? host.holder : host.owner, t); if (owner === null) continue
       if (l.needs && !holdsTrue({ ...blank(owner, c, l.name, 0), by: host.id }, l.needs, t)) continue
       const seats = t.seats().filter(seat => (effect.who === 'both' ? true : effect.who === 'you' ? seat === owner : seat !== owner) && (!effect.having || t.mons(seat).some(m => fitsNow(effect.having!, m.card, t))))
       if (seats.length) out.push({ source: host, owner, effect, key: `${c.id}:${l.text}`, seats })
@@ -1031,6 +1051,18 @@ function benchBar(t: PlayTable, seat: number, p: { name: string; fields: Record<
   return r ? `${plain(t, r.source)} keeps you from putting ${p.name.replace(/ \([^()]*\)$/, '')} into play` : null
 }
 const mayEnter = (t: PlayTable, seat: number, c: GameCard) => !benchBar(t, seat, t.print(c))
+/** Who sits on the side of each half of a Stadium that faces one way, by the card. */
+const facing = (t: PlayTable) => (t.kept('facing') ?? {}) as Record<string, [number, number]>
+/** For whom this line of a card counts: whoever has the card, or sits on that side of it. Null until somebody has said how it lies. */
+const sideOfLine = (from: GameCard, l: Always, holder: number, t: PlayTable): number | null => (l.half ? facing(t)[from.id]?.[l.half - 1] ?? null : holder)
+/** Forgets Stadiums that have left, and asks how a new one lies. Neither half counts before that. */
+function settleFacing(t: PlayTable): Effect | void {
+  const now = stadium(t), was = facing(t), left = Object.entries(was).filter(([id]) => now.some(c => c.id === id))
+  if (left.length !== Object.keys(was).length) t.keep('facing', left.length ? Object.fromEntries(left) : undefined)
+  const c = now.find(c => !was[c.id] && always(c, t).some(l => l.half)); if (!c) return
+  const seat = [c.owner, c.holder, t.whose()].find((s): s is number => s !== null && t.seats().includes(s)); if (seat === undefined) return
+  return { ...blank(seat, c, plain(t, c), 0), text: always(c, t).filter(l => l.half).map(l => linesOf(t, c)[l.text]).join('\n'), todo: [{ as: seat, step: { do: 'face', card: c.id } }] }
+}
 interface BenchSeen { key: string; owner: number; seats: number[]; n: number; drop?: number; first?: true }
 /** Discards down from the Bench when a limit changes or one stops working. Returns what waits for the players, if anything. */
 function settleBench(t: PlayTable): Effect | void {
@@ -1071,7 +1103,7 @@ export function tidy(t: PlayTable): Effect | void {
   }
   for (const id of gone) { const c = t.all().find(q => q.id === id); if (c?.on) { t.say(c.holder, `: ${plain(t, c)} is discarded`); shed(id, t) } }
   for (const { card: c } of t.seats().flatMap(s => t.mons(s))) if (SPECIAL.some(w => t.has(c, w))) { const l = rules(c, t, 'no conditions').flatMap(f => (f.rule === 'no conditions' && f.cure ? [f] : [])); if (l.some(f => !f.which)) t.cure(c); else for (const w of SPECIAL) if (t.has(c, w) && l.some(f => f.which!.includes(w))) t.cure(c, w) }
-  return settleBench(t)
+  return settleFacing(t) ?? settleBench(t)
 }
 /** What happens when a phase recovers from a condition. */
 export function recover(c: GameCard, why: string, coin: boolean, _counter: string | undefined, t: PlayTable) {
@@ -1132,6 +1164,9 @@ export function bars(seat: number, card: { name: string; fields: Record<string, 
   if (!to && textOf(card).lines.some(l => l.kind === 'rule' && l.rule === 'halves' || l.kind === 'ability' && l.steps?.some(s => s.do === 'combine' && s.from === 'hand')) && !t.pile(seat, 'hand').some(c => other(t.print(c).name, card.name))) return `${card.name.replace(/ \([^()]*\)$/, '')} can only be played with its other half`
   const way = textOf(card).lines.flatMap(l => (l.kind === 'ability' && l.always?.rule === 'comes only by' ? [l.always.way] : []))[0]; if (way) return `${card.name.replace(/ \([^()]*\)$/, '')} only comes into play by ${way}`
   const barred = benchBar(t, seat, card); if (barred) return barred
+  const over = overStadium(card); if (over && !stadium(t).some(c => sameName(plain(t, c), over))) return `${card.name.replace(/ \([^()]*\)$/, '')} can only take the place of ${over}`
+  // The second Stadium of a turn has to be one that says so.
+  if (!over && IS.stadium(field(card, 'stage'), '') && t.played('Stadium') && replaces(seat, t) && !playLimits(seat, t).Stadium) return 'You have played a Stadium this turn'
   const stops = (f: Lasting, by: number, from?: GameCard) => (f.rule === 'cannot play' ? (f.who === 'both' || by !== seat) && f.of.some(k => fits(k, card)) : forbids(f, by, seat, card, from, t, to)), says = (why: string) => `${why} keeps you from playing ${card.name.replace(/ \([^()]*\)$/, '')}`
   for (const s of t.standing()) { const f = s.effect as { rule: string; of: Kind[] }; if (f.rule === 'play no more' && s.seat === seat && f.of.some(k => fits(k, card))) return says(s.why) }
   for (const s of t.standing()) if (stops(s.effect as Lasting, s.seat)) return says(s.why)
@@ -1169,7 +1204,7 @@ const ignores = (e: Effect, c: GameCard, t: PlayTable) => { const by = t.all().f
 const shieldKey = (c: GameCard, q: Lasts) => `${c.id}|${q.card ?? q.host ?? ''}|${q.why}`
 const shield = (e: Effect, q: Lasts, c: GameCard, seat: number, t: PlayTable): boolean => { const key = shieldKey(c, q); e.shields ??= {}; if (!(key in e.shields)) e.shields[key] = toss(t, seat, 1, q.why).heads > 0; return e.shields[key] }
 /** Whether effects of this attack, other than damage, do nothing to a card. */
-const safe = (e: Effect, c: GameCard, t: PlayTable) => { if (!e.hit) return c.holder !== e.seat && (e.power ? untouched(c, t) : ignores(e, c, t)); const [by] = targets(e, { who: 'this' }, t); return !!by && by.id !== c.id && lasting(e, c, t).some(q => { const f = q.effect; if (!applies(e, q, by, c, t)) return false; if (f.rule === 'prevent' && f.what !== 'damage') return true; if (f.rule !== 'prevent on heads' || (f.what ?? 'damage') === 'damage') return false; if (e.shields?.[`seen|${c.id}`]) return !!e.shields[shieldKey(c, q)]; return shield(e, q, c, c.holder, t) }) }
+const safe = (e: Effect, c: GameCard, t: PlayTable) => { if (stadiumSpares(e, c, t)) return true; if (!e.hit) return c.holder !== e.seat && (e.power ? untouched(c, t) : ignores(e, c, t)); const [by] = targets(e, { who: 'this' }, t); return !!by && by.id !== c.id && lasting(e, c, t).some(q => { const f = q.effect; if (!applies(e, q, by, c, t)) return false; if (f.rule === 'prevent' && f.what !== 'damage') return true; if (f.rule !== 'prevent on heads' || (f.what ?? 'damage') === 'damage') return false; if (e.shields?.[`seen|${c.id}`]) return !!e.shields[shieldKey(c, q)]; return shield(e, q, c, c.holder, t) }) }
 /** Whether a lasting effect keeps damage counters from being put on this card by that one. */
 const noCountersFrom = (t: PlayTable, c: GameCard, by: GameCard | undefined, attack: boolean) => lasting(blankOf(c), c, t, ['no counters']).some(({ effect: f }) => f.rule === 'no counters' && (!f.attack || attack) && (!f.from || (!!by && f.from.some(k => fitsNow(k, by, t)))))
 const blocksCounters = (e: Effect, c: GameCard, t: PlayTable) => c.holder !== e.seat && (e.hit || e.power) && noCountersFrom(t, c, e.by ? t.all().find(q => q.id === e.by) : undefined, !!e.hit)
@@ -1445,6 +1480,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     case 'keep': { const all = t.pile(q.as, 'hand'); return all.length <= s.n ? null : choose(q.as, `Choose ${s.n === 1 ? 'the card' : `${s.n} cards`} of your hand to keep.`, all.map(card => ({ card, ok: true })), s.n, s.n) }
     case 'sifted': if (s.every) return null; { const o = offered(e, q, s, t); return !o.all.length ? null : choose(q.as, count(o.least, o.most, 'of these cards'), [...o.ok.map(card => ({ card, ok: true })), ...o.all.filter(c => !o.ok.includes(c)).map(card => ({ card, ok: false }))], o.least, o.most) }
     case 'they choose': { const all = t.pile(e.seat, 'deck').filter(c => e.looked.includes(c.id)).reverse().filter(c => s.to !== 'discard' || !staysCard(e, c, 'discard', t)); return all.length <= s.n ? null : choose(opponents(e, t)[0], `Choose ${s.n} ${s.to === 'hand' ? 'that go to the hand of your opponent' : 'to discard'}.`, all.map(card => ({ card, ok: true })), s.n, s.n) }
+    case 'face': { const [a, b] = ['first', 'second']; return { seat: q.as, text: 'Which way does it face?', choices: [{ port: 'side', value: 0, label: `The ${a} text is for you, the ${b} for your opponent` }, { port: 'side', value: 1, label: `The ${a} text is for your opponent, the ${b} for you` }] } }
     case 'thin bench': { const { all, n } = crowd(e, q.as, s.left, t); return n <= 0 || all.length <= n ? null : choose(q.as, `Choose ${n} Pokémon of your Bench to discard.`, all.map(card => ({ card, ok: true })), n, n) }
     case 'draw some': { const n = Math.min(number(e, s.n, t, q.as), t.pile(q.as, 'deck').length); return n > 0 ? { seat: q.as, text: 'How many cards do you draw?', choices: Array.from({ length: n + 1 }, (_, i) => ({ port: 'n', value: n - i, label: String(n - i) })) } : null }
     case 'mill': { if (!s.upTo) return null; const seat = s.who === 'you' ? q.as : opponents(e, t)[0], most = Math.min(number(e, s.n, t, seat), t.pile(seat, 'deck').length); return most > 0 ? { seat: q.as, text: 'How many cards?', choices: Array.from({ length: most + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) } : null }
@@ -1510,6 +1546,8 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     case 'pick up': { if (!Array.isArray(s.take)) return on(s.take); const o = toStrip(e, t, s.from!, s.take[0], stayPlace(s.to.zone)); return !o.ok.length || o.least === o.ok.length ? null : choose(q.as, count(o.least, o.most, 'to take'), o.ok.map(card => ({ card, ok: true, on: placed(t, t.host(card)) })), o.least, o.most) }
     case 'attack': return { seat: q.as, text: 'Which attack?', choices: [...attacks(e, t).map((a, value) => ({ port: 'attack', value, label: a.by ? `${label(a)} – ${placed(t, t.all().find(c => c.id === a.by)!)}` : label(a) })), { port: 'no', label: 'No attack' }] }
     case 'attach': { const all = goals(e, s.to, s.not, t), [one, two] = s.ids.flatMap(id => [t.all(), t.pile(q.as, 'hand'), t.pile(q.as, 'deck'), t.pile(q.as, 'discard')].flatMap(l => l.filter(c => c.id === id))); return q.ids || all.length <= 1 ? null : choose(q.as, one && !two ? `Choose the Pokémon for ${plain(t, one)}.` : count(1, 1, 'Pokémon'), all.map(card => ({ card, ok: true })), 1, 1) }
+    case 'swap energy': { const o = toStrip(e, t, s.on, { n: 1, of: [s.of] }, s.with); return o.ok.length <= 1 ? null : choose(q.as, 'Choose the Energy card to switch.', o.ok.map(card => ({ card, ok: true, on: placed(t, t.host(card)) })), 1, 1) }
+    case 'step down': { const l = t.mons(q.as).filter(m => m.slot !== 'active'), c = t.mons(q.as).find(m => m.slot === 'active')?.card; return !c || l.length <= 1 || safe(e, c, t) || staysCard(e, c, s.to, t) ? null : choose(q.as, 'Choose the new Active Pokémon.', l.map(m => ({ card: m.card, ok: true })), 1, 1) }
     case 'skip stage': { const all = leaps(t, q.as, !!s.early); return all.length <= 1 ? null : choose(q.as, 'Choose the Stage 2 card from your hand.', all.map(l => ({ card: l.card, ok: true })), 1, 1) }
     case 'leap': { const all = leaps(t, q.as, !!s.early).find(l => l.card.id === s.id)?.onto ?? []; return q.ids || all.length <= 1 ? null : choose(q.as, 'Choose the Pokémon that evolves.', all.map(card => ({ card, ok: true })), 1, 1) }
     case 'switch': {
@@ -1608,6 +1646,11 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
   }
   if (s.do === 'take prizes' && s.pick && a.port === 'n') { first.step = { ...s, at: a.value }; return true }
   if (s.do === 'trade prize' && a.port === 'n') { first.step = { ...s, at: a.value }; return true }
+  if (s.do === 'face') {
+    const foe = opponents({ seat: first.as }, t)[0] ?? -1, c = stadium(t).find(k => k.id === s.card); e.todo.shift()
+    if (c) { t.keep('facing', { ...facing(t), [c.id]: a.value ? [foe, first.as] : [first.as, foe] }); t.say(first.as, `: the ${a.value ? 'second' : 'first'} text of ${plain(t, c)} is on their side`) }
+    return true
+  }
   if (s.do === 'guess hand' && a.port === 'guess') { first.step = { ...s, guess: a.value }; return true }
   if (s.do === 'guess prize' && a.port === 'n') { first.step = { ...s, at: a.value }; return true }
   if (s.do === 'guess prize' && a.port === 'kind') { first.step = { ...s, guess: a.value }; return true }
@@ -1629,7 +1672,7 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
     if ('take' in s && Array.isArray(s.take) && s.take[0]?.distinct && new Set(ids.map(id => plain(t, q.cards!.find(c => c.card.id === id)!.card))).size < ids.length) { e.step--; return 'No two of them can have the same name' }
     if (s.do === 'keep' || s.do === 'they choose' || s.do === 'thin bench' || s.do === 'put back') { carry(e, t, ids); return true }
     if (s.do === 'use supporter' || s.do === 'keep benched') carry(e, t, ids)
-    else if ('take' in s && Array.isArray(s.take) || s.do === 'use effect' || s.do === 'trade top' || s.do === 'use card' || s.do === 'discard down' || s.do === 'clear field' || s.do === 'order' || s.do === 'skip stage' || s.do === 'evolve' && growing(e, first, s, t).length <= 1) carry(e, t, ids); else first.ids = ids
+    else if ('take' in s && Array.isArray(s.take) || s.do === 'use effect' || s.do === 'trade top' || s.do === 'use card' || s.do === 'discard down' || s.do === 'clear field' || s.do === 'order' || s.do === 'skip stage' || s.do === 'swap energy' || s.do === 'step down' || s.do === 'evolve' && growing(e, first, s, t).length <= 1) carry(e, t, ids); else first.ids = ids
   } else if (s.do === 'may') { e.todo.shift(); e.did = a.port === 'yes'; const next = e.did ? s.steps : s.otherwise; if (next) e.todo.unshift(...entries(first.as, next)) }
   else if (s.do === 'attack') { e.todo.shift(); if (a.port === 'attack') launch(e, attacks(e, t)[a.value!], t) }
   else if (s.do === 'counters up to') first.step = { ...s, put: a.value }
@@ -1680,11 +1723,27 @@ const tells = (seat: number, ids: string[], t: PlayTable) => t.say(seat, `: it i
 /** Steps that only count, so that all coins since the first one can be flipped again. After any other step only later coins can be. */
 const COUNTS: Todo['do'][] = ['flip', 'reroll', 'may', 'if', 'base', 'more', 'less', 'ignore', 'by', 'repeat']
 function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
+  const watched = t.seats().flatMap(seat => (['deck', 'hand', 'play'] as const).flatMap(from => (from === 'play' ? t.mons(seat).map(m => m.card) : t.pile(seat, from)).flatMap(card => {
+    const i = text(t, card).lines.findIndex(l => l.kind === 'ability' && l.when === 'thrown' && !!l.thrown && ('by' in l.thrown || l.thrown.from === from)); return i < 0 ? [] : [{ card, seat, i }]
+  })))
+  const cause = { ...e }; perform(e, t, chosen)
+  for (const { card, seat, i } of watched) {
+    if (!t.pile(seat, 'discard').some(c => c.id === card.id)) continue
+    const l = textOf(t.print(card)).lines[i] as Ability, by = 'by' in l.thrown! ? l.thrown.by : undefined, src = t.all().find(c => c.id === cause.card) ?? t.pile(cause.seat, 'discard').find(c => c.id === cause.card), kinds: Kind[] = [{ is: 'item' }, { is: 'supporter' }]
+    if (by === undefined ? cause.seat === seat || t.whose() !== cause.seat || !(cause.hit || cause.power || src && kinds.some(k => fits(k, t.print(src)))) : cause.seat !== seat || t.whose() !== seat || !sameName(cardName(cause.name), by)) continue
+    if (by) { const key = `${card.id} ${i}`; if (t.used(key)) continue; t.use(key) }
+    if (hushed(card, l.label, l.name, false, t) || !can(l.steps!, { ability: true }) || l.needs && !holdsTrue({ ...blank(seat, card, l.name, 0), by: card.id }, l.needs, t)) continue
+    t.say(seat, `: ${l.name} of ${plain(t, card)}`)
+    // It comes after all that the effect does, and then the effect is that of the first card again.
+    e.todo.push({ as: seat, step: { do: 'source', card: card.id, seat, power: true, name: l.name } }, ...entries(seat, l.steps!), { as: cause.seat, step: { do: 'source', card: cause.by ?? cause.card, seat: cause.seat, ...(cause.power ? { power: true as const } : {}), name: cause.name, ...(cause.attacker ? { attacker: cause.attacker } : {}), ...(cause.took !== undefined ? { took: cause.took } : {}) } })
+  }
+}
+function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
   if (e.rewind && !COUNTS.includes(e.todo[0].step.do)) delete e.rewind
   const q = e.todo.shift()!, s = q.step, { as } = q, theirs = 'who' in s && s.who === 'opponent' && as === e.seat ? opponents(e, t)[0] : as, did = (b: boolean) => { e.did = b || !!q.more && e.did }
   if (s.do === 'source') { e.seat = s.seat; e.card = s.card; e.by = s.card; e.name = s.name; if (s.power) e.power = true; else delete e.power; if (s.attacker) e.attacker = s.attacker; else delete e.attacker; if (s.took !== undefined) e.took = s.took; else delete e.took; return }
   const cards = (p: Pick, from: Place | 'looked', limit?: number) => { if (chosen) return chosen; const o = options(e, q, p, from, t, limit); return o.ok.slice(0, o.least).map(c => c.id) }
-  const on = (m: Mon) => { const all = targets(e, m, t); if ('side' in m && m.upTo && m.most && number(e, { each: 1, per: m.most }, t) <= 0) return []; return q.ids ? all.filter(c => q.ids!.includes(c.id)) : all }
+  const on = (m: Mon) => { const all = targets(e, m, t); if ('side' in m && m.upTo && m.most && number(e, { each: 1, per: m.most }, t) <= 0) return []; return (q.ids ? all.filter(c => q.ids!.includes(c.id)) : all).filter(c => !stadiumSpares(e, c, t)) }
   if (s.do === 'base' && s.most !== undefined) { e.hit!.n = Math.min(s.most, number(e, s.n, t)); return }
   if (s.do === 'look' && s.open) { const seat = s.of === 'opponent' ? opponents(e, t)[0] : as, l = t.pile(seat, 'deck'), top = number(e, s.top, t, as); e.looked = (s.bottom ? l.slice(0, top) : l.slice(-top)).map(c => c.id); t.expose(seat, 'deck', e.looked); return }
   if (s.do === 'pick up' && s.to.zone === 'lost') {
@@ -2046,6 +2105,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
       // It counts for as long as this mark is there.
       if (tied) { const tie = `${tied.id} ${randomInt(2 ** 40)}`; if (!(s.single && 'on' in f && targets(e, f.on, t).some(c => (t.marks(c) as (Kept & { single?: true })[]).some(q => q.single && q.rule === f.rule && bound(q, t))))) t.mark(tied, null, { tie }); else break; Object.assign(effect, { bond: tie, ...(s.single ? { single: true } : {}) }) }
       if (wide(f)) { const spares = t.mons(opponents(e, t)[0]).filter(m => safe(e, m.card, t)).map(m => m.card.id); if (spares.length) Object.assign(effect, { spares }) }
+      if (e.hit) Object.assign(effect, { hit: true })
       if (stands(f)) { t.stand(e.seat, s.until === 'the end' || s.bond ? after : after ?? 0, effect, e.name, e.by); if (f.rule !== 'prizes' && f.rule !== 'lost') t.say(as, `: what ${e.name} says counts ${s.until === 'the end' ? 'for the rest of the game' : after ? 'in the next turn' : 'this turn'}`); break }
       if (!('on' in f)) break
       for (const c of on(f.on)) {
@@ -2053,6 +2113,30 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
       // Two turns on it is the turn of the same player again.
       t.mark(c, after, { ...effect, on: { who: 'this' } }, s.follows); t.say(c.holder, `: ${plain(t, c)} ${SAYS(effect as Lasting)} ${s.until === 'it leaves' ? 'until it leaves its place' : s.until === 'end of turn' ? 'this turn' : s.until === 'your next turn' ? 'in the next turn of whoever attacked' : 'in the next turn'}`)
       } break
+    }
+    case 'clear effects': {
+      const seatOf = (id: string) => t.all().find(c => c.id === id)?.holder; let any = false
+      t.recast((effect, at) => {
+        const f = effect as Kept & { who?: Who }; if (!f.hit) return effect
+        const over = () => { any = true; return null }; if (s.who === 'both') return over()
+        if (at.card !== undefined) return seatOf(at.card) === as ? over() : effect
+        // What counts for both players still counts for the other one.
+        const me = at.seat === as ? 'you' : 'opponent', other = me === 'you' ? 'opponent' : 'you', on = 'on' in f && 'side' in f.on ? f.on : undefined, side = f.who ?? on?.side
+        if (side === me) return over(); if (side !== 'both') return effect
+        any = true; return f.who ? { ...f, who: other } : { ...f, on: { ...on, side: other } }
+      })
+      did(any); t.say(as, `: effects of attacks on ${s.who === 'both' ? 'both players' : 'them'} and their Pokémon are over`); break
+    }
+    case 'swap energy': {
+      const o = toStrip(e, t, s.on, { n: 1, of: [s.of] }, s.with), c = o.ok.find(q => !chosen || q.id === chosen[0]); did(!!c); if (!c) break
+      const type = s.unlike && given(t, c).units[0]; e.that = t.host(c).id
+      e.todo.unshift({ as, step: { do: 'take', take: [{ n: 1, of: [{ ...s.for, ...(type ? { unlike: type } : {}) }] }], from: { zone: s.with, who: 'you' }, to: { who: 'that' } } }, { as, step: { do: 'swap out', id: c.id, to: s.with } }); break
+    }
+    case 'swap out': if (e.did) t.move(as, [s.id], s.to); break
+    case 'step down': {
+      const l = t.mons(as), c = l.find(m => m.slot === 'active')?.card, next = l.filter(m => m.slot !== 'active').map(m => m.card.id); did(!!c); if (!c) break
+      if (safe(e, c, t) || staysCard(e, c, s.to, t)) { did(false); t.say(as, `: ${plain(t, c)} is not affected`); break }
+      t.leave(c, s.to, false, chosen?.[0] ?? next[0]); if (s.to === 'deck') t.shuffle(as); break
     }
     case 'as basic': {
       const l = (e.justBenched ?? []).flatMap(id => t.all().find(c => c.id === id) ?? []); did(l.length > 0)
@@ -2330,7 +2414,7 @@ function pickMove(e: Effect, s: Step & { do: 'copy' | 'forbid' }, i: number, t: 
   const m = moves(e, s.do === 'copy' ? s.from : s.on, t)[i]; if (!m) return t.say(e.seat, `: there is no attack to choose for ${e.name}`)
   if (s.do === 'forbid') {
     if (safe(e, m.c, t)) return t.say(m.c.holder, `: ${plain(t, m.c)} is not affected`)
-    t.mark(m.c, s.until === 'your next turn' ? 2 : 1, { rule: 'no attack', on: { who: 'this' }, attack: m.a.name, ...(s.only ? { only: true } : {}) }); return t.say(m.c.holder, `: ${plain(t, m.c)} ${s.only ? `can use only ${m.a.name}` : `can't use ${m.a.name}`} in the next turn`)
+    t.mark(m.c, s.until === 'your next turn' ? 2 : 1, { rule: 'no attack', on: { who: 'this' }, attack: m.a.name, ...(e.hit ? { hit: true } : {}), ...(s.only ? { only: true } : {}) }); return t.say(m.c.holder, `: ${plain(t, m.c)} ${s.only ? `can use only ${m.a.name}` : `can't use ${m.a.name}`} in the next turn`)
   }
   reuse(e, m, t, { paid: !!s.paid })
 }
@@ -2425,6 +2509,7 @@ function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
     case 'heal': return !targets(e, s.on, t).some(c => harm(t, c) > 0)
     case 'strip': case 'move energy': { const to: StayTo = s.do === 'move energy' ? 'move' : s.into === 'hand' ? 'hand' : 'discard'; return !toStrip(e, t, s.from, s.take[0], to).ok.length || s.do === 'move energy' && !targets(e, s.to, t).length }
     case 'scatter counters': case 'strew counters': case 'move counters': return !hurting(e, s.from, t).some(c => goals(e, s.to, c.id, t).length)
+    case 'swap energy': return !toStrip(e, t, s.on, { n: 1, of: [s.of] }, s.with).ok.length || s.with === 'discard' && !t.pile(e.seat, 'discard').some(c => fits(s.for, t.print(c)))
     case 'counters': case 'condition': case 'each': return !targets(e, s.on, t).length
     case 'switch': { const { active, all } = swaps(e, s, t); return !active || !all.length || s.what === 'this up' && !all.some(m => m.card.id === e.by) }
     case 'combine': return !parts(e, s, t).length || s.from === 'discard' && !e.only && parts(e, s, t)[0].id !== t.pile(e.seat, 'discard').find(c => plain(t, c) === plain(t, parts(e, s, t)[0]))?.id
@@ -2502,7 +2587,7 @@ function greet(card: GameCard, how: string, t: PlayTable, by?: GameCard) {
     t.say(card.holder, `: ${why}`); run(e, t)
   }
   for (const from of stadium(t)) text(t, from).lines.forEach((l, i) => {
-    if (l.kind !== 'whenever' || (how === 'landed' ? l.how !== 'bench' || !l.anywhere : l.how !== how) || how === 'back' && (!by || by.id !== card.id) || !can(l.steps) || !l.of.some(k => fitsNow(k, c, t)) || l.at === 'bench' && t.mons(c.holder).find(m => m.card.id === c.id)?.slot === 'active') return
+    if (l.kind !== 'whenever' || stadiumProof(c, t) || (how === 'landed' ? l.how !== 'bench' || !l.anywhere : l.how !== how) || how === 'back' && (!by || by.id !== card.id) || !can(l.steps) || !l.of.some(k => fitsNow(k, c, t)) || l.at === 'bench' && t.mons(c.holder).find(m => m.card.id === c.id)?.slot === 'active') return
     const e: Effect = { ...blank(c.holder, from, plain(t, from), 0), that: c.id }, key = `${from.id} ${i} ${c.holder}`, steps = l.steps.flatMap(s => (s.do === 'each' ? s.steps : [s]))
     // It does not count as used when there is nothing to remove.
     if (steps.every(s => s.do === 'heal' && !harm(t, c) || s.do === 'cure' && !SPECIAL.some(w => t.has(c, w))) || l.use && t.used(key)) return

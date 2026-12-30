@@ -105,3 +105,38 @@ test('a page of Bulbapedia is read as it is shown', () => {
   assert.deepEqual(readPage('Wavecalf', page("Discard a {{e|Water}} Energy from {{tt|Wavecalf {{Star}}|this Pokémon}}. ''(It is {{TCG|Special Condition|Asleep}}.)''")), { name: 'Wavecalf', attacks: [{ name: 'Splash', cost: ['Water', 'Colorless'], damage: '20+', text: 'Discard a {W} Energy from Wavecalf Star. (It is Asleep.)' }], abilities: [{ name: 'Calm', text: 'Pay {C} less.' }], other: [] })
   assert.equal(readPage('Wavecalf', page('Draw {{mystery}}.')), null, 'nothing is left out silently'); assert.equal(readPage('Wavecalf', 'No card text'), null)
 })
+test('a line that makes sense is not replaced by one that does not', () => {
+  const good = 'Flip a coin. If heads, this attack does 20 damage plus 10 more damage.', slip = good.replace('20 damage', '20 more damage'), own = card(`[W] Splash: 20+ damage. ${good}`), both = [site('20+', slip), site('20+', slip)]
+  assert.deepEqual(corrections(own, both), {}, 'both sites have the same slip'); assert.deepEqual(corrections(own, both, site('20+', good)), {}); assert.equal(doubtful(own, both), true, 'Bulbapedia is asked')
+  assert.deepEqual(corrections(own, both, site('20+', slip)), { Text: `[W] Splash: 20+ damage. ${slip}` }, 'three that agree have read the card')
+  const trainer = (Text: string) => ({ name: 'Wave Call (AAA)', faces: ['AAA_003'], fields: { Text } }), said = (text: string): Printed => ({ name: 'Wave Call', attacks: [], abilities: [], other: [text] })
+  const find = 'Search your deck for up to 2 basic Energy cards, show them to your opponent, and put them into your hand. Shuffle your deck afterward.', lost = find.replace('basic Energy', 'Basic')
+  assert.deepEqual(corrections(trainer(find), [said(lost), said(lost)]), {}); assert.equal(doubtful(trainer(find), [said(lost), said(lost)]), true); assert.equal(doubtful(trainer(find), [said(find), said(find)]), false)
+})
+test('Bulbapedia mends a Trainer that makes no sense, and nothing that a site agrees with', () => {
+  const trainer = (Text: string) => ({ name: 'Wave Call (AAA)', faces: ['AAA_003'], fields: { Text } }), said = (...other: string[]): Printed => ({ name: 'Wave Call', attacks: [], abilities: [], other })
+  const good = 'Discard a card from your hand. Draw 4 cards.', slip = good.replace('hand', 'card')
+  assert.deepEqual(corrections(trainer(slip), [said(slip), said(good)]), {}); assert.deepEqual(corrections(trainer(slip), [said(slip), said(good)], said(good)), { Text: good })
+  const two = 'Search your deck for up to 2 Pokemon, reveal them, and put them into your hand. Shuffle your deck afterward.', other = two.replace(', reveal them, and', ' and')
+  assert.deepEqual(corrections(trainer(two), [said(other), said(two)], said(other)), {}, 'it has mistakes of its own'); assert.deepEqual(corrections(trainer(two), [said(`${two} Draw a card.`), said(two)]), {}, 'a site puts several lines into one')
+})
+test('the attack on a Trainer card gets its name', () => {
+  const text = 'Discard all Energy from this Pokemon, and heal all damage from it.', tool = (line: string) => ({ name: 'Wave Machine (AAA)', faces: ['AAA_004'], fields: { Text: `Attach this card to a Pokemon. | ${line}` } })
+  const said = (name = 'Tidal'): Printed => ({ name: 'Wave Machine', attacks: [{ name, cost: ['Grass', 'Water'], damage: '', text }], abilities: [], other: ['Attach this card to a Pokemon.'] }), good = { Text: `Attach this card to a Pokemon. | [G][W] Tidal: ${text}` }
+  assert.deepEqual(corrections(tool(`[G][W] ${text}`), [said(), said()]), good); assert.deepEqual(corrections(tool(`[G][W] Tidal. ${text}`), [said(), said()]), good); assert.deepEqual(corrections(tool(good.Text.split(' | ')[1]), [said(), said()]), {})
+  assert.deepEqual(corrections(tool(`[G][W] ${text}`), [said()]), {}, 'one site is not enough'); assert.deepEqual(corrections(tool(`[G][W] ${text}`), [said(), said('Ebb')]), {}); assert.deepEqual(corrections(tool(`[G][R] ${text}`), [said(), said()]), {}, 'another cost is another attack')
+})
+test('damage that only one site has is made up if Bulbapedia does not have it', () => {
+  const text = "Choose 1 of your opponent's Benched Pokemon. This attack does 20 damage to that Pokemon.", own = card(`[W] Splash: ${text}`), both = [site('', text), site('20', text)]
+  assert.deepEqual(corrections(own, both, site('', text)), {}); assert.deepEqual(corrections(own, both, site('20', text)), { Text: `[W] Splash: 20 damage. ${text}` })
+})
+test('a card calls itself what it is called there, and symbols may stand in one bracket', () => {
+  const own = (Text: string) => ({ name: 'Wavecalf LV.X (AAA)', faces: ['AAA_005'], fields: { HP: '60', Type: 'Water', 'Retreat Cost': '1', Text } }), text = 'Heal 20 damage from Wavecalf.', full = 'Heal 20 damage form Wavecalf LV.X.'
+  assert.deepEqual(corrections(own('[W] Splash: 20 damage. Heal 20 damage form Wavecalf.'), [site('20', text), site('20', text)]), { Text: `[W] Splash: 20 damage. ${text}` }); assert.deepEqual(corrections(own(`[W] Splash: 20 damage. ${full}`), [site('20', full), site('20', full)]), {})
+  assert.deepEqual(corrections(card('[W] Splash: 20 damage. Attach a Wave Energy [LPM] to this Pokemon.'), Array.from({ length: 2 }, () => site('20', 'Attach a Wave Energy LightningPsychicMetal to this Pokemon.'))), {})
+})
+test('what a Trainer and a special Energy do is read from their pages, in every print', () => {
+  const page = "{{TCGTrainerText\n|class=Tool\n|effect=Use the attack on this card. ''(You need the Energy.)''\n|ToolAttack=yes\n|attackcost={{e|Grass}}{{e|Colorless}}\n|attackname=Tidal\n|attackeffect=Heal {{TCG|Pokémon ex|each Pokémon}}.\n}}\n{{TCGTrainerText\n|print=Later prints\n|effect=Use it.\n}}\n{{Cardtext/Energy\n|type=Water\n|effect=Provides {{e|Water}}.\n}}"
+  assert.deepEqual(readPage('Wave Machine', page), { name: 'Wave Machine', attacks: [{ name: 'Tidal', cost: ['Grass', 'Colorless'], damage: '', text: 'Heal each Pokémon.' }], abilities: [], other: ['Use the attack on this card. (You need the Energy.)', 'Use it.', 'Provides {W}.'] })
+  assert.equal(readPage('Wave Machine', '{{TCGTrainerText\n|effect=Draw {{mystery}}.\n}}'), null)
+})

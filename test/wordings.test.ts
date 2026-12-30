@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HAND } from '../shared/zones.ts'
+import { readPokemon } from '../plugins/pokemon/text.ts'
 import { match as duel } from './duel.ts'
 
 const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more }), able = (text: string) => mon(`Ability: Gift. ${text} | [C][C] Tap: 50 damage.`)
@@ -63,4 +64,12 @@ test('a Supporter can say what is true for the whole turn', t => {
 test('a Supporter can draw more by the Prize cards, or wait for them', t => {
   for (const [left, n] of [[4, 2], [3, 4]]) { const g = match(t, ['Plain'], ['Plain'], {}, ['Deal', ...Array<string>(6).fill('Next')]); g.stock(1, left); g.play('Deal'); assert.equal(g.a.hand().length, n) }
   for (const [left, n] of [[3, 0], [2, 3]]) { const g = match(t, ['Plain'], ['Plain'], {}, ['Last', ...Array<string>(6).fill('Next')]); g.stock(1, left); g.a.do({ do: 'pile', ids: g.a.hand().filter(c => c.front.name === 'Next').map(c => c.id), zone: g.room.game.rules.deck, at: 'top' }); g.play('Last'); assert.equal(g.a.hand().length, n) }
+})
+test('small differences in older wordings are known', () => {
+  const read = (name: string, text: string, hp?: string) => readPokemon({ name, text, hp }).map(l => JSON.stringify(l)).join()
+  const rip = (own: string) => read('Wave Rip', `Discard 1 Energy card attached to 1 of your${own} Pokemon in order to choose 1 of your opponent's Pokemon and up to 2 Energy cards attached to it. Discard those Energy cards.`); assert.match(rip(''), /strip/); assert.equal(rip(' own'), rip(''))
+  const give = (there: string) => read('Wavecalf', `Poke-Power: Offer. Once during your turn (before your attack), you may choose 1 of your Pokemon${there} and that Pokemon is Knocked Out. Then, search your discard pile for up to 2 basic Energy cards, attach them to Wavecalf, and remove 8 damage counters from Wavecalf. This power can't be used if Wavecalf is affected by a Special Condition.`, '90'); assert.match(give(''), /knock out/); assert.equal(give(' in play'), give(''))
+  // Without "of attacks" it stops powers too.
+  const shield = (which: string) => read('Tide Energy WP', `Tide Energy WP provides [C] Energy. If the Pokemon that Tide Energy WP is attached to also has a basic [W] Energy card attached to it, prevent all effects${which}, excluding damage, done to that Pokemon by your opponent's Pokemon. If the Pokemon that Tide Energy WP is attached to also has a basic [P] Energy card attached to it, that Pokemon's Retreat Cost is 0. Ignore these effects if Tide Energy WP is attached to Pokemon-ex.`)
+  assert.match(shield(''), /"prevent".*no ability effects/); assert.match(shield(' of attacks'), /"prevent"/); assert.doesNotMatch(shield(' of attacks'), /no ability effects|manual/)
 })

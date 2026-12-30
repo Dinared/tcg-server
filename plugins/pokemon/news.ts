@@ -105,7 +105,7 @@ export function* untar(b: Buffer, wanted: RegExp): Generator<[string, Buffer]> {
 }
 const pause = () => new Promise(r => setImmediate(r))
 
-const WAY = 3
+const WAY = 4
 /** New Pokémon cards and large pictures for nearly all of them, from TCGdex, and what is wrong in those of the plugin. */
 export const pokemonNews = (downloads: Downloads, o: { api?: string; /** The files of pokemontcg.io, all in one. */ second?: string; /** Bulbapedia. */ third?: string; now?: () => number } = {}): NewsSource => async (own, before, say) => {
   const api = o.api ?? 'https://api.tcgdex.net/v2', now = o.now?.() ?? Date.now(), day = today(now), old = before?.memory as { sets: string; own: string; read: number; /** How the check works. A new way reads everything again. */ way?: number } | undefined
@@ -152,7 +152,7 @@ export const pokemonNews = (downloads: Downloads, o: { api?: string; /** The fil
     for (const [name, data] of files) { const s = about.get(/\/cards\/en\/(.+)\.json$/.exec(name)?.[1] ?? ''); if (!s) continue; const list = JSON.parse(data.toString()) as TcgCard[]; for (const c of list) second.set(c.id, c); theirs.push({ ...s, serie: { id: '' }, cards: list.map(c => ({ localId: c.number, name: c.name, image: null })) }); await pause() }
     const there = await match(own.cards, theirs), found: typeof fixes = {}, titles = new Map<string, string>(), setOf = new Map(sets.map(s => [s.id, s]))
     const known = own.cards.map(c => { const face = c.faces[0]?.toLowerCase() ?? '', a = second.get(there.same.get(face) ?? ''), b = details.get(same.get(face) ?? ''); return { c, face, b, both: [...(a ? [printedTcg(a)] : []), ...(b ? [printed(b)] : [])] } })
-    for (const [i, { c, face, b, both }] of known.entries()) { const set = b && setOf.get(b.id.slice(0, b.id.lastIndexOf('-'))); if (set && doubtful(c, both)) titles.set(face, pageTitle(b.name, set, b.localId)); if (i % 50 === 49) await pause() }
+    for (const [i, { c, face, b, both }] of known.entries()) { const set = b && setOf.get(b.id.slice(0, b.id.lastIndexOf('-'))); if (set && doubtful(c, both)) titles.set(face, pageTitle(/ LV\.X \(/.test(c.name) && !/LV\.X/.test(b.name) ? `${b.name} LV.X` : b.name, set, b.localId)); if (i % 50 === 49) await pause() }
     say('looking up cards in doubt')
     const asked = [...new Set(titles.values())], pages = new Map<string, string>()
     for (let i = 0; i < asked.length; i += PAGES) { const some = asked.slice(i, i + PAGES); for (const [t, text] of pagesOf(await json(pagesUrl(some, o.third), 20e6), some)) pages.set(t, text) }
