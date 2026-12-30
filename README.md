@@ -242,6 +242,11 @@ with `-- preview chair.png` behind it, it only makes a picture. The table is put
 
 `node tools/compat.ts` loads every plugin on Lackey's public list and writes [docs/compatibility.md](docs/compatibility.md).
 
+`node tools/magicrules.ts 702.2` shows a Magic rule and its subrules. Try `deathtouch` or `"combat damage"` instead of a number to search the glossary and rules.
+Use `--refs 702.2` for entries citing that exact number and add `--json` for scripts.
+The first lookup downloads the TXT linked on [Wizards’ rules page](https://magic.wizards.com/en/rules).
+Later searches work offline from `~/.cache/tcg-server/MagicCompRules.txt` (or under `$XDG_CACHE_HOME`). Run `node tools/magicrules.ts --update` to refresh it.
+
 `node tools/cardrules.ts` reads the text of all Pokémon cards and writes [docs/card-rules.md](docs/card-rules.md): how many are understood and which wordings are missing. Add deck files to check those decks,
 or `--card` with a name or picture code to see what one card is read as. The wordings are in `plugins/pokemon/text.ts`.
 
