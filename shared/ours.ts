@@ -63,7 +63,7 @@ export interface PhaseRule { untap?: true; draw?: number; /** At a table of two,
   /** Cards that get rid of a counter, or are turned upright again: after a coin shows heads, or in any case. `why` is what they are until then. */
   recovers?: { why: string; coin?: true; cards: { whose: 'own' | 'others' | 'all'; slot: string; turned?: number; counter?: string } }[] }
 /** For the music of a player: the field with the type of a card, several with "/" between them, the types that have a theme, and the names that have one of their own, as a word in the name of the card. */
-export interface ThemeRules { field: string; types: string[]; names?: string[] }
+export interface ThemeRules { field: string; types: string[]; names?: string[]; /** Kinds of cards without that field, whose name says their type. */ named?: string[] }
 /** Lets the server carry out what cards say once they are put in `slot`: the places and marks it needs for that. */
 export interface TextRules { slot: string; active: string; bench: string; damage: string; poisoned: string; burned: string; asleep: number; confused: number; paralyzed: number }
 /** What a player may play. It is only checked while turns are being played, and not for what cards do. */

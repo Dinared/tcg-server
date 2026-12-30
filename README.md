@@ -140,6 +140,8 @@ Choose several colors to mix them: the first gives the melody, and the others br
 
 New visual effects are tried out on a page of their own first: run `npx vite` and open `/effects.html`. It shows several looks for the Burn marker, and a green aura for playable cards of each type, with sliders. The game does not use the ones for the Burn marker yet. They are in `client/src/effects.ts`.
 
+In Pokémon the cards in your hand that you can play now have a green light around them, which moves in its own way for each type. So do cards with an ability that you can use now. In the attack phase your hand has none, and only the Pokémon that can attack have it: the Active one, and one on the Bench only if its attack works from there or its ability is used instead of an attack. The same rules decide this that would refuse it, and nobody else is told. Options can switch it off. Magic has no such limits here, so there it does not show.
+
 Faces cannot go through each other. When two touch slowly, everybody hears a kiss; when they touch fast, a bang, and both heads bounce back to their seats. The volume of the sounds in Options counts for these too.
 
 Press Voice to talk, or Talk if you only watch. You hear everyone from where their head is, so stretching your neck over to somebody makes you louder for each other.

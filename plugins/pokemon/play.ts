@@ -607,7 +607,7 @@ function holdsTrue(e: Effect, c: Test, t: PlayTable): boolean {
     if (need.length > 1) return extras(attackerUnits(e, t), e.hit!.cost, need.map(q => ({ type: q.type, n: q.extraEnergy }))) && all.filter(q => !('extraEnergy' in q)).every(q => holdsTrue(e, q, t))
     return c.both.every(q => holdsTrue(e, q, t))
   }
-  if ('all' in c) return t.mons(e.seat).every(m => fitsNow(c.all, m.card, t)); if ('benched' in c) return t.mons(e.seat).filter(m => m.slot !== 'active').length <= c.benched; if ('played' in c) { const what = c.played; if (typeof what === 'number') return (e.count ?? 1) === what; if (what.same) { const own = t.all().find(q => q.id === e.card); if (e.fromHand !== undefined) return !!own && e.fromHand; return !!own && t.sent().some(p => cardName(p.name) === cardName(plain(t, own))) } return Object.keys(what).length === 1 && what.is === 'supporter' ? t.played('Supporter') : t.sent().some(p => fits(what, p)) }  if ('compare' in c) { const [a, b] = c.compare.map(per => number(e, { each: 1, per }, t)); return c.is === 'same' ? a === b : c.is === 'not more' ? a <= b : c.is === 'not less' ? a >= b : c.is === 'less' ? a < b : a > b }
+  if ('all' in c) return t.mons(e.seat).every(m => fitsNow(c.all, m.card, t)); if ('benched' in c) return t.mons(e.seat).filter(m => m.slot !== 'active').length <= c.benched; if ('played' in c) { const what = c.played; if (typeof what === 'number') return (e.count ?? 1) === what; if (what.same) { const own = t.all().find(q => q.id === e.card); if (e.fromHand !== undefined) return e.fromHand; return !!own && t.sent().some(p => cardName(p.name) === cardName(plain(t, own))) } return Object.keys(what).length === 1 && what.is === 'supporter' ? t.played('Supporter') : t.sent().some(p => fits(what, p)) }  if ('compare' in c) { const [a, b] = c.compare.map(per => number(e, { each: 1, per }, t)); return c.is === 'same' ? a === b : c.is === 'not more' ? a <= b : c.is === 'not less' ? a >= b : c.is === 'less' ? a < b : a > b }
   if ('heads' in c) return c.least ? e.heads >= c.heads : e.heads === c.heads; if ('deck' in c) return t.pile(e.seat, 'deck').length <= c.deck; if ('struck' in c) return !!e.hit?.done
   if ('guessed' in c) return !!e.guessed; if ('picked' in c) return !!e.picked; if ('did' in c) return e.did; if ('used' in c) return true; if ('lost' in c) { const foe = opponents(e, t)[0]; return (c.any ? t.seats().map(seat => t.lost(seat, foe)) : [t.lost(e.seat)]).some(l => l.some(q => (!c.attack || q.attack) && (!c.of || fits(c.of, q.print)))) } if ('ground' in c) return t.all().some(q => !q.under && sameName(plain(t, q), c.ground))
   if ('beaten' in c) {
@@ -2239,6 +2239,11 @@ export function attack(seat: number, first: number, free: boolean, t: PlayTable)
   if (!printed(by, t).length) return `${name} has no attack`
   const w = !free && !anyway(by, 'attack', t) && dazed(by, t); if (w) return `${name} is ${w[0].toUpperCase()}${w.slice(1)} and can't attack`
   return t.opening() ? 'Whoever begins cannot attack in the first turn' : lasting(e, by, t).some(q => q.effect.rule === 'no attack' && !q.effect.only) ? `${name} can't attack this turn` : `${name} has no attack it can use now with the Energy it has`
+}
+/** The Pokémon that can do something in the attack phase: the Active one with an attack it can use, those that can attack from the Bench, and those with an ability that is used instead of an attack. */
+export function attackers(seat: number, t: PlayTable): string[] {
+  const e = attack(seat, 0, false, t), instead = t.mons(seat).map(m => m.card).filter(c => ready({ ...blank(seat, c, '', 0), only: c.id }, t).some(p => p.line.insteadOfAttack)).map(c => c.id)
+  return [...new Set([...(typeof e === 'string' ? [] : attacks(e, t).map(a => a.by ?? e.card)), ...instead])]
 }
 /** The attack that was chosen: from here on it counts, whatever comes of it. */
 function launch(e: Effect, a: Mine, t: PlayTable) {

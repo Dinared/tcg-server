@@ -25,6 +25,8 @@ export interface GameCode {
     shuffles(e: Carried): number[]
     /** Begins an attack with whatever card can do that, or says why there is none. `free` goes against the limits. */
     attack?(seat: number, first: number, free: boolean, t: PlayTable): Carried | string
+    /** The cards in play that have an attack they can use now, or something that is used instead of one, by their ids. */
+    attackers?(seat: number, t: PlayTable): string[]
     /** Begins with what a card in play lets its player do, or with a question if there is more than one or no `id`. */
     ability?(seat: number, id: string | null, first: number, free: boolean, t: PlayTable): Carried | string
     /** Takes the card in the place in front back, for what that costs, or says why it cannot. */

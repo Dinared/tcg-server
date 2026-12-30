@@ -13,6 +13,7 @@ import { FlyCamera, SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
 import { dayAt, hourNow } from './daytime.ts'
 import { Dice } from './dice.ts'
+import { AURAS, Effects } from './effects.ts'
 import { Figures } from './figures.ts'
 import { type Change, RemoteGame, savedKey } from './game.ts'
 import { Holograms } from './holograms.ts'
@@ -76,6 +77,7 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
     password: text => { const d = ask(text, '', p => { asked = true; game.enter(p) }, { type: 'password', required: true, autocomplete: 'off' }); let asked = false; d.addEventListener('close', () => { if (!asked) location.href = '/' }) },
     vote: m => later(() => started!.vote(m)),
     asked: m => later(() => started!.asked(m)),
+    playable: () => later(() => started!.playable()),
     peek: f => showPreview(f),
     browse: (zone, cards, part) => later(() => started!.browse(zone, cards, part)),
     left: picturesLeft,
@@ -94,10 +96,18 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const camera = fly ?? new SeatCamera(seats[me]), room = new Room(info.zones, info.ours?.slots), figures = new Figures(room.scene, seats, me)
   const cards = new CardTable(room.scene, seats, me, camera.cam, back, 6000, info, s => figures.hold(s))
   let awake = true
-  /** Quality and motion can be changed while playing. */
-  const look = () => { gl.setPixelRatio(options.quality === 'low' ? Math.min(devicePixelRatio, 1) * 0.75 : Math.min(devicePixelRatio, options.quality === 'medium' ? 1 : 2)); room.shadows = options.quality !== 'low'; document.body.classList.toggle('calm', options.calm); awake = true }
-  look()
   const redraw = () => { awake = true }
+  /** The cards with an aura now, and its look. One that stays as it is does not begin anew. */
+  const effects = new Effects(room.scene, cards.cards), lit = new Map<string, string>()
+  function shine() {
+    const now = options.auras ? game.playable : {}
+    for (const id of lit.keys()) if (!(id in now)) { effects.aura(id, null); lit.delete(id) }
+    for (const [id, type] of Object.entries(now)) if (lit.get(id) !== type) { effects.aura(id, (AURAS[type] ?? AURAS.plain).look); lit.set(id, type) }
+    redraw()
+  }
+  /** Quality and motion can be changed while playing. */
+  const look = () => { gl.setPixelRatio(options.quality === 'low' ? Math.min(devicePixelRatio, 1) * 0.75 : Math.min(devicePixelRatio, options.quality === 'medium' ? 1 : 2)); room.shadows = options.quality !== 'low'; document.body.classList.toggle('calm', options.calm); shine(); awake = true }
+  look()
   loadTexture(new URL('./wood.jpg', import.meta.url).href, undefined, detailed() ? 0 : 512).then(t => { setGrain(t); redraw() }, e => console.warn('wood', e))
   // The table can do without the room: until it is here there is a plain floor.
   loadSurroundings().then(m => { room.surround(m); redraw() }, e => console.warn('surroundings', e))
@@ -412,9 +422,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       const flying = camera.update(dt), face = faced ? figures.myFace(camera.gaze()) : null; figures.mineAt = face
       if (face) bumps.update(t, face, figures.faces(), camera)
       if (flying) input.follow()
-      const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position, camera.gaze()), moving = cards.update(dt), shining = holograms.update(dt, camera.cam.position, cards.dragged.keys().next().value ?? cards.pointed), rolling = dice.update(dt)
+      const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position, camera.gaze()), moving = cards.update(dt), shining = holograms.update(dt, camera.cam.position, cards.dragged.keys().next().value ?? cards.pointed), rolling = dice.update(dt), glowing = effects.update(dt)
       room.draw(gl, camera.cam); placeScripts()
-      awake = flying || posing || moving || shining || rolling || lifting
+      awake = flying || posing || moving || shining || rolling || glowing || lifting
       if (speed) { speed.frames++; speed.work += performance.now() - before }
     } else if (elsewhere) room.draw(gl, camera.cam)
     voice.update(camera.cam, (s, to) => figures.mouth(s, to))
@@ -430,7 +440,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     players() { hum(); void players() },
     change(c: Change) { hum(); cards.sync(game.views(), c); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); if (c.cries) void cry(game.room!.plugin, c.cries); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
     table() { hum(); drawTurn(); drawStats(); drawMarks(); void players(); redraw() },
-    vote, asked,
+    vote, asked, playable: shine,
     saves(l: SavedGame[]) { savesWindow(game, l) },
     gaze(seat: number, g: Gaze) { if (seat >= WATCHERS) gazes.set(seat, g); figures.look(seat, g); redraw() },
     reach(seat: number, at: [x: number, z: number] | null) { figures.reach(seat, at); redraw() },
@@ -444,7 +454,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     signal(from: string, data: string) { voice.signal(from, data) },
     speak(seat: number, text: string, lang?: string) { if (!quiet.has(whose(seat))) speech.say(seat, text, lang) },
     /** Connected again. The server forgot where you look and reach, and tells who else does. */
-    again() { told = ''; reached = 'null'; figures.letGo(); voice.again() }, gone() { voice.gone(); music.close() },
+    again() { told = ''; reached = 'null'; figures.letGo(); shine(); voice.again() }, gone() { voice.gone(); music.close() },
     roll(seat: number, text: string, r: Parameters<Dice['play']>[0]) { dice.play(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie'); redraw() },
     browse(zone: string, list: Parameters<typeof pileWindow>[2], part: boolean) { const z = game.zone(zone)!, name = zone === HAND ? 'your hand' : z.shared ? `the ${sharedName(z)}` : `your ${z.label}`; pileWindow(game, part ? `The top of ${name}` : name.replace(/^./, c => c.toUpperCase()), list, zone, put, part) },
   }

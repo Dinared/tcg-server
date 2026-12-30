@@ -25,6 +25,8 @@ export interface Events {
   password(text: string): void
   vote(m: Extract<ToClient, { t: 'vote' }>): void
   asked(m: Extract<ToClient, { t: 'asked' }>): void
+  /** Other cards of yours can be played now. */
+  playable(): void
   peek(f: CardFront): void
   browse(zone: string, cards: SeenCard[], part: boolean): void
   left(n: number): void
@@ -48,6 +50,8 @@ export class RemoteGame {
   info: TableInfo = { turn: { n: 1, phase: 0, seat: null }, globals: [], arrows: [], hidden: [], out: [], attacks: 0 }
   /** Waits for the list of tokens asked for. */
   private tokensFor: ((l: FoundCard[]) => void)[] = []
+  /** The cards that you can do something with now, and the type of each. */
+  playable: Record<string, string> = {}
   readonly clock = new ServerClock()
   private view: TableView = { zones: {}, table: [] }
   private ws: WebSocket | null = null; private ended = false; private tries = 0; private fresh = true; /** The key said hello with. */ private tried: string | null = null
@@ -72,7 +76,7 @@ export class RemoteGame {
   private receive(m: ToClient) {
     switch (m.t) {
       case 'welcome':
-        this.tries = 0; this.clock.hear(m.now); this.room = m.room; this.fresh = true
+        this.tries = 0; this.clock.hear(m.now); this.room = m.room; this.fresh = true; this.playable = {}
         this.head = m.head; this.key = m.key
         if (m.key) localStorage.setItem((m.you === null ? watchKey : seatKey)(this.id), m.key)
         // A seat we lost while away: start over instead of showing someone else's table.
@@ -94,6 +98,7 @@ export class RemoteGame {
       case 'whisper': return this.on.whisper(m)
       case 'vote': return this.on.vote(m)
       case 'asked': return this.on.asked(m)
+      case 'playable': this.playable = m.cards; return this.on.playable()
       case 'tokens': return void this.tokensFor.splice(0).forEach(f => f(m.cards))
       case 'saves': return this.on.saves(m.saves)
       case 'password': return this.on.password(m.text)
