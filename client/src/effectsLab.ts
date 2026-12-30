@@ -1,0 +1,131 @@
+import { PCFShadowMap, Quaternion, Vector3, WebGLRenderer } from 'three'
+import { CARD_H, seats as makeSeats } from '../../shared/layout.ts'
+import type { Ours } from '../../shared/ours.ts'
+import type { CardFront, CardView } from '../../shared/types.ts'
+import { HAND, TABLE, type Zone } from '../../shared/zones.ts'
+import { SeatCamera } from './camera.ts'
+import { CardTable } from './cards.ts'
+import { dayAt, hourNow } from './daytime.ts'
+import { AURA, AURAS, type AuraTune, BURNS, BURST, type BurstTune, Effects } from './effects.ts'
+import { loadModels } from './models.ts'
+import { options } from './options.ts'
+import { Room } from './room.ts'
+import { loadSurroundings } from './surroundings.ts'
+import { loadTexture, paint } from './textures.ts'
+import { setGrain } from './wood.ts'
+
+/** A page to try out effects before the game uses them, on its own table: /effects.html while `npx vite` runs. */
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
+type Kind = 'burn' | 'aura'
+const KEYS: Record<Kind, string[]> = { burn: Object.keys(BURNS), aura: Object.keys(AURAS) }
+/** Where a marker without a place of its own lies, and when it hits the card. */
+const MARKER: [number, number] = [0.18, 0.36], LANDS = 0.275
+const SLIDERS: Record<Kind, [key: string, label: string, least: number, most: number][]> = {
+  burn: [['amount', 'Amount', 0.2, 3], ['size', 'Size', 0.4, 2.5], ['height', 'Height', 0, 3], ['spread', 'Spread', 0, 3], ['length', 'Length', 0.4, 2.5]],
+  aura: [['border', 'Border', 0, 2.5], ['strength', 'Strength', 0.2, 1.6], ['width', 'Width', 0.4, 2.2], ['speed', 'Speed', 0.2, 3], ['settle', 'Seconds until still', 0, 15]],
+}
+const fresh = (k: Kind): Record<string, number> => ({ ...(k === 'burn' ? BURST : AURA) })
+const tunes = Object.fromEntries((['burn', 'aura'] as const).map(k => [k, Object.fromEntries(KEYS[k].map(l => [l, fresh(k)]))])) as Record<Kind, Record<string, Record<string, number>>>
+let kind: Kind = 'aura', chosen = KEYS.aura[0], only = false, pace = 1, burning = false, clock = 0, lit = false
+// This page is for looking at motion, so it only leaves it out when asked here. Nothing of this is saved.
+options.calm = false
+
+// ---- Cards, painted here so that no plugin is needed.
+const CARDS: [name: string, hue: number][] = [['Helper', 45], ['Mossling', 105], ['Emberkit', 12], ['Puddlefin', 205], ['Zapling', 52], ['Dreamoth', 300], ['Knucklet', 25], ['Duskpup', 250], ['Boltcap', 200], ['Glimmer', 335], ['Wyrmlet', 35], ['Plumpet', 60]]
+const url = async (draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = 630; c.height = 880; draw(c.getContext('2d')!); return URL.createObjectURL(await new Promise<Blob>(ok => c.toBlob(b => ok(b!)))) }
+const fronts: CardFront[] = await Promise.all(CARDS.map(async ([name, hue]) => ({ name, text: '', url: await url(g => {
+  g.fillStyle = `hsl(${hue} 30% 82%)`; g.fillRect(0, 0, 630, 880); g.fillStyle = `hsl(${hue} 38% 62%)`; g.fillRect(28, 28, 574, 824)
+  const sky = g.createLinearGradient(0, 110, 0, 480); sky.addColorStop(0, `hsl(${hue} 55% 78%)`); sky.addColorStop(1, `hsl(${hue + 30} 45% 48%)`); g.fillStyle = sky; g.fillRect(56, 108, 518, 372)
+  g.fillStyle = `hsl(${hue} 50% 32%)`; g.beginPath(); g.ellipse(315, 355, 118, 98, 0, 0, 7); g.fill(); for (const x of [232, 398]) { g.beginPath(); g.ellipse(x, 252, 30, 56, x < 315 ? -0.35 : 0.35, 0, 7); g.fill() }
+  for (const x of [272, 358]) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, 335, 23, 0, 7); g.fill(); g.fillStyle = '#1c1c22'; g.beginPath(); g.arc(x + 3, 338, 12, 0, 7); g.fill() }
+  g.fillStyle = '#20232a'; g.font = '600 46px Georgia'; g.fillText(name, 58, 86); g.fillStyle = `hsl(${hue} 30% 90%)`; g.fillRect(56, 510, 518, 300); g.fillStyle = '#4a4d55'; for (const [i, w] of [420, 460, 300, 440, 210].entries()) g.fillRect(84, 552 + i * 46, w, 13)
+}) })))
+const view = (o: Partial<CardView>): CardView => ({ id: '', owner: 0, holder: 0, zone: TABLE, index: 0, faceUp: true, x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, front: null, back: null, ...o })
+const shown = () => KEYS[kind].filter(l => !only || l === chosen)
+/** Where a card lies: in one row, or in two when there are many. */
+const place = (i: number, n: number) => (only ? { x: 0, z: 1.5 } : n > 6 ? { x: (i % 6 - 2.5) * 0.92, z: 0.58 + Math.floor(i / 6) * 1.1 } : { x: (i - (n - 1) / 2) * 1.02, z: 1.5 })
+/** What is in the hand: one card of each, or several of the chosen one. */
+const held = () => (kind === 'burn' ? [] : only ? Array.from({ length: 4 }, () => chosen) : KEYS.aura)
+const views = () => [
+  ...shown().map(l => { const i = KEYS[kind].indexOf(l); return view({ id: l, index: i, ...place(i, KEYS[kind].length), front: fronts[i], counters: burning ? { red: 1 } : {} }) }),
+  ...held().map((l, i) => view({ id: `hand ${i}`, zone: HAND, index: i, front: fronts[KEYS.aura.indexOf(l)] })),
+]
+
+// ---- The table, as the game draws it.
+await loadModels()
+const gl = new WebGLRenderer({ canvas: $<HTMLCanvasElement>('table'), antialias: true, powerPreference: 'high-performance' }); gl.shadowMap.enabled = true; gl.shadowMap.type = PCFShadowMap; gl.setPixelRatio(Math.min(devicePixelRatio, 2))
+const zones: Zone[] = [{ key: HAND, label: 'Hand', owner: true, others: false, shared: false, x: 0, z: 0 }], seats = makeSeats(2), camera = new SeatCamera(seats[0]), room = new Room(zones); room.lay(seats, [{ color: '#3d6f8f', picture: null }, { color: '#8f4a3d', picture: null }])
+const back = paint(315, 440, g => { g.fillStyle = '#5b2333'; g.fillRect(0, 0, 315, 440) }), nobody = { p: new Vector3(), q: new Quaternion() }
+const cards = new CardTable(room.scene, seats, 0, camera.cam, back, 64, { zones, worth: {}, cardActions: [], ours: { counters: { red: { marker: 'burn' } } } as unknown as Ours }, () => nobody), effects = new Effects(room.scene, cards.cards)
+cards.raise = 0.75
+loadTexture(new URL('./wood.jpg', import.meta.url).href).then(t => setGrain(t), e => console.warn('wood', e)); loadSurroundings().then(m => room.surround(m), e => console.warn('surroundings', e))
+
+// ---- Playing
+const tags = new Map([...KEYS.burn, ...KEYS.aura].map(l => { const b = document.createElement('button'); b.className = 'tag'; b.onclick = () => choose(l); $('stage').append(b); return [l, b] }))
+/** Begins from the start: the marker is taken away and dropped again, or the auras come anew. */
+function play() {
+  clock = 0; lit = false; effects.clear(); burning = false; cards.sync(views(), { instant: true })
+  if (kind === 'burn') { burning = true; cards.sync(views()) }
+}
+function light() {
+  lit = true
+  if (kind === 'burn') for (const l of shown()) effects.burst(l, BURNS[l].look, MARKER, tunes.burn[l] as unknown as BurstTune)
+  else {
+    const put = (id: string, l: string) => effects.aura(id, AURAS[l].look, tunes.aura[l] as unknown as AuraTune)
+    for (const l of shown()) put(l, l); held().forEach((l, i) => put(`hand ${i}`, l))
+  }
+}
+/** How long one round is, with a pause at its end. */
+const round = () => (kind === 'burn' ? 1.2 + 2.2 * Math.max(...shown().map(l => tunes.burn[l].length)) : 3 + Math.max(...shown().map(l => tunes.aura[l].settle)))
+
+// ---- The panel
+function slider(into: HTMLElement, label: string, least: number, most: number, value: number, set: (n: number) => void, say = (n: number) => String(n), step = 0.05) {
+  const l = document.createElement('label'), i = document.createElement('input'), o = document.createElement('output'); i.type = 'range'; i.min = String(least); i.max = String(most); i.step = String(step); i.value = String(value); o.textContent = say(value)
+  i.oninput = () => { const n = Number(i.value); o.textContent = say(n); set(n) }; l.append(label, i, o); into.append(l)
+}
+const press = (id: string, on: boolean) => $(id).setAttribute('aria-pressed', String(on))
+function draw() {
+  const all = kind === 'burn' ? BURNS : AURAS; press('burn', kind === 'burn'); press('aura', kind === 'aura'); press('all', !only); press('one', only); $('said').textContent = ''
+  $('variants').classList.toggle('few', kind === 'burn'); $('variants').replaceChildren(...KEYS[kind].map(l => { const b = document.createElement('button'), n = document.createElement('b'), t = document.createElement('span'), s = document.createElement('small'); n.textContent = kind === 'burn' ? l : ''; t.textContent = all[l].title; s.textContent = all[l].text; b.append(...(kind === 'burn' ? [n] : []), t, s); b.setAttribute('aria-pressed', String(l === chosen)); b.onclick = () => choose(l); return b }))
+  for (const [l, b] of tags) if (all[l]) { b.textContent = all[l].title; b.setAttribute('aria-pressed', String(l === chosen)) }
+  $('tuned').textContent = `Tune ${all[chosen].title}`; $('sliders').replaceChildren()
+  const tune = tunes[kind][chosen]; for (const [k, label, least, most] of SLIDERS[kind]) slider($('sliders'), label, least, most, tune[k], n => { tune[k] = n; $('said').textContent = ''; later() })
+}
+/** Shows a change soon, but not at each step of a slider. */
+let timer = 0; const later = () => { clearTimeout(timer); timer = window.setTimeout(play, 180) }
+function choose(l: string) { chosen = l; draw(); if (only) play() }
+/** From the seat, for a burst a good deal nearer. */
+function home() { camera.reset(); if (kind === 'burn') camera.zoom(only ? -480 : -200) }
+function show(k: Kind) { kind = k; if (!KEYS[k].includes(chosen)) chosen = KEYS[k][0]; draw(); home(); play() }
+$('burn').onclick = () => show('burn'); $('aura').onclick = () => show('aura'); $('all').onclick = () => { only = false; show(kind) }; $('one').onclick = () => { only = true; show(kind) }
+$('reset').onclick = () => { tunes[kind][chosen] = fresh(kind); draw(); play() }; $('again').onclick = play
+$('copy').onclick = async () => {
+  const title = (kind === 'burn' ? BURNS : AURAS)[chosen].title, usual = fresh(kind), changed = Object.entries(tunes[kind][chosen]).filter(([k, n]) => n !== usual[k]).map(([k, n]) => `${k} ${n}`)
+  const text = `${kind === 'burn' ? 'Burn' : 'Aura'} ${title}: ${changed.join(', ') || 'as it is'}`; await navigator.clipboard.writeText(text).then(() => { $('said').textContent = `Copied: ${text}` }, () => { $('said').textContent = text })
+}
+$<HTMLInputElement>('calm').onchange = e => { options.calm = (e.target as HTMLInputElement).checked; play() }
+let hour = hourNow(); room.time = dayAt(hour)
+slider($('playback'), 'Time runs', 0.1, 1, 1, n => { pace = n }, n => `${Math.round(n * 100)}%`)
+slider($('playback'), 'Hour of day', 0, 24, Math.round(hour * 2) / 2, n => { hour = n; room.time = dayAt(hour) }, n => `${Math.floor(n)}:${n % 1 ? '30' : '00'}`, 0.5)
+
+// ---- Looking around, as in the game
+const canvas = $<HTMLCanvasElement>('table')
+canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId); canvas.onpointermove = e => { if (e.buttons) camera.look(e.movementX, e.movementY) }
+canvas.addEventListener('wheel', e => { e.preventDefault(); camera.zoom(e.deltaY) }, { passive: false }); $('home').onclick = home
+const resize = () => { const { clientWidth: w, clientHeight: h } = $('stage'); gl.setSize(w, h, false); camera.cam.aspect = w / h; camera.cam.updateProjectionMatrix(); cards.dirty = true }
+new ResizeObserver(resize).observe($('stage')); resize(); show(kind)
+
+let last = performance.now()
+function frame(t: number) {
+  const dt = Math.min(0.05, (t - last) / 1000), slow = dt * pace; last = t; clock += slow
+  camera.update(dt); cards.update(slow)
+  if (!lit && clock >= (kind === 'burn' ? LANDS : 0.15)) light()
+  effects.update(slow); if ($<HTMLInputElement>('loop').checked && clock > round()) play()
+  room.draw(gl, camera.cam)
+  const { clientWidth: w, clientHeight: h } = $('stage')
+  for (const [l, b] of tags) { const c = cards.cards.get(l); b.hidden = !c; if (c) { const behind = c.view.z < 1, p = new Vector3(c.now.p.x, 0, c.now.p.z + CARD_H * (behind ? -0.72 : 0.62)).project(camera.cam); b.style.translate = behind ? '0 -100%' : ''; b.style.left = `${(p.x + 1) / 2 * w}px`; b.style.top = `${(1 - p.y) / 2 * h}px` } }
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+/** For looking at one moment: `__lab.at('aura', 1.2)` stops there. */
+if (import.meta.env?.DEV) Object.assign(window, { __lab: { show, choose, at(k: Kind, seconds: number, one = false) { only = one; pace = 0; show(k); for (let t = 0; t < seconds; t += 1 / 60) { clock += 1 / 60; cards.update(1 / 60); if (!lit && clock >= (k === 'burn' ? LANDS : 0.15)) light(); effects.update(1 / 60) } } } })
