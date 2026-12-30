@@ -66,6 +66,15 @@ export class Playback {
 
   /** Whether anything plays or waits. */
   get busy() { return this.cur !== null || this.queue.length > 0 }
+  /** The cards that take part in the animation that plays now: its source, its targets and the cards that move. Null when none plays. */
+  get participants(): ReadonlySet<string> | null {
+    const c = this.cur
+    if (!c?.cast) return null
+    const ids = new Set<string>()
+    for (const p of placesOf(c.cast.action)) if (p.at === 'card') ids.add(p.id)
+    for (const m of c.tl?.motions ?? []) ids.add(m.id)
+    return ids
+  }
 
   /** Adds actions to the end of the queue. An action seen before is dropped, and one with no cast. */
   offer(actions: BattleAction[], now: number) {
