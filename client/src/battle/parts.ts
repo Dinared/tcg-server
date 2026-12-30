@@ -1,4 +1,4 @@
-import { Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import type { BattlePlace, Condition } from '../../../shared/battle.ts'
 import { BURNS, type Emitter } from '../effects.ts'
 import type { CardPose } from '../actionCam.ts'
@@ -31,10 +31,10 @@ export function targets(cast: Cast): Target[] {
   }
   return list
 }
-/** A place for an action with no target: a point in front of the source, so that it still has something to show. */
+/** A place for an action with no target: a point in front of the player of the source, so that it still has something to show. However the card is turned, as a Confused one lies upside down. */
 export function ahead(cast: Cast, dist = 1.1): CardPose {
-  const { p, q, s } = cast.source, dir = new Vector3(0, 0, -1).applyQuaternion(q)
-  return { p: p.clone().addScaledVector(dir, dist * s), q: q.clone(), s }
+  const { p, s } = cast.source, from = cast.action.source, q = cast.source.q.clone(); if (from.at === 'card') q.premultiply(new Quaternion().setFromAxisAngle(UP, from.turn * Math.PI / 2))
+  return { p: p.clone().addScaledVector(new Vector3(0, 0, -1).applyQuaternion(q), dist * s), q, s }
 }
 /** The pose of an object with its middle at (x, y, z), size `s` and turned `yaw` around the up direction. */
 export function put(out: CardPose, x: number, y: number, z: number, s = 1, yaw = 0): void {

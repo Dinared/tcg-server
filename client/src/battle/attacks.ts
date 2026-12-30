@@ -6,7 +6,7 @@ import { cardOf, CONTACT, flat, hop, lunge } from './moves.ts'
 import type { Cast, Definition } from './types.ts'
 
 /** The place that a move aims at: the first target, or a point in front of the source. */
-const aim = (cast: Cast, list: Target[]): CardPose => list[0]?.pose ?? ahead(cast)
+const aim = (cast: Cast, list: Target[]): CardPose => list[0]?.pose ?? ahead(cast, Math.max(1.1, 2 * Math.abs(cast.source.p.z)))
 /** Charges at the first target and makes the contact, or the miss. Shared by Tackle and Ram. */
 function charge(s: Scene, list: Target[], o: { lift?: number; sound: 'thump' | 'knock' }) {
   const cast = s.cast, t = list[0], pose = aim(cast, list), missed = !!cast.action.missed

@@ -267,3 +267,12 @@ test('every motion moves a card of the action, by its id in the game', () => {
 test('an animation is not over before its last particle', () => {
   for (const key of KEYS) { const tl = animate(fakeCast(key, outcomesOf(key))); for (const m of tl.markers) for (const e of m.burst?.look ?? []) assert.ok(tl.length >= m.at + 1000 * ((e.wait ?? 0) + e.over + e.life[1]) - 1, key) }
 })
+
+test('a miss goes towards the opponent, however the attacker is turned and from both seats', () => {
+  // Confused cards lie upside down. The angle is the one that the table draws a turn with.
+  for (const yaw of [0, Math.PI]) for (const turn of [0, 1, 2, 3]) {
+    const cast = fakeCast('RCL_002/Ram', [], { missed: true, yaw }), src = cast.action.source as Extract<BattlePlace, { at: 'card' }>, m = (src.turn = turn, cast.source.q.setFromAxisAngle(UP, yaw - turn * Math.PI / 2), animate(cast).motions[0])
+    const farthest = trace(m).reduce((a, p) => Math.min(a, p.z * Math.cos(yaw)), Infinity), side = Math.max(...trace(m).map(p => Math.abs(p.x)))
+    assert.ok(farthest < -1.5, `it passes the place across: ${farthest}`); assert.ok(side < 2, `it does not run off to the side: ${side}`)
+  }
+})
