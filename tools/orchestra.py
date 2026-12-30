@@ -76,10 +76,26 @@ def record(name):
     slot = seconds + 0.1
     write(name, [cut(a, seconds, 0.14, seconds == HELD, begins) for a in perform([(bank, program, n) for n in notes], seconds + 0.2, seconds + 1.4)], slot); return {'low': low, 'by': by, 'n': len(notes), 'slot': slot}
 
+def sample_bank(name, folder, keys, low, skip=0):
+    """Optional FluidR3_GM folders from gleitz/midi-js-soundfonts. Keep the checked-in banks if omitted."""
+    if folder:
+        notes = []
+        for key in keys:
+            raw = subprocess.check_output(['ffmpeg', '-loglevel', 'error', '-i', os.path.join(folder, key + '.mp3'),
+                                           '-ac', '1', '-ar', str(RATE), '-f', 'f32le', '-'])
+            notes.append(cut(np.frombuffer(raw, dtype=np.float32)[int(skip * RATE):], 2.5, 0.14, name == 'drawbar'))
+        write(name, notes, 2.6)
+    return {'low': low, 'by': 1, 'n': len(keys), 'slot': 2.6}
+
 def main():
     os.makedirs(OUT, exist_ok=True); names = [*TUNED, *SHORT, 'drums']
     # Only a few at once: each one holds the whole SoundFont in memory.
     with ThreadPoolExecutor(min(3, os.cpu_count() or 1)) as pool: index = dict(zip(names, pool.map(record, names)))
+    # Skip the sharp onset of the flute so the score can shape each breath.
+    index['shakuhachi'] = sample_bank('shakuhachi', sys.argv[2] if len(sys.argv) > 2 else None,
+                                      'E4 F4 Gb4 G4 Ab4 A4 Bb4'.split(), 64, 0.115)
+    index['drawbar'] = sample_bank('drawbar', sys.argv[3] if len(sys.argv) > 3 else None,
+                                   'Bb2 B2 C3 Db3 D3 Eb3 E3 F3 Gb3 G3 Ab3 A3 Bb3 B3'.split(), 46)
     with open(os.path.join(OUT, 'index.json'), 'w') as f: json.dump(index, f, separators=(',', ':')); f.write('\n')
     print(sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT)) // 1024, 'KB')
 

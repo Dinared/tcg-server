@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { COLORS, MANA, sharesOf, themeFor, trackNamed, tuneOf } from '../client/src/manaThemes.ts'
+import { families, rosters } from '../client/src/manaInstruments.ts'
+import { THEMES, COLORS, MANA, sharesOf, themeFor, trackNamed, tuneOf } from '../client/src/manaThemes.ts'
 import { Medley, MESH, Score, type Tone, type Track } from '../client/src/music.ts'
 import { castOf, KIT } from '../client/src/orchestra.ts'
 import { chordsOf } from '../client/src/themes.ts'
@@ -26,7 +27,7 @@ test('the calm version and the fight have the same melody, and the fight has muc
 test('in a mix the first color keeps its melody, and the second is heard in the drums, the calls and the second part', () => {
   const one = trackNamed('white')!, two = trackNamed('white+red')!, red = trackNamed('red')!
   for (const m of modes) {
-    assert.deepEqual(notes(two[m], 'lead', 'leadB'), notes(one[m], 'lead', 'leadB')); assert.deepEqual(notes(two[m], 'drum'), notes(red[m], 'drum')); assert.deepEqual(two.band![m].leadB.map(p => p.of), red.band![m].lead.map(p => p.of))
+    assert.deepEqual(notes(two[m], 'lead', 'leadB'), notes(one[m], 'lead', 'leadB')); assert.deepEqual(notes(two[m], 'drum'), notes(red[m], 'drum')); assert.deepEqual(two.band![m].leadB.map(p => p.of), m === 'idle' ? ['whistle', 'fiddle'] : ['brass', 'fiddle'])
     assert.ok(two[m].some(e => e[0] === 'motif' && e[1] < 32), 'from the first bars on')
   }
   assert.ok(two.bpm > one.bpm && two.bpm < red.bpm); assert.notDeepEqual(notes(trackNamed('red+white')!.idle, 'lead'), notes(two.idle, 'lead'))
@@ -49,5 +50,69 @@ test('another color joins without the melody beginning again, and another melody
   const s = new Score(MANA.find('white')!), first = s.step().bpm; assert.equal(first, COLORS.white.pace[0]); s.fighting = true; for (let i = 0; i < 40; i++) s.step(); assert.equal(s.step().bpm, COLORS.white.pace[2])
 })
 test('every instrument and drum that plays has been recorded, and nothing else has', () => {
-  const cast = new Set(names.flatMap(n => castOf(MANA.find(n) as Track))); assert.deepEqual([...cast].sort(), Object.keys(index).sort()); for (const n of cast) assert.ok(statSync(join(folder, `${n}.mp3`)).size > 1000, n); assert.deepEqual([...index.drums.names!].sort(), [...KIT].sort())
+  const cast = new Set([...names, 'azula'].flatMap(n => castOf(MANA.find(n) as Track))); assert.deepEqual([...cast].sort(), Object.keys(index).sort()); for (const n of cast) assert.ok(statSync(join(folder, `${n}.mp3`)).size > 1000, n); assert.deepEqual([...index.drums.names!].sort(), [...KIT].sort())
+})
+
+test('Azula has a drumless third section and the same horn cues across modes', () => {
+  const track = MANA.find('azula')!
+  assert.equal(notes(track.idle, 'pursuit', 'rally', 'organ').length, 0)
+  assert.deepEqual(notes(track.combat, 'organ').slice(0, 2), [[0, 52], [0, 58]])
+  assert.ok(notes(track.combat, 'pursuit').some(([at]) => at >= 80 && at < 96))
+  assert.deepEqual(notes(track.idle, 'lead'), notes(track.combat, 'lead'))
+  for (const name of castOf(track)) assert.ok(index[name], name)
+  for (const mode of modes) {
+    const tones = track[mode]
+    for (const [part, at, length] of tones) {
+      assert.ok(track.band![mode][part]?.length)
+      assert.ok(Number.isInteger(at * 8) && at >= 0 && length > 0 && at + length <= track.len)
+    }
+    const fluteBars = new Set(notes(tones, 'coil', 'shake').map(([at]) => Math.floor(at / 4)))
+    assert.deepEqual([...fluteBars], [2, 3, 17, 18, 21, 29])
+    const middle = tones.filter(t => t[1] >= 64 && t[1] < 96)
+    assert.equal(notes(middle, 'drum', 'timpani', 'organ').length, 0)
+    assert.ok(tones.some(([part, at, , pitch]) => part === 'timpani' && at === 96 && pitch < 38))
+    assert.ok(middle.some(([part, , length]) => part === 'coil' && length > 2))
+    assert.deepEqual(notes(middle, 'shake').slice(0, 3), [[70.75, 65], [71, 65], [71.25, 65]])
+    assert.ok(tones.some(([part, at]) => part === 'drum' && at === 96))
+  }
+})
+
+test('Fire Nation keeps the horn calls and replaces the snake with a drum feature', () => {
+  const fire = MANA.find('fire-nation')!, azula = MANA.find('azula')!
+  assert.equal(fire.bpm, azula.bpm)
+  assert.deepEqual(fire.pace, azula.pace)
+  assert.ok(!castOf(fire).includes('shakuhachi'))
+  for (const mode of modes) {
+    assert.deepEqual(notes(fire[mode], 'lead', 'bass', 'organ'), notes(azula[mode], 'lead', 'bass', 'organ'))
+    assert.equal(notes(fire[mode], 'coil', 'shake').length, 0)
+    assert.ok(notes(fire[mode], 'drum').length > notes(azula[mode], 'drum').length)
+    assert.ok(notes(fire[mode], 'drum').some(([at]) => at >= 64 && at < 96))
+  }
+})
+
+test('every theme has a recorded player in every family and swaps only within families', () => {
+  const ids = Object.keys(THEMES)
+  const family = (name: string) => Object.keys(families).find(k => (families[k as keyof typeof families] as readonly string[]).includes(name))
+  for (const id of ids) {
+    for (const k of Object.keys(families) as (keyof typeof families)[]) {
+      const name = rosters[id][k]
+      assert.equal(family(name), k)
+      assert.ok(index[name], name)
+    }
+    const solo = MANA.find(id)!
+    for (const other of ids.filter(n => n !== id)) {
+      const mixed = MANA.find(id + '+' + other)!
+      for (const mode of modes) {
+        assert.deepEqual(notes(mixed[mode], 'lead', 'leadB'), notes(solo[mode], 'lead', 'leadB'))
+        assert.deepEqual(notes(mixed[mode], 'drum'), notes(MANA.find(other)![mode], 'drum'))
+        for (const [part, players] of Object.entries(mixed.band![mode])) {
+          const before = solo.band![mode][part] ?? solo.band![mode].lead
+          assert.deepEqual(players.map(p => family(p.of)), before.map(p => family(p.of)), id + '+' + other + ' ' + part)
+        }
+      }
+    }
+  }
+  const versus = MANA.find('fire-nation+blue>fire-nation+black')!
+  assert.deepEqual(versus.idle, MANA.find('fire-nation+blue')!.idle)
+  assert.deepEqual(versus.combat, MANA.find('fire-nation+black')!.combat)
 })
