@@ -168,7 +168,14 @@ export class Game {
   view(viewer: number | null, front: (p: Print, inPlay: boolean) => CardFront, back: (p: Print) => string | null = () => null): TableView {
     const zones: TableView['zones'] = {}
     for (const [seat, z, pile] of this.piles()) {
-      const seen = (c: GameCard): SeenCard => ({ id: c.id, front: front(this.data.prints[c.print], this.inPlay(z)), ...(z.shared ? { owner: c.owner } : {}), ...(c.tax === undefined ? {} : { tax: c.tax }) })
+      const face = (c: GameCard) => {
+        const f = front(this.data.prints[c.print], this.inPlay(z)), match = this.code?.cards?.extraHost
+        if (!match || !f.from || z.key !== HAND || viewer !== seat) return f
+        const t = this.desk({ log: [], moved: [] })
+        const extraHosts = this.mons(seat).filter(m => match(m.card, c, t)).map(m => m.card.id)
+        return extraHosts.length ? { ...f, extraHosts } : f
+      }
+      const seen = (c: GameCard): SeenCard => ({ id: c.id, front: face(c), ...(z.shared ? { owner: c.owner } : {}), ...(c.tax === undefined ? {} : { tax: c.tax }) })
       zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map(seen) : pile.some(c => c.up) ? pile.map(c => (c.up ? seen(c) : null)) : pile.length
     }
     const table = this.data.table.map((c): TableCard => {
@@ -866,10 +873,11 @@ export class Game {
     const one = (q: GameCard, as: CardPlayed['as'], host: GameCard | null = null, lies: string[] = []): CardPlayed => {
       const on = host && (extra.get(host.id) ?? d.table.filter(a => a.on === host.id && !a.under).map(kind)); if (host) extra.set(host.id, [...on!, kind(q)])
       const again = host && as === 'attach' ? [...new Set([...(this.code?.cards?.twice?.(host, desk()) ? went.flatMap(w => (w.on === host.id ? [w.what] : [])) : []), ...(q.zone === HAND && together ? together : [])])] : []
+      const extraHost = host && as === 'evolve' && q.zone === HAND && this.code?.cards?.extraHost?.(host, q, desk())
       const early = host && as === 'evolve' && this.code?.cards?.evolves?.(host, desk(), q)
       const s: CardPlayed = {
         seat, name: print(q).name, fields: print(q).fields, kind: kind(q), from: kindOf(ours, print(q).fields).from ?? null, as, fresh: q.zone === HAND, lies, own: turn.seat === seat, first: turn.n <= alive, begins: turn.n === 1 && alive > 1,
-        onto: host && { ...(m => (m === null ? {} : { most: m }))(this.code?.cards?.holds?.(host, kind(q), desk()) ?? null), name: print(host).name, fields: print(host).fields, fresh: host.since === turn.n, has: on!, ...(again.length ? { again } : {}), ...(early ? { early: true as const } : {}) }, busy: this.pending(), inPlay, ...(maxInPlay === undefined ? {} : { maxInPlay }), played: { ...played }, ...(allowance && Object.keys(allowance).length ? { allowance } : {}), why: [], counts: [],
+        onto: host && { ...(m => (m === null ? {} : { most: m }))(this.code?.cards?.holds?.(host, kind(q), desk()) ?? null), name: print(host).name, fields: print(host).fields, fresh: host.since === turn.n, has: on!, ...(again.length ? { again } : {}), ...(extraHost ? { extraHost: true as const } : {}), ...(early ? { early: true as const } : {}) }, busy: this.pending(), inPlay, ...(maxInPlay === undefined ? {} : { maxInPlay }), played: { ...played }, ...(allowance && Object.keys(allowance).length ? { allowance } : {}), why: [], counts: [],
       }
       this.books.play.run(s, trace, () => `${s.name} of seat ${seat + 1}`); for (const k of s.counts) { played[k] = (played[k] ?? 0) + 1; if (host && as === 'attach') went.push({ on: host.id, what: k }) } if (as === 'put') inPlay++; return s
     }

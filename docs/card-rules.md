@@ -5,10 +5,10 @@ Made by `node tools/cardrules.ts` on 2026-12-30. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 20,685 of 21,284 | 97% |
-| Whole cards with regulation mark G or later | 5,040 of 5,072 | 99% |
+| **Whole cards** | 20,688 of 21,284 | 97% |
+| Whole cards with regulation mark G or later | 5,043 of 5,072 | 99% |
 | Attacks | 28,982 of 29,262 | 99% |
-| Abilities, Poké-Powers and Poké-Bodies | 4,127 of 4,336 | 95% |
+| Abilities, Poké-Powers and Poké-Bodies | 4,130 of 4,336 | 95% |
 | Everything else, such as Trainers | 3,098 of 3,237 | 95% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
@@ -28,7 +28,6 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 3 | damage to any N Benched Pokemon instead. (Don't | SW_036 |
 | 3 | discard this Pokemon with the effect of Roxie, | CEC_076 |
 | 3 | Energy cards attached to it aren't affected by | N3_017 |
-| 3 | evolve into any Pokemon ex that evolves from | SVP_174 |
 | 3 | face down in front of you and tell | G1_097 |
 | 3 | face down in front of you. Your opponent | G2_111 |
 | 3 | M Alakazam-EX from your hand to evolve this | FCO_025 |
@@ -62,3 +61,4 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 2 | this Pokemon and attach it to N of | STS_080 |
 | 2 | this Pokemon. | DPP_035 |
 | 2 | treat it as if it were the same | FO_003 |
+| 2 | tries to attack, your opponent discards N card | PL_124 |
