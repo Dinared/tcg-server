@@ -172,6 +172,8 @@ export type ToClient =
   | { t: 'vote'; what: Proposal | null; by: string; waiting: string[]; /** The saved game to load. */ name?: string; /** Whether you still have to answer. */ ask: boolean }
   /** Null when nobody is asked anything any more. */
   | { t: 'asked'; asked: Asked | null }
+  /** The cards in your hand that you can play now and those in play that can attack or have an ability you can use, and the type of each, or '' if it has none. Nobody else is told. */
+  | { t: 'playable'; cards: Record<string, string> }
   | { t: 'left'; n: number }
   | { t: 'notice'; text: string }
   | { t: 'saves'; saves: SavedGame[] }
