@@ -100,7 +100,7 @@ function score(mode: Mode, nation: boolean) {
         const accent = i === 0 || i === 3 || i === 6
         play('pursuit', i / 2, accent ? 0.36 : 0.22, root + 12 + up, force * (accent ? 0.94 : 0.55))
       })
-      if (bar === 23 || bar >= 24 && bar % 2) {
+      if (bar === 23 || nation && bar >= 24 && bar % 2) {
         for (const at of [2.75, 3.25, 3.75]) play('pursuit', at, 0.18, root + 12, 0.7)
       }
       // Brass answers in the gaps between the longer horn calls.
@@ -121,11 +121,26 @@ function score(mode: Mode, nation: boolean) {
         play('organ', 0, length, bar % 2 ? 59 : 58, 0.55)
       }
       // The taiko supplies the attack. Let the low E ring underneath, with a second
-      // player just behind the beat at the start of each four-bar phrase.
+      // player just behind the beat in the Fire Nation march.
       hit(0, 'boom', 1)
       play('timpani', 0, 1.5, 28, bar % 4 === 0 || last ? 1 : 0.78)
-      if (fight && bar % 4 === 0) hit(0.125, 'taiko', 0.72)
-      if (!last) {
+      if (nation && fight && bar % 4 === 0) hit(0.125, 'taiko', 0.72)
+      if (!nation && !last) {
+        // The low drums mark 3+3+2. Answer more lightly in the second bar,
+        // then leave the end of each phrase open for the next downbeat.
+        const turn = bar % 4
+        hit(1.5, 'taiko', turn % 2 ? 0.58 : 0.82)
+        if (turn !== 3) hit(3, 'taikoHigh', turn === 1 ? 0.45 : 0.67)
+        if (fight) {
+          hit(0, 'taiko', turn % 2 ? 0.72 : 0.94)
+          if (turn % 2 === 0) play('timpani', 2, 1, 28, 0.7)
+          if (turn === 1) hit(3.5, 'taiko', 0.48)
+          if (turn === 3 && bar !== 15) {
+            hit(2.5, 'taikoHigh', 0.42)
+            hit(3, 'taiko', 0.8)
+          }
+        }
+      } else if (nation && !last) {
         hit(1.5, 'taiko', 0.78)
         if (fight) {
           hit(0, 'taiko', 0.94)

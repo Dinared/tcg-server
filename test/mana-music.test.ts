@@ -14,8 +14,10 @@ const pairs = names.flatMap(a => names.filter(b => b !== a).map(b => `${a}+${b}`
 const folder = join(import.meta.dirname, '../client/public/orchestra'), index = JSON.parse(readFileSync(join(folder, 'index.json'), 'utf8')) as Record<string, { names?: string[] }>
 const notes = (a: Tone[], ...parts: string[]) => a.filter(e => parts.includes(e[0])).map(e => [e[1], e[3]])
 
+const fullAzula: Sounds = { snake: 'erhu', call: 'both', runs: 'zither', layers: Object.keys(LAYERS) as Layer[] }
+
 /** Each instrument to try in the theme of Azula alone, and all layers at once. */
-const tries: Sounds[] = [...Object.entries(CHOICES).flatMap(([k, { of }]) => Object.keys(of).map(v => ({ ...NOW, [k]: v }) as Sounds)), { ...NOW, layers: Object.keys(LAYERS) as Layer[] }]
+const tries: Sounds[] = [...Object.entries(CHOICES).flatMap(([k, { of }]) => Object.keys(of).map(v => ({ ...NOW, [k]: v }) as Sounds)), { ...NOW, layers: Object.keys(LAYERS) as Layer[] }, fullAzula]
 
 test('there is a theme for each color of mana, and all bars are whole and in time', () => {
   assert.deepEqual(names, ['white', 'blue', 'black', 'red', 'green', 'colorless'])
@@ -95,8 +97,17 @@ test('other instruments for Azula keep her melody, and the first version is as i
   }
 })
 
+test('Azula’s bass and kick share the pulse and leave the middle section open', () => {
+  const { combat } = dress(MANA.find('azula')!, fullAzula)
+  const kicks = notes(combat, 'kit').filter(([, n]) => KIT[n] === 'rockKick').map(([at]) => at)
+  assert.deepEqual(notes(combat, 'pick').map(([at]) => at), kicks)
+  assert.deepEqual(kicks.filter(at => at < 4), [0, 1.5, 3])
+  assert.ok(kicks.every(at => at < 64 || at >= 96))
+  assert.ok(kicks.includes(96))
+})
+
 test('the erhu has a line of its own, bowed without a break, and nothing fast plays over it', () => {
-  const t = dress(MANA.find('azula')!, { snake: 'erhu', call: 'both', runs: 'zither', layers: Object.keys(LAYERS) as Layer[] }), bows = ['bow', 'climb', 'sink', 'flick']
+  const t = dress(MANA.find('azula')!, fullAzula), bows = ['bow', 'climb', 'sink', 'flick']
   for (const m of modes) {
     assert.equal(notes(t[m], 'coil', 'shake').length, 0)
     for (const [bar, { bars }] of Object.entries(PHRASES)) {
