@@ -311,8 +311,8 @@ function targets(e: Effect, m: Mon, t: PlayTable): GameCard[] {
   }
   if ('side' in m && (m.any || m.charged)) { const { any, charged, ...rest } = m; return targets(e, rest, t).filter(c => meets(c, { any, charged }, t)) }
   if ('side' in m && (m.weakest || m.akin || m.counted !== undefined || m.tooled !== undefined || m.light || m.beside)) {
-    const { weakest, akin, counted, tooled, light, beside, ...rest } = m, not = beside && targets(e, beside, t), foe = akin && t.all().find(c => c.id === e.hit?.to), kinds = (c: GameCard) => field(face(t, c), 'type').split('/').filter(Boolean)
-    const l = targets(e, rest, t).filter(c => !not?.some(q => q.id === c.id) && (counted === undefined || harm(t, c) === counted * 10) && (tooled === undefined || (stuck(t, c, { n: 1, of: [{ is: 'tool' }] }).length > 0) === tooled) && (!light || !fare(blankOf(c), t)) && (!akin || !!foe && (akin === 'name' ? plain(t, c) === plain(t, foe) : kinds(c).some(k => kinds(foe).includes(k)))))
+    const { weakest, akin, counted, tooled, light, beside, ...rest } = m, not = beside && targets(e, beside, t), foe = akin && t.all().find(c => c.id === (akin === 'own' ? e.by : e.hit?.to)), kinds = (c: GameCard) => field(face(t, c), 'type').split('/').filter(Boolean)
+    const l = targets(e, rest, t).filter(c => !not?.some(q => q.id === c.id) && (counted === undefined || harm(t, c) === counted * 10) && (tooled === undefined || (stuck(t, c, { n: 1, of: [{ is: 'tool' }] }).length > 0) === tooled) && (!light || !fare(blankOf(c), t)) && (!akin || !!foe && (akin === 'name' ? plain(t, c) === plain(t, foe) : akin === 'own' ? Object.keys(TYPES).some(type => [c, foe].every(q => fitsNow({ is: 'pokemon', type }, q, t))) : kinds(c).some(k => kinds(foe).includes(k)))))
     return weakest ? l.filter(c => l.every(q => remains(c, t) <= remains(q, t))) : l
   }
   if (!('side' in m)) {
@@ -668,6 +668,7 @@ function holdsTrue(e: Effect, c: Test, t: PlayTable): boolean {
   if ('burnt' in c) return !!e.burnt?.some(u => fitsUnit(u, c.burnt))
   if ('sameType' in c) {
     const types = (m: Mon, filter?: Kind) => targets(e, m, t).flatMap(q => t.attached(q).filter(k => !k.under && (!filter || fits(filter, t.print(k)))).flatMap(q => given(t, q).units))
+    if (c.itself) { const l = targets(e, c.sameType, t); return types(c.on, c.of).some(type => l.some(q => fitsNow({ is: 'pokemon', type }, q, t))) }
     return types(c.on, c.of).some(u => types(c.sameType).includes(u))
   }
   if (!('on' in c)) return false

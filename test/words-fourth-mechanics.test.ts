@@ -176,3 +176,16 @@ test('only types of basic Energy attached to the attacker can be chosen', t => {
   if (g.q()?.choices[0].port === 'attack') g.answer(g.a)
   assert.deepEqual(g.q()!.choices.map(c => c.label), ['Fire', 'Water']); g.answer(g.a, 1); assert.deepEqual([g.harm('Plain'), g.harm('Wet')], [0, 20])
 })
+
+test('basic Energy of the type of the Defending Pokemon makes the attack stronger', t => {
+  const CARD = "[C] Hue: 50+ damage. If this Pokemon has any basic Energy attached to it that is the same type as the Defending Pokemon, this attack does 40 more damage."
+  CARDS.Hue = mon(CARD, { HP: '200' }); CARDS.Rock = mon(undefined, { Type: 'Fighting', HP: '200' }); CARDS.Ember = mon(undefined, { HP: '200' })
+  for (const [name, dealt] of [['Ember', 90], ['Rock', 50]] as const) { const g = start(t, ['Hue'], [name, 'Plain']); g.hit(); assert.equal(g.harm(name), dealt) }
+})
+
+test('healing by the own type reaches both sides, and leaves other types out', t => {
+  CARDS.Kind = mon("[C] Heal: Remove 2 damage counters from Kind and each Pokemon that's the same type (color) as Kind."); CARDS.Rock = mon(undefined, { Type: 'Fighting' })
+  const g = start(t, ['Kind', 'Weakling', 'Rock'], ['Plain']), hurt = [g.card('Kind')!, g.card('Weakling')!, g.card('Rock')!, g.card('Plain', 1)!]
+  for (const c of hurt) c.counters.white = 3
+  g.hit(); assert.deepEqual([g.harm('Kind', 0), g.harm('Weakling', 0), g.harm('Rock', 0), g.harm('Plain')], [10, 10, 30, 10])
+})
