@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { HAND } from '../shared/zones.ts'
+import { match } from './duel.ts'
+
+const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '100', Type: 'Fire', Text, ...more })
+const energy = { Stage: 'Energy' }
+const POLLEN = 'Pokemon Power: Allergic Pollen. As long as Mothwing is in play, cards in any player\'s discard piles are not affected by attacks or Pokemon Powers. This power stops working if Mothwing becomes Asleep, Confused, or Paralyzed.'
+const CARDS: Record<string, Record<string, string>> = {
+  Plain: mon(), Recaller: mon('[C] Recall: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), Mothwing: mon(POLLEN + ' | [C] Dust: 10 damage.'),
+  Glider: mon('[C] Glide: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), 'Fire Energy': energy,
+}
+const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
+const start = (t: TestContext, anns: string[], bobs: string[], on = FIRE as { a?: string[]; b?: string[] }) => match(t, CARDS, anns, bobs, on)
+/** Puts a card of the given name into the discard pile of a player. */
+const discard = (g: ReturnType<typeof start>, seat: number, name: string) => g.room.game.add(seat, [{ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] }], g.room.game.rules.discard!, 'x')
+const inDiscard = (g: ReturnType<typeof start>, seat: number, name: string) => g.data.seats[seat].piles[g.room.game.rules.discard!].some(c => g.data.prints[c.print].name === name)
+
+test('a Basic Pokemon in a discard pile stays there while a Pokemon with Allergic Pollen is in play', t => {
+  const g = start(t, ['Recaller'], ['Mothwing']); discard(g, 0, 'Plain'); g.hit()
+  assert.ok(inDiscard(g, 0, 'Plain'), 'the card is still in the discard pile'); assert.equal(g.a.hand().some(h => h.front.name === 'Plain'), false)
+})
+
+test('the discard pile of the opponent is protected too', t => {
+  const g = start(t, ['Mothwing'], ['Recaller']); discard(g, 1, 'Plain'); g.a.do({ do: 'turnto', by: 1 })
+  g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); for (let i = 0; i < 9 && (g.q() || g.q(g.b)); i++) g.answer(g.q() ? g.a : g.b)
+  assert.ok(inDiscard(g, 1, 'Plain'), 'the card is still in the opponent discard pile'); assert.equal(g.b.hand().some(h => h.front.name === 'Plain'), false)
+})
+
+test('without that Pokemon in play the attack takes the card as usual', t => {
+  const g = start(t, ['Recaller'], ['Plain']); discard(g, 0, 'Plain'); g.hit()
+  assert.equal(inDiscard(g, 0, 'Plain'), false); assert.equal(g.a.hand().some(h => h.front.name === 'Plain'), true)
+})
+
+test('Allergic Pollen works from the Bench, and stops while its Pokemon is Asleep', t => {
+  const bench = start(t, ['Recaller'], ['Plain', 'Mothwing']); discard(bench, 0, 'Plain'); bench.hit()
+  assert.ok(inDiscard(bench, 0, 'Plain'), 'from the Bench too')
+  const ill = start(t, ['Recaller'], ['Mothwing']); ill.card('Mothwing', 1)!.turn = 3; discard(ill, 0, 'Plain'); ill.hit()
+  assert.equal(inDiscard(ill, 0, 'Plain'), false, 'not while Asleep'); assert.equal(ill.a.hand().some(h => h.front.name === 'Plain'), true)
+})
+
