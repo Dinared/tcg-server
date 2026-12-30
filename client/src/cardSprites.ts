@@ -44,13 +44,15 @@ const FADE = 0.25
 /** Pictures and pairs that nothing uses any more and that are still kept, for cards that come back. */
 const SPARE = 6
 
+/** Whether `q` lies on `v`, by where they belong: a card that flies past in an animation, or is dragged, covers nothing. */
+const over = (v: CardView, q: CardView) => q.id !== v.id && !q.on && q.zone === TABLE && q.index > v.index && Math.abs(q.x - v.x) < CARD_W / 3 && Math.abs(q.z - v.z) < CARD_H / 5
 /** The cards that get a sprite: face up, with one on the front, on the table, not attached to another card and not under one. One for each id, and only those in `only` when it is given. */
 export function eligible(cards: Iterable<DrawnCard>, only: ReadonlySet<string> | null = null): DrawnCard[] {
   const all = [...cards], out: DrawnCard[] = [], ids = new Set<string>()
   for (const d of all) {
     if (!d.faceUp || !d.front?.sprite || ids.has(d.id) || (only && !only.has(d.id))) continue
     if (d.view && (d.view.zone !== TABLE || d.view.on)) continue
-    if (all.some(q => q.id !== d.id && (!q.view || !q.view.on) && q.pose.p.y > d.pose.p.y + CARD_T / 2 && Math.abs(q.pose.p.x - d.pose.p.x) < CARD_W / 3 && Math.abs(q.pose.p.z - d.pose.p.z) < CARD_H / 5)) continue
+    if (all.some(q => d.view && q.view && over(d.view, q.view))) continue
     ids.add(d.id); out.push(d)
   }
   return out
@@ -94,7 +96,9 @@ function shapeOf(t: Texture): Shape | null {
 
 /** Loads a picture for a sprite: sharp pixels when it is enlarged, mipmapped when it is small. */
 async function fetchSprite(url: string): Promise<Texture> {
-  const t = new Texture(await loadPicture(url))
+  // On a canvas, as pictures that come straight from a file are not turned the right way up for the graphics card.
+  const pic = await loadPicture(url), c = document.createElement('canvas'); c.width = pic.width; c.height = pic.height; c.getContext('2d', { willReadFrequently: true })!.drawImage(pic, 0, 0); pic.close()
+  const t = new Texture(c)
   t.colorSpace = SRGBColorSpace; t.magFilter = NearestFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true
   return t
 }

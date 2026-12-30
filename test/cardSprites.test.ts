@@ -54,9 +54,11 @@ test('only cards that are face up, on the table and with a sprite are eligible, 
   assert.deepEqual(eligible([ok, hand, down, none, attached, copy]).map(d => d.id), ['a', 'c'], 'copies with a sprite count')
   assert.deepEqual(eligible([ok, ok, copy]).map(d => d.id), ['a', 'c'], 'one for each id')
   assert.deepEqual(eligible([ok, copy], new Set(['c'])).map(d => d.id), ['c'], 'only the chosen ones')
-  const stack = [card('low', pose(0, 0)), card('top', pose(0.05, 0.1))]
-  stack[1].pose.p.y += CARD_T * 2
+  const lying = (id: string, at: CardPose, index: number) => { const d = card(id, at); d.view = { ...d.view!, id, index, x: at.p.x, z: at.p.z }; return d }
+  const stack = [lying('low', pose(0, 0), 0), lying('top', pose(0.05, 0.1), 1)]
   assert.deepEqual(eligible(stack).map(d => d.id), ['top'], 'of a stack only the top has one')
+  const flying = lying('flies', pose(0, 3), 2); flying.pose = pose(0, 0); flying.pose.p.y += 0.3
+  assert.deepEqual(eligible([lying('still', pose(0, 0), 0), flying]).map(d => d.id), ['still', 'flies'], 'a card that flies past hides nothing')
 })
 
 test('the foot is 40% of the card towards its printed top, just above it, for every turn, seat and scale', () => {
