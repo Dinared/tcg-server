@@ -13,8 +13,8 @@ const ROUND = 0.62
 const SHADE = { top: 1, side: 0.74, under: 0.5 }
 /** How much light is left in the middle of a side. It fades on the way there, as the sides only repeat the colours at the edge of the picture and should not be noticed. */
 const DIM = 0.06
-/** Large pictures are cut into about this many cubes along their longer side; small ones have one for each pixel. */
-const CELLS = 96
+/** Each pixel is a cube, however large that makes the cubes on a figure of a given size. Only pictures longer than this, which are no pixel art, are cut into fewer, as they would need too many. */
+const CELLS = 256
 
 /**
  * A plump figure of equal cubes from the opaque part of a picture: one for each pixel, and more of them in front and behind the thicker it is there, so that each limb is round. The

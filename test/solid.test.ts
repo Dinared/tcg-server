@@ -38,7 +38,11 @@ test('it is thickest in the middle, round, and the same on both sides', () => {
 test('a line of one pixel is one cube thick, and large pictures do not need more cubes', () => {
   const both = art(60, 40, (x, y) => (x < 24 && y > 4 && y < 35 && x > 3) || (x === 42 && y > 4 && y < 35)), p = cubes(solidOf(both, 60, 40, 20)!, 60), most = (f: (v: Vector3) => boolean) => Math.max(...p.filter(f).map(v => v.z))
   assert.ok(most(v => v.x < 0) > 4); assert.ok(Math.abs(most(v => v.x > 6) - 0.5) < 0.01)
-  const big = points(solidOf(art(800, 800, (x, y) => Math.hypot(x - 400, y - 400) < 300), 800, 800, 300)!); assert.ok(Math.abs(Math.max(...big.map(v => v.x)) - 0.375) < 0.01, 'and keep their size'); assert.ok(big.length < 120000, `${big.length}`)
+  const big = points(solidOf(art(800, 800, (x, y) => Math.hypot(x - 400, y - 400) < 300), 800, 800, 300)!); assert.ok(Math.abs(big.reduce((n, v) => Math.max(n, v.x), 0) - 0.375) < 0.01, 'and keep their size'); assert.ok(big.length < 700000, `${big.length}`)
+})
+test('a wide sprite keeps every pixel, also lines of one', () => {
+  const rgba = art(200, 200, (x, y) => x % 2 === 0 || y === 60); let opaque = 0; for (let i = 3; i < rgba.length; i += 4) if (rgba[i]) opaque++
+  assert.equal(faces(solidOf(rgba, 200, 200, 100)!, 200).filter(f => f.out.z === 1).length, opaque)
 })
 test('the front and back show the plain picture, with no rings, and only the sides get darker, most in their middle', () => {
   const all = faces(solidOf(disc, 40, 40, 15)!, 40), rim = all.filter(f => f.out.x === 1 && f.mid.x > 13.9 && Math.abs(f.mid.y - 20) < 3), at = (z: number) => rim.filter(f => Math.abs(Math.abs(f.mid.z) - z) < 0.1).map(f => f.light), top = Math.max(...rim.map(f => f.mid.z))
