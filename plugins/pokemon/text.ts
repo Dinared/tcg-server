@@ -242,7 +242,7 @@ g.sign('pk', /\{\*\} \(Prism Star\) Pokemon\b/, () => ({ is: 'pokemon', trait: '
 g.sign('whose', /(?!Pokemon|Basic|Benched|Active|Stage|Evolution)[A-Z][\w.]*(?: (?!Pokemon)[A-Z][\w.]*)*'s(?= )/, m => m[0])
 for (const w of ['Ancient', 'Future', 'Tera', 'Single Strike', 'Rapid Strike', 'Fusion Strike', 'Ultra Beast']) say('trait', w, () => w); say('trait', 'Team Plasma', () => 'Plasma')
 say('pk', '<{stage:stage} |><{trait:trait} |><{whose:whose} |><{type:type} |non-{unlike:type} |>Pokemon<{tag:dashTag}| {tag:tag}|>', s => ({ is: 'pokemon', stage: s.stage, trait: s.trait, type: s.type, tag: s.tag, whose: s.whose, unlike: s.unlike }))
-say('pk', 'Mega Evolution Pokemon ex', () => ({ is: 'pokemon', trait: 'Mega', tag: 'ex' })); say('pk', '{t:type} Evolved Pokemon', s => ({ is: 'pokemon', type: s.t, stage: 'evolution' })); say('pk', '<Evolution|Evolved> Pokemon', () => ({ is: 'pokemon', stage: 'evolution' }))
+say('pk', 'Mega Evolution Pokemon ex', () => ({ is: 'pokemon', trait: 'Mega', tag: 'ex' })); say('pk', '{t:type} Evolved Pokemon', s => ({ is: 'pokemon', type: s.t, stage: 'evolution' })); say('pk', '{t:typeName} Pokemon', s => ({ is: 'pokemon', type: s.t })); say('pk', '<Evolution|Evolved> Pokemon', () => ({ is: 'pokemon', stage: 'evolution' }))
 say('kind', 'card<s|>', () => ({ is: 'card' }))
 say('kind', 'Pokemon (Basic or Evolution) card', () => ({ is: 'pokemon' })); say('kind', 'Pokemon card', () => ({ is: 'pokemon' }))
 say('kind', '{x:pk}< card| cards|>')
