@@ -29,7 +29,9 @@ Others on your home network can only reach the server when it listens to them: `
 computer's own network address before pressing Invite, so that the link works for them too.
 
 Right-click a card, a pile, a player or the table for everything you can do there; the buttons at the top come from the plugin. Drag with
-the middle button (or Shift) to draw an arrow. Click one of your cards to see buttons for its scripts, or one of your piles to draw, shuffle or look through it.
+the middle button (or Shift) to draw an arrow. Click one of your piles to draw, shuffle or look through it.
+Click one of your cards, on the table or in your hand, to open the menu around it: its conditions and counters are on the left, what moves or turns it on the right, its damage below and its note above.
+The big button in the middle plays the card, uses its ability or attacks, when the rules of the game are known and allow it; Back, Escape or a click beside the menu closes it.
 Shift- or Ctrl-click selects several cards, on the table or in your hand, to drag them or use the menu and keys on all of them.
 Attached cards, one or several, stay when you drop them back on their host or close to where they lay, and come off when you drag them at least half a card away.
 Tokens and cards of others do not go to your hand: dropped where your hand cards would hide them, they go back to where you picked them up.
@@ -41,8 +43,8 @@ Players who have lost can stay and watch: "I am out of the game" in the menu of 
 Drag the corner of the chat to resize it; your browser remembers the size, and a double click on the corner sets it back.
 Sounds come from the plugin and from your installed LackeyCCG; without one there are only the plugin's.
 
-In Pokémon games the mat has places for the Active Pokémon, the bench, the prizes and a stadium for everybody. Click a card in your hand,
-on the table or among your prizes for what you can do with it: play it, attach it, evolve, damage, conditions, switch, knock out. A double
+In Pokémon games the mat has places for the Active Pokémon, the bench, the prizes and a stadium for everybody. Click a card in your hand
+or on the table for the menu around it, or one of your prizes: play it, attach it, evolve, damage, conditions, switch, knock out. A double
 click in your hand does the first of these, and energy, tools and evolutions can also be dropped onto a Pokémon. When the next turn begins,
 each face-up Active Pokémon takes 10 damage from a Poison marker and 20 from a Burn marker, and the log says so. Cards
 that change these amounts stay with you. Turns do their routine part, as described below, and only the limits on playing cards are enforced; every card can still be dragged
@@ -119,7 +121,7 @@ leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plu
 The art of cards in play stands over them as a hologram that turns to whoever looks: creatures and Pokémon keep it, other cards show it for ten seconds when they are
 played. Cards that lie face down or are attached to another one have none, and a stack of equal cards has one. Pointing at a card makes the holograms in front of it faint. Options can switch them off.
 Which kinds keep theirs is `holograms` in each plugin.json; for Pokémon it also says where the art is on the picture of a card, by set and kind. Magic art comes from Scryfall.
-Below the art, on the right, stand the attack and defense of a creature, or the HP a Pokémon has left. They follow the counters on the card: click your creature for "+1 damage", or your Pokémon for "+10 damage". On a card with a figure they are written on a piece of paper instead, in red once it is damaged. Every card has its own piece, with other cuts and creases. It stands on the side of the card that is nearest to you, so you can read those of your opponents too.
+Below the art, on the right, stand the attack and defense of a creature, or the HP a Pokémon has left. They follow the counters on the card: click your creature or your Pokémon and change them at the bottom of its menu. On a card with a figure they are written on a piece of paper instead, in red once it is damaged. Every card has its own piece, with other cuts and creases. It stands on the side of the card that is nearest to you, so you can read those of your opponents too.
 Damage, Poison, Burn and other counters are scraps of paper as well, each with its number or symbol drawn by hand. On the cards of your opponents that have a figure, Poison and Burn stand beside the paper with the HP.
 A Pokémon in play can have a solid figure on its card, blown up from its pictures like a balloon and built of small cubes. It looks the way its player does, also when the card lies turned for a Special Condition, and does not turn to you: you see its back from behind, such as on your own side, its front from the other side, and its edge from beside it. It takes the place of the hologram art. The figure moves, unless you chose "Less movement" in the options. The server downloads animated front and back pictures from [PokéAPI sprites](https://github.com/PokeAPI/sprites) when a Pokémon first needs them, two at a time with all other downloads, and keeps them in `data/sprites/pokemon/`; they belong to Nintendo and are not part of this project. Cards whose pictures are still coming keep their hologram until both are here, and everybody can turn figures off in the options.
 To use pictures of your own instead (GIF, which may be animated, PNG or WebP), put them into `data/sprites/pokemon/` with a `manifest.json`, by the number of the species:

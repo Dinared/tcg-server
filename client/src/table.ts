@@ -1,5 +1,5 @@
 import { PCFShadowMap, Quaternion, Vector3, WebGLRenderer } from 'three'
-import { action, parseLine, parseScripts, type Context as Lines, type Local } from '../../shared/commands.ts'
+import { action, parseLine, type Context as Lines, type Local } from '../../shared/commands.ts'
 import { CARD_H, CARD_T, CARD_W, HOME, seats as makeSeats, toSeat, toTable, type Seat } from '../../shared/layout.ts'
 import type { BattleAction, BattlePlace } from '../../shared/battle.ts'
 import { type Button, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, PLAIN, pileButtons, press, vitalsOf } from '../../shared/ours.ts'
@@ -9,6 +9,7 @@ import type { CardView, Gaze } from '../../shared/types.ts'
 import { HAND, seatOf, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
 import { ActionCam, type CardPose } from './actionCam.ts'
 import { animate } from './battle/animations.ts'
+import { RadialMenu } from './radialMenu.ts'
 import { Playback } from './battle/playback.ts'
 import { Stage } from './battle/stage.ts'
 import type { Cast } from './battle/types.ts'
@@ -293,25 +294,30 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const pushed = (b: Button, id: string | null) => { const f = own(); if (f) finish(press(b, f, id), f) }
   const barItem = (b: Button): MenuItem => [b.label, b.menu ? b.menu.map(barItem) : () => pushed(b, null), ...(b.do && 'run' in b.do ? ({ '/draw': ['D'], '/flip': ['C'] }[b.do.run] ?? []) : [])] as MenuItem
 
-  /** Buttons for the selected card: those of our plugin, and its scripts. */
-  function drawScripts() {
-    const id = cards.focus ?? (cards.selected.size === 1 ? [...cards.selected][0] : null), v = id ? cards.cards.get(id)?.view : undefined, f = v?.zone === TABLE ? v.front : null, list = f ? parseScripts(f.script) : [], own = v ? buttons(id!) : [], box = $('scripts')
-    const button = (label: string, go: () => void, more = {}) => el('button', { textContent: label, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); go() }, ...more }), rows = [...new Set(own.map(b => b.row ?? 0))].sort()
-    const limit = info.ours?.limit, sum = limit && v ? (v.counters[limit.counter] ?? 0) * (info.worth[limit.counter] ?? 1) : 0, damage = limit && f?.limit && !v!.on ? [el('span', { textContent: `${limit.label} ${sum} of ${f.limit}`, className: sum >= f.limit ? 'over' : '' })] : [], taxed = tax && v?.tax ? [el('span', { textContent: `${tax.label} ${v.tax}` })] : []
-    box.hidden = !list.length && !own.length
-    box.replaceChildren(...rows.map((r, i) => el('div', {}, ...(i ? [] : [...damage, ...taxed]), ...own.filter(b => (b.row ?? 0) === r).map(b => button(b.label, () => pushed(b, id), isOn(b, v!) ? { className: 'on', ariaPressed: 'true' } : {})))),
-      ...(list.length ? [el('div', {}, ...list.map(s => button(s.label, () => run(s.line, [id!]), { title: s.line })))] : []))
+  /** The menu around a single card, and the card it is open for. It closes when that card goes to another zone. */
+  let around: string | null = null, aroundIn = ''
+  const radial = new RadialMenu($('radial'), { back: () => input.deselect(), hide: () => { around = null }, grab: e => { const id = around; around = null; radial.hide(); if (id) input.grab(e, id) }, icons: !!info.ours?.energyIcons })
+  // The menu lies over its card, so pointing at it shows the card as well.
+  $('radial').addEventListener('pointerenter', () => { const f = around ? cards.cards.get(around)?.view.front : null; if (f) showPreview(f, '', $('radial').getBoundingClientRect()) }); $('radial').addEventListener('pointerleave', () => showPreview(null))
+  function drawAround() {
+    const zone = around ? cards.cards.get(around)?.view.zone : undefined, menu = around && zone === aroundIn ? input.menuOf(around) : null; if (menu) radial.show(menu); else { around = null; if (radial.open) { radial.hide(); showPreview(null) } }
+    redraw()
   }
-  /** Keeps them at the top edge of the card, wherever you look. */
+  /** Buttons for the pile or the prize that was clicked: those of our plugin. */
+  function drawScripts() {
+    drawAround()
+    const id = cards.focus, v = id ? cards.cards.get(id)?.view : undefined, own = v && v.zone !== HAND && v.zone !== TABLE ? buttons(id!) : [], box = $('scripts'), rows = [...new Set(own.map(b => b.row ?? 0))].sort()
+    const button = (b: Button) => el('button', { textContent: b.label, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); pushed(b, id) }, ...(isOn(b, v!) ? { className: 'on', ariaPressed: 'true' } : {}) }), taxed = tax && v?.tax ? [el('span', { textContent: `${tax.label} ${v.tax}` })] : []
+    box.hidden = !own.length; box.replaceChildren(...rows.map((r, i) => el('div', {}, ...(i ? [] : taxed), ...own.filter(b => (b.row ?? 0) === r).map(button))))
+  }
+  /** Keeps the menu over its card, and the buttons at the top edge of theirs, wherever you look. */
   function placeScripts() {
-    const box = $('scripts'), c = box.hidden ? undefined : cards.cards.get(cards.focus ?? [...cards.selected][0]); if (!c) return
-    const p = c.now.p.clone(), k = seats[me].yaw ? 1 : -1; if (c.view.zone === HAND) p.add(new Vector3(0, 0, -CARD_H / 2 * c.now.s).applyQuaternion(c.now.q)); else {
-      // Over the pile, also while its cards are being shuffled.
-      if (c.view.zone !== TABLE && !game.zone(c.view.zone)?.grid) { const at = cards.spot(c.view.holder, c.view.zone); p.x = at.x; p.z = at.z }
-      // Above the cards attached to it, so those can still be seen and clicked.
-      for (const q of cards.cards.values()) if (q.view.on === c.view.id && (q.now.p.z - p.z) * k > 0) p.z = q.now.p.z
-      p.z += k * CARD_H / 2
-    }
+    const box = $('scripts'), own = radial.open && around ? cards.cards.get(around) : undefined; if (own) { const p = own.now.p.clone().project(camera.cam); radial.place((p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight) }
+    const c = box.hidden ? undefined : cards.cards.get(cards.focus!); if (!c) return
+    const p = c.now.p.clone(), k = seats[me].yaw ? 1 : -1
+    // Over the pile, also while its cards are being shuffled.
+    if (!game.zone(c.view.zone)?.grid) { const at = cards.spot(c.view.holder, c.view.zone); p.x = at.x; p.z = at.z }
+    p.z += k * CARD_H / 2
     p.project(camera.cam)
     const side = Math.max(120, box.offsetWidth / 2 + 4)
     box.style.left = `${Math.max(side, Math.min(innerWidth - side, (p.x + 1) / 2 * innerWidth))}px`; box.style.top = `${Math.max(60, Math.min(innerHeight - 20, (1 - p.y) / 2 * innerHeight))}px`; box.style.visibility = p.z < 1 ? '' : 'hidden'
@@ -356,12 +362,12 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }
   const playback = new Playback({ stage, camera: shot, cast: castOf, pretend: (id, pose, front) => cards.pretend(id, pose, front), live: id => cards.cards.get(id)?.now ?? null, gone: id => cards.cards.get(id)?.view.zone !== TABLE, animate })
   // Dismissing with a press or a key lets go of the camera only, and says whether there was a shot to dismiss.
-  const input = connect({ canvas, camera, cards, game, figures, reach: ray => room.reach(ray), seats, marks, redraw, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, personMenu, whisper, selected: drawScripts, shot: { get active() { return shot.active }, dismiss: () => { const was = shot.active; playback.release(); return was } } })
+  const input = connect({ canvas, camera, cards, game, figures, reach: ray => room.reach(ray), seats, marks, redraw, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, personMenu, whisper, selected: open => { around = open ?? null; aroundIn = open ? cards.cards.get(open)?.view.zone ?? '' : ''; drawScripts() }, shot: { get active() { return shot.active }, dismiss: () => { const was = shot.active; playback.release(); return was } } })
 
   // ---- Buttons.
   const help: [string, string][] = [
     ['Hold right button', 'Look around'], ['Right click', 'Menu for a card, pile, player or the table'], ['Wheel', 'Lean straight ahead; rolling back returns to your seat'], ['Click a player', 'Look at that mat (Home goes back)'],
-    ['Drag', 'Move cards; on empty table, select several'], ['Shift or Ctrl and click', 'Select several cards, on the table or in your hand. The keys, the menu and dragging then work on all of them'], ['Click a pile', 'Shows buttons for what you do most with it: draw, shuffle, look through'], ['Double click', 'Tap a card, draw from the deck, look through another pile'], ['Point at a card', `Read it. F turns it over, T taps, X discards, H takes it to your hand, N writes a note, A attaches it, + and - change counters`], ['Middle button, or Shift and drag', 'Draw an arrow; a click with the middle button draws a ring'], ['Click your card', info.ours ? 'Shows what you can do with it, on the table, in your hand or among your prizes. A double click in your hand does the first of these' : 'Shows buttons for its scripts'],
+    ['Drag', 'Move cards; on empty table, select several'], ['Shift or Ctrl and click', 'Select several cards, on the table or in your hand. The keys, the menu and dragging then work on all of them'], ['Click a pile', 'Shows buttons for what you do most with it: draw, shuffle, look through'], ['Double click', 'Tap a card, draw from the deck, look through another pile'], ['Point at a card', `Read it. F turns it over, T taps, X discards, H takes it to your hand, N writes a note, A attaches it, + and - change counters`], ['Middle button, or Shift and drag', 'Draw an arrow; a click with the middle button draws a ring'], ['Click your card', `Opens the menu around it, on the table or in your hand. The big button in the middle plays it, uses its ability or attacks, when the rules allow that. Back or Escape closes it${info.ours ? '. A double click in your hand plays the card' : ''}`],
     ['D, S, U', 'Draw, shuffle, untap all'], ['V', 'After pressing Voice: mute or unmute your open microphone, or hold it to talk if you chose push to talk. You hear the others from where their heads are, so lean over to talk to somebody'], ['6, 2, C', 'Roll a D6, roll a D20, flip a coin'], ['Enter', 'Chat, or commands such as /draw 7, /roll d20 3, /p=20, /w 2 hello (whisper to player 2), /tts hello (read aloud to everybody), /secret text, /out (no more turns for you) and /in, several joined by ;'], ['@ and # in the chat', 'Name a card (@Name) or a mechanic (#Haste): pick it from the list with the arrow keys and Tab or Enter. Point at such a name to see the card or what it means'],
   ]
   const flying: [string, string][] = [
@@ -425,7 +431,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
 
   /** What the server asks for a card or while a game is set up, and whom everybody waits for. */
   function asked({ asked: a }: Extract<ToClient, { t: 'asked' }>) {
-    asks = !!a?.question; if (asks) playback.release()
+    asks = !!a?.question; if (asks) { playback.release(); around = null; drawAround() }
     const box = $('asked'); box.hidden = !a; setting = !!a; drawTurn(); if (!a) return
     box.replaceChildren(...questionBox(a, watching, !!info.ours?.energyIcons, m => game.send(m)))
   }
@@ -500,7 +506,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     players() { hum(); void players() },
     change(c: Change) { hum(); cards.sync(game.views(), c); if (c.instant) playback.stop(); if (c.actions?.length && !document.hidden) playback.offer(c.actions, performance.now()); if (c.cue && !document.hidden) playback.cue(c.cue, performance.now()); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); if (c.cries) void cry(game.room!.plugin, c.cries); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
     table() { hum(); drawTurn(); drawStats(); drawMarks(); void players(); redraw() },
-    vote, asked, playable: shine,
+    vote, asked, playable: () => { shine(); drawAround() },
     saves(l: SavedGame[]) { savesWindow(game, l) },
     gaze(seat: number, g: Gaze) { if (seat >= WATCHERS) gazes.set(seat, g); figures.look(seat, g); redraw() },
     reach(seat: number, at: [x: number, z: number] | null) { figures.reach(seat, at); redraw() },

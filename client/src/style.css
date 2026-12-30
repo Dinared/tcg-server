@@ -91,3 +91,61 @@ dialog .row + div > .row:first-child { margin-top: 10px }
 @media (max-width: 900px) { .editor, .editor.packing { grid-template-columns: minmax(0, 1fr) } .deck { position: static; max-height: none } .big { display: none } }
 .server table { border-spacing: 0 4px; margin-bottom: 18px } .server td { padding: 2px 18px 2px 0 } .server h3 { margin: 16px 0 4px } .server a { color: inherit }
 .decks .row span { flex: 1 } .calm, .calm * { transition: none !important; animation: none !important }
+/* The radial card menu (radialMenu.ts). Its boxes are placed from the middle of the disc by the script; everything else is here. */
+#radial { position: fixed; z-index: 3; width: 480px; height: 480px; border-radius: 50%; clip-path: circle(50%); background: radial-gradient(circle, #171b2659 0, #171b2659 84px, #171b26e0 170px, #171b26f2 240px); animation: radial-in .16s ease-out }
+#radial.compact { width: 300px; height: 300px; background: radial-gradient(circle, #171b2659 0, #171b2659 60px, #171b26e0 115px, #171b26f2 150px) }
+/* Thin lines at the wedge edges: 30, 150, 210 and 330 degrees from the top, where the top and bottom sections meet the sides. */
+#radial::before { content: ''; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: conic-gradient(#0000 0 29.7deg, #ffffff2e 29.7deg 30.3deg, #0000 30.3deg 149.7deg, #ffffff2e 149.7deg 150.3deg, #0000 150.3deg 209.7deg, #ffffff2e 209.7deg 210.3deg, #0000 210.3deg 329.7deg, #ffffff2e 329.7deg 330.3deg, #0000 330.3deg) }
+#radial.through, #radial.through * { pointer-events: none !important }
+#radial .grp { position: absolute; inset: 0; pointer-events: none }
+#radial .r-btn, #radial .r-line { position: absolute; box-sizing: border-box; pointer-events: auto; margin: 0; border: 1px solid #ffffff24; border-radius: 999px; background: #1c2230d9; color: inherit; font: inherit; font-size: 12.5px; line-height: 1; padding: 0 9px; display: flex; align-items: center; gap: 4px; min-width: 0; text-align: left; cursor: pointer }
+#radial .r-btn > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#radial .r-btn .name { flex: 1 1 auto }
+#radial .r-btn .name:only-child, #radial .r-btn .name:first-child:last-child { text-align: center }
+#radial .r-btn.sub .name::after { content: ' ›'; opacity: .7 }
+#radial .cost { flex: none; overflow: visible !important; display: inline-flex; align-items: center }
+#radial .cost:empty, #radial .dmg:empty, #radial .txt:empty, #radial kbd:empty { display: none }
+#radial .cost canvas.energy { width: 1.15em; height: 1.15em; vertical-align: middle }
+#radial .dmg { flex: none; font-weight: 700; color: #ffb4a8 }
+#radial .txt { display: none }
+#radial kbd { flex: none; font: 10px/1 ui-monospace, monospace; opacity: .6; border: 1px solid #ffffff38; border-radius: 4px; padding: 2px 4px }
+#radial .r-btn:hover:not(:disabled), #radial .step:hover:not(:disabled) { border-color: var(--accent) }
+#radial .r-btn:active:not(:disabled) { background: #ffffff26; transform: scale(.98) }
+#radial .r-btn[aria-pressed=true] { border-color: var(--accent); background: #ffd36b33 }
+#radial .r-btn:disabled, #radial .step:disabled { opacity: .45; cursor: default }
+#radial .r-btn:focus-visible, #radial .step:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+#radial .r-line { gap: 2px; padding: 0 2px; background: #1c2230d9; font-size: 12.5px }
+#radial .r-line .val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; font-variant-numeric: tabular-nums }
+#radial .step { flex: none; width: 22px; height: 20px; padding: 0; margin: 0; border: 0; border-radius: 50%; background: #ffffff14; color: inherit; font: inherit; font-size: 14px; line-height: 1; cursor: pointer }
+#radial .step:active:not(:disabled) { background: #ffd36b59 }
+#radial .ttl-root { position: absolute; box-sizing: border-box; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; font-size: 12px; font-weight: 600; line-height: 18px; color: #ffffffc0; pointer-events: none }
+/* The centre: one circle, cut by a horizontal line into PRIMARY on top and BACK below when there is a primary action. */
+#radial .center { position: absolute; left: 50%; top: 50%; width: 156px; height: 156px; translate: -50% -50%; border-radius: 50%; overflow: hidden; background: #171b2680; pointer-events: auto }
+#radial.compact .center { width: 124px; height: 124px }
+#radial .center > button { position: absolute; left: 0; right: 0; margin: 0; border: 0; border-radius: 0; background: #1c2230cc; color: inherit; font: inherit; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; padding: 0 }
+#radial .center > button > span { display: block; width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#radial .center > button > span:not(.name) { display: none }
+#radial .center > button:hover:not(:disabled) { background: #2a3142f2 }
+#radial .center > button:active:not(:disabled) { background: #0e1219f2 }
+#radial .center > button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--accent) }
+#radial .center > .c-primary { top: 0; height: 66.67%; background: #ffd36bd9; color: #23262e; letter-spacing: .04em }
+#radial .center > .c-primary:hover:not(:disabled) { background: #ffe193; border-color: transparent }
+#radial .center > .c-primary:active:not(:disabled) { background: #e8b84d }
+#radial .center > .c-primary:disabled { opacity: .45 }
+#radial .center > .c-back { text-transform: uppercase; bottom: 0; height: 33.33%; border-top: 1px solid #ffffff24 }
+#radial .center:not(.split) > .c-back { top: 0; height: auto }
+/* A list: a panel inside the disc, with the title at the top, the entries in a scrolling column, and Back at the bottom. */
+#radial .panel { position: absolute; left: 14%; right: 14%; top: 22%; bottom: 22%; display: flex; flex-direction: column; gap: 6px; min-height: 0 }
+#radial .panel .ttl { flex: none; font-size: 13px; font-weight: 700; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 6px }
+#radial .panel .col { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 4px; padding: 2px 4px; scrollbar-width: thin }
+#radial .col .r-btn { position: relative; flex: none; width: 100%; min-height: 30px; height: auto; flex-wrap: wrap; row-gap: 2px; padding: 5px 10px; border-radius: 10px }
+#radial .col .r-btn > .txt { display: block; flex-basis: 100%; white-space: normal; font-size: 11px; opacity: .72; line-height: 1.25 }
+#radial .col .r-line { position: relative; flex: none; width: 100%; height: 30px }
+#radial .panel > .back { position: relative; flex: none; align-self: center; width: 130px; height: 30px; margin: 0; padding: 0 10px; border: 1px solid #ffffff24; border-radius: 999px; background: #1c2230e6; color: inherit; font: inherit; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer }
+#radial .panel > .back > span { width: 100%; text-align: center }
+#radial .panel > .back:hover:not(:disabled) { border-color: var(--accent) }
+#radial .panel > .back:active { background: #ffffff26 }
+#radial .panel > .back:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px }
+@keyframes radial-in { from { opacity: 0; scale: .94 } to { opacity: 1; scale: 1 } }
+body.calm #radial { animation: none }
+body.shot #radial { display: none }
