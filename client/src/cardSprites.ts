@@ -16,6 +16,8 @@ export interface SpriteFrame {
   cards: Iterable<DrawnCard>
   /** Where the camera that draws the table is. */
   eye: Vector3
+  /** The yaw of the seat that papers with numbers are turned to. A figure across the table from there stands further back, as its paper is in front of it. Left out when there are no papers. */
+  reader?: number
   /** During a close look with an animation, the cards that take part: no others have a sprite. Null when there is none. */
   only: ReadonlySet<string> | null
   /** No sprites at all, such as in a close look at a card to read it. */
@@ -31,6 +33,8 @@ export interface Box { left: number; top: number; right: number; bottom: number 
 
 /** How far the feet are from the middle of the card, as part of the way to the edge. */
 const REACH = 0.8
+/** The same for a figure behind a paper: low enough that the paper covers the card and not the figure, seen from a seat. */
+const BEHIND = 0.1
 /** The opaque art of a sprite fits within this many widths and heights of the card, at full height. */
 const FIT = { w: 1.6, h: 1.1 }
 /** The eye must be this far on the other side of a figure before that side's picture is shown, so that it does not flicker when seen from the edge. */
@@ -68,11 +72,11 @@ export function towards(pose: CardPose, facing: number, part: number): Vector3 {
   return to.multiplyScalar(pose.s).applyQuaternion(pose.q).add(pose.p)
 }
 /** The foot of the figure, near the edge that is furthest from its player. On a card that is not turned that is the printed top. */
-export const anchorOf = (pose: CardPose, facing = turnOf(pose)): Vector3 => towards(pose, facing, REACH)
+export const anchorOf = (pose: CardPose, facing = turnOf(pose), reach = REACH): Vector3 => towards(pose, facing, reach)
 
 /** The side that `eye` sees of a figure: its front from where it looks to, its back from behind. Seen right from its edge or from straight above, the side before stays. */
-export function sideOf(pose: CardPose, eye: Vector3, before: Side | null, facing = turnOf(pose)): Side {
-  const dot = new Vector3(-Math.sin(facing), 0, -Math.cos(facing)).dot(eye.clone().sub(anchorOf(pose, facing)).normalize())
+export function sideOf(pose: CardPose, eye: Vector3, before: Side | null, facing = turnOf(pose), reach = REACH): Side {
+  const dot = new Vector3(-Math.sin(facing), 0, -Math.cos(facing)).dot(eye.clone().sub(anchorOf(pose, facing, reach)).normalize())
   return dot > BAND ? 'front' : dot < -BAND ? 'back' : before ?? (dot < 0 ? 'back' : 'front')
 }
 
@@ -186,16 +190,16 @@ export class CardSprites {
     const beat = options.quality === 'low' ? SLOW : BEAT, time = options.calm ? 0 : Math.floor(now / beat) * beat; let next = Infinity
     const seen = new Set<string>()
     for (const d of want) {
-      const pair = this.pairFor(d.front!.sprite!), pose = d.pose, facing = d.facing ?? turnOf(pose)
+      const pair = this.pairFor(d.front!.sprite!), pose = d.pose, facing = d.facing ?? turnOf(pose), reach = f.reader !== undefined && Math.cos(facing - f.reader) < 0 ? BEHIND : REACH
       let b = this.live.get(d.id)
       if (!b) { b = this.body(d.id); this.live.set(d.id, b); this.scene.add(b.group) }
       if (b.pair !== pair) { if (b.pair) b.pair.users--; b.pair = pair; pair.users++ }
       seen.add(d.id); b.group.name = d.id
-      b.side = sideOf(pose, f.eye, b.side, facing)
+      b.side = sideOf(pose, f.eye, b.side, facing, reach)
       const look = pair.state === 'ready' && pair.looks ? pair.looks[b.side] : null, face = new Vector3(0, 1, 0).applyQuaternion(pose.q)
       if (!look || face.y <= 0) { b.group.visible = false; continue }
       // Its back is seen from its player's side, and the front is that of the figure turned around.
-      const anchor = anchorOf(pose, facing), W = look.w * pair.scale * pose.s, H = look.h * pair.scale * pose.s
+      const anchor = anchorOf(pose, facing, reach), W = look.w * pair.scale * pose.s, H = look.h * pair.scale * pose.s
       b.group.visible = true; b.group.position.copy(anchor); b.group.rotation.set(0, facing + (b.side === 'front' ? Math.PI : 0), 0)
       b.mesh.scale.set(W, H, W); b.mesh.position.set(W * (0.5 - look.foot[0] + (look.at.x ?? 0)), H * (look.foot[1] - 1 + (look.at.y ?? 0)), 0)
       const { film } = look, { index, left } = frameAt(film.ends, time), frame = film.frames[index]; next = Math.min(next, time + left)

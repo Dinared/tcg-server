@@ -124,7 +124,7 @@ export class Holograms {
   private showing = new Map<string, number>()
   private sides: { home: number | null; of(holder: number): number | undefined }
   /** The yaw of the seat that papers are turned to: yours, or that of the players on whose side you watch. */
-  private reader: number
+  reader: number
   private time = 0; private on = options.holograms; private off = false
   private scene: Scene; private cards: Map<string, Card>; private stay: string[]; private redraw: () => void; private now: () => number; private vitals: (v: CardView) => Vitals | null; private unit: string; private ready: (front: CardFront | null) => boolean
   /** `ready` says that a card has a sprite of its own, which takes the place of the art. Without it, every hologram has its art. `sides` tells the yaw of your own seat, null when you only watch, and of the seat of others. */
