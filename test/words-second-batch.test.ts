@@ -68,3 +68,31 @@ test('both Active Pokemon leave, and whoever attacks chooses the next one first'
     g.choose(['Plain'], g.b); assert.equal(g.slot('Plain', 1), 'active'); assert.ok(g[zone](0).includes(name) && g[zone](0).includes('Fire Energy')); const all = [...g[zone](1), ...g.pile(HAND, 1)]; assert.ok(all.includes('Wet') && all.includes('Water Energy'))
   }
 })
+
+test('damage equal to the HP of a Pokemon that was discarded, and none for another card', t => {
+  for (const [top, harm] of [['Small', 40], ['Fire Energy', 0]] as const) {
+    const g = match(t, ['Toppler'], ['Plain'], [], { a: ['Fire Energy'] }); g.add(['Filler', 'Filler'], 0); g.add(['Filler', 'Filler', top], 1)
+    g.hit(); assert.equal(g.harm('Plain'), harm)
+  }
+})
+
+test('the other player shares out their Energy before the one who attacks', t => {
+  const g = match(t, ['Giver', 'Filler'], ['Plain', 'Filler'], ['Fire Energy', 'Fire Energy'], { a: ['Fire Energy'] }); g.add(['Water Energy', 'Water Energy'], 1, HAND); const had = g.pile(HAND, 1).length
+  g.hit(); assert.ok(!g.q(g.a)?.cards); let q = g.q(g.b)!; g.b.do({ do: 'answer', step: q.step, port: 'pick', ids: q.cards!.filter(c => c.ok).slice(0, 2).map(c => c.id) })
+  g.choose(['Plain'], g.b); g.choose(['Filler'], g.b); assert.equal(g.pile(HAND, 1).length, had - 2); assert.deepEqual(g.held('Plain', 1), ['Water Energy']); assert.deepEqual(g.held('Filler', 1), ['Water Energy'])
+  q = g.q(g.a)!; assert.equal(q.least, 0); g.choose([]); assert.deepEqual(g.held('Giver'), ['Fire Energy']); assert.ok(!g.q(g.a)?.cards)
+})
+
+test('one or two Energy cards heal three or five damage counters', t => {
+  for (const [n, left] of [[1, 5], [2, 3]] as const) {
+    const g = match(t, ['Plain'], ['Plain'], ['Salve'], { a: ['Fire Energy', 'Fire Energy'] }); g.card('Plain').counters.white = 8
+    g.play('Salve'); const q = g.q()!; assert.equal(q.least, 1); assert.equal(q.most, 2); g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: q.cards!.slice(0, n).map(c => c.id) })
+    while (g.q()) { const p = g.q()!; g.a.do({ do: 'answer', step: p.step, port: p.choices[0].port, ...(p.choices.some(c => c.value !== undefined) ? { value: Math.max(...p.choices.map(c => c.value ?? 0)) } : {}) }) }
+    assert.equal(g.card('Plain').counters.white, left); assert.equal(g.held('Plain').length, 2 - n)
+  }
+})
+
+test('the search is for the type of the Pokemon that was chosen', t => {
+  const g = match(t, ['Plain'], ['Wet', 'Plain'], ['Kin']); g.add(['Filler', 'Damp', 'Fire Energy'], 0); g.play('Kin'); g.choose(['Wet'])
+  assert.deepEqual(g.q()!.cards!.filter(c => c.ok).map(c => c.front.name), ['Damp']); g.choose(['Damp']); assert.ok(g.pile(HAND, 0).includes('Damp'))
+})
