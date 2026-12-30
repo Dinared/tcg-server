@@ -161,6 +161,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'at turn end': return !s.by && can(q.steps)
       case 'play no more': return !s.by && q.of.every(known)
       case 'mill bottom': case 'leave on top': return true
+      case 'clear effects': return !s.by
       case 'turn prize': return s.by ? q.who === 'them' : q.who === 'you' || q.who === 'opponent'
       case 'top to bottom': case 'trade prize': return !s.by && (q.who === 'you' || q.who === 'opponent')
       case 'sink': return !s.by && live(s) && !s.tied
@@ -716,7 +717,7 @@ function lastAttack(e: Effect, c: Extract<Test, { lastAttack: unknown }>, t: Pla
   return notes.some(n => n.kind === 'attack' && typeof n.to === 'string' && ids.includes(n.to) && (!c.move || n.attack.name === c.move))}
 const SPECIAL: Special[] = ['asleep', 'burned', 'confused', 'paralyzed', 'poisoned']
 /** What attacks before have left. It is over when the one with this bond has left its place, and those that no effects of attacks reached are spared. */
-type Kept = Lasting & { bond?: string; spares?: string[] }
+type Kept = Lasting & { bond?: string; spares?: string[]; /** An attack said so. */ hit?: true }
 const bound = (q: Kept, t: PlayTable) => !q.bond || t.all().some(c => t.marks(c).some(m => (m as { tie?: string }).tie === q.bond))
 interface Lasts { effect: Lasting; why: string; ability?: boolean; /** The Pokémon whose text it is, or that has the card. */ host?: string; /** The card itself. */ card?: string }
 const plain = (t: PlayTable, c: GameCard) => t.print(c).name.replace(/ \([^()]*\)$/, '')
@@ -2100,6 +2101,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       // It counts for as long as this mark is there.
       if (tied) { const tie = `${tied.id} ${randomInt(2 ** 40)}`; if (!(s.single && 'on' in f && targets(e, f.on, t).some(c => (t.marks(c) as (Kept & { single?: true })[]).some(q => q.single && q.rule === f.rule && bound(q, t))))) t.mark(tied, null, { tie }); else break; Object.assign(effect, { bond: tie, ...(s.single ? { single: true } : {}) }) }
       if (wide(f)) { const spares = t.mons(opponents(e, t)[0]).filter(m => safe(e, m.card, t)).map(m => m.card.id); if (spares.length) Object.assign(effect, { spares }) }
+      if (e.hit) Object.assign(effect, { hit: true })
       if (stands(f)) { t.stand(e.seat, s.until === 'the end' || s.bond ? after : after ?? 0, effect, e.name, e.by); if (f.rule !== 'prizes' && f.rule !== 'lost') t.say(as, `: what ${e.name} says counts ${s.until === 'the end' ? 'for the rest of the game' : after ? 'in the next turn' : 'this turn'}`); break }
       if (!('on' in f)) break
       for (const c of on(f.on)) {
@@ -2107,6 +2109,19 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       // Two turns on it is the turn of the same player again.
       t.mark(c, after, { ...effect, on: { who: 'this' } }, s.follows); t.say(c.holder, `: ${plain(t, c)} ${SAYS(effect as Lasting)} ${s.until === 'it leaves' ? 'until it leaves its place' : s.until === 'end of turn' ? 'this turn' : s.until === 'your next turn' ? 'in the next turn of whoever attacked' : 'in the next turn'}`)
       } break
+    }
+    case 'clear effects': {
+      const seatOf = (id: string) => t.all().find(c => c.id === id)?.holder; let any = false
+      t.recast((effect, at) => {
+        const f = effect as Kept & { who?: Who }; if (!f.hit) return effect
+        const over = () => { any = true; return null }; if (s.who === 'both') return over()
+        if (at.card !== undefined) return seatOf(at.card) === as ? over() : effect
+        // What counts for both players still counts for the other one.
+        const me = at.seat === as ? 'you' : 'opponent', other = me === 'you' ? 'opponent' : 'you', on = 'on' in f && 'side' in f.on ? f.on : undefined, side = f.who ?? on?.side
+        if (side === me) return over(); if (side !== 'both') return effect
+        any = true; return f.who ? { ...f, who: other } : { ...f, on: { ...on, side: other } }
+      })
+      did(any); t.say(as, `: effects of attacks on ${s.who === 'both' ? 'both players' : 'them'} and their Pokémon are over`); break
     }
     case 'as basic': {
       const l = (e.justBenched ?? []).flatMap(id => t.all().find(c => c.id === id) ?? []); did(l.length > 0)
@@ -2384,7 +2399,7 @@ function pickMove(e: Effect, s: Step & { do: 'copy' | 'forbid' }, i: number, t: 
   const m = moves(e, s.do === 'copy' ? s.from : s.on, t)[i]; if (!m) return t.say(e.seat, `: there is no attack to choose for ${e.name}`)
   if (s.do === 'forbid') {
     if (safe(e, m.c, t)) return t.say(m.c.holder, `: ${plain(t, m.c)} is not affected`)
-    t.mark(m.c, s.until === 'your next turn' ? 2 : 1, { rule: 'no attack', on: { who: 'this' }, attack: m.a.name, ...(s.only ? { only: true } : {}) }); return t.say(m.c.holder, `: ${plain(t, m.c)} ${s.only ? `can use only ${m.a.name}` : `can't use ${m.a.name}`} in the next turn`)
+    t.mark(m.c, s.until === 'your next turn' ? 2 : 1, { rule: 'no attack', on: { who: 'this' }, attack: m.a.name, ...(e.hit ? { hit: true } : {}), ...(s.only ? { only: true } : {}) }); return t.say(m.c.holder, `: ${plain(t, m.c)} ${s.only ? `can use only ${m.a.name}` : `can't use ${m.a.name}`} in the next turn`)
   }
   reuse(e, m, t, { paid: !!s.paid })
 }
