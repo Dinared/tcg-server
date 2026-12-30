@@ -2,7 +2,7 @@ import { Mesh, MeshBasicMaterial, PlaneGeometry, ShaderMaterial, Vector3, Vector
 import { CARD_H, CARD_T, CARD_W } from '../../shared/layout.ts'
 import { TABLE } from '../../shared/zones.ts'
 import type { Vitals } from '../../shared/ours.ts'
-import type { CardView } from '../../shared/types.ts'
+import type { CardFront, CardView } from '../../shared/types.ts'
 import type { Card } from './cards.ts'
 import { detailed, options } from './options.ts'
 import { type Front, loadTexture, paint } from './textures.ts'
@@ -100,6 +100,10 @@ interface Hologram {
   k: number; /** Less when it is in the way. */ light: number; leaving: boolean
   /** When it goes away again. Counted anew once it can be seen. */
   until: number; seen: boolean
+  /** Its sprite is ready, so the art is left out and only the label stays. */
+  bare: boolean; /** 0 to 1: how much of the art is left, which fades when it goes. */ art: number
+  /** Which way the printed bottom of the card lies, flat. */
+  down: Vector3
 }
 
 /** Shows the art of cards in play standing over them. It only looks: nothing here can be clicked. */
@@ -111,8 +115,9 @@ export class Holograms {
   /** Cards that show theirs only for a moment, and until when. */
   private showing = new Map<string, number>()
   private time = 0; private on = options.holograms; private off = false
-  private scene: Scene; private cards: Map<string, Card>; private stay: string[]; private redraw: () => void; private now: () => number; private vitals: (v: CardView) => Vitals | null; private unit: string
-  constructor(scene: Scene, cards: Map<string, Card>, stay: string[], redraw: () => void, now = () => performance.now(), vitals: (v: CardView) => Vitals | null = () => null, unit = '') { this.vitals = vitals; this.unit = unit; this.scene = scene; this.cards = cards; this.stay = stay; this.redraw = redraw; this.now = now; this.arts = new Arts(redraw) }
+  private scene: Scene; private cards: Map<string, Card>; private stay: string[]; private redraw: () => void; private now: () => number; private vitals: (v: CardView) => Vitals | null; private unit: string; private ready: (front: CardFront | null) => boolean
+  /** `ready` says that a card has a sprite of its own, which takes the place of the art. Without it, every hologram has its art. */
+  constructor(scene: Scene, cards: Map<string, Card>, stay: string[], redraw: () => void, now = () => performance.now(), vitals: (v: CardView) => Vitals | null = () => null, unit = '', ready: (front: CardFront | null) => boolean = () => false) { this.vitals = vitals; this.unit = unit; this.scene = scene; this.cards = cards; this.stay = stay; this.redraw = redraw; this.now = now; this.ready = ready; this.arts = new Arts(redraw) }
 
   /** Hides all of them at once, and shows them again, without changing which there are. */
   set hidden(off: boolean) { this.off = off; for (const h of this.all) { h.mesh.visible = !off; if (h.label) h.label.visible = !off }; this.redraw() }
@@ -129,7 +134,7 @@ export class Holograms {
     }
     for (const v of want.values()) {
       const art = v.front!.art!, url = 'url' in art ? art.url : null
-      const h: Hologram = { id: v.id, label: null, mesh: this.body(), stand: new Vector3(), url, own: url === null ? null : this.arts.take(url), front: null, at: 'at' in art ? art.at : [0, 0, 1, 1], k: 0, light: 1, leaving: false, until: this.end(v), seen: false }; this.write(h, v); this.all.push(h)
+      const h: Hologram = { id: v.id, label: null, mesh: this.body(), stand: new Vector3(), url, own: url === null ? null : this.arts.take(url), front: null, at: 'at' in art ? art.at : [0, 0, 1, 1], k: 0, light: 1, leaving: false, until: this.end(v), seen: false, bare: false, art: 1, down: new Vector3() }; this.write(h, v); this.all.push(h)
     }
     this.redraw()
   }
@@ -161,32 +166,37 @@ export class Holograms {
     this.all = this.all.filter(h => {
       const c = this.cards.get(h.id); if (now >= h.until) h.leaving = true
       if (!h.leaving && c) {
+        // Once its sprite is here, the art goes; when the sprite is switched off, it comes back.
+        h.bare = this.ready(c.view.front)
         // A better picture of the card may have come.
         if (!h.own && c.front !== h.front) this.hold(h, c.front)
         const picture = h.own ? h.own.picture : h.front?.picture, u = h.mesh.material.uniforms
-        // It waits for its picture, and for the card to lie on the table.
-        if (!picture || (!h.k && c.t < 1)) return true
+        // It waits for its picture, and for the card to lie on the table. Without art it needs neither.
+        if (!h.bare && (!picture || (!h.k && c.t < 1))) return true
         if (!h.seen) {
           h.seen = true
           if (h.until < Infinity) { h.until = now + SHOWN; this.showing.set(h.id, h.until); setTimeout(this.redraw, SHOWN + 20) }
         }
-        const { width, height } = picture.image as { width: number; height: number }, [l, t, r, b] = h.at, shape = (r - l) * width / ((b - t) * height), big = h.until < Infinity ? BRIEF : KEPT, w = big * Math.min(WIDE, HIGH * shape), foot = big * FOOT, tall = w / shape
-        u.map.value = picture; (u.box.value as Vector4).set(l, 1 - b, r, 1 - t); u.foot.value = foot / (foot + tall)
-        h.mesh.scale.set(w, foot + tall, 1); h.stand.copy(c.now.p); h.stand.y += CARD_T; if (!h.mesh.parent) this.scene.add(h.mesh)
+        const { width, height } = picture ? picture.image as { width: number; height: number } : { width: 3, height: 4 }, [l, t, r, b] = h.at, shape = (r - l) * width / ((b - t) * height), big = h.until < Infinity ? BRIEF : KEPT, w = big * Math.min(WIDE, HIGH * shape), foot = big * FOOT, tall = w / shape
+        if (picture) { u.map.value = picture; (u.box.value as Vector4).set(l, 1 - b, r, 1 - t); u.foot.value = foot / (foot + tall) }
+        h.mesh.scale.set(w, foot + tall, 1); h.stand.copy(c.now.p); h.stand.y += CARD_T; h.down.set(0, 0, 1).applyQuaternion(c.now.q); if (!h.mesh.parent) this.scene.add(h.mesh)
       }
       const goal = h.leaving ? 0 : 1; h.k = options.calm ? goal : h.leaving ? Math.max(0, h.k - dt / 0.4) : Math.min(1, h.k + dt / 0.7)
       if (h.leaving && !h.k) { this.free(h); return false }
+      // The art fades out over less than half a second when its sprite is ready, and back in when it is not.
+      const artGoal = h.bare ? 0 : 1; h.art = options.calm ? artGoal : h.art + Math.sign(artGoal - h.art) * Math.min(Math.abs(artGoal - h.art), dt / 0.4)
       const { material: { uniforms: u }, position: p } = h.mesh, x = eye.x - h.stand.x, z = eye.z - h.stand.z, back = BACK / Math.max(1, Math.hypot(x, z))
       p.set(h.stand.x - x * back, h.stand.y, h.stand.z - z * back); h.mesh.rotation.y = Math.atan2(x, z); h.mesh.visible = !this.off
       const clear = look.some(q => covers(p, h.mesh.scale.x, h.mesh.scale.y, eye, q)) ? FAINT : 1, step = dt * 5
       h.light = options.calm ? clear : clear < h.light ? Math.max(clear, h.light - step) : Math.min(clear, h.light + step)
-      if (h.k !== goal || h.light !== clear) moving = true
+      if (h.k !== goal || h.light !== clear || h.art !== artGoal) moving = true
       // Close to your eyes it would fill the screen.
-      u.power.value = h.k; u.light.value = h.light * Math.max(0.1, Math.min(1, (eye.distanceTo(p) - 0.5) / 0.9)); u.time.value = this.time; u.plain.value = simple
+      u.power.value = h.k * h.art; u.light.value = h.light * Math.max(0.1, Math.min(1, (eye.distanceTo(p) - 0.5) / 0.9)); u.time.value = this.time; u.plain.value = simple
       if (h.label && h.mesh.parent) {
-        // As high as the light below the art, right under its edge, and a little nearer to you.
-        const tall = h.mesh.scale.y * (u.foot.value as number) * 0.94, wide = tall * LABEL.w / LABEL.h, side = (h.mesh.scale.x - wide) / 2, far = Math.hypot(x, z) || 1
-        h.label.scale.set(wide, tall, 1); h.label.rotation.y = h.mesh.rotation.y; h.label.position.set(p.x + (z * side + x * 0.01) / far, p.y, p.z + (z * 0.01 - x * side) / far)
+        // As high as the light below the art, right under its edge, and a little nearer to you. Without art, a tenth of a card high, a fifth of it towards the printed bottom, out of the way of the figure, which stands towards the top.
+        const bare = h.bare, tall = bare ? CARD_H * 0.1 : h.mesh.scale.y * (u.foot.value as number) * 0.94, wide = tall * LABEL.w / LABEL.h, side = bare ? 0 : (h.mesh.scale.x - wide) / 2, far = Math.hypot(x, z) || 1
+        const lx = bare ? h.stand.x + h.down.x * CARD_H * 0.2 : p.x, lz = bare ? h.stand.z + h.down.z * CARD_H * 0.2 : p.z
+        h.label.scale.set(wide, tall, 1); h.label.rotation.y = h.mesh.rotation.y; h.label.position.set(lx + (z * side + x * 0.01) / far, bare ? h.stand.y : p.y, lz + (z * 0.01 - x * side) / far)
         h.label.material.opacity = h.k * (u.light.value as number); h.label.visible = !this.off; if (!h.label.parent) this.scene.add(h.label)
       }
       return true

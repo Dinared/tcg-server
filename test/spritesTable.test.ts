@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { PerspectiveCamera, Quaternion, Scene, Texture, Vector3 } from 'three'
+import type { Card } from '../client/src/cards.ts'
+import { Holograms } from '../client/src/holograms.ts'
+import { options } from '../client/src/options.ts'
+import { CARD_T, seats, toTable } from '../shared/layout.ts'
+import type { CardFront, CardView } from '../shared/types.ts'
+import { HAND, TABLE } from '../shared/zones.ts'
+
+// The page is not drawn here: canvases are stubs, as in the battle tests.
+const brush: unknown = new Proxy(() => {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 1 : brush), apply: () => brush, set: () => true })
+Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => brush }) } })
+const { CardTable } = await import('../client/src/cards.ts')
+
+const SEAT = seats(4)
+const zones = [{ key: 'Deck', label: 'Deck', owner: false, others: false, shared: false, x: 0, z: 0 }]
+const front = { url: '', name: 'Ram', text: '', kind: 'creature', art: { at: [0.1, 0.1, 0.9, 0.5] } } as unknown as CardFront
+/** A card on the table of seat 0, or wherever `more` puts it. */
+function view(id: string, more: Record<string, unknown> = {}): CardView {
+  return { id, owner: 0, holder: 0, zone: TABLE, index: 0, faceUp: true, front, x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, under: false, back: null, ...more } as unknown as CardView
+}
+/** Where a spot of the mat of seat 0 is, as the view gives it. */
+const spot = (x: number, z: number) => { const p = toTable(SEAT[0], x, z); return { x: p.x, z: p.z } }
+function table() {
+  return new CardTable(new Scene(), SEAT, 0, new PerspectiveCamera(), new Texture(), 100, { zones, worth: {}, cardActions: [], ours: null }, () => ({ p: new Vector3(), q: new Quaternion() }))
+}
+/** The entries of `drawn`, by id. */
+const drawnOf = (t: ReturnType<typeof table>) => new Map([...t.drawn()].map(d => [d.id, d]))
+const same = (a: Vector3, b: Vector3, why = '') => assert.ok(a.distanceTo(b) < 1e-9, `${a.toArray()} is not ${b.toArray()} ${why}`)
+
+test('drawn lists a card once, at the pose it is drawn at', () => {
+  const t = table(); t.sync([view('a', spot(0.3, 0.2))], { instant: true }); t.update(1)
+  const list = [...t.drawn()]
+  assert.equal(list.length, 1); const [d] = list
+  assert.equal(d.id, 'a'); assert.equal(d.view?.id, 'a'); assert.equal(d.faceUp, true); assert.equal(d.front, front)
+  same(d.pose.p, t.cards.get('a')!.now.p); assert.equal(d.pose.s, 1)
+})
+test('an attached card is drawn where its host is drawn, and follows a host that is drawn elsewhere', () => {
+  const t = table(), at = spot(0, 0.2)
+  t.sync([view('host', at), view('att', { ...at, on: 'host' })], { instant: true }); t.update(1)
+  const off = new Vector3(0.5, 0.2, -0.1), lift = t.cards.get('host')!.now.p.clone().add(off)
+  t.pretend('host', { p: lift, q: new Quaternion(), s: 1 }); t.update(0)
+  const drawn = drawnOf(t), att = drawn.get('att')!
+  same(att.pose.p, t.cards.get('att')!.now.p.clone().add(off)); same(drawn.get('host')!.pose.p, lift)
+  // Written into the picture, the card is where it is listed.
+  const m = t.cards.get('att')!.mesh!.matrix.elements; same(new Vector3(m[12], m[13], m[14]), att.pose.p)
+  t.pretend('host', null); t.update(0); same(drawnOf(t).get('att')!.pose.p, t.cards.get('att')!.now.p, 'given back, it stands where it was')
+})
+test('a card drawn elsewhere during a shot is listed at that pose, and once', () => {
+  const t = table(); t.sync([view('a', spot(0.3, 0.2))], { instant: true }); t.update(1)
+  const was = t.cards.get('a')!.now.p.clone(), pose = { p: new Vector3(1, 0.5, 1), q: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 1), s: 0.8 }
+  t.pretend('a', pose); t.update(0)
+  const list = [...t.drawn()]; assert.equal(list.length, 1); same(list[0].pose.p, pose.p); assert.equal(list[0].pose.s, 0.8); assert.ok(list[0].pose.q.equals(pose.q))
+  same(t.cards.get('a')!.now.p, was, 'the card itself did not move')
+  t.pretend('a', null); t.update(0); same(drawnOf(t).get('a')!.pose.p, was)
+})
+test('a card that is gone is still drawn as a copy, with its front, until it is given back', () => {
+  const t = table(), a = spot(-0.5, 0)
+  t.sync([view('a', a), view('b', spot(0.5, 0))], { instant: true }); t.update(1)
+  t.sync([view('a', a)], { instant: true }); t.update(1)
+  assert.ok(!t.cards.has('b')); t.pretend('b', { p: new Vector3(0.1, 0.2, 0.3), q: new Quaternion(), s: 1 }, front); t.update(0)
+  const drawn = drawnOf(t), copy = drawn.get('b')!
+  assert.equal(copy.view, null); assert.equal(copy.front, front, 'the copy keeps the card it shows'); assert.equal(copy.faceUp, true); same(copy.pose.p, new Vector3(0.1, 0.2, 0.3))
+  t.pretend('b', null); t.update(0); assert.ok(!drawnOf(t).has('b'), 'a copy that is given back is not drawn')
+})
+test('cards in your hand are not drawn on the table', () => {
+  const t = table(); t.sync([view('t', spot(0, 0)), view('h', { zone: HAND, holder: 0, index: 0 })], { instant: true }); t.update(1)
+  assert.equal(t.cards.get('h')!.held, true, 'it is in the hand'); assert.deepEqual([...drawnOf(t).keys()], ['t'])
+})
+test('each card is listed once, however many copies and poses it has', () => {
+  const t = table(); t.sync([view('a', spot(0, 0)), view('b', spot(1, 0))], { instant: true }); t.update(1)
+  t.pretend('a', { p: new Vector3(0, 1, 0), q: new Quaternion(), s: 1 }); t.pretend('b', { p: new Vector3(1, 1, 0), q: new Quaternion(), s: 1 }); t.pretend('gone', { p: new Vector3(2, 1, 0), q: new Quaternion(), s: 1 }, front); t.update(0)
+  const ids = [...t.drawn()].map(d => d.id); assert.deepEqual(ids.sort(), ['a', 'b', 'gone']); assert.equal(new Set(ids).size, ids.length)
+})
+
+// ---- Holograms: the art makes way for a sprite, the label stays.
+const eye = new Vector3(0, 2, 5)
+const beside = { power: null, health: '40', hurt: false, beaten: false }
+/** One creature on the table, with a hologram, and a `ready` check. The holograms are on, and nothing is calm. */
+function holo(ready?: (front: CardFront | null) => boolean) {
+  const before = { ...options }; Object.assign(options, { calm: false, holograms: true, quality: 'high' })
+  const v = view('elf', { front: { ...front, name: 'Elf' } }), scene = new Scene(), cards = new Map<string, Card>()
+  cards.set('elf', { view: v, t: 1, now: { p: new Vector3(0, CARD_T, 0), q: new Quaternion(), s: 1 }, front: { picture: { image: { width: 600, height: 840 } } as Texture, users: 1 } } as unknown as Card)
+  const h = new Holograms(scene, cards, ['creature'], () => {}, () => 0, () => beside, '', ready)
+  h.sync()
+  type Piece = { material: { uniforms: Record<string, { value: number }>; opacity?: number }; position: Vector3 }
+  // The art comes first, then the label; both are there once the hologram has been drawn.
+  const run = (s: number) => { for (let i = 0; i < s * 20; i++) h.update(0.05, eye) }, pieces = () => ({ art: scene.children[0] as unknown as Piece, label: scene.children[1] as unknown as Piece })
+  return { run, pieces, scene, restore: () => Object.assign(options, before), h }
+}
+test('without a ready sprite a hologram has its art and its label, as before', t => {
+  const r = holo(); t.after(r.restore); r.run(1); const { art, label } = r.pieces()
+  assert.equal(r.scene.children.length, 2); assert.ok(Math.abs(art.material.uniforms.power.value - 1) < 1e-9, 'the art is there'); assert.ok(label.material.opacity! > 0.5)
+})
+test('a ready sprite takes the art away, and the label stays below the figure', t => {
+  const r = holo(f => f?.name === 'Elf'); t.after(r.restore); r.run(1); const { art, label } = r.pieces()
+  assert.equal(r.scene.children.length, 2, 'the label is still there'); assert.ok(art.material.uniforms.power.value < 1e-9, 'no art')
+  assert.ok(label.material.opacity! > 0.5, 'the label is readable')
+  // The printed top is at -z, where the figure stands; the label lies on the other side of the card.
+  assert.ok(label.position.z > 0.1 && label.position.z < 0.3, `${label.position.z}`); assert.ok(Math.abs(label.position.x) < 0.05)
+})
+test('the art fades out, rather than popping, and a sprite that is not ready leaves it be', t => {
+  let on = false; const r = holo(() => on); t.after(r.restore); const power = () => r.pieces().art.material.uniforms.power.value
+  r.run(1); assert.ok(power() > 0.99)
+  on = true; r.run(0.1); const mid = power(); assert.ok(mid > 0 && mid < 1, `${mid}`)
+  r.run(1); assert.ok(power() < 1e-9); on = false; r.run(1); assert.ok(power() > 0.99, 'back when the sprite is not ready')
+})
