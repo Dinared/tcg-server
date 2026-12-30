@@ -12,10 +12,10 @@ const CARDS: Record<string, Record<string, string>> = {
   Tide: able('Tide', "Once during your turn (before your attack), if Tide is your Active Pokemon, you may put 2 damage counters on 1 of your opponent's Pokemon with Delta on its card. This power can't be used if Tide is affected by a Special Condition."),
   Wavelet: mon('[C] Wash: 10 damage.', { Stage: 'Basic - Delta' }),
   Plainer: mon('[C] Wash: 10 damage.'),
-  'Darkness Energy': { Stage: 'Energy' }, 'Dark Metal Energy': { Stage: 'Energy' }, 'Fire Energy': { Stage: 'Energy' },
+  'Darkness Energy': { Stage: 'Energy' }, 'Dark Metal Energy': { Stage: 'Energy' }, 'Fire Energy': { Stage: 'Energy' }, 'Grass Energy': { Stage: 'Energy' }, 'Psychic Energy': { Stage: 'Energy' },
   Scaler: able('Scaler', "If Scaler is your Active Pokemon and is damaged by an opponent's attack (even if Scaler is Knocked Out), choose an Energy card attached to the Attacking Pokemon and put it into your opponent's hand.", 'Poke-Body'),
   Burner: mon('[R] Burn: 10 damage.'),
-  Muck: mon("Pokemon Power: Muck. Whenever an opponent's attack damages Muck (even if Muck is Knocked Out), flip a coin. If heads, choose 1 Energy card attached to the Attacking Pokemon, if any, and discard it. This power can't be used if Muck is already Asleep, Confused, or Paralyzed when your opponent attacks. | [C] Tap: 10 damage."),
+  Muck: mon("Pokemon Power: Muck. If an opponent's attack does damage to Muck (even if Muck is Knocked Out), flip a coin. If heads and if it has any, choose 1 Energy card attached to the attacking Pokemon and discard it. This power can't be used if Muck is already Asleep, Confused, or Paralyzed when your opponent attacks. | [C] Tap: 10 damage."),
   Gunk: mon('[C] Gunk: 10 damage.', {}),
 }
 
@@ -131,3 +131,4 @@ test('the evolve-triggered look-and-switch power reads with the same steps', () 
   assert.equal(line.kind, 'ability')
   assert.equal((line as { when?: string }).when, 'evolve')
 })
+
