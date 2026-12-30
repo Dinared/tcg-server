@@ -5,11 +5,17 @@ import { energyText } from './energy.ts'
 /** What each action is called in the panel. */
 export const KIND_WORDS: Record<ActionKind, string> = { play: 'Played', attack: 'Attack', ability: 'Ability', tap: 'Tapped', untap: 'Untapped', turn: 'Turned', flip: 'Turned face up', move: 'Moved', switch: 'Switched', attach: 'Attached', detach: 'Taken off', control: 'New controller', leave: 'Leaves play' }
 
+/** The part of a narrow window, from below, that the Action Cam leaves to the panel. See `NARROW` in `actionCam.ts`. */
+const BAND = 0.275
 /** Where the panel goes, in pixels: left of the card, centred on it and inside the window. `top` is its upper edge; `height` is what it takes now. `compact` puts it along the bottom, across the window, for a shot that fills the upper part of a narrow one. */
 export function panelPlace(o: { window: { width: number; height: number }; card: Box | null; height?: number; gap?: number; margin?: number; compact?: boolean }) {
   const { window: w, card, height = 0, gap = 24, margin = 16, compact = false } = o
   const maxHeight = Math.max(0, w.height - 2 * margin), high = Math.min(maxHeight, height || maxHeight), small = w.width < 720
-  if (compact) return { left: margin, top: Math.max(margin, w.height - margin - high), width: Math.max(120, Math.min(620, w.width - 2 * margin)), maxHeight, small }
+  if (compact) {
+    // It stays below what the camera frames. Longer text is scrolled, with the title at its top.
+    const band = Math.max(0, w.height * BAND - margin - 8)
+    return { left: margin, top: w.height - margin - Math.min(band, high), width: Math.max(120, Math.min(620, w.width - 2 * margin)), maxHeight: band, small: true }
+  }
   const right = card ? card.left - gap : w.width * 0.3, width = Math.max(120, Math.min(620, right - margin)), middle = card ? (card.top + card.bottom) / 2 : w.height / 2
   return { left: Math.max(margin, right - width), top: Math.max(margin, Math.min(w.height - margin - high, middle - high / 2)), width, maxHeight, small }
 }
