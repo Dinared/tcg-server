@@ -4,6 +4,8 @@ An experimental Rust terminal client for creating and joining TCG tables. It
 uses the same server as the browser. An embedded QuickJS runtime executes
 bundled TypeScript shared with the browser for commands and plugin actions.
 
+See the [native desktop implementation plan](PLAN.md).
+
 ## Build
 
 Use Node.js 24 or later, a Rust toolchain with Cargo, and a C compiler for QuickJS.
