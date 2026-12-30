@@ -1,5 +1,5 @@
 import type { ActionCue, CardActionAvailability, Command, Cry, LogLine, PlayerInfo, UnnamedInfo, WatcherInfo, RoomInfo, SavedGame, SeenCard, TableInfo, TableView, ToClient, ToServer } from '../../shared/messages.ts'
-import { applyState } from '../../shared/messages.ts'
+import { applyState, cardViews } from '../../shared/messages.ts'
 import type { CardFront, FoundCard, CardView, Gaze, RollResult } from '../../shared/types.ts'
 import type { BattleAction } from '../../shared/battle.ts'
 import { ServerClock } from '../../shared/replay.ts'
@@ -132,20 +132,7 @@ export class RemoteGame {
   reach(at: [x: number, z: number] | null) { this.quietly({ do: 'reach', at }) }
   bump(seat: number, hard: boolean) { this.quietly({ do: 'bump', seat, hard }) }
 
-  /** Every card as the table should show it. */
-  views(): CardView[] {
-    const out: CardView[] = [], still = { x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, back: null }
-    for (const [key, cards] of Object.entries(this.view.zones)) {
-      const cut = key.indexOf('/'), owner = Number(key.slice(0, cut)), zone = key.slice(cut + 1)
-      if (typeof cards === 'number') { for (let i = 0; i < cards; i++) out.push({ id: placeId(owner, zone, i), owner, holder: owner, zone, index: i, faceUp: false, front: null, ...still }) } else {
-        // Only the top of a pile (or all that face up in a grid) can be seen, so only those need a picture.
-        const grid = this.room?.zones.find(z => z.key === zone)?.grid
-        cards.forEach((c, i) => c ? out.push({ id: c.id, owner: c.owner ?? owner, holder: owner, zone, index: i, faceUp: true, front: zone === HAND || grid || i >= cards.length - 3 ? c.front : null, ...still, tax: c.tax }) : out.push({ id: placeId(owner, zone, i), owner, holder: owner, zone, index: i, faceUp: false, front: null, ...still }))
-      }
-    }
-    this.view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, holder: c.holder, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, counters: c.counters ?? {}, note: c.note ?? '', hover: !!c.hover, still: !!c.still, on: c.on ?? null, under: !!c.under, front: c.front, back: c.back ?? null, tax: c.tax, token: c.token }))
-    return out
-  }
+  views(): CardView[] { return cardViews(this.view, this.room?.zones) }
   /** A player, or somebody who watches. */
   person(seat: number) { return this.player(seat) ?? this.watchers.find(w => w.seat === seat) }
   player(seat: number) { return this.players.find(p => p.seat === seat) }
