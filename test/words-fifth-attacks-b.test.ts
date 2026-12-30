@@ -15,6 +15,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Wet: mon(undefined, { Type: 'Water' }),
   Gale: mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck.", { Stage: 'Basic' }), 'Gale Two': mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck.", { Stage: 'Stage 1 - Gale' }),
   Duster: mon('[C] Dust Sweep: 100 damage. Discard all cards from both Active Pokemon.'), 'Duster Two': mon('[C] Dust Sweep: 100 damage. Discard all cards from both Active Pokemon.', { Stage: 'Stage 1 - Duster' }),
+  Drifter: mon('[C] Drop Blast: 90 damage. You may have each player shuffle all cards attached to their Active Pokemon into their deck.'), 'Drifter Two': mon('[C] Drop Blast: 90 damage. You may have each player shuffle all cards attached to their Active Pokemon into their deck.', { Stage: 'Stage 1 - Drifter' }),
   Winder: mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck."),
   'Fire Energy': energy, 'Water Energy': energy, 'Grass Energy': energy,
 }
@@ -108,4 +109,22 @@ test('discard all cards from both Active Pokemon: attached Energy and Tools go, 
   const h = start(t, ['Duster'], ['Plain'], { a: ['Fire Energy'], b: ['Fire Energy'] }, [true], ['Duster Two'])
   h.a.do({ do: 'evolve', id: h.a.hand().find(c => c.front.name === 'Duster Two')!.id, on: h.card('Duster', 0)!.id })
   h.hit(); assert.ok(h.card('Duster', 0) && h.card('Duster Two', 0), 'the stage it evolved from stays under it, which is part of the Pokemon')
+})
+
+/** Whether the Energy of the player is in the deck or in the hand. */
+const energyOf = (g: G, seat: number) => [...named(g, pile(g, seat, 'Deck')), ...named(g, pile(g, seat, 'hand'))].filter(n => n === 'Fire Energy').length
+test('you may have each player shuffle the cards attached to their Active Pokemon into their deck', t => {
+  const g = start(t, ['Drifter'], ['Plain'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); g.answer(g.a); assert.equal(g.q()?.choices.map(c => c.port).join(), 'yes,no', 'you are asked')
+  g.answer(g.a, 0); assert.equal(g.harm('Plain'), 90); assert.equal(energyOf(g, 0), 1, 'your Energy goes into your deck'); assert.equal(energyOf(g, 1), 1, 'and theirs into theirs')
+  assert.ok(g.card('Drifter', 0) && g.card('Plain', 1), 'both Pokemon stay in play')
+  const h = start(t, ['Drifter'], ['Plain'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  h.a.do({ do: 'allow' }); h.a.do({ do: 'attack' }); h.answer(h.a); h.answer(h.a, 1)
+  assert.equal(energyOf(h, 0), 0, 'declined: nothing moves'); assert.equal(energyOf(h, 1), 0); assert.equal(h.harm('Plain'), 90, 'the damage is still done')
+})
+test('the evolution the Active Pokemon came from stays when its cards are shuffled', t => {
+  const g = start(t, ['Drifter'], ['Plain'], { a: ['Fire Energy'], b: ['Fire Energy'] }, [true], ['Drifter Two'])
+  g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'Drifter Two')!.id, on: g.card('Drifter', 0)!.id })
+  g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); g.answer(g.a); g.answer(g.a, 0)
+  assert.ok(g.card('Drifter', 0) && g.card('Drifter Two', 0), 'both stages stay'); assert.equal(energyOf(g, 0), 1, 'only the Energy went into the deck')
 })
