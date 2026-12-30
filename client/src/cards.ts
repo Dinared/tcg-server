@@ -56,7 +56,7 @@ function cardGeometry(part: 'body' | 'open' | 'front'): BufferGeometry {
 
 interface Pose { p: Vector3; q: Quaternion; s: number }
 /** A card drawn at another pose, with a copy of its front when no live card of it is left. */
-interface Over { p: Vector3; q: Quaternion; s: number; front: Front | null; mesh: Mesh | null; /** The card a copy shows. */ info: CardFront | null }
+interface Over { p: Vector3; q: Quaternion; s: number; front: Front | null; mesh: Mesh | null; /** What the card was when playback took it. */ info: CardFront | null }
 /** `view` poses are relative to the camera: your own hand. */
 type Space = 'world' | 'view'
 const pose = (): Pose => ({ p: new Vector3(), q: new Quaternion(), s: 1 })
@@ -479,8 +479,10 @@ export class CardTable {
       let d = out[n]; if (!d) out[n] = d = { id, view, front, faceUp: true, pose: pose() }
       d.id = id; d.view = view; d.front = front; d.faceUp = view ? view.faceUp : true; d.pose.p.copy(at.p); d.pose.q.copy(at.q); d.pose.s = at.s; n++
     }
-    for (const c of this.cards.values()) if (!c.held) put(c.view.id, c.view, c.view.front, this.drawnAt(c, this.drawnScratch))
-    for (const [id, o] of this.over) if (o.front && !this.cards.has(id)) put(id, null, o.info, o)
+    // A card that has just left for a pile is still drawn as the one it was on the table.
+    const left = (c: Card, o = this.over.get(c.view.id)) => !!o?.info && c.view.zone !== TABLE
+    for (const c of this.cards.values()) if (!c.held && !left(c)) put(c.view.id, c.view, c.view.front, this.drawnAt(c, this.drawnScratch))
+    for (const [id, o] of this.over) { const c = this.cards.get(id); if (o.info && (c ? left(c) : o.front)) put(id, null, o.info, o) }
     out.length = n; return out
   }
   /** Writes every position: where a card is, or where playback shows it. What playback shows is only drawn, never stored. */
@@ -525,9 +527,9 @@ export class CardTable {
     if (!pose) { if (o) this.unpretend(id, o); return }
     const entry = o ?? { p: new Vector3(), q: new Quaternion(), s: 1, front: null, mesh: null, info: null }
     if (!o) this.over.set(id, entry)
-    entry.p.copy(pose.p); entry.q.copy(pose.q); entry.s = pose.s
+    entry.p.copy(pose.p); entry.q.copy(pose.q); entry.s = pose.s; if (front) entry.info = front
     if (!entry.front && front && !this.cards.has(id)) {
-      entry.info = front; entry.front = this.cache.take(front); entry.mesh = new Mesh(this.frontGeometry, entry.front.lit)
+      entry.front = this.cache.take(front); entry.mesh = new Mesh(this.frontGeometry, entry.front.lit)
       entry.mesh.matrixAutoUpdate = false; entry.mesh.receiveShadow = true; this.scene.add(entry.mesh)
     }
     this.dirty = true

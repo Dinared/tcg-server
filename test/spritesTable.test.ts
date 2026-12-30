@@ -106,3 +106,10 @@ test('the art fades out, rather than popping, and a sprite that is not ready lea
   on = true; r.run(0.1); const mid = power(); assert.ok(mid > 0 && mid < 1, `${mid}`)
   r.run(1); assert.ok(power() < 1e-9); on = false; r.run(1); assert.ok(power() > 0.99, 'back when the sprite is not ready')
 })
+test('a card that was just discarded is still listed as the one that lay on the table, while it is drawn there', () => {
+  const t = table(); t.sync([view('a', spot(0, 0.2))], { instant: true }); t.update(1)
+  t.sync([view('a', { zone: 'Deck', front: { ...front, name: 'discarded' } })], { instant: true }); const at = { p: new Vector3(0.4, 0.1, 0.2), q: new Quaternion(), s: 1 }
+  t.pretend('a', at, front); const [d, ...more] = [...t.drawn()]
+  assert.equal(more.length, 0); assert.equal(d.view, null); assert.equal(d.front, front); same(d.pose.p, at.p)
+  t.pretend('a', null); assert.equal(drawnOf(t).get('a')!.view!.zone, 'Deck')
+})
