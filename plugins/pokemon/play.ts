@@ -434,7 +434,7 @@ function instead(t: PlayTable, c: GameCard, base: string[]): string[] | null {
   try {
     let units = [...base], changed = false
     for (const { effect: f } of lasting(blankOf(host), host, t, ['energy gives'])) {
-      if (f.rule !== 'energy gives' || !fitsOn(f.of, c, t) || f.least !== undefined && base.length < f.least) continue
+      if (f.rule !== 'energy gives' || !fitsOn(f.of, c, t) || f.least !== undefined && base.length < f.least || f.only && !(base.length && base.every(u => u === f.only))) continue
       units = f.keep ? units.map(() => f.units[0]) : [...f.units]; changed = true
     }
     return changed ? units : null
