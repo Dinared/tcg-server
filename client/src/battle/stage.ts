@@ -1,4 +1,4 @@
-import { AdditiveBlending, BufferGeometry, CircleGeometry, ConeGeometry, Group, Mesh, MeshBasicMaterial, NormalBlending, PlaneGeometry, Quaternion, RingGeometry, Scene, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector3 } from 'three'
+import { BufferGeometry, ConeGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Quaternion, Scene, Vector3 } from 'three'
 import { CARD_H, CARD_W } from '../../../shared/layout.ts'
 import type { CardPose } from '../actionCam.ts'
 import { BURST } from '../effects.ts'
@@ -15,33 +15,44 @@ interface Showing { shown: Map<Prop, Drawing> }
 const FLAT = -Math.PI / 2
 /** The lighter edge round a card back. */
 const RIM = '#9a5566'
-/** A star with `points` points, `inner` and `outer` in units. */
-function star(points: number, inner: number, outer: number): BufferGeometry {
-  const s = new Shape()
-  for (let i = 0; i < points * 2; i++) { const r = i % 2 ? inner : outer, a = i * Math.PI / points, x = Math.cos(a) * r, y = Math.sin(a) * r; if (i) s.lineTo(x, y); else s.moveTo(x, y) }
-  return new ShapeGeometry(s).rotateX(FLAT)
+/** A flat shape from rows of points: each row goes across, and each point has how much of it can be seen, 0 to 1. */
+function sheet(rows: number, across: number, at: (i: number, j: number) => [x: number, z: number, alpha: number]): BufferGeometry {
+  const pos: number[] = [], color: number[] = [], index: number[] = []
+  for (let i = 0; i < rows; i++) for (let j = 0; j < across; j++) {
+    const [x, z, a] = at(i, j); pos.push(x, 0, z); color.push(1, 1, 1, a)
+    if (i && j) { const n = i * across + j, up = n - across; index.push(up - 1, n - 1, n, up - 1, n, up) }
+  }
+  const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.setAttribute('color', new Float32BufferAttribute(color, 4)); g.setIndex(index); return g
 }
-/** The shape of every kind of prop, one unit across. Sizes come from the pose. Lying flat, except bubbles and darts. */
+/** A round one, by how much is seen from its middle, 0, to its border, 1. `radius` can make the border wavy. */
+const round = (alpha: (r: number) => number, radius: (a: number) => number = () => 1) => sheet(13, 49, (i, j) => { const r = i / 12, a = j / 48 * 2 * Math.PI, k = r * radius(a); return [Math.cos(a) * k, Math.sin(a) * k, alpha(r)] })
+/** A ribbon along x, from -0.5 to 0.5, with soft sides. `wide` is half its width and `alpha` how much is seen, along the way. */
+const ribbon = (wide: (k: number) => number, alpha: (k: number) => number) => sheet(25, 5, (i, j) => { const k = i / 24, v = j / 2 - 1; return [k - 0.5, v * wide(k), alpha(k) * (1 - v * v * 0.85)] })
+/** The shape of every kind of prop, one unit from its middle or across. Sizes come from the pose. All lie flat but the dart. */
 function shape(look: Prop['look']): { geometry: BufferGeometry; rim?: BufferGeometry } {
   switch (look) {
-    case 'dart': return { geometry: new ConeGeometry(0.06, 1, 6).rotateZ(-Math.PI / 2) }
-    case 'trail': return { geometry: new PlaneGeometry(1, 0.12).rotateX(FLAT) }
-    case 'ring': return { geometry: new RingGeometry(0.85, 1, 40).rotateX(FLAT) }
-    case 'starburst': return { geometry: star(6, 0.45, 1) }
-    case 'arc': return { geometry: new TorusGeometry(1, 0.05, 6, 40, Math.PI * 0.8).rotateX(FLAT) }
-    case 'blade': return { geometry: new PlaneGeometry(1, 0.1).rotateX(FLAT) }
-    case 'spiral': return { geometry: new TorusGeometry(0.8, 0.05, 6, 48, Math.PI * 3.5).rotateX(FLAT) }
-    case 'cloud': return { geometry: new CircleGeometry(1, 20).rotateX(FLAT) }
-    case 'bubble': return { geometry: new SphereGeometry(1, 10, 8) }
-    case 'leaf': return { geometry: new CircleGeometry(1, 3).rotateX(FLAT) }
-    case 'net': return { geometry: new PlaneGeometry(1, 1, 6, 6).rotateX(FLAT) }
-    case 'shield': return { geometry: new CircleGeometry(1, 24).rotateX(FLAT) }
-    case 'glow': return { geometry: new CircleGeometry(1, 24).rotateX(FLAT) }
-    case 'sweep': return { geometry: new RingGeometry(0.6, 1, 32, 1, 0, Math.PI).rotateX(FLAT) }
-    case 'cardback': return { geometry: new PlaneGeometry(CARD_W, CARD_H).rotateX(FLAT), rim: new PlaneGeometry(CARD_W + 0.04, CARD_H + 0.04).rotateX(FLAT) }
+    case 'dart': return { geometry: white(new ConeGeometry(0.09, 1, 8).rotateZ(-Math.PI / 2)) }
+    // Thin and faint where it began, full where it is now.
+    case 'trail': return { geometry: ribbon(k => 0.01 + 0.05 * k, k => k) }
+    case 'ring': return { geometry: round(r => Math.max(0, 1 - Math.abs(r - 0.88) / 0.12)) }
+    case 'starburst': return { geometry: round(r => 1 - r * 0.75, a => 0.4 + 0.6 * Math.abs(Math.cos(a * 4)) ** 3) }
+    // A jaw: a bow with teeth on its inside.
+    case 'arc': return { geometry: sheet(33, 3, (i, j) => { const a = (i / 32 - 0.5) * Math.PI * 0.95, r = j === 0 ? 1.12 : j === 1 ? 1 : i % 4 === 2 ? 0.5 : 0.92; return [Math.cos(a) * r, Math.sin(a) * r, 1] }) }
+    case 'blade': return { geometry: ribbon(k => 0.075 * Math.sin(Math.PI * k), k => Math.sin(Math.PI * k)) }
+    // Two turns from the outside in, which get thinner on their way.
+    case 'spiral': return { geometry: sheet(81, 3, (i, j) => { const k = i / 80, a = k * 4 * Math.PI, r = 1 - 0.85 * k + (j - 1) * 0.06 * (1 - k * 0.6); return [Math.cos(a) * r, Math.sin(a) * r, Math.min(1, k * 6)] }) }
+    case 'cloud': return { geometry: round(r => 0.75 * (1 - r) ** 1.3, a => 0.85 + 0.15 * Math.sin(a * 5)) }
+    case 'bubble': return { geometry: round(r => (r < 0.7 ? 0.35 : r < 0.99 ? 1 : 0)) }
+    case 'leaf': return { geometry: ribbon(k => 0.32 * Math.sin(Math.PI * k) ** 0.8, () => 1).scale(1.6, 1, 1) }
+    case 'net': return { geometry: white(new PlaneGeometry(1, 1, 8, 8).rotateX(FLAT)) }
+    case 'shield': return { geometry: round(r => (r > 0.99 ? 0 : 0.15 + 0.85 * r ** 5)) }
+    case 'glow': return { geometry: round(r => (1 - r) ** 1.2) }
+    case 'sweep': return { geometry: sheet(25, 5, (i, j) => { const k = i / 24, a = k * Math.PI, r = 0.6 + 0.1 * j; return [Math.cos(a) * r, Math.sin(a) * r, Math.sin(Math.PI * k) * (0.4 + 0.15 * j)] }) }
+    case 'cardback': return { geometry: white(new PlaneGeometry(CARD_W, CARD_H).rotateX(FLAT)), rim: white(new PlaneGeometry(CARD_W + 0.04, CARD_H + 0.04).rotateX(FLAT)) }
   }
 }
-const ADDITIVE = new Set<Prop['look']>(['dart', 'trail', 'ring', 'starburst', 'arc', 'blade', 'spiral', 'bubble', 'shield', 'glow', 'sweep', 'leaf'])
+/** Seen everywhere, as the materials take that from the shape. */
+const white = (g: BufferGeometry) => g.setAttribute('color', new Float32BufferAttribute(new Array(g.getAttribute('position').count * 4).fill(1), 4))
 
 /** Draws the props of battle timelines, and begins their bursts and sounds as their times are passed. It knows nothing of cameras. */
 export class Stage implements BattleStage {
@@ -97,12 +108,12 @@ export class Stage implements BattleStage {
     const spare = this.free.get(look)?.pop(); if (spare) { spare.root.visible = false; return spare }
     if (!this.shapes.has(look)) this.shapes.set(look, shape(look))
     const { geometry, rim } = this.shapes.get(look)!, root = new Group(), mats: MeshBasicMaterial[] = []
-    const add = (g: BufferGeometry, lift: number, blend: typeof AdditiveBlending | typeof NormalBlending) => {
-      const m = new MeshBasicMaterial({ transparent: true, depthWrite: false, blending: blend }), mesh = new Mesh(g, m)
+    const add = (g: BufferGeometry, lift: number) => {
+      const m = new MeshBasicMaterial({ transparent: true, depthWrite: false, vertexColors: true, side: DoubleSide }), mesh = new Mesh(g, m)
       mesh.position.y = lift; mesh.frustumCulled = false; mesh.raycast = () => {}; mesh.renderOrder = 6; root.add(mesh); mats.push(m)
     }
-    if (rim) { add(rim, 0, NormalBlending); add(geometry, 0.003, NormalBlending) }
-    else add(geometry, 0.01, ADDITIVE.has(look) ? AdditiveBlending : NormalBlending)
+    if (rim) { add(rim, 0); add(geometry, 0.003) }
+    else add(geometry, 0.01)
     if (look === 'net') for (const m of mats) m.wireframe = true
     root.visible = false; root.frustumCulled = false; this.scene.add(root)
     const d = { root, mats, look }; this.all.push(d); return d
