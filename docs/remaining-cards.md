@@ -2,14 +2,9 @@
 
 For an agent that continues this work. It tells you what is left, where things are and how to check a change.
 
-## Where it stands (29 December 2026)
+## Where it stands
 
-- 20,443 of 21,713 cards are read in full. 1,270 are not, and 798 of those are held back by a single line.
-- The lines that are not read have about 833 different texts. About 787 of them stand on one card only, and none on more than four.
-- So no single wording brings many cards any more. Look for **parts that several texts share**, such as a condition, a way to choose or something that lasts, and teach those.
-- A card can be read in full and still be refused, because `play.ts` cannot carry out one of its steps. There are none of these now, as far as the script below can tell. New wordings can bring new ones.
-
-[card-rules.md](card-rules.md) has the current numbers. Its totals are lower because it leaves out cards without any text.
+See [card-rules.md](card-rules.md) for the count of cards with text. The December 2026 audit found 602 incomplete cards, 573 held back by a single line. Look for **parts that several texts share**, such as a condition, a way to choose or something that lasts.
 
 ## The rules
 
@@ -83,27 +78,22 @@ EOF
 
 - `unknown`: no wording fits. "Stopped at" shows from where. This is nearly all of them.
 - `odd`: the words are known but do not fit together. Often the card data has a mistake, such as a missing "+" behind the damage. Leave those unread, unless the meaning is certain.
-- `ambiguous`: there are two meanings. There are none now, and it should stay that way.
+- `ambiguous`: there are two meanings. Resolve both readings before accepting either.
 
-### Cards that are read but not carried out
+### Compare a batch and check execution
+
+Run the first command before editing and the second after. Choose fresh labels each time. Snapshots in the ignored data/rules/ directory are never overwritten.
 
 ```sh
-node --input-type=module - > data/undone.txt <<'EOF'
-import { CardDb, field } from './server/cardDb.ts'
-import { readAttacks, readPokemon } from './plugins/pokemon/text.ts'
-import { planned, playable, usable } from './plugins/pokemon/play.ts'
-for (const c of new CardDb('data/cards.db').all('pokemon')) {
-  const card = { name: c.name, text: field(c, 'text'), hp: field(c, 'hp') }, lines = readPokemon(card)
-  if (lines.some(l => l.kind === 'manual')) continue
-  const undone = card.hp
-    ? readAttacks(card).some(a => a.line.kind === 'attack' && !planned(a).whole) || lines.some(l => l.kind === 'ability' && (l.steps && !l.when || ['bench', 'evolve'].includes(l.when)) && !usable(l))
-    : lines.some(l => l.kind === 'play') && !playable(lines)
-  if (undone) console.log(`${c.faces[0]}  ${card.text}`)
-}
-EOF
+node tools/cardAudit.ts before
+node tools/cardAudit.ts after before > data/comparison.txt
 ```
 
-It does not check abilities that wait for something else, such as damage or a Knock Out. For each card, find the step with `--card`, then teach it to `can` and `carry` in `play.ts`.
+The last line of the comparison lists every added, removed or changed database name. Open data/rules/audit-after.json by that name for the picture code, regulation mark, source text and readings. Each entry lists all manual blockers, refused line numbers and paths to review. Lines start at 1. Compare with audit-before.json to see what changed. Keep these files local.
+
+The audit checks Pokémon attacks with planned, Trainer plays with playable and activated abilities and Stadiums with usable. It lists refusals on fully read cards separately. A refusal means a static check failed. Inspect the reading and the handler before changing the wording.
+
+Review entries are not failures. They include event dispatch, passive effects, special rules and lines outside the normal attack or play path. Check the handler and a match test for each distinct mechanism. A successful static check cannot establish correct timing or gameplay.
 
 ## Teach a wording
 
