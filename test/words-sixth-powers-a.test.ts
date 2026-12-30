@@ -6,6 +6,7 @@ import { match } from './duel.ts'
 const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '100', Type: 'Fire', Text, ...more })
 const energy = { Stage: 'Energy' }
 const POLLEN = 'Pokemon Power: Allergic Pollen. As long as Mothwing is in play, cards in any player\'s discard piles are not affected by attacks or Pokemon Powers. This power stops working if Mothwing becomes Asleep, Confused, or Paralyzed.'
+const HASTEN = "Pokemon Power: Hasten. Once during your turn (before your attack), you may flip a coin. If heads, prevent all effects of attacks, including damage, done to any of your Pokemon with Unown in its name during your opponent's next turn. If you have more than 1 Unown Dee in play, use only 1 [Hasten] each turn. This power can be used even if Unown Dee is Asleep, Confused, or Paralyzed."
 const CARDS: Record<string, Record<string, string>> = {
   Puffer: mon("Poke-Power: Balloon Sting. Once during your opponent's turn, if this Pokemon is in the Active Spot and is damaged by an attack (even if this Pokemon is Knocked Out), you may flip a coin. If heads, the Attacking Pokemon is now Poisoned. Put 2 damage counters instead of 1 on that Pokemon between turns. This power can't be used if this Pokemon is Asleep, Confused, or Paralyzed. | [C] Pop: 10 damage.", { HP: '60' }),
   Hopper: mon('[C] Hop: 10 damage.'),
@@ -13,6 +14,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Glider: mon('[C] Glide: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), 'Fire Energy': energy,
   Lumber: mon("Poke-Power: Gusto. Once during your turn (before your attack), if Lumber is your Active Pokemon, you may flip a coin. If heads, Lumber's Lazy Blow attack's base damage is 130 during this turn. If tails, Lumber can't attack or retreat during this turn. (If Lumber is no longer your Active Pokemon, this effect ends.) | [C] Lazy Blow: 20 damage."),
   Wall: mon(undefined, { HP: '200' }),
+  'Unown Dee': mon(HASTEN + ' | [C] Scratch: 10 damage.', { HP: '60' }),
+  Eye: mon('[C] Blink: 10 damage.', { HP: '60' }),
 }
 const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
 const start = (t: TestContext, anns: string[], bobs: string[], on = FIRE as { a?: string[]; b?: string[] }) => match(t, CARDS, anns, bobs, on)
@@ -84,4 +87,29 @@ test('Balloon Sting works only from the Active Spot, and not while Asleep', t =>
   assert.equal(bench.q(bench.b), undefined, 'a Benched Puffer is not asked'); assert.equal(bench.card('Hopper')!.counters.blue, undefined)
   const ill = start(t, ['Hopper'], ['Puffer']); ill.room.game.coin = () => true; ill.card('Puffer', 1)!.turn = 3; ill.hit()
   assert.equal(ill.q(ill.b), undefined, 'not while Asleep')
+})
+
+const hasten = (g: ReturnType<typeof start>) => { g.a.do({ do: 'ability', id: g.card('Unown Dee')!.id }); const c = g.q()?.choices.find(c => c.port === 'power'); if (c) g.a.do({ do: 'answer', step: g.q()!.step, port: 'power', value: c.value }) }
+/** Bob's turn: his Active Pokemon attacks. */
+const bobHits = (g: ReturnType<typeof start>) => { g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); for (let i = 0; i < 9 && (g.q() || g.q(g.b)); i++) g.answer(g.q() ? g.a : g.b) }
+
+test('Hasten prevents the attacks on Unown Pokemon during the next turn of the opponent on heads', t => {
+  const g = start(t, ['Unown Dee', 'Plain'], ['Hopper']); g.room.game.coin = () => true; hasten(g); bobHits(g)
+  assert.equal(g.harm('Unown Dee', 0), 0, 'the attack does nothing'); assert.equal(g.harm('Hopper', 1), 0)
+  const other = start(t, ['Plain', 'Eye'], ['Hopper']); other.room.game.coin = () => true; bobHits(other)
+  assert.equal(other.harm('Plain', 0), 10, 'a Pokemon without Unown in its name is hit')
+})
+
+test('on tails the attacks on Unown Pokemon still do their damage', t => {
+  const g = start(t, ['Unown Dee', 'Plain'], ['Hopper']); g.room.game.coin = () => false; hasten(g); bobHits(g)
+  assert.equal(g.harm('Unown Dee', 0), 10)
+})
+
+test('Hasten can be used while Unown Dee is Asleep, but not while two Unown Dee are in play', t => {
+  const ill = start(t, ['Unown Dee'], ['Hopper']); ill.card('Unown Dee')!.turn = 3; ill.room.game.coin = () => true; hasten(ill); bobHits(ill)
+  assert.equal(ill.harm('Unown Dee', 0), 0, 'it works while Asleep')
+  const twice = start(t, ['Unown Dee', 'Unown Dee'], ['Hopper']); twice.room.game.coin = () => true
+  const [first] = twice.data.table.filter(c => c.holder === 0 && twice.data.prints[c.print].name === 'Unown Dee')
+  twice.a.do({ do: 'ability', id: first.id }); assert.ok(!twice.q()?.choices.some(c => c.port === 'power'), 'the power only works with one Unown Dee in play')
+  assert.match(twice.notices(twice.a).at(-1)!, /no ability that you use|can't be used|not/)
 })
