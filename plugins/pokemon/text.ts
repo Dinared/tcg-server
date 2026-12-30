@@ -2755,6 +2755,7 @@ say('able', "if this Pokemon is <your Active Pokemon|in the Active Spot> and is 
 say('able', "if this Pokemon is <your Active Pokemon|in the Active Spot> and is damaged but not Knocked Out by {h:hitBy}, {b:text}", s => hurt(s, { on: { who: 'this' }, at: 'active' }, { notBeaten: true }))
 say('able', "if this Pokemon is <your Active Pokemon|in the Active Spot> and gets damaged<{z:evenIf}|>, {b:text}", s => hurt(s, { on: { who: 'this' }, at: 'active' }))
 say('able', "during your opponent's turn, if this Pokemon is <your Active Pokemon|in the Active Spot> and is damaged by {h:hitBy}<{z:evenIf}|>, {b:text}", s => hurt(s, { on: { who: 'this' }, at: 'active' }))
+say('able', "once during your opponent's turn, if this Pokemon is <your Active Pokemon|in the Active Spot> and is damaged by {h:hitBy}<{z:evenIf}|>, {b:text}", s => hurt(s, { on: { who: 'this' }, at: 'active' }))
 say('able', "<if|whenever|when> {h:hitBy} <damages|does damage to> this Pokemon while <it's|it is> your Active Pokemon<{z:evenIf}|>, {b:text}", s => hurt(s, { on: { who: 'this' }, at: 'active' }))
 say('able', "<if|whenever|when> {h:hitBy} <damages|does damage to> this Pokemon<{z:evenIf}|>, {b:text}", s => hurt(s))
 say('able', "if {h:hitBy} does damage to this Pokemon and this Pokemon is <already |>Asleep<{z:evenIf}|>, {b:text}", s => hurt(s, { on: { who: 'this' }, has: 'asleep' }))

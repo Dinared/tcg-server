@@ -7,10 +7,12 @@ const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) =>
 const energy = { Stage: 'Energy' }
 const POLLEN = 'Pokemon Power: Allergic Pollen. As long as Mothwing is in play, cards in any player\'s discard piles are not affected by attacks or Pokemon Powers. This power stops working if Mothwing becomes Asleep, Confused, or Paralyzed.'
 const CARDS: Record<string, Record<string, string>> = {
+  Puffer: mon("Poke-Power: Balloon Sting. Once during your opponent's turn, if this Pokemon is in the Active Spot and is damaged by an attack (even if this Pokemon is Knocked Out), you may flip a coin. If heads, the Attacking Pokemon is now Poisoned. Put 2 damage counters instead of 1 on that Pokemon between turns. This power can't be used if this Pokemon is Asleep, Confused, or Paralyzed. | [C] Pop: 10 damage.", { HP: '60' }),
+  Hopper: mon('[C] Hop: 10 damage.'),
   Plain: mon(), Recaller: mon('[C] Recall: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), Mothwing: mon(POLLEN + ' | [C] Dust: 10 damage.'),
   Glider: mon('[C] Glide: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), 'Fire Energy': energy,
   Lumber: mon("Poke-Power: Gusto. Once during your turn (before your attack), if Lumber is your Active Pokemon, you may flip a coin. If heads, Lumber's Lazy Blow attack's base damage is 130 during this turn. If tails, Lumber can't attack or retreat during this turn. (If Lumber is no longer your Active Pokemon, this effect ends.) | [C] Lazy Blow: 20 damage."),
-  Wall: mon(undefined, { HP: '200' }), Hopper: mon('[C] Hop: 10 damage.'),
+  Wall: mon(undefined, { HP: '200' }),
 }
 const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
 const start = (t: TestContext, anns: string[], bobs: string[], on = FIRE as { a?: string[]; b?: string[] }) => match(t, CARDS, anns, bobs, on)
@@ -61,4 +63,25 @@ test('Gusto is used once in a turn and only from the Active Spot', t => {
   assert.equal(bench.q(), undefined, 'a Benched Lumber cannot use it')
   const g = start(t, ['Lumber'], ['Wall']); g.room.game.coin = () => true; gusto(g, true)
   g.a.do({ do: 'ability', id: g.card('Lumber')!.id }); assert.ok(!g.q()?.choices.some(c => c.port === 'power'), 'not a second time'); assert.match(g.notices(g.a).at(-1)!, /has been used this turn/)
+})
+
+test('Balloon Sting poisons the attacker on heads, and the poison then does 2 counters', t => {
+  const g = start(t, ['Hopper'], ['Puffer']); g.room.game.coin = () => true; g.hit()
+  assert.ok(!g.q(), 'Ann is not asked'); assert.ok(g.q(g.b), 'Bob, the player who owns Puffer, is asked')
+  const b = g.q(g.b)!; g.b.do({ do: 'answer', step: b.step, port: 'yes' })
+  assert.equal(g.card('Hopper')!.counters.blue, 1, 'poisoned'); assert.equal(g.harm('Hopper', 0), 20, 'poison is 2 counters, instead of 1')
+})
+
+test('declining the coin, or tails, leaves the attacker alone', t => {
+  const no = start(t, ['Hopper'], ['Puffer']); no.room.game.coin = () => true; no.hit(); no.b.do({ do: 'answer', step: no.q(no.b)!.step, port: 'no' })
+  assert.equal(no.card('Hopper')!.counters.blue, undefined); assert.equal(no.harm('Hopper', 0), 0)
+  const tails = start(t, ['Hopper'], ['Puffer']); tails.room.game.coin = () => false; tails.hit(); tails.b.do({ do: 'answer', step: tails.q(tails.b)!.step, port: 'yes' })
+  assert.equal(tails.card('Hopper')!.counters.blue, undefined, 'not poisoned on tails'); assert.equal(tails.harm('Hopper', 0), 0)
+})
+
+test('Balloon Sting works only from the Active Spot, and not while Asleep', t => {
+  const bench = start(t, ['Hopper'], ['Plain', 'Puffer']); bench.room.game.coin = () => true; bench.hit()
+  assert.equal(bench.q(bench.b), undefined, 'a Benched Puffer is not asked'); assert.equal(bench.card('Hopper')!.counters.blue, undefined)
+  const ill = start(t, ['Hopper'], ['Puffer']); ill.room.game.coin = () => true; ill.card('Puffer', 1)!.turn = 3; ill.hit()
+  assert.equal(ill.q(ill.b), undefined, 'not while Asleep')
 })
