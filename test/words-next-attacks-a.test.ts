@@ -14,6 +14,29 @@ const cards = {
   Dart: mon("[C] Dart: 10 damage. Choose an Energy card attached to the Defending Pokemon. Your opponent returns that card to their hand."),
 }
 
+test('a coin that shows heads returns the chosen Energy of the Defending Pokemon to its player hand', t => {
+  for (const [heads, returned] of [[true, 1], [false, 0]] as const) {
+    const g = match(t, cards, ['Minus'], ['Plain'], { a: ['Fire Energy'], b: ['Water Energy'] })
+    g.room.game.coin = () => heads
+    g.hit(); if (g.q()) g.answer(g.a)
+    assert.equal(g.b.hand().filter(c => c.front.name === 'Water Energy').length, returned)
+    assert.equal(g.harm('Plain'), 10)
+  }
+})
+
+test('an attack can choose an energy of the Defending Pokemon and return it to its player hand', t => {
+  const g = match(t, cards, ['Dart'], ['Plain'], { a: ['Fire Energy'], b: ['Water Energy'] })
+  g.hit(); if (g.q()) g.answer(g.a)
+  assert.equal(g.b.hand().filter(c => c.front.name === 'Water Energy').length, 1)
+  assert.equal(g.harm('Plain'), 10)
+})
+
+test('an attack can shuffle a chosen Trainer card of the opponent into its deck', t => {
+  const g = match(t, cards, ['Grab'], ['Plain'], { a: ['Fire Energy'], b: ['Charm Tool'] })
+  g.hit(); if (g.q()) g.pick('Plain')
+  assert.match(g.lines(g.b).join(' '), /moves Charm Tool to the top of their Deck/)
+})
+
 test('the attack keeps its damage and the coin decides the added damage and the condition', t => {
   for (const [heads, damage, paralyzed] of [[true, 30, false], [false, 20, true]] as const) {
     const g = match(t, cards, ['Sting'], ['Plain'], { a: ['Fire Energy'] })
@@ -24,3 +47,12 @@ test('the attack keeps its damage and the coin decides the added damage and the 
   }
 })
 
+test('an optional bonus counts each Energy of the type and the attacker takes the self damage only when it is chosen', t => {
+  for (const [yes, damage, self] of [[true, 60, 10], [false, 40, 0]] as const) {
+    const g = match(t, cards, ['Lodestar'], ['Plain'], { a: ['Lightning Energy', 'Lightning Energy'] })
+    g.hit()
+    assert.equal(g.q()?.choices[0]?.port, 'yes'); g.answer(g.a, yes ? 0 : 1)
+    assert.equal(g.harm('Plain'), damage)
+    assert.equal(g.harm('Lodestar', 0), self)
+  }
+})
