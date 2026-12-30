@@ -145,7 +145,8 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'fall to hand': return (!!s.tied || !!s.ability) && !!s.hurt && !s.by
       case 'so many': return amount(q.n, s) && ['take', 'plant'].includes(q.of.do) && can([q.of], s)
       case 'pick out': case 'stand in': return !s.by && picks(q.take) && (q.do === 'pick out' || mon(q.on, s))
-      case 'show hand card': case 'swap prize': return !s.by && (q.who === 'you' || q.who === 'opponent')
+      case 'show hand card': case 'swap prize': return !s.by && (q.do !== 'show hand card' || !q.discardIf || known(q.discardIf)) && (q.who === 'you' || q.who === 'opponent')
+      case 'guess hand': return !s.by
       case 'guess prize': return !s.by && (q.who === 'you' || q.who === 'opponent') && q.of.every(known)
     case 'recall discarded': return !s.by && mon(q.on, s) && q.of.every(known)
       case 'keep': case 'put back': case 'they choose': case 'step up': case 'remember': return !s.by
@@ -1313,6 +1314,10 @@ const reveals = (seat: number, l: GameCard[], t: PlayTable) => t.say(seat, l.len
 const sees = (s: Todo | undefined): boolean => !!s && (s.do === 'rest' || 'from' in s && s.from === 'looked' || s.do === 'may' && s.steps.length === 1 && sees(s.steps[0]))
 /** The names of the cards chosen from a discard pile, for whoever is asked about them. */
 const chosenOnes = (e: Effect, seat: number, t: PlayTable) => t.pile(seat, 'discard').filter(c => e.looked.includes(c.id)).map(c => plain(t, c)).join(' and ') || 'no card'
+type HandGuess = Extract<Step, { do: 'guess hand' }>
+const guessPool = (seat: number, s: HandGuess, t: PlayTable) => t.pile(seat, 'hand').filter(c => s.what === 'kind' || fits({ is: 'pokemon' }, t.print(c)))
+// The choices must be independent of the hidden card, including for dual types.
+const guessLabels = (s: HandGuess) => s.what === 'kind' ? ['Pokemon', 'Trainer', 'Energy'] : s.what === 'type' ? Object.values(TYPES) : Array.from({ length: 40 }, (_, i) => String((i + 1) * 10))
 /** The question the first thing to do needs an answer to, or null if it needs none. */
 export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
   const q = e.todo[0]; if (!q) return null
@@ -1365,6 +1370,14 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     case 'trade prize': {
       const seat = prizeSeat(s.who, q.as, e, t), l = t.lying(seat, PRIZES).map((card, i) => ({ card, i })).filter(({ card }) => !card.up); if (s.at !== undefined || l.length <= 1) return null
       return { seat: q.as, text: 'Which Prize card?', choices: l.map(({ i }) => ({ port: 'n', value: i, label: String(i + 1) })) }
+    }
+    case 'guess hand': {
+      const pool = guessPool(q.as, s, t)
+      if (!q.ids) return pool.length ? choose(q.as, 'Choose a card to put face down.', pool.map(card => ({ card, ok: true })), 1, 1) : null
+      const card = pool.find(c => c.id === q.ids![0])
+      if (!card || s.guess !== undefined) return null
+      const text = s.what === 'hp' ? `How many HP does ${plain(t, card)} have?` : s.what === 'type' ? 'Guess a type of the Pokémon.' : 'What kind of card is it?'
+      return { seat: opponents(e, t)[0], text, choices: guessLabels(s).map((label, value) => ({ port: 'guess', value, label })) }
     }
     case 'guess prize': {
       const seat = prizeSeat(s.who, q.as, e, t), l = t.lying(seat, PRIZES)
@@ -1419,7 +1432,15 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     }
     case 'trade top': { const all = t.pile(q.as, 'hand'); return all.length <= 1 ? null : choose(q.as, 'Choose the card of your hand that goes on top.', all.map(card => ({ card, ok: true })), 1, 1) }
     case 'shuffle in': return s.take ? from(s.take[0], s.from, 'to shuffle into your deck') : null
-    case 'discard': /* The opponent chooses from their own hand, once it is their step. */ return s.random || s.from.who === 'opponent' && !s.seen ? null : from(s.take[0], s.from, s.seen ? 'to discard' : 'from your hand to discard')
+    case 'discard': {
+      const pick = s.take[0]
+      if (s.random && pick.upTo && typeof pick.n === 'number') {
+        const seat = s.from.who === 'opponent' ? opponents(e, t)[0] : q.as
+        const most = Math.min(pick.n, t.pile(seat, 'hand').length)
+        return most ? { seat: q.as, text: 'How many cards at random?', choices: Array.from({ length: most + 1 }, (_, value) => ({ port: 'n', value, label: String(value) })) } : null
+      }
+      /* The opponent chooses from their own hand, once it is their step. */ return s.random || s.from.who === 'opponent' && !s.seen ? null : from(s.take[0], s.from, s.seen ? 'to discard' : 'from your hand to discard')
+    }
     case 'condition': if (s.which === 'chosen') return { seat: q.as, text: 'Which Special Condition?', choices: SPECIAL.map((w, value) => ({ port: 'special', value, label: `${w[0].toUpperCase()}${w.slice(1)}` })) }; return on(s.on)
     case 'cure': { const [c] = s.one ? targets(e, s.on, t) : [], has = c ? SPECIAL.filter(w => t.has(c, w)) : []; if (has.length > 1) return { seat: q.as, text: 'Which Special Condition goes away?', choices: has.map(w => ({ port: 'special', value: SPECIAL.indexOf(w), label: `${w[0].toUpperCase()}${w.slice(1)}` })) }; return on(s.on) }
     case 'heal': case 'each': case 'cure only': case 'knock out': return on(s.on)
@@ -1553,6 +1574,7 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
   }
   if (s.do === 'take prizes' && s.pick && a.port === 'n') { first.step = { ...s, at: a.value }; return true }
   if (s.do === 'trade prize' && a.port === 'n') { first.step = { ...s, at: a.value }; return true }
+  if (s.do === 'guess hand' && a.port === 'guess') { first.step = { ...s, guess: a.value }; return true }
   if (s.do === 'guess prize' && a.port === 'n') { first.step = { ...s, at: a.value }; return true }
   if (s.do === 'guess prize' && a.port === 'kind') { first.step = { ...s, guess: a.value }; return true }
   if (s.do === 'turn prize' && a.port === 'n') { first.step = { ...s, at: [...(s.at ?? []), a.value!] }; return true }
@@ -1579,6 +1601,10 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
   else if (s.do === 'devolve') first.step = { ...s, n: a.value }
   else if (s.do === 'drop') s.n = a.value
   else if (s.do === 'draw some') { e.todo.shift(); e.did = !!a.value; if (a.value) t.draw(first.as, a.value) }
+  else if (s.do === 'discard' && s.random && a.port === 'n') {
+    const { upTo: _, ...pick } = s.take[0]
+    first.step = { ...s, take: [{ ...pick, n: a.value! }] }
+  }
   else if (s.do === 'mill' && s.upTo) { const { upTo: _, ...rest } = s; first.step = { ...rest, n: a.value! } }
   else if (s.do === 'heal up to') { e.spent = a.value!; first.step = { do: 'heal', n: a.value! * 10, on: s.on } }
   else if (s.do === 'cure') { e.todo.shift(); for (const c of targets(e, s.on, t)) t.cure(c, SPECIAL[a.value!]) }
@@ -1837,7 +1863,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
       if (s.random) { const all = options(e, q, p, s.from, t).ok.map(c => c.id); ids = []; for (let n = Math.min(all.length, typeof p.n === 'number' ? p.n : all.length); n > 0; n--) ids.push(...all.splice(randomInt(all.length), 1)) }
       ids = ids.filter(id => (c => !c || !staysCard(e, c, dest, t))(cardOf(t, id)))
       // "Discard 2 cards. If you do" needs both of them.
-      did(ids.length > 0 && (typeof p.n !== 'number' || !!p.upTo || ids.length === p.n)); e.put = ids.length; e.gone = (e.gone ?? 0) + ids.length; if (ids.length) { t.move(s.seen ? opponents(e, t)[0] : as, ids, s.into ?? 'discard', !!s.into); if (s.into === 'deck') t.shuffle(s.seen ? opponents(e, t)[0] : as); if (!s.into) (e.thrown ??= []).push(...ids) } break
+      did(ids.length > 0 && (typeof p.n !== 'number' || !!p.upTo || ids.length === p.n)); e.put = ids.length; e.gone = (e.gone ?? 0) + ids.length; if (ids.length) { t.move(s.seen ? opponents(e, t)[0] : as, ids, s.into ?? 'discard', !!s.into && !s.hidden); if (s.into === 'deck') t.shuffle(s.seen ? opponents(e, t)[0] : as); if (!s.into) (e.thrown ??= []).push(...ids) } break
     }
     case 'discard hand': {
       const all = t.pile(theirs, 'hand'), ids = all.filter(c => !staysCard(e, c, 'discard', t)).map(c => c.id), n = ids.length; did(n > 0); e.gone = (e.gone ?? 0) + n
@@ -2031,11 +2057,21 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     }
     case 'show hand card': {
       const seat = s.who === 'you' ? as : opponents(e, t)[0], hand = t.pile(seat, 'hand'); if (!hand.length) { delete e.picked; did(false); break }
-      const c = hand[randomInt(hand.length)]; e.picked = c.id; t.expose(seat, 'hand', [c.id]); did(true); break
+      const c = hand[randomInt(hand.length)]; e.picked = c.id; t.expose(seat, 'hand', [c.id]); did(true)
+      if (s.discardIf && fits(s.discardIf, t.print(c)) && !staysCard(e, c, 'discard', t)) t.move(seat, [c.id], 'discard')
+      break
     }
     case 'swap prize': {
       const seat = s.who === 'you' ? as : opponents(e, t)[0], l = t.lying(seat, PRIZES), id = e.turned?.at(-1), at = id ? l.findIndex(c => c.id === id) : -1
       const got = at >= 0 && e.picked ? t.swapPrize(seat, at, e.picked, s.up) : false; did(got); break
+    }
+    case 'guess hand': {
+      const card = guessPool(as, s, t).find(c => c.id === q.ids?.[0])
+      if (!card || s.guess === undefined) { e.guessed = false; did(false); break }
+      const p = t.print(card), label = guessLabels(s)[s.guess]
+      e.guessed = s.what === 'hp' ? field(p, 'hp') === label : s.what === 'type' ? field(p, 'type').split('/').includes(label) : fits({ is: (['pokemon', 'trainer', 'energy'] as const)[s.guess] }, p)
+      t.say(opponents(e, t)[0], `: guesses ${label}`)
+      t.expose(as, 'hand', [card.id]); did(true); break
     }
     case 'guess prize': {
       const seat = s.who === 'you' ? as : opponents(e, t)[0], l = t.lying(seat, PRIZES), at = s.at ?? l.findIndex(c => !c.up), card = at >= 0 ? l[at] : undefined
@@ -2319,6 +2355,7 @@ function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
     case 'keep benched': return benchChoices(e, s, t).length <= s.n
     case 'copy types': return !s.of || !targets(e, s.of, t).length
     case 'energy type': return !targets(e, s.from, t).some(c => stuck(t, c, s.take).length)
+    case 'guess hand': return !guessPool(e.seat, s, t).some(c => c.id !== e.card)
     case 'trade prize': { const who = s.who === 'you' ? e.seat : opponents(e, t)[0]; return !t.lying(who, PRIZES).some(c => !c.up) || !t.pile(who, 'deck').length }
     case 'take prizes': case 'return prizes': return !t.prizes(s.who === 'opponent' ? opponents(e, t)[0] : e.seat).left
     case 'turn prize': { const seat = prizeSeat(s.who, e.seat, e, t); return !t.lying(seat, PRIZES).some(c => !c.up) }
