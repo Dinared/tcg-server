@@ -12,6 +12,15 @@ export interface Voices {
   /** Where the recording lies, once it is here. Null if there is none. */
   path(id: number): Promise<string | null>
 }
+/** One side of a sprite: its picture on disk, where its feet are as parts of its size, and when the picture last changed. */
+export interface SpriteFile { path: string; x: number; y: number; changed: number }
+/** What stands over a card in play: two sides of one species, and how tall it stands, 0 to 1 of the room there is. */
+export interface SpriteOf { species: number; height: number; front: SpriteFile; back: SpriteFile }
+/** The pictures to stand over the cards of one game. */
+export interface Sprites {
+  /** The sprite of a card by its name, or null if there is none. */
+  of(name: string): SpriteOf | null
+}
 /** Where the server finds more about the cards of one game. It lies beside its plugin.json as sources.ts. */
 export interface GameSources {
   /** The Lackey plugin it is for. */
@@ -21,5 +30,7 @@ export interface GameSources {
   /** Better pictures. */
   pictures?(downloads: Downloads): Elsewhere
   voices?(dir: string, downloads: Downloads): Voices
+  /** Pictures the owner supplied, read from this folder. */
+  sprites?(dir: string): Sprites
 }
 export const sources = await ownCode<GameSources>('sources', 'sources')
