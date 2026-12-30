@@ -14,3 +14,11 @@ test('a Poke-Body can be used even when it is Asleep or Paralyzed, in the same w
   assert.deepEqual(one('Poke-Body: Fast Feet. This Pokemon can retreat even if it\'s Asleep or Paralyzed. | [C] Tap: 50 damage.'), read)
 })
 
+test('an Active Pokemon condition is read for a Poke-Power that is used from the Bench', () => {
+  const read = one('Poke-Power: Head Trip. Once during your turn (before your attack), if this Pokemon is on your Bench, you may use this power. One of your Active Pokemon is now Confused. | [C] Tap: 50 damage.')
+  assert.equal(read.kind, 'ability')
+  if (read.kind === 'ability') {
+    assert.deepEqual(read.needs, { on: { who: 'this' }, at: 'bench' })
+    assert.deepEqual(read.steps, [{ do: 'may', steps: [{ do: 'condition', which: ['confused'], on: { side: 'you', at: 'active' } }] }])
+  }
+})
