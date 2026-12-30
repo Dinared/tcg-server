@@ -153,6 +153,12 @@ test('without a manifest the species are downloaded from PokeAPI when first need
     'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-v/black-white/animated/back/10.gif',
   ], 'each side is asked for once')
 })
+test('a species whose picture has another name at PokeAPI is asked for by that name, and kept by its number', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sprites-named-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const asked: string[] = [], f = new SpriteFiles(dir, { file: async (url: string) => { asked.push(url); return Buffer.concat([GIF, Buffer.alloc(60)]) } }), s = f.of('Xerneas (X)')!
+  for (const side of [s.front, s.back]) { f.open(side.path, 'view a', 1); await new Promise(r => setImmediate(r)) }
+  assert.deepEqual(asked.map(u => u.split('/animated/')[1]), ['716-active.gif', 'back/716-active.gif']); assert.ok(existsSync(join(dir, '716-front.gif')))
+})
 test('a failed or wrong download is not kept, and is not asked for again at once', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'sprites-bad-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
   for (const [what, get] of [['offline', async () => { throw new Error('offline') }], ['a web page', async () => Buffer.from('<!doctype html>'.padEnd(200))], ['a still picture', async () => Buffer.concat([PNG, Buffer.alloc(60)])]] as const) {

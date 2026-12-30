@@ -7,6 +7,8 @@ import { SPECIES, slug, speciesOf } from './species.ts'
 /** Where the sprites of the species come from when they are not supplied in the folder yet: moving pictures of every species, from both sides and in one style. */
 const FROM = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-v/black-white/animated'
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), WEBP = Buffer.from('RIFF'), GIF = /^GIF8[79]a/, FILE = /^[\w-][\w.-]*\.(png|webp|gif)$/, NUMBER = /^[1-9]\d{0,4}$/
+/** Species whose pictures have another name there than their number. */
+const NAMED: Record<number, string> = { 716: '716-active' }
 /** Words of a card whose Pokémon looks different from what its species number shows, and " & " for two of them. */
 const OTHER = / & |^(?:Alolan|Galarian|Hisuian|Paldean|Mega|M|Primal) | VMAX\b/
 /** How tall a downloaded sprite stands when no manifest entry gives a height. */
@@ -96,7 +98,7 @@ export class SpriteFiles implements Sprites {
   /** A side that is downloaded into the sprite folder on first use. */
   private auto(species: number, which: 'front' | 'back'): SpriteFile {
     const path = join(this.dir, `${species}-${which}.gif`)
-    this.sources.set(path, `${FROM}/${which === 'back' ? 'back/' : ''}${species}.gif`)
+    this.sources.set(path, `${FROM}/${which === 'back' ? 'back/' : ''}${NAMED[species] ?? species}.gif`)
     let changed = 0; try { changed = statSync(path).mtimeMs } catch { /* Not here yet. */ }
     return { path, x: 0, y: 0, changed }
   }
