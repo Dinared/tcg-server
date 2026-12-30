@@ -44,4 +44,5 @@ These lines were tried and stay manual on purpose:
 - G1_112, RO_074 and LC_106: the opponent would have to choose or agree, and cards would lie face down on the Bench.
 - SF_048 (its Poke-Body): it decides who goes first, before the match has begun.
 - PRC_101: it moves a Tool between the Pokémon of either player, and does nothing if there is no place for it.
+
 Keep guesses that need unavailable measurements or an unrestricted name manual. Verify the N4_059 reading separately. When the words of a line look damaged, first compare the plugin's own file with its correction in news.json. EM_079 and TK3M_005 were right in the plugin and broken by a correction. Audit only after the server has compared the texts with the current check, because older corrections give other counts. Use the local audit for the complete inventory, including rarely repeated effects. A match must demonstrate each new mechanism before its wording is accepted.
