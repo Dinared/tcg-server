@@ -52,6 +52,8 @@ export class Orchestra implements Instruments {
     const drum = 'names' in is, rise = p.rise ?? 0.004, fall = p.fall ?? 0.2, long = drum ? is.slot - 0.1 : Math.min(d * (p.hold ?? 1), (is.slot - 0.1) / rate - fall), loud = p.loud * v, end = t + Math.max(long, rise + 0.02)
     const g = new GainNode(this.c, { gain: 0 }), s = new AudioBufferSourceNode(this.c, { buffer: sound, playbackRate: rate })
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + rise); g.gain.setValueAtTime(loud, end); g.gain.setTargetAtTime(0, end, fall / 4)
+    if (p.slide) { const [steps, seconds] = p.slide; s.detune.setValueAtTime(steps * 100, t); s.detune.linearRampToValueAtTime(0, Math.min(t + seconds, end)) }
+    if (p.sway && end - t > 0.5) { const o = new OscillatorNode(this.c, { frequency: 5.2 + Math.random() * 0.6 }), deep = new GainNode(this.c, { gain: 0 }); deep.gain.setValueAtTime(0, t + 0.25); deep.gain.linearRampToValueAtTime(p.sway, t + 0.6); o.connect(deep).connect(s.detune); o.start(t); o.stop(end + fall * 1.3) }
     s.connect(g).connect(this.strip(m, p)); this.live.add(s); s.onended = () => { this.live.delete(s); g.disconnect() }; s.start(t, k * is.slot); s.stop(end + fall * 1.3)
   }
   play(m: Mode, [part, , beats, note, v]: Tone, t: number, second: number) {
