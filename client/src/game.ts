@@ -1,10 +1,11 @@
 import type { ActionCue, Command, Cry, LogLine, PlayerInfo, UnnamedInfo, WatcherInfo, RoomInfo, SavedGame, SeenCard, TableInfo, TableView, ToClient, ToServer } from '../../shared/messages.ts'
 import { applyState } from '../../shared/messages.ts'
 import type { CardFront, FoundCard, CardView, Gaze, RollResult } from '../../shared/types.ts'
+import type { BattleAction } from '../../shared/battle.ts'
 import { ServerClock } from '../../shared/replay.ts'
 import { HAND, placeId, SHARED, seatOf, TABLE } from '../../shared/zones.ts'
 
-export interface Change { shuffled?: string; moves?: [string, string][]; instant?: boolean; played?: string[]; cries?: Cry[]; /** A close look at what just happened, when there is one to show. */ cue?: ActionCue }
+export interface Change { shuffled?: string; moves?: [string, string][]; instant?: boolean; played?: string[]; cries?: Cry[]; /** A close look at what just happened, when there is one to show. */ cue?: ActionCue; /** Animated actions that were carried out, in order, and not seen before in this session. */ actions?: BattleAction[] }
 export interface Events {
   welcome(room: RoomInfo, you: number | null): void
   change(c: Change): void
@@ -54,6 +55,8 @@ export class RemoteGame {
   playable: Record<string, string> = {}
   readonly clock = new ServerClock()
   private view: TableView = { zones: {}, table: [] }
+  /** The animated actions this session has been told of. */
+  private seen = new Set<string>()
   private ws: WebSocket | null = null; private ended = false; private tries = 0; private fresh = true; /** The key said hello with. */ private tried: string | null = null
   private on: Events; private profile: { name: string; color: string } | null; private watch: boolean; private pass: string | undefined
 
@@ -76,13 +79,13 @@ export class RemoteGame {
   private receive(m: ToClient) {
     switch (m.t) {
       case 'welcome':
-        this.tries = 0; this.clock.hear(m.now); this.room = m.room; this.fresh = true; this.playable = {}
+        this.seen.clear(); this.tries = 0; this.clock.hear(m.now); this.room = m.room; this.fresh = true; this.playable = {}
         this.head = m.head; this.key = m.key
         if (m.key) localStorage.setItem((m.you === null ? watchKey : seatKey)(this.id), m.key)
         // A seat we lost while away: start over instead of showing someone else's table.
         if (this.me >= 0 && m.you !== this.me) return location.reload()
         this.me = m.you ?? -1; this.on.online(); return this.on.welcome(m.room, m.you)
-      case 'state': this.view = applyState(this.view, m); this.on.change({ shuffled: m.shuffled, moves: m.moves, instant: this.fresh, played: m.played, cries: m.cries, cue: this.fresh || m.full ? undefined : m.cue }); this.fresh = false; return
+      case 'state': this.view = applyState(this.view, m); this.on.change({ shuffled: m.shuffled, moves: m.moves, instant: this.fresh, played: m.played, cries: m.cries, cue: this.fresh || m.full ? undefined : m.cue, actions: this.fresh || m.full ? undefined : this.unseen(m.actions) }); this.fresh = false; return
       case 'players': this.players = m.players; this.watchers = m.watchers; this.unnamed = m.unnamed; this.host = m.host; this.watching = m.watching; this.locked = m.locked; this.playersOnly = m.playersOnly; return this.on.players()
       case 'log': return this.on.log(m.lines, !!m.full)
       case 'gaze': return this.on.gaze(m.seat, m.gaze)
@@ -111,6 +114,13 @@ export class RemoteGame {
         if (m.away) { const known = this.key ?? this.tried; if (known) localStorage.setItem(watchKey(this.id), known) }
         return this.on.offline(m.text, false)
     }
+  }
+  /** The actions that were not told before. A list that is cut short by a reconnect starts again from nothing. */
+  private unseen(list: BattleAction[] | undefined): BattleAction[] {
+    if (this.seen.size > 1000) this.seen.clear()
+    const out: BattleAction[] = []
+    for (const a of list ?? []) if (!this.seen.has(a.id)) { this.seen.add(a.id); out.push(a) }
+    return out
   }
   send(m: ToServer) { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); else this.on.notice('Not connected right now') }
   private do = (c: Command) => this.send(c)
