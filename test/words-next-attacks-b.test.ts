@@ -71,3 +71,11 @@ test('more damage that depends on a test on the Bench reads with or without a da
     assert.deepEqual(line.steps, [{ do: 'if', test: { inPlay: 1, of: { type: 'L' }, bench: true }, steps: [{ do: 'more', n: 20 }] }])
   }
 })
+
+test('the worked example of the halving wording must agree with it', () => {
+  const text = (k: number) => `[C] Halve: Put damage counters on your opponent's Active Pokemon until its remaining HP is halved, rounded down. (If your opponent's Active Pokemon has 30 HP remaining, put ${k} damage counters on it.)`
+  const [right] = readPokemon({ name: 'Halver', hp: '200', text: text(2) })
+  assert.equal(right.kind, 'attack')
+  assert.deepEqual(right.steps.map(s => s.do), ['counters'])
+  assert.equal(readPokemon({ name: 'Halver', hp: '200', text: text(3) })[0].kind, 'manual')
+})
