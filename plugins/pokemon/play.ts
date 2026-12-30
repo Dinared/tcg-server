@@ -1699,6 +1699,22 @@ const tells = (seat: number, ids: string[], t: PlayTable) => t.say(seat, `: it i
 /** Steps that only count, so that all coins since the first one can be flipped again. After any other step only later coins can be. */
 const COUNTS: Todo['do'][] = ['flip', 'reroll', 'may', 'if', 'base', 'more', 'less', 'ignore', 'by', 'repeat']
 function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
+  const watched = t.seats().flatMap(seat => (['deck', 'hand', 'play'] as const).flatMap(from => (from === 'play' ? t.mons(seat).map(m => m.card) : t.pile(seat, from)).flatMap(card => {
+    const i = text(t, card).lines.findIndex(l => l.kind === 'ability' && l.when === 'thrown' && !!l.thrown && ('by' in l.thrown || l.thrown.from === from)); return i < 0 ? [] : [{ card, seat, i }]
+  })))
+  const cause = { ...e }; perform(e, t, chosen)
+  for (const { card, seat, i } of watched) {
+    if (!t.pile(seat, 'discard').some(c => c.id === card.id)) continue
+    const l = textOf(t.print(card)).lines[i] as Ability, by = 'by' in l.thrown! ? l.thrown.by : undefined, src = t.all().find(c => c.id === cause.card) ?? t.pile(cause.seat, 'discard').find(c => c.id === cause.card), kinds: Kind[] = [{ is: 'item' }, { is: 'supporter' }]
+    if (by === undefined ? cause.seat === seat || t.whose() !== cause.seat || !(cause.hit || cause.power || src && kinds.some(k => fits(k, t.print(src)))) : cause.seat !== seat || t.whose() !== seat || !sameName(cardName(cause.name), by)) continue
+    if (by) { const key = `${card.id} ${i}`; if (t.used(key)) continue; t.use(key) }
+    if (hushed(card, l.label, l.name, false, t) || !can(l.steps!, { ability: true }) || l.needs && !holdsTrue({ ...blank(seat, card, l.name, 0), by: card.id }, l.needs, t)) continue
+    t.say(seat, `: ${l.name} of ${plain(t, card)}`)
+    // It comes after all that the effect does, and then the effect is that of the first card again.
+    e.todo.push({ as: seat, step: { do: 'source', card: card.id, seat, power: true, name: l.name } }, ...entries(seat, l.steps!), { as: cause.seat, step: { do: 'source', card: cause.by ?? cause.card, seat: cause.seat, ...(cause.power ? { power: true as const } : {}), name: cause.name, ...(cause.attacker ? { attacker: cause.attacker } : {}), ...(cause.took !== undefined ? { took: cause.took } : {}) } })
+  }
+}
+function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
   if (e.rewind && !COUNTS.includes(e.todo[0].step.do)) delete e.rewind
   const q = e.todo.shift()!, s = q.step, { as } = q, theirs = 'who' in s && s.who === 'opponent' && as === e.seat ? opponents(e, t)[0] : as, did = (b: boolean) => { e.did = b || !!q.more && e.did }
   if (s.do === 'source') { e.seat = s.seat; e.card = s.card; e.by = s.card; e.name = s.name; if (s.power) e.power = true; else delete e.power; if (s.attacker) e.attacker = s.attacker; else delete e.attacker; if (s.took !== undefined) e.took = s.took; else delete e.took; return }
