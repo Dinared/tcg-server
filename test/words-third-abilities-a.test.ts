@@ -12,6 +12,10 @@ const CARDS: Record<string, Record<string, string>> = {
   Wavelet: mon('[C] Wash: 10 damage.', { Stage: 'Basic - Delta' }),
   Plainer: mon('[C] Wash: 10 damage.'),
   'Darkness Energy': { Stage: 'Energy' }, 'Dark Metal Energy': { Stage: 'Energy' }, 'Fire Energy': { Stage: 'Energy' },
+  Scaler: able('Scaler', "If Scaler is your Active Pokemon and is damaged by an opponent's attack (even if Scaler is Knocked Out), choose an Energy card attached to the Attacking Pokemon and put it into your opponent's hand.", 'Poke-Body'),
+  Burner: mon('[R] Burn: 10 damage.'),
+  Muck: mon("Pokemon Power: Muck. Whenever an opponent's attack damages Muck (even if Muck is Knocked Out), flip a coin. If heads, choose 1 Energy card attached to the Attacking Pokemon, if any, and discard it. This power can't be used if Muck is already Asleep, Confused, or Paralyzed when your opponent attacks. | [C] Tap: 10 damage."),
+  Gunk: mon('[C] Gunk: 10 damage.', {}),
 }
 
 /** Ann's Active Pokemon uses a power: says yes to the "may" and returns the question. */
@@ -70,4 +74,31 @@ test('the readings of the two new wordings', () => {
   assert.equal(search.kind, 'ability')
   const [counters] = readPokemon({ name: 'Tide', hp: '60', text: CARDS.Tide.Text })
   assert.equal(counters.kind, 'ability')
+})
+
+const bobAttacks = (g: ReturnType<typeof duel>) => { g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); const q = g.q(g.b); if (q?.choices[0]?.port === 'attack') g.b.do({ do: 'answer', step: q.step, port: 'attack', value: q.choices[0].value }) }
+
+test('an Energy attached to the attacker goes to the opponent hand when the Active Pokemon is damaged', t => {
+  const g = duel(t, CARDS, ['Scaler'], ['Burner'], { b: ['Fire Energy'] })
+  g.a.do({ do: 'turnto', by: 1 })
+  bobAttacks(g)
+  assert.equal(g.b.hand().filter(c => c.front.name === 'Fire Energy').length, 1)
+})
+
+test('the same Pokemon on the Bench does not act when damaged', t => {
+  const g = duel(t, { ...CARDS, Wall: mon('[C] Wall: 10 damage.') }, ['Wall', 'Scaler'], ['Burner'], { b: ['Fire Energy'] })
+  g.a.do({ do: 'turnto', by: 1 })
+  bobAttacks(g)
+  assert.equal(g.b.hand().filter(c => c.front.name === 'Fire Energy').length, 0, 'the Energy stays')
+  assert.equal(g.b.hand().filter(c => c.front.name === 'Fire Energy').length, 0)
+})
+
+test('a Pokemon Power that discards an Energy from the attacker when a coin is heads', t => {
+  for (const [coin, left] of [[true, 0], [false, 1]] as const) {
+    const g = duel(t, CARDS, ['Muck'], ['Burner'], { b: ['Fire Energy'] })
+    g.room.game.coin = () => coin
+    g.a.do({ do: 'turnto', by: 1 })
+    bobAttacks(g)
+    assert.equal(g.data.table.filter(c => g.data.prints[c.print].name === 'Fire Energy' && c.on).length, left, `heads ${coin}`)
+  }
 })

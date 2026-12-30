@@ -2654,6 +2654,7 @@ say('line', 'once during your turn, after you flip any coins for an attack of th
 say('line', 'once during your turn, after you flip any coins for an attack of the {p:pk} this card is attached to, you may ignore all <effects|results> of those coin flips and begin flipping those coins again.', s => ({ kind: 'reroll', on: 'attached', ...(s.p ? { of: s.p } : {}) }));
 say('stadium', 'once during your turn, after you flip any coins for an attack, you may ignore all <effects|results> of those coin <flips|flip> and begin flipping those coins again.', () => ({ kind: 'reroll', on: 'stadium' }));
 say('able', '{w:start}. {d:doing}', s => ({ ...s.w, ...s.d }))
+step("choose an Energy card attached to {on:mon} and put it into your opponent's hand", s => ({ do: 'strip', take: [{ n: 1, of: [{ is: 'energy' }] }], from: s.on, into: 'hand' }))
 // An ability that brings its own card into play, or back.
 step('put <it|this Pokemon> onto your Bench', () => ({ do: 'come', to: 'bench' })); step('put <it|this Pokemon> on the bottom of your deck', () => ({ do: 'come', to: 'bottom' })); step('put this Pokemon into your hand', () => ({ do: 'come', to: 'hand' }))
 say('pileName', 'discard pile', () => 'discard'); say('pileName', 'hand', () => 'hand')
