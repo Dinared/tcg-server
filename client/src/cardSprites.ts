@@ -1,4 +1,4 @@
-import { Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, PlaneGeometry, type Quaternion, Scene, SRGBColorSpace, Texture, Vector3 } from 'three'
+import { BufferGeometry, Float32BufferAttribute, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, Scene, SRGBColorSpace, Texture, Vector3 } from 'three'
 import { CARD_H, CARD_T, CARD_W } from '../../shared/layout.ts'
 import type { CardFront, CardView, SpritePair, SpriteSide } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
@@ -14,8 +14,6 @@ export interface SpriteFrame {
   cards: Iterable<DrawnCard>
   /** Where the camera that draws the table is. */
   eye: Vector3
-  /** Which way that camera looks over the table: `awayOf`. Without it, from the eye to each card. */
-  away?: Vector3
   /** During a close look with an animation, the cards that take part: no others have a sprite. Null when there is none. */
   only: ReadonlySet<string> | null
   /** No sprites at all, such as in a close look at a card to read it. */
@@ -33,12 +31,12 @@ export interface Box { left: number; top: number; right: number; bottom: number 
 const REACH = 0.4
 /** The opaque art of a sprite fits within this part of the card's width and height, at full height. */
 const FIT = { w: 0.8, h: 0.55 }
-/** A view this far along the printed top, or against it, picks that side. Between the two, the side is kept. */
-const BAND = 0.15
-/** A view that is less than this part of its whole length away from straight above keeps the side too. */
-const OVERHEAD = 0.26
-/** A view up to this angle from the length of the card leaves the picture in line with it. */
-const ALONG = 35 * Math.PI / 180
+/** How thick a figure is, as part of the height of a card. One that is drawn smaller is thinner too. */
+const THICK = 0.07
+/** How bright the parts of a figure are. It has its own light, so that it can be read at any hour, and only this shows its shape. */
+const SHADE = { face: 1, top: 1.12, side: 0.74, under: 0.5 }
+/** The eye must be this far on the other side of a figure before that side's picture is shown, so that it does not flicker when seen from the edge. */
+const BAND = 0.03
 /** Pixels whose opacity (0 to 255) is at least this are opaque art. */
 const OPAQUE = 128
 /** How much is left of a sprite in front of the card you point at. */
@@ -67,28 +65,16 @@ export function anchorOf(pose: CardPose): Vector3 {
   return new Vector3(0, CARD_T, -REACH * CARD_H).multiplyScalar(pose.s).applyQuaternion(pose.q).add(pose.p)
 }
 
-/** The side to show from `eye`: the front when the eye is on the printed top's side of the card, the back on the other. In between, or near overhead, the side before stays. */
+/** The side that `eye` sees of a figure that faces the printed top: its front from there, its back from behind. Seen right from its edge or from straight above, the side before stays. */
 export function sideOf(pose: CardPose, eye: Vector3, before: Side | null): Side {
-  const at = anchorOf(pose), top = new Vector3(0, 0, -1).applyQuaternion(pose.q), view = eye.clone().sub(at), whole = view.length()
-  top.y = 0; view.y = 0
-  const flat = view.length(), turned = top.length()
-  if (!flat || !turned || flat < OVERHEAD * whole) return before ?? 'front'
-  const dot = top.dot(view) / (flat * turned)
-  if (dot > BAND) return 'front'
-  if (dot < -BAND) return 'back'
-  return before ?? (dot < 0 ? 'back' : 'front')
+  const view = eye.clone().sub(anchorOf(pose)), top = new Vector3(0, 0, -1).applyQuaternion(pose.q); top.y = 0
+  const dot = top.normalize().dot(view.normalize())
+  return dot > BAND ? 'front' : dot < -BAND ? 'back' : before ?? (dot < 0 ? 'back' : 'front')
 }
 
-/** The flat direction that is up on the screen of a camera. It does not jump when the camera looks straight down, as the way it looks would. */
-export function awayOf(camera: Quaternion): Vector3 {
-  const a = new Vector3(0, 0, -1).applyQuaternion(camera).add(new Vector3(0, 1, 0).applyQuaternion(camera)); a.y = 0; return a.normalize()
-}
-/** How the picture is turned around the up direction. Seen along the card, its feet stay in line with the printed top edge; from further to the side it turns to the viewer, so it is never seen from its edge. */
-export function turnOf(pose: CardPose, away: Vector3): number {
-  // The side edge of a card stays level when it tumbles, so its own turn is always known.
-  const side = new Vector3(1, 0, 0).applyQuaternion(pose.q), own = Math.atan2(-side.z, side.x), facing = Math.atan2(-away.x, -away.z)
-  const off = facing - own, rel = off - Math.round(off / Math.PI) * Math.PI
-  return facing - rel + Math.sign(rel) * MathUtils.smoothstep(Math.abs(rel), ALONG, Math.PI / 2) * Math.PI / 2
+/** How far a card is turned around the up direction. Its side edge stays level when it tumbles, so that is always known. */
+export function turnOf(pose: CardPose): number {
+  const side = new Vector3(1, 0, 0).applyQuaternion(pose.q); return Math.atan2(-side.z, side.x)
 }
 
 /** Where the opaque part of a picture lies, from its RGBA pixels, or null when there is no such pixel. */
@@ -98,7 +84,39 @@ export function opaqueBox(rgba: ArrayLike<number>, width: number, height: number
   return right < 0 ? null : { left, top, right, bottom }
 }
 
-interface Shape { box: Box; width: number; height: number }
+/**
+ * A solid figure from a picture: each opaque pixel is a block, with its own colour on all sides. The picture is 1 wide and 1 high with the middle of its bottom at the origin, and the
+ * figure is 1 thick around it; it looks towards +z. Null when nothing is opaque. Faces between blocks are left out, and blocks in a row share theirs.
+ */
+export function solidOf(rgba: ArrayLike<number>, width: number, height: number): BufferGeometry | null {
+  const at: number[] = [], uv: number[] = [], tint: number[] = [], index: number[] = [], on = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && rgba[(y * width + x) * 4 + 3] >= OPAQUE
+  // Corners go against the clock, seen from outside: x and y in pixels, z, and where the colour is.
+  const face = (shade: number, ...corners: [x: number, y: number, z: number, u: number, v: number][]) => {
+    const n = at.length / 3; index.push(n, n + 1, n + 2, n, n + 2, n + 3)
+    for (const [x, y, z, u, v] of corners) { at.push(x / width - 0.5, 1 - y / height, z); uv.push(u / width, 1 - v / height); tint.push(shade, shade, shade) }
+  }
+  /** Calls `add` for each unbroken run along a line. */
+  const runs = (length: number, is: (i: number) => boolean, add: (from: number, to: number) => void) => { for (let i = 0, from = -1; i <= length; i++) { const yes = i < length && is(i); if (yes && from < 0) from = i; if (!yes && from >= 0) { add(from, i); from = -1 } } }
+  const f = 0.5, b = -0.5
+  for (let y = 0; y < height; y++) {
+    // Rows reach over each other a little, or the table would shine through between them.
+    const t = y - 0.02, l = y + 1.02, m = y + 0.5
+    runs(width, x => on(x, y), (p, q) => { face(SHADE.face, [p, l, f, p, l], [q, l, f, q, l], [q, t, f, q, t], [p, t, f, p, t]); face(SHADE.face, [q, l, b, q, l], [p, l, b, p, l], [p, t, b, p, t], [q, t, b, q, t]) })
+    runs(width, x => on(x, y) && !on(x, y - 1), (p, q) => face(SHADE.top, [p, y, f, p, m], [q, y, f, q, m], [q, y, b, q, m], [p, y, b, p, m]))
+    runs(width, x => on(x, y) && !on(x, y + 1), (p, q) => face(SHADE.under, [p, y + 1, b, p, m], [q, y + 1, b, q, m], [q, y + 1, f, q, m], [p, y + 1, f, p, m]))
+  }
+  for (let x = 0; x < width; x++) {
+    const m = x + 0.5
+    runs(height, y => on(x, y) && !on(x - 1, y), (p, q) => face(SHADE.side, [x, q, b, m, q], [x, q, f, m, q], [x, p, f, m, p], [x, p, b, m, p]))
+    runs(height, y => on(x, y) && !on(x + 1, y), (p, q) => face(SHADE.side, [x + 1, q, f, m, q], [x + 1, q, b, m, q], [x + 1, p, b, m, p], [x + 1, p, f, m, p]))
+  }
+  if (!index.length) return null
+  const g = new BufferGeometry(); g.setIndex(index)
+  for (const [name, list, size] of [['position', at, 3], ['uv', uv, 2], ['color', tint, 3]] as const) g.setAttribute(name, new Float32BufferAttribute(list, size))
+  return g
+}
+
+interface Shape { box: Box; width: number; height: number; solid: BufferGeometry }
 /** Reads a loaded picture's pixels. A picture may carry its own `rgba` instead, as in tests. */
 function shapeOf(t: Texture): Shape | null {
   try {
@@ -106,7 +124,7 @@ function shapeOf(t: Texture): Shape | null {
     let rgba = image.rgba
     if (!rgba) { const c = document.createElement('canvas'); c.width = width; c.height = height; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(image, 0, 0); rgba = g.getImageData(0, 0, width, height).data }
     const box = opaqueBox(rgba, width, height)
-    return box && { box, width, height }
+    return box && { box, width, height, solid: solidOf(rgba, width, height)! }
   } catch { return null }
 }
 
@@ -144,17 +162,17 @@ class Pictures {
     for (const [k, p] of [...this.all].reverse()) if (!p.users && (++spare > SPARE || p.state !== 'ready')) { this.free(p); this.all.delete(k) }
   }
   clear() { for (const p of this.all.values()) this.free(p); this.all.clear() }
-  private free(p: Pic) { p.gone = true; p.texture?.dispose(); p.texture = null }
+  private free(p: Pic) { p.gone = true; p.texture?.dispose(); p.shape?.solid.dispose(); p.texture = p.shape = null }
 }
 
-/** Where one side of a pair is drawn: its picture, its size in pixels, the feet as parts of the picture, and the nudge from the sprite. */
-interface Look { texture: Texture; w: number; h: number; foot: [number, number]; at: SpriteSide }
+/** Where one side of a pair is drawn: its picture, the figure made of it, its size in pixels, the feet as parts of the picture, and the nudge from the sprite. */
+interface Look { texture: Texture; solid: BufferGeometry; w: number; h: number; foot: [number, number]; at: SpriteSide }
 /** A species' two pictures, and how big they are drawn: one scale for both, so that a swap never moves the feet. */
 interface Pair { key: string; sp: SpritePair; users: number; state: 'loading' | 'ready' | 'failed'; pics: [Pic, Pic]; scale: number; looks: Record<Side, Look> | null }
-/** A card's picture: one body in the scene that is reused for any card, and the pair and side it shows. */
-interface Body { id: string; group: Group; mesh: Mesh<PlaneGeometry, MeshBasicMaterial>; pair: Pair | null; side: Side | null; fade: number }
+/** A card's figure: one body in the scene that is reused for any card, and the pair and side it shows. */
+interface Body { id: string; group: Group; mesh: Mesh<BufferGeometry, MeshBasicMaterial>; pair: Pair | null; side: Side | null; fade: number }
 
-/** Stands a picture of the figure on each card in play: its front or its back, by where you look from. */
+/** Stands a solid figure on each card in play, cut out of its pictures. It faces the printed top and does not turn to you: from there you see the front, from behind the back. */
 export class CardSprites {
   private scene: Scene; private redraw: () => void; private now: () => number
   private pictures: Pictures
@@ -162,7 +180,8 @@ export class CardSprites {
   private keys = new WeakMap<SpritePair, string>()
   private live = new Map<string, Body>()
   private spare: Body[] = []
-  private plane = new PlaneGeometry(1, 1).translate(0, 0.5, 0)
+  /** For a body that shows nothing. */
+  private none = new BufferGeometry()
   private last: number; private gone = false
   constructor(scene: Scene, redraw: () => void, load: (url: string) => Promise<Texture> = fetchSprite, now: () => number = () => performance.now()) {
     this.scene = scene; this.redraw = redraw; this.now = now; this.last = now()
@@ -185,16 +204,16 @@ export class CardSprites {
       b.side = sideOf(pose, f.eye, b.side)
       const look = pair.state === 'ready' && pair.looks ? pair.looks[b.side] : null, face = new Vector3(0, 1, 0).applyQuaternion(pose.q)
       if (!look || face.y <= 0) { b.group.visible = false; continue }
-      // The picture stands on the anchor, in line with the card or turned to the eye, and tilted up when the eye is high, so it can be read from above.
-      const anchor = anchorOf(pose), W = look.w * pair.scale * pose.s, H = look.h * pair.scale * pose.s, dx = f.eye.x - anchor.x, dz = f.eye.z - anchor.z, yaw = turnOf(pose, f.away ?? new Vector3(-dx, 0, -dz))
-      // How high the eye is, as seen along the way the picture faces: only so does tilting keep its feet in line with the card.
-      const high = Math.min(Math.PI / 2, Math.atan2(f.eye.y - anchor.y, dx * Math.sin(yaw) + dz * Math.cos(yaw)))
-      b.group.visible = true; b.group.position.copy(anchor); b.group.rotation.set(-MathUtils.clamp((high - 0.4) / 0.6, 0, 1) * high, yaw, 0, 'YXZ')
-      b.mesh.scale.set(W, H, 1); b.mesh.position.set(W * (0.5 - look.foot[0] + (look.at.x ?? 0)), H * (look.foot[1] - 1 + (look.at.y ?? 0)), 0)
+      // Its own picture looks along the card, and the front is that of the figure turned around.
+      const anchor = anchorOf(pose), W = look.w * pair.scale * pose.s, H = look.h * pair.scale * pose.s
+      b.group.visible = true; b.group.position.copy(anchor); b.group.rotation.set(0, turnOf(pose) + (b.side === 'front' ? Math.PI : 0), 0)
+      b.mesh.scale.set(W, H, THICK * CARD_H * Math.min(1, pair.sp.height) * pose.s); b.mesh.position.set(W * (0.5 - look.foot[0] + (look.at.x ?? 0)), H * (look.foot[1] - 1 + (look.at.y ?? 0)), 0)
+      b.mesh.geometry = look.solid
       if (b.mesh.material.map !== look.texture) { b.mesh.material.map = look.texture; b.mesh.material.needsUpdate = true }
       const covered = !!at && d.id !== f.pointed && points.some(q => covers(anchor, W, H, f.eye, q)), goal = covered ? FAINT : 1
       b.fade = options.calm ? goal : b.fade + MathUtils.clamp(goal - b.fade, -dt / FADE, dt / FADE)
-      b.mesh.material.opacity = b.fade
+      const m = b.mesh.material, faint = b.fade < 1; m.opacity = b.fade
+      if (m.transparent !== faint) { m.transparent = faint; m.needsUpdate = true }
     }
     for (const [id, b] of this.live) if (!seen.has(id)) this.retire(id, b)
     this.trim()
@@ -217,7 +236,7 @@ export class CardSprites {
   dispose(): void {
     this.gone = true
     for (const b of [...this.live.values(), ...this.spare]) { b.group.removeFromParent(); b.mesh.material.dispose() }
-    this.live.clear(); this.spare = []; this.pairs.clear(); this.pictures.clear(); this.plane.dispose()
+    this.live.clear(); this.spare = []; this.pairs.clear(); this.pictures.clear(); this.none.dispose()
   }
 
   private pairFor(sp: SpritePair): Pair {
@@ -247,8 +266,8 @@ export class CardSprites {
   }
   private body(id: string): Body {
     const b = this.spare.pop() ?? (() => {
-      const mesh = new Mesh(this.plane, new MeshBasicMaterial({ transparent: true, depthWrite: false }))
-      mesh.raycast = () => {}
+      const mesh = new Mesh(this.none, new MeshBasicMaterial({ vertexColors: true }))
+      mesh.castShadow = true; mesh.raycast = () => {}
       const group = new Group(); group.add(mesh)
       return { id, group, mesh, pair: null, side: null, fade: 1 }
     })()
@@ -256,7 +275,7 @@ export class CardSprites {
     return b
   }
   private retire(id: string, b: Body) {
-    b.group.removeFromParent(); b.mesh.material.map = null
+    b.group.removeFromParent(); b.mesh.material.map = null; b.mesh.geometry = this.none
     if (b.pair) b.pair.users--
     b.pair = null; this.live.delete(id); this.spare.push(b)
   }
@@ -265,5 +284,5 @@ export class CardSprites {
 /** The side's look: its picture, its size and where its feet are, as parts of the picture. */
 function lookOf(p: Pic, at: SpriteSide): Look {
   const { box, width, height } = p.shape!
-  return { texture: p.texture!, w: width, h: height, foot: [(box.left + box.right) / 2 / width, box.bottom / height], at }
+  return { texture: p.texture!, solid: p.shape!.solid, w: width, h: height, foot: [(box.left + box.right) / 2 / width, box.bottom / height], at }
 }

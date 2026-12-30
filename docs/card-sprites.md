@@ -33,15 +33,17 @@ Use original test art for the prototype and project-supplied, authorized sprite 
 
 ## 3. Choose the view each frame
 
-Use the camera actually drawing the table, `shot.view`. Project the direction toward the printed top and the vector from the anchor to the camera onto the table plane. Normalize both and take their dot product.
+Each picture becomes a solid figure: every opaque pixel is a block with its own colour on all sides (`solidOf`). The figure stands upright, faces the printed top and turns only with its card, never with the camera.
+
+The front and the back picture have different outlines, so they are two figures in the same place, and only the one whose picture you can see is drawn. Take the camera actually drawing the table, `shot.view`, and the dot product of the direction toward the printed top and the direction from the anchor to the camera.
 
 | Result | Display |
 | --- | --- |
-| Greater than +0.15 | Front |
-| Less than −0.15 | Back |
-| Between thresholds, near overhead or degenerate projection | Keep the previous side |
+| Greater than +0.03 | Front |
+| Less than −0.03 | Back |
+| Between, seen from the edge or from straight above | Keep the previous side |
 
-For a new sprite inside the transition band, use the sign if available, otherwise default to front. Keep the plane facing the viewer independently of the texture choice. At steep overhead angles tilt the plane toward the camera enough to remain legible. Swap the texture on the existing plane. No mirrored front substitute. This decision is local to each viewer, including spectators.
+For a new sprite between the thresholds, use the sign, and front at zero. The swap happens where both pictures are seen from their edge. No mirrored front substitute. This decision is local to each viewer, including spectators.
 
 ## 4. Integrate with the battle work in progress
 

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { PerspectiveCamera, Group, Mesh, Quaternion, Scene, Texture, Vector3 } from 'three'
+import { DoubleSide, Group, Mesh, MeshBasicMaterial, Quaternion, Raycaster, Scene, Texture, Vector3 } from 'three'
 import { CARD_H, CARD_T, CARD_W } from '../shared/layout.ts'
 import type { CardFront, CardView, SpritePair } from '../shared/types.ts'
 import { TABLE, HAND } from '../shared/zones.ts'
 import type { CardPose } from '../client/src/actionCam.ts'
-import { awayOf, anchorOf, CardSprites, type DrawnCard, eligible, opaqueBox, type Side, sideOf, turnOf } from '../client/src/cardSprites.ts'
+import { anchorOf, CardSprites, type DrawnCard, eligible, opaqueBox, type Side, sideOf, solidOf, turnOf } from '../client/src/cardSprites.ts'
 import { options } from '../client/src/options.ts'
 
 const Y = new Vector3(0, 1, 0), tick = () => new Promise(r => setImmediate(r))
@@ -79,17 +79,14 @@ test('from either seat, the team you sit with shows its backs and the other team
   }
 })
 
-test('the thresholds keep the side between them, and an overhead view keeps it too', () => {
-  const at = pose(0, 0), a = anchorOf(at), eyeAt = (cos: number) => new Vector3(Math.sqrt(1 - cos * cos) * 5, 0.5, 0).add(new Vector3(0, 0, -5 * cos)).add(a)
-  assert.equal(sideOf(at, eyeAt(0.1), 'back'), 'back', 'inside the band keeps the side before')
-  assert.equal(sideOf(at, eyeAt(0.1), null), 'front', 'inside the band with no side takes the sign')
-  assert.equal(sideOf(at, eyeAt(-0.1), null), 'back')
-  assert.equal(sideOf(at, eyeAt(0.5), 'back'), 'front', 'beyond the band the view decides')
-  assert.equal(sideOf(at, eyeAt(-0.5), 'front'), 'back')
-  const over = a.clone().add(new Vector3(0.01, 5, 0))
-  assert.equal(sideOf(at, over, 'back'), 'back', 'overhead keeps the side')
-  assert.equal(sideOf(at, over, 'front'), 'front')
-  assert.equal(sideOf(at, a.clone().add(new Vector3(0, 0, 0)), null), 'front', 'degenerate with no side is front')
+test('seen from its edge or from straight above, a figure keeps its side, and anywhere else shows the one that is seen', () => {
+  const at = pose(0, 0), a = anchorOf(at), eye = (x: number, y: number, z: number) => a.clone().add(new Vector3(x, y, z))
+  for (const before of ['front', 'back'] as const) {
+    assert.equal(sideOf(at, eye(5, 0.5, -0.1), before), before, 'from the edge'); assert.equal(sideOf(at, eye(0, 5, 0.1), before), before, 'from above')
+    assert.equal(sideOf(at, eye(5, 0.5, -0.5), before), 'front'); assert.equal(sideOf(at, eye(5, 0.5, 0.5), before), 'back'); assert.equal(sideOf(at, eye(0, 5, 0.5), before), 'back')
+  }
+  assert.equal(sideOf(at, eye(5, 0.5, -0.1), null), 'front', 'with no side before, the sign decides'); assert.equal(sideOf(at, eye(5, 0.5, 0.1), null), 'back')
+  assert.equal(sideOf(at, a, null), 'front', 'right in it')
 })
 
 test('one swap for each crossing in a slow orbit, both ways, and none while overhead', () => {
@@ -106,7 +103,7 @@ test('one swap for each crossing in a slow orbit, both ways, and none while over
     assert.equal(swaps, 2, `direction ${dir}`)
   }
   const a = anchorOf(pose(0, 0)); let before: Side = 'back', flips = 0
-  for (let i = 0; i < 400; i++) { const eye = a.clone().add(new Vector3(Math.sin(i) * 0.3, 6, Math.cos(i * 1.7) * 0.3)), side = sideOf(pose(0, 0), eye, before); if (side !== before) flips++; before = side }
+  for (let i = 0; i < 400; i++) { const eye = a.clone().add(new Vector3(Math.sin(i) * 0.3, 6, Math.cos(i * 1.7) * 0.15)), side = sideOf(pose(0, 0), eye, before); if (side !== before) flips++; before = side }
   assert.equal(flips, 0, 'jitter straight above keeps the side')
 })
 
@@ -194,9 +191,9 @@ test('a card that is turned face down has no sprite, and one that lies upside do
 test('a sprite in front of the pointed card fades, and not when calm', async t => {
   const p = pictures(t), now = { t: 0 }, { s, scene } = sprites(t, p.load, now), eye = new Vector3(0, 0.6, 5)
   const near = card('near', pose(0, 2)), behind = card('behind', pose(0, 0, 0, 0), {}, null)
-  s.update(frame([near, behind], eye)); await tick(); await tick()
+  s.update(frame([near, behind], eye)); await tick(); await tick(); s.update(frame([near, behind], eye)); assert.equal(meshOf(scene, 'near').material.transparent, false, 'solid')
   for (let i = 0; i < 40; i++) { now.t += 50; s.update(frame([near, behind], eye, { pointed: 'behind' })) }
-  assert.ok(Math.abs(meshOf(scene, 'near').material.opacity - 0.22) < 1e-6, 'faint')
+  assert.ok(Math.abs(meshOf(scene, 'near').material.opacity - 0.22) < 1e-6, 'faint'); assert.equal(meshOf(scene, 'near').material.transparent, true)
   assert.equal(groupOf(scene, 'near')!.visible, true, 'still there')
   assert.equal(meshOf(scene, 'near').raycast(null as never, []), undefined, 'cannot be picked')
   options.calm = true
@@ -207,33 +204,43 @@ test('dispose leaves nothing in the scene and frees every picture', async t => {
   const p = pictures(t), { s, scene } = sprites(t, p.load), eye = new Vector3(0, 1, 5)
   s.update(frame([card('a', pose(0, 0)), card('b', pose(2, 0))], eye)); await tick(); await tick()
   s.update(frame([card('a', pose(0, 0)), card('b', pose(2, 0))], eye))
-  assert.equal(scene.children.length, 2)
+  assert.equal(scene.children.length, 2); let solids = 0; meshOf(scene, 'a').geometry.addEventListener('dispose', () => solids++)
   s.dispose()
   assert.equal(scene.children.length, 0)
-  assert.equal(p.gone.n, p.made.length)
+  assert.equal(p.gone.n, p.made.length); assert.equal(solids, 1, 'the figure too')
   s.update(frame([card('a', pose(0, 0))], eye)); assert.equal(scene.children.length, 0, 'nothing after dispose')
 })
 
-test('the feet stay in line with the top edge of the card, wherever the camera is, until it looks from far to the side', async t => {
-  const p = pictures(t), { s, scene } = sprites(t, p.load), rad = Math.PI / 180
-  for (const turn of [0, 1, 2, 3]) for (const [x, z] of [[0, 0], [2, -1], [-3, 1]]) for (const high of [10, 45, 80]) for (const yaw of [-30, 0, 20]) {
-    // The camera looks past the card, which lies anywhere in the picture.
-    const at = pose(x, z, turn), cam = new PerspectiveCamera(), y = (yaw + turn * 90) * rad, e = high * rad
-    cam.position.set(Math.sin(y) * Math.cos(e), Math.sin(e), Math.cos(y) * Math.cos(e)).multiplyScalar(5); cam.lookAt(0, 0, 0)
-    const f = { ...frame([card('a', at)], cam.position), away: awayOf(cam.quaternion) }; s.update(f); await tick(); s.update(f)
-    const feet = new Vector3(1, 0, 0).applyQuaternion(groupOf(scene, 'a')!.quaternion), edge = new Vector3(1, 0, 0).applyQuaternion(at.q)
-    assert.ok(Math.abs(feet.dot(edge)) > 1 - 1e-9, `turn ${turn} at ${x}, ${z}, from ${yaw} and ${high} up`)
+test('a figure stands upright in line with its card, however the card lies, and does not turn to the viewer', async t => {
+  const p = pictures(t), { s, scene } = sprites(t, p.load)
+  for (const turn of [0, 1, 2, 3]) for (const eye of [[0, 1, 5], [4, 1, 3], [-3, 6, 1], [1, 2, -5]]) {
+    const at = pose(2, -1, turn), f = frame([card('a', at)], new Vector3(...eye)); s.update(f); await tick(); s.update(f)
+    const g = groupOf(scene, 'a')!, looks = new Vector3(0, 0, 1).applyQuaternion(g.quaternion), top = new Vector3(0, 0, -1).applyQuaternion(at.q), side = s.sides().get('a')
+    assert.ok(new Vector3(0, 1, 0).applyQuaternion(g.quaternion).y > 1 - 1e-9, 'upright')
+    assert.ok(looks.dot(top) * (side === 'front' ? 1 : -1) > 1 - 1e-9, `the ${side} looks along the card at turn ${turn}`)
+    assert.ok(looks.dot(f.eye.clone().sub(anchorOf(at))) > 0, 'you see the picture and not its mirror image')
   }
+  const tumbling = pose(0, 0, 1); tumbling.q.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.8)); assert.ok(Math.abs(turnOf(tumbling) + Math.PI / 2) < 1e-9, 'also while the card tumbles')
 })
-test('the picture turns smoothly to a viewer who goes around the card, and is never seen from its edge', () => {
-  let before = turnOf(pose(0, 0), new Vector3(0, 0, -1))
-  for (let d = 0; d <= 720; d++) {
-    const a = d / 2 * Math.PI / 180, now = turnOf(pose(0, 0), new Vector3(-Math.sin(a), 0, -Math.cos(a)))
-    assert.ok(Math.abs(Math.atan2(Math.sin(now - before), Math.cos(now - before))) < 0.03, `no jump at ${d / 2}`); before = now
-    assert.ok(Math.cos(now - a) > 0.75, `faces the viewer at ${d / 2}`)
+test('a figure is as thick as the smaller of its card and its species make it', async t => {
+  const p = pictures(t), { s, scene } = sprites(t, p.load), eye = new Vector3(0, 1, 5), small = { ...sprite(2), height: 0.5 }, cards = [card('a', pose(0, 0)), card('b', pose(2, 0), {}, small), card('c', pose(4, 0, 0, 0, 2))]
+  s.update(frame(cards, eye)); await tick(); await tick(); s.update(frame(cards, eye))
+  const [a, b, c] = ['a', 'b', 'c'].map(id => meshOf(scene, id).scale)
+  assert.ok(a.z > 0 && Math.abs(b.z / a.z - 0.5) < 1e-9 && Math.abs(c.z / a.z - 2) < 1e-9)
+  for (const q of [b, c]) assert.ok(Math.abs(q.z / q.y - a.z / a.y) < 1e-9, 'the same shape')
+})
+test('each opaque pixel becomes a block that is closed on all sides, with its own colour', () => {
+  // An L with a hole's corner: three pixels of a 3 by 2 picture, and one that is too faint.
+  const rgba = new Uint8ClampedArray(24); for (const [x, y, a] of [[0, 0, 255], [0, 1, 255], [1, 1, 255], [2, 0, 90]]) rgba[(y * 3 + x) * 4 + 3] = a
+  const g = solidOf(rgba, 3, 2)!, mesh = new Mesh(g, new MeshBasicMaterial({ side: DoubleSide })), ray = new Raycaster()
+  const hit = (from: number[], to: number[]) => { ray.set(new Vector3(...from), new Vector3(...to)); return ray.intersectObject(mesh)[0] }
+  g.computeBoundingBox(); assert.ok(Math.abs(g.boundingBox!.min.z + 0.5) < 1e-6 && Math.abs(g.boundingBox!.max.z - 0.5) < 1e-6, '1 thick')
+  const mid = (x: number) => (x + 0.5) / 3 - 0.5
+  for (const [x, y, z, dx, dy, dz, u, v] of [[mid(0), 0.75, 3, 0, 0, -1, 0, 0], [mid(1), 0.25, -3, 0, 0, 1, 1, 1], [mid(1), 3, 0, 0, -1, 0, 1, 1], [mid(0), -3, 0, 0, 1, 0, 0, 1], [3, 0.75, 0, -1, 0, 0, 0, 0], [3, 0.25, 0, -1, 0, 0, 1, 1], [-3, 0.75, 0, 1, 0, 0, 0, 0]]) {
+    const h = hit([x, y, z], [dx, dy, dz]), at = `from ${dx}, ${dy}, ${dz}`; assert.ok(h, at)
+    assert.ok(h.face!.normal.dot(new Vector3(dx, dy, dz)) < -0.99, `${at}: its outside is seen`)
+    assert.deepEqual([Math.floor(h.uv!.x * 3), Math.floor((1 - h.uv!.y) * 2)], [u, v], `${at}: the colour of that pixel`)
   }
-})
-test('the way a camera looks over the table does not jump when it looks straight down', () => {
-  const cam = new PerspectiveCamera(); cam.rotation.order = 'YXZ'
-  for (const pitch of [-0.1, -1.2, -Math.PI / 2, -1.6]) { cam.rotation.set(pitch, 0.7, 0); assert.ok(awayOf(cam.quaternion).distanceTo(new Vector3(-Math.sin(0.7), 0, -Math.cos(0.7))) < 1e-9) }
+  assert.equal(hit([mid(2), 0.75, 3], [0, 0, -1]), undefined, 'a faint pixel is no block'); assert.equal(hit([mid(1), 0.75, 3], [0, 0, -1]), undefined)
+  assert.equal(solidOf(new Uint8ClampedArray(16), 2, 2), null)
 })
