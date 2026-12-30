@@ -1,0 +1,115 @@
+import { Quaternion, Vector3 } from 'three'
+import { CARD_H, CARD_W } from '../../../shared/layout.ts'
+import type { CardPose } from '../actionCam.ts'
+import type { Cast, Motion } from './types.ts'
+
+/** Eases from 0 to 1, slowly at both ends. */
+export const smooth = (k: number) => k * k * (3 - 2 * k)
+/** Starts slowly and gets quicker. */
+export const speedUp = (k: number) => k * k
+/** Starts quickly and slows down. */
+export const slowDown = (k: number) => 1 - (1 - k) * (1 - k)
+/** A time, a value, and the easing of the piece that ends here. */
+export type Point = [at: number, value: number, ease?: (k: number) => number]
+/** The value at `ms` on the way through `pts`, in time order. Each piece lands exactly on the value of its end. */
+export function track(pts: Point[], ms: number): number {
+  if (ms <= pts[0][0]) return pts[0][1]
+  for (let i = 1; i < pts.length; i++) {
+    const [t1, v1, ease = smooth] = pts[i]
+    if (ms <= t1) { const [t0, v0] = pts[i - 1], k = ease((ms - t0) / (t1 - t0)); return v0 * (1 - k) + v1 * k }
+  }
+  return pts[pts.length - 1][1]
+}
+
+/** When the attacker touches, and when the charge is over. */
+export const CONTACT = 650, END = 1200
+/** How long a recoil lasts, and the small gap left between two cards at contact. */
+export const RECOIL = 350, GAP = 0.03
+/** How high a charging card lifts off the mat. */
+export const LIFT = 0.3
+const UP = new Vector3(0, 1, 0)
+
+/** How far the card reaches from its middle along a flat direction (x, z), in world units. Uses the real corners, so a turned card reaches further on some sides. */
+export function reach(pose: CardPose, x: number, z: number): number {
+  const ex = new Vector3(1, 0, 0).applyQuaternion(pose.q), ez = new Vector3(0, 0, 1).applyQuaternion(pose.q)
+  return pose.s * (CARD_W / 2 * Math.abs(ex.x * x + ex.z * z) + CARD_H / 2 * Math.abs(ez.x * x + ez.z * z))
+}
+/** The flat direction from one card's middle to another's, and how far apart they are. Straight towards the printed bottom of the attacker when they share a middle. */
+export function flat(from: CardPose, to: CardPose): { x: number; z: number; len: number } {
+  const dx = to.p.x - from.p.x, dz = to.p.z - from.p.z, len = Math.hypot(dx, dz)
+  return len > 1e-6 ? { x: dx / len, z: dz / len, len } : { x: 0, z: 1, len }
+}
+
+export interface LungeOptions {
+  /** It veers past the defender and comes back, touching nothing. */
+  missed?: boolean
+  /** How high the card lifts on its way, in world units. */
+  lift?: number
+  /** Id of the motion. */
+  id?: string
+}
+/** The charge of an attacking card at `target`. It starts and ends at exactly the pose of the source. On a miss it veers to the side of the defender, without ever overlapping its corners. */
+export function lunge(cast: Cast, target: CardPose, o: LungeOptions = {}): Motion {
+  const src = cast.source, { x, z, len } = flat(src, target), n = { x: -z, z: x }, lift = o.lift ?? LIFT
+  // The travel: until the two cards are a gap apart, along the axis.
+  const C = Math.max(0, len - (reach(src, x, z) + reach(target, x, z) + GAP)), settle = Math.max(0, C - 0.3), pull = Math.max(0, settle - 0.12)
+  const bounce = o.missed ? 0 : 0.12, far = C + reach(src, x, z) + reach(target, x, z) + 0.3, side = reach(src, n.x, n.z) + reach(target, n.x, n.z) + 0.1
+  const along: Point[] = o.missed
+    ? [[0, 0], [250, settle], [400, settle], [500, pull], [650, pull], [900, far], [1100, 0], [1200, 0]]
+    : [[0, 0], [250, settle], [400, settle], [500, pull], [650, C, speedUp], [800, C - bounce, slowDown], [1200, 0]]
+  const across: Point[] = o.missed ? [[0, 0], [500, 0], [650, side], [1100, side], [1200, 0]] : [[0, 0], [1200, 0]]
+  const rise: Point[] = o.missed ? [[0, 0], [250, lift], [1000, lift], [END, 0]] : [[0, 0], [250, lift], [CONTACT, 0, speedUp], [END, 0]]
+  const axis = new Vector3(n.x, 0, n.z), turn = new Quaternion()
+  return {
+    id: o.id ?? 'lunge', from: 0, to: END,
+    sample(ms, out) {
+      const s = track(along, ms), lat = track(across, ms), h = track(rise, ms)
+      out.p.set(src.p.x + x * s + n.x * lat, src.p.y + h, src.p.z + z * s + n.z * lat)
+      out.q.copy(src.q)
+      // It tips a little while it is in the air, like a runner; never at the start, the contact or the end.
+      if (lift && h) out.q.premultiply(turn.setFromAxisAngle(axis, -0.12 * (h / lift)))
+      out.s = src.s
+    },
+  }
+}
+
+/** A small push of a defender along `push` after contact, back to exactly where it was. */
+export function recoil(target: CardPose, push: { x: number; z: number }, at: number, amount = 0.12): Motion {
+  return {
+    id: 'recoil', from: at, to: at + RECOIL,
+    sample(ms, out) {
+      const k = (ms - at) / RECOIL, d = ms <= at || ms >= at + RECOIL ? 0 : amount * Math.sin(Math.PI * k)
+      out.p.set(target.p.x + push.x * d, target.p.y, target.p.z + push.z * d); out.q.copy(target.q); out.s = target.s
+    },
+  }
+}
+
+/** A card that jumps: up on an arc from `from` to `to`, and rests at the end. Sized and turned as the source. */
+export function hop(from: CardPose, to: CardPose, at: number, span: number, height: number, id = 'hop'): Motion {
+  return {
+    id, from: at, to: at + span,
+    sample(ms, out) {
+      const k = Math.min(1, Math.max(0, (ms - at) / span))
+      if (k <= 0) { out.p.copy(from.p); out.q.copy(from.q); out.s = from.s; return }
+      out.p.lerpVectors(from.p, to.p, k); out.p.y += height * Math.sin(Math.PI * k); out.q.copy(from.q); out.s = from.s
+      if (k >= 1) out.p.copy(to.p)
+    },
+  }
+}
+
+/** The corners of a card lying flat, from its middle. */
+export function corners(pose: CardPose): Vector3[] {
+  const ex = new Vector3(1, 0, 0).applyQuaternion(pose.q), ez = new Vector3(0, 0, 1).applyQuaternion(pose.q), hw = CARD_W / 2 * pose.s, hh = CARD_H / 2 * pose.s
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => new Vector3(pose.p.x + ex.x * hw * a + ez.x * hh * b, pose.p.y, pose.p.z + ex.z * hw * a + ez.z * hh * b))
+}
+/** Points that must stay in the picture: the corners of the cards, the way between them, and room for effects around each of those, `margin` wide. */
+export function bounds(cards: CardPose[], path: Vector3[] = [], margin = 0.3): Vector3[] {
+  const pts = [...cards.flatMap(corners), ...path]
+  return pts.flatMap(p => [p, new Vector3(p.x - margin, p.y, p.z - margin), new Vector3(p.x + margin, p.y, p.z + margin), new Vector3(p.x + margin, p.y, p.z - margin), new Vector3(p.x - margin, p.y, p.z + margin)])
+}
+/** Where a motion goes, sampled. */
+export function trace(m: Motion, step = 50): Vector3[] {
+  const out = { p: new Vector3(), q: new Quaternion(), s: 1 }, pts: Vector3[] = []
+  for (let t = m.from; t < m.to; t += step) { m.sample(t, out); pts.push(out.p.clone()) }
+  m.sample(m.to, out); pts.push(out.p.clone()); return pts
+}
