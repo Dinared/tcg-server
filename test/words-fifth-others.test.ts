@@ -182,3 +182,18 @@ test('a Stadium returns a basic Energy from a Pokemon with the name in it to the
   assert.ok(g.data.seats[0].piles[HAND].some((c: any) => g.data.prints[c.print].name === 'Fire Energy'), 'the Energy card is in the hand')
   assert.equal(g.card('Fire Energy', 0), undefined, 'and no longer on the Pokemon')
 })
+
+const CHOOSE = "During each player's turn, that player may choose to discard an Energy card attached to 1 of his or her Pokemon with Mira in its name. If that player does so, that Pokemon is no longer Asleep, Confused, Paralyzed, or Poisoned."
+const WITH = { Mira: { Stage: 'Trainer - Stadium', Text: CHOOSE }, 'Mira Bloom': mon() }
+test('a Stadium lets the player discard an Energy from their Pokemon with the name in it, and declining keeps it', t => {
+  const g = duel(t, { ...CARDS, ...MORE, ...WITH, 'Fire Energy': { Stage: 'Energy' } }, ['Mira Bloom', 'Plain'], ['Plain'], { a: ['Fire Energy'] }, ['Mira'])
+  g.put(g.a, 'Mira', 1.32, -0.72, true)
+  g.a.do({ do: 'ability', id: g.card('Mira', 0)!.id })
+  const use = g.q(g.a)!
+  g.a.do({ do: 'answer', step: use.step, port: 'no' })
+  assert.equal(g.card('Fire Energy', 0)?.on, g.card('Mira Bloom', 0)!.id, 'declining keeps the Energy')
+  g.a.do({ do: 'ability', id: g.card('Mira', 0)!.id })
+  const again = g.q(g.a)!
+  g.a.do({ do: 'answer', step: again.step, port: 'power', value: again.choices.find(c => c.port === 'power')!.value })
+  assert.equal(g.card('Fire Energy', 0), undefined, 'using it discards the Energy, and it is offered again on the next use')
+})
