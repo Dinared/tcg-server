@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import type { CardPose } from '../actionCam.ts'
 import { CARD_W } from '../../../shared/layout.ts'
-import { LOOKS, Scene, ahead, curve, heading, lifted, prop, put, ring, targets, wobble, type Target } from './parts.ts'
+import { CONDITION_COLOR, LOOKS, Scene, ahead, curve, heading, lifted, prop, put, ring, targets, wobble, type Target } from './parts.ts'
 import { CONTACT, flat, hop, lunge } from './moves.ts'
 import type { Cast, Definition } from './types.ts'
 
@@ -131,7 +131,7 @@ const miracle: Definition = cast => {
   for (const t of list) {
     s.contact(t, 300, { sound: 'chime' })
     const k = t.conditions[0]
-    if (k) s.add(prop('glow', '#ffffff', 300, 1200, (f, out) => { put(out, t.pose.p.x, t.pose.p.y + 0.03, t.pose.p.z, 0.55 + 0.1 * f); return 0.6 * (1 - f) }))
+    if (k) s.add(prop('glow', CONDITION_COLOR[k], 300, 1200, (f, out) => { put(out, t.pose.p.x, t.pose.p.y + 0.03, t.pose.p.z, 0.55 + 0.1 * f); return 0.6 * (1 - f) }))
   }
   return s.seal()
 }

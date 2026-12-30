@@ -189,7 +189,7 @@ test('conditions are shown only where the outcomes give them', () => {
 })
 test('Miracle Powder tints its finish from the condition that applied', () => {
   const tl = animate(fakeCast('SIT_002/Miracle Powder', [hit(), { what: 'condition', target: tgt(), which: 'asleep' }]))
-  assert.ok(tl.props.some(p => p.look === 'glow' && p.color === '#ffffff'))
+  assert.ok(tl.props.some(p => p.look === 'glow' && p.color === CONDITION_COLOR.asleep), 'finish is not tinted')
   assert.ok(tl.props.some(p => p.color === CONDITION_COLOR.asleep))
 })
 test('effects with no usable outcome still have a timeline from the source alone', () => {
