@@ -512,7 +512,8 @@ function rerollers(e: Effect, t: PlayTable): string[] {
   return [...new Set(out)]
 }
 /** Attached cards that fit, by what they provide and not by their names. */
-const stuck = (t: PlayTable, c: GameCard, p: Pick) => t.attached(c).filter(q => !q.under && p.of.some(k => { const { type, ...rest } = k; return fitsOn(rest, q, t) && (k.is !== 'energy' || !type || countUnits(given(t, q).most, type) > 0) }))
+/** An evolution card on a Pokémon is one of its stages, which is part of it, so it is not an attached card unless asked for. */
+const stuck = (t: PlayTable, c: GameCard, p: Pick) => t.attached(c).filter(q => !q.under && !(fits({ is: 'pokemon', stage: 'evolution' }, t.print(q)) && !p.of.some(k => k.is === 'pokemon')) && p.of.some(k => { const { type, ...rest } = k; return fitsOn(rest, q, t) && (k.is !== 'energy' || !type || countUnits(given(t, q).most, type) > 0) }))
 /** As many cards as it takes for so many Energy, since one card can be worth more. */
 function fewest(t: PlayTable, l: GameCard[], n: number): number { let left = n, k = 0; for (const v of l.map(c => Math.max(1, isEnergyOn(t, c) ? given(t, c).units.length : 1)).sort((a, b) => b - a)) { if (left <= 0) break; left -= v; k++ } return k }
 /** Whether the chosen cards are worth as much as asked for, or as there is. */

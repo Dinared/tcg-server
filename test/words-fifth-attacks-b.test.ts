@@ -13,6 +13,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Starmy: mon('[W] Drench: 20x damage. Choose as many [W] Energy attached to your Pokemon as you like. This attack does 20 damage times the number of Energy you chose. Shuffle those cards back into your deck.'),
   Caller: mon("[C] Dear Call: Choose 1 of your opponent's Pokemon. Search your deck for a Pokemon that is the same type as the Pokemon you chose, show it to your opponent, and put it into your hand. Shuffle your deck afterward."),
   Wet: mon(undefined, { Type: 'Water' }),
+  Gale: mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck.", { Stage: 'Basic' }), 'Gale Two': mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck.", { Stage: 'Stage 1 - Gale' }),
   Winder: mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck."),
   'Fire Energy': energy, 'Water Energy': energy, 'Grass Energy': energy,
 }
@@ -64,6 +65,18 @@ test('shuffle all attached cards of each player Pokemon into that player deck, A
   assert.equal(deck(g, 0), mine + 1, 'the Energy of the attacker went into its deck')
   assert.equal(deck(g, 1) + pile(g, 1, 'hand').length, theirs + 1, 'and the Energy of the Defending Pokemon, which Bob may then draw')
 })
+test('an evolved Pokemon keeps the stage it evolved from and the evolution, only its Energy goes', t => {
+  const g = start(t, ['Gale', 'Mate'], ['Plain', 'Mate'], { a: ['Fire Energy'], b: ['Fire Energy'] }, [true], ['Gale Two'])
+  g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'Gale Two')!.id, on: g.card('Gale', 0)!.id })
+  const mine = deck(g, 0); g.hit()
+  assert.ok(g.card('Gale', 0), 'the Basic stage stays under it'); assert.ok(g.card('Gale Two', 0), 'and the evolved Pokemon is still Active')
+  assert.equal(deck(g, 0), mine + 1, 'only the Energy went into the deck')
+})
+test('an evolution card attached to the Defending Pokemon stays too', t => {
+  const g = start(t, ['Winder', 'Mate'], ['Plain', 'Mate'], { a: ['Fire Energy'], b: ['Gale Two', 'Fire Energy'] }); g.hit()
+  assert.ok(g.card('Gale Two', 1), 'the evolution card of Bob stays in play')
+})
+
 /** Ann's attacker uses its attack and the choice of Energy is made by the second step. */
 const chosen = (g: G) => { g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); g.answer(g.a); return g.q() }
 test('the Energy chosen for the attack is the damage and goes back into the deck', t => {
