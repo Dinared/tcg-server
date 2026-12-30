@@ -55,6 +55,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Smoker: mon("[C] Smoke: The Defending Pokemon is now Burned and Poisoned. Before applying these effects, you may switch 1 of the Defending Pokemon with 1 of your opponent's Benched Pokemon. The new Defending Pokemon is now Burned and Poisoned."),
   Fetcher: mon('[C] Fetch: Search your deck for a Basic Pokemon card or Evolution card for each Energy attached to Fetcher, show them to your opponent, and put them into your hand. Shuffle your deck afterward.'),
   Trader: mon('[C] Trade: Choose up to 3 cards from your hand and put them on top of your deck. Then search your deck for that many basic Energy cards. Show those cards to your opponent, then put them into your hand. Shuffle your deck afterward.'),
+  Watcher: able('Poke-Power', 'Watch', "Once during your turn (before your attack), if you have Watcher on your Bench, you may look at the top card of your opponent's deck and put it back on top of his or her deck."),
+  Dome: { Stage: 'Trainer - Stadium', Text: 'The attacks of each [F] Pokemon in play (both yours and your opponent\'s) do 20 more damage to the Defending Pokemon-EX (before applying Weakness and Resistance).' }, Digit: mon('[C] Hit: 40 damage.', { Type: 'Fighting' }), 'Grand-EX': mon(undefined, { Stage: 'Basic (EX)' }),
   Hammer: mon("[C] Smash: Discard a Pokemon Tool or Special Energy card from 1 of your opponent's Pokemon, or discard any Stadium card in play."),
   Sweeper: mon('[C] Sweep: Flip a coin. If heads, discard all Trainer cards your opponent has in play. If tails, discard all Trainer cards (excluding Supporter cards) you have in play.'), Dresser: mon("[C] Dress: Choose any number of your Benched Pokemon that don't already have a Pokemon Tool attached to them. For each of those Pokemon, search your deck for a Pokemon Tool card and attach it to that Pokemon. Then, shuffle your deck."),
   Mover: mon("Poke-Power: Shift. As often as you like during your turn (before your attack), move a Technical Machine card attached to 1 of your Pokemon to another of your Pokemon. This power can't be used if Mover is affected by a Special Condition. | [C] Load: 40+ damage. Does 40 damage plus 20 more damage for each Technical Machine card attached to Mover."),
@@ -274,4 +276,15 @@ test('one Pokémon for each Energy', t => {
 })
 test('as many Energy cards as cards that were put on the deck', t => {
   const g = match(t, ['Trader'], ['Plain'], { a: ['Fire Energy'] }); decks(g); g.give(many('Water Energy', 4), 0, 'Deck'); g.give(many('Snack', 2)); g.attack(); g.say('Snack', 'Snack'); g.say('Water Energy', 'Water Energy'); assert.deepEqual([g.hand2().filter(n => n === 'Water Energy').length, g.hand2().includes('Snack')], [2, false])
+})
+
+test('a power that needs one of its own name on the Bench', t => {
+  const alone = match(t, ['Watcher', 'Other'], ['Plain']); decks(alone); alone.use('Watcher'); assert.equal(alone.asked(), null)
+  const two = match(t, ['Watcher', 'Watcher'], ['Plain']); decks(two); two.use('Watcher'); two.say('Use it'); assert.deepEqual(two.q()!.cards!.map(c => c.front.name), ['Filler']); assert.equal(two.pile(1, 'Deck').length, 9)
+})
+test('a Stadium of the same name cannot be put on the one in play', t => {
+  const g = match(t, ['Caster'], ['Plain'], { a: ['Fire Energy'] }, ['Hall']); decks(g); g.give(['Hall', 'Court'], 0, 'Deck'); g.play('Hall'); g.attack(); assert.deepEqual(g.q()!.cards!.filter(c => c.ok).map(c => c.front.name), ['Court'])
+})
+test('a Stadium that helps both players helps the other one as well', t => {
+  const g = match(t, ['Grand-EX'], ['Digit'], { b: ['Fire Energy'] }, ['Dome']); decks(g); g.play('Dome'); g.pass(); g.attack(undefined, 1); assert.equal(g.left('Grand-EX', 0), 60)
 })
