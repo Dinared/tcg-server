@@ -205,3 +205,9 @@ test('each player may win by a Stadium when their opponent has enough Pokemon in
   assert.match(String(won(0, [0, 6])), /Ann/); assert.match(String(won(1, [6, 0])), /Bob/)
   assert.equal(won(0, [6, 5]), undefined, 'the own cards do not count'); assert.equal(won(0, [0, 6], false), undefined, 'only if they want'); assert.equal(won(0, [0, 6], true, 'Helper'), undefined, 'only Pokemon count')
 })
+
+test('damage counters until so many HP remain are worked out for each Benched Pokemon', t => {
+  CARDS.Jail = mon("[C] Jail: Put damage counters on each of your opponent's Benched Pokemon until its remaining HP is 30.")
+  const g = start(t, ['Jail'], ['Plain', 'Plainer', 'Weakling']); g.card('Weakling', 1)!.counters.white = 4; g.hit()
+  assert.deepEqual([g.harm('Plain'), g.harm('Plainer'), g.harm('Weakling')], [0, 70, 70])
+})
