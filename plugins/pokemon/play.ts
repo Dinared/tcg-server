@@ -1456,7 +1456,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
       const hosts = energyHosts(e, s.to, t)
       if (!hosts.length) return null
       if (!q.ids) return choose(q.as, 'Which Pokémon gets the Energy?', hosts.map(card => ({ card, ok: true })), 1, 1)
-      return s.choose && !s.type ? { seat: q.as, text: 'Choose an Energy type.', choices: Object.values(TYPES).map((label, value) => ({ port: 'type', value, label })) } : null
+      return s.choose && !s.type ? { seat: q.as, text: 'Choose an Energy type.', choices: Object.keys(BASICS).map((label, value) => ({ port: 'type', value, label })) } : null
     }
     case 'energy type': {
       if (!q.ids) { const all = targets(e, s.from, t).flatMap(c => stuck(t, c, s.take)); return all.length ? choose(q.as, 'Choose the Energy card.', all.map(card => ({ card, ok: true, on: placed(t, t.host(card)) })), 1, 1) : null }
@@ -1619,7 +1619,7 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
     const target = s.who === 'opponent' ? opponents(e, t)[0] : seat, card = first.ids && t.pile(target, 'hand').find(c => c.id === first.ids![0]), attack = card && textOf(t.print(card)).attacks[a.value!]
     e.todo.shift(); if (card && attack) { if (s.drop) t.move(target, [card.id], 'discard'); reuse(e, { c: card, a: attack }, t, { paid: !!s.paid, quiet: true }) }; return true
   }
-  if (s.do === 'become energy' && a.port === 'type') { first.step = { ...s, type: Object.keys(TYPES)[a.value!] }; return true }
+  if (s.do === 'become energy' && a.port === 'type') { first.step = { ...s, type: Object.values(BASICS)[a.value!] }; return true }
   if (s.do === 'energy type' && a.port === 'type') { first.step = { ...s, type: Object.values(BASICS)[a.value!] }; return true }
   if (s.do === 'energy type' && a.port === PICK) { first.ids = [...new Set(a.ids ?? [])]; return true }
   if (a.port === PICK) {

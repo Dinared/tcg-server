@@ -129,3 +129,21 @@ test('damage scales with opposing GX and EX Pokemon', t => {
   g.a.do({ do: 'attack' }); if (g.q()) g.answer(g.a)
   assert.equal(g.harm('Target', 1), 70)
 })
+
+test('a Pokemon that becomes Energy can only be a type of basic Energy', t => {
+  const convert = { Stage: 'Basic', HP: '100', Type: 'Lightning', Text: "Pokemon Power: Spark Change. At any time during your turn (before your attack), you may Knock Out Convert and attach it to 1 of your other Pokemon. If you do, choose a type of Energy. Convert is now an Energy card (instead of a Pokemon) that provides 2 energy of that type. You can't use this power if Convert is Asleep, Confused, or Paralyzed." }
+  const types = { Grass: 'G', Fire: 'R', Water: 'W', Lightning: 'L', Psychic: 'P', Fighting: 'F', Darkness: 'D', Metal: 'M', Fairy: 'Y' }
+  for (const [name, letter] of Object.entries(types)) {
+    const host = { Stage: 'Basic', HP: '200', Type: 'Fire', Text: `[${letter}][${letter}] Zap: 70 damage.` }
+    const g = match(t, { ...cards, Convert: convert, Host: host }, ['Host', 'Convert'], ['Target'])
+    g.a.do({ do: 'ability', id: g.card('Convert').id })
+    g.answer(g.a)
+    g.pick('Host')
+    const q = g.q(); assert.ok(q)
+    assert.deepEqual(q.choices.map(c => c.label), Object.keys(types), 'neither Colorless nor Dragon')
+    const choice = q.choices.find(c => c.label === name)!
+    g.a.do({ do: 'answer', step: q.step, port: choice.port, value: choice.value })
+    g.hit()
+    assert.equal(g.harm('Target'), 70, `${name} pays for the attack`)
+  }
+})
