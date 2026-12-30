@@ -13,6 +13,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Basher: mon('[W][C] Bash: 60 damage.'),
   Lookout: mon('[C][C] Long Watch: 30+ damage. If your opponent\'s Active Pokemon moved from the Bench to the Active Spot during your opponent\'s last turn, this attack does 120 more damage.'),
   Streamer: mon("[C][C] Plenty: During your next turn, you may attach any number of Energy cards from your hand to your Pokemon."),
+  Sneerer: mon('[C] Foul Note: 10 damage. If the Defending Pokemon is Poisoned, put 3 more damage counters on that Pokemon between turns. This effect can be applied more than once.'),
+  Tank: mon('[C] Wall: 0 damage.', { HP: '200' }),
   Zapper: mon("[W][C] Dissolve: 60 damage. Discard an Energy attached to the Defending Pokemon at the end of your opponent's next turn."),
   Burrower: mon('[W][C] Burrow Trap: Flip a coin. If tails, this attack does nothing. If heads, prevent all effects of an attack, including damage, done to this Pokemon during your opponent\'s next turn. If this Pokemon is your Active Pokemon at the end of your opponent\'s next turn, put 6 damage counters on 1 of your opponent\'s Benched Pokemon.'),
 }
@@ -100,4 +102,19 @@ test('Long Watch adds 120 when the opponent\'s Active Pokemon came up from the B
   g.b.do({ do: 'retreat' }); g.answer(g.b); g.b.do({ do: 'turnto', by: 1 })
   assert.equal(g.card('Weakling', 1)!.rose, 4, 'Weakling came up in Bob\'s turn, the one before this')
   g.hit(); assert.equal(g.harm('Weakling'), 150, '30 plus 120')
+})
+
+test('each use of Foul Note adds 3 more counters to the Poison at each Pokemon Checkup, while the Defending Pokemon is Poisoned', t => {
+  const g = start(t, ['Sneerer'], ['Tank'], { a: ['Water Energy'], b: [] })
+  g.card('Tank', 1)!.counters.blue = 1
+  g.hit(); g.a.do({ do: 'turnto', by: 1 }); const one = g.harm('Tank')
+  assert.equal(one, 90, 'the attack 10, and two Pokemon Checkups of 10 from Poison and 3 more counters (30) each')
+  g.a.do({ do: 'turnto', by: 1 }); g.hit(); g.a.do({ do: 'turnto', by: 1 })
+  assert.equal(g.harm('Tank') - one, 80, 'the second use adds 3 more: one Checkup of 10 from Poison and 6 counters (60), plus the attack 10')
+})
+
+test('the added counters are gone with the Poison, and a new Poison hurts as usual', t => {
+  const g = start(t, ['Sneerer'], ['Tank'], { a: ['Water Energy'], b: [] }), tank = () => g.card('Tank', 1)!; tank().counters.blue = 1
+  g.hit(); assert.equal(g.harm('Tank'), 50, 'the attack, and Poison with 3 more counters'); delete tank().counters.blue; g.a.do({ do: 'turnto', by: 1 }); assert.equal(g.harm('Tank'), 50)
+  tank().counters.blue = 1; g.a.do({ do: 'turnto', by: 1 }); assert.equal(g.harm('Tank'), 60)
 })

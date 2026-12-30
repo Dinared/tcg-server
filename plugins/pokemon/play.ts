@@ -2137,7 +2137,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       // Whoever was switched to the Bench since cannot have one.
       else if (t.mons(c.holder).some(m => m.card.id === c.id && m.slot === 'active')) {
         const gave: Special[] = []
-        for (const w of s.which as Special[]) if (!immune(e, c, w, t)) { t.afflict(c, w, s.counters && s.counters * 10, s.coins, s.ko); gave.push(w) }
+        for (const w of s.which as Special[]) if (!immune(e, c, w, t)) { t.afflict(c, w, s.counters && s.counters * 10 + (s.added ? t.hurts(c, w) ?? 10 : 0), s.coins, s.ko); gave.push(w) }
         if (e.hit && gave.length) {
           t.note(e.seat, { kind: 'condition', id: c.id, which: gave } satisfies StruckCondition)
           const back = t.all().find(q => q.id === e.by), which = lasting(blankOf(c), c, t, ['mirrors conditions']).flatMap(q => { const f = q.effect; return f.rule === 'mirrors conditions' ? gave.filter(w => f.which.includes(w)) : [] })
