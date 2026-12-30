@@ -90,6 +90,8 @@ export interface Outcome {
 export const snapOf = (c: GameCard): CardSnap => ({ id: c.id, print: c.print, holder: c.holder, zone: c.zone, x: c.x, z: c.z, turn: c.turn, up: c.up })
 interface Origin { id: string; seat: number; zone: string; index: number; size: number }
 
+/** Lets a Pokémon evolve at once. Nobody uses it, so it is told with the evolution. */
+const ADAPTIVE = 'Adaptive Evolution'
 const MOST_CARDS = 5000, SEATS = allSeats(10), PEEKS = 0.21
 const many = (n: number) => (n === 1 ? 'a card' : `${n} cards`)
 const clamp = (n: number, most: number) => Math.max(-most, Math.min(most, n))
@@ -353,10 +355,13 @@ export class Game {
   private note(o: Outcome, card: GameCard, kind: ActionKind) { const cues = this.cue(card, kind, true); if (cues.length) (o.cues ??= []).push(...cues) }
   /** Adds what an effect did to its action, if it is one that is told. */
   private record(e: Carried | undefined, what: DraftOutcome) { if (e?.action) e.action.outcomes.push(what) }
+  /** Moves that an action has already, as one command can be part of another. */
+  private counted = new WeakSet<Outcome['moved'][number]>()
   /** What cards that an effect moved between piles did, for its action. Moves on the table, and the card itself, are not told. Counts always show, prints only where they are public. */
   private moved(draft: ActionDraft, moved: Outcome['moved'], revealed: Set<string>) {
     const groups = new Map<string, Extract<DraftOutcome, { what: 'cards' }>>()
-    for (const { card, from } of moved) {
+    for (const m of moved) {
+      const { card, from } = m; if (this.counted.has(m)) continue; this.counted.add(m)
       if (card.id === draft.source.id || card.zone === TABLE || from.zone === TABLE || (card.zone === from.zone && card.holder === from.seat)) continue
       const shown = this.isPublic(this.zone(from.zone)) || this.isPublic(this.zone(card.zone)) || revealed.has(card.id), k = `${from.seat}|${from.zone}|${card.holder}|${card.zone}|${shown}`
       const g = groups.get(k) ?? { what: 'cards' as const, from: { seat: from.seat, zone: from.zone }, to: { seat: card.holder, zone: card.zone }, n: 0, ...(shown ? { prints: [] as number[] } : {}) }
@@ -595,7 +600,7 @@ export class Game {
       skipDraw: seat => { d.skipDraw = [...new Set([...(d.skipDraw ?? []), seat])] },
       // The last announcement of a card replaces the one before, such as a copied attack.
       act: (c, what, e) => {
-        const p = print(c), key = battleKey(p, kindOf(ours, p.fields).kind === 'trainer' ? undefined : what.name)
+        const p = print(c), key = battleKey(p, what.name) ?? battleKey(p)
         // An announced action with a key is told when it is over, so it has no cue now. Once something happened, the next one is not told.
         if (e && key) { if (!e.action?.outcomes.length) { e.action = { id: randomUUID(), key, seat: e.seat, cue: { id: c.id, kind: what.kind, name: p.name, title: what.name, text: what.text, ...(what.cost ? { cost: what.cost } : {}), ...(what.damage ? { damage: what.damage } : {}) }, source: snapOf(c), outcomes: [] }; e.told = true } return }
         if (e) delete e.action
@@ -1092,7 +1097,7 @@ export class Game {
     if (why.length && d.allow !== seat) throw new Refused(`${why.join('. ')}. If a card says otherwise, /allow lets you play one card all the same`)
     // What comes to nothing goes from the hand to the discard pile instead of where it was meant to go.
     // Asked before the command is done, as the card is still in hand then.
-    const adaptive = cmd.do === 'evolve' ? this.adaptive(cmd) : null
+    const adaptive = cmd.do === 'evolve' ? this.adaptive(seat, cmd) : null
     const foil = this.foil(seat, cmd, all), o = foil?.how ? foil.o : this.perform(seat, cmd); if (foil && !foil.how) { o.log.unshift(...foil.o.log); if (foil.o.coins) o.coins = [...foil.o.coins, ...o.coins ?? []] }
     if (adaptive && !foil?.how) this.adapted(o, seat, adaptive)
     this.notice(); if (!foil?.how) this.fed(o, cmd.do === 'attach')
@@ -1106,19 +1111,18 @@ export class Game {
     if (setup || d.setup || cmd.do === 'restart') { delete o.cues; delete o.actions }
     return o
   }
-  /** The evolution onto `host` that only Adaptive Evolution allows, by the card that evolves, which has it: the host came into play this turn or it is the first turn. Null otherwise. */
-  private adaptive(c: Extract<Command, { do: 'evolve' }>): { host: GameCard; next: GameCard } | null {
-    const d = this.data, host = d.table.find(q => q.id === c.on && !q.on), next = this.cards().find(q => q.id === c.id)
-    if (!host || !next || !/(^|\| )Ability: Adaptive Evolution\b/.test(field(this.data.prints[next.print], 'text'))) return null
-    return host.since === d.turn.n || this.desk({ log: [], moved: [] }).early() ? { host, next } : null
+  /** The evolution that Adaptive Evolution of the card below allows: that one came into play this turn, or it is the first turn. Null otherwise. */
+  private adaptive(seat: number, c: Extract<Command, { do: 'evolve' }>): { print: Print; next: GameCard } | null {
+    const d = this.data, host = d.table.find(q => q.id === c.on && !q.on), [next] = this.mine(seat, [c.id]), print = host && d.prints[host.print]
+    if (!host || !print || !next || !battleKey(print, ADAPTIVE) || !this.code?.cards?.evolves?.(host, this.desk({ log: [], moved: [] }), next)) return null
+    return host.since === d.turn.n || d.turn.n <= this.seats.filter(s => !d.seats[s].out).length ? { print, next } : null
   }
   /** Tells the evolution that Adaptive Evolution allowed, as an ability of its own, and not as a play. Nothing else is in it. */
-  private adapted(o: Outcome, seat: number, { next }: { next: GameCard }) {
-    const evolved = this.data.table.find(q => q.id === next.id), key = battleKey(this.data.prints[next.print], 'Adaptive Evolution'); if (!evolved || !key) return
-    o.cues = o.cues?.filter(q => q.card !== evolved || q.kind !== 'play')
-    const text = field(this.data.prints[next.print], 'text').match(/Ability: Adaptive Evolution\. ([^|]*)/)?.[1].trim() ?? ''
-    const action: ActionDraft = { id: randomUUID(), key, seat, cue: { id: evolved.id, kind: 'ability', name: this.data.prints[evolved.print].name, title: 'Adaptive Evolution', text }, source: snapOf(evolved), outcomes: [] }
-    o.actions = [...o.actions ?? [], action]
+  private adapted(o: Outcome, seat: number, { print, next }: { print: Print; next: GameCard }) {
+    const { data: d } = this; if (next.zone !== TABLE || !next.up) return
+    o.cues = o.cues?.filter(q => q.card !== next || q.kind !== 'play')
+    const text = field(print, 'text').split(' | ').find(l => l.includes(ADAPTIVE))?.replace(/^.*?Adaptive Evolution\. */, '') ?? ''
+    o.actions = [{ id: randomUUID(), key: battleKey(print, ADAPTIVE)!, seat, cue: { id: next.id, kind: 'ability', name: d.prints[next.print].name, title: ADAPTIVE, text }, source: snapOf(next), outcomes: [] }, ...o.actions ?? []]
   }
   /** The actions of a command that one viewer may see, in order. Whatever is private to others is left out, with what it did. */
   actionsFor(viewer: number | null, o: Outcome, front: (p: Print) => CardFront): BattleAction[] {

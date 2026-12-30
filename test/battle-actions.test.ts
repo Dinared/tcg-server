@@ -17,7 +17,7 @@ const Trainer = (Text: string, Stage = 'Trainer - Supporter') => ({ Stage, Text 
 const CARDS: Cards = {
   UNB_177: Trainer("Your opponent's Active Pokemon is now Confused and Poisoned. | You may play only 1 Supporter card during your turn (before your attack)."),
   RCL_002: mon('Ability: Adaptive Evolution. This Pokemon can evolve during your first turn or the turn you play it. | [C][C] Ram: 20 damage.', { Stage: 'Stage 1 - RCL_001' }),
-  RCL_001: mon('[C] Gnaw: 10 damage.'),
+  RCL_001: mon('Ability: Adaptive Evolution. This Pokemon can evolve during your first turn or the turn you play it. | [C] Gnaw: 10 damage.'),
   FST_003: mon('Ability: Tricolored Scales. When you play this Pokemon from your hand to evolve 1 of your Pokemon during your turn, you may make your opponent\'s Active Pokemon Burned, Confused, and Poisoned. | [G][C] Gust: 90 damage.', { Stage: 'Stage 1 - FST_002' }),
   FST_002: mon('[C] Tackle: 10 damage.'),
   UNB_011: mon("[C] Assassin Flight: You can use this attack only if your opponent's Active Pokemon is affected by a Special Condition. This attack does 90 damage to 1 of your opponent's Benched Pokemon. (Don't apply Weakness and Resistance for Benched Pokemon.) | [G] Poison Powder: 30 damage. Your opponent's Active Pokemon is now Poisoned.", { Type: 'Grass' }),
@@ -145,9 +145,28 @@ test('Adaptive Evolution is an ability of its own on the evolved card, and no pl
   g.card('RCL_001').since = g.data.turn.n; cuesOf(a); cuesOf(b)
   a.do({ do: 'evolve', id: a.hand().find(c => c.front.name === 'RCL_002')!.id, on: g.card('RCL_001').id }); g.settle()
   const [x] = actsOf(a)
-  assert.deepEqual([x.key, x.cue.kind, x.cue.name, x.outcomes], ['RCL_002/Adaptive Evolution', 'ability', 'RCL_002', []])
+  assert.deepEqual([x.key, x.cue.kind, x.cue.name, x.outcomes], ['RCL_001/Adaptive Evolution', 'ability', 'RCL_002', []])
   assert.deepEqual(cuesOf(a), [], 'no play cue')
   assert.deepEqual(actsOf(b), [x])
+})
+test('an evolution on a later turn is an ordinary play, also onto a card with Adaptive Evolution', t => {
+  const g = driven(CARDS)(t, ['RCL_001'], ['Wall'], { hand: ['RCL_002'] }), { a } = g; g.card('RCL_001').since = 1; cuesOf(a)
+  a.do({ do: 'evolve', id: a.hand().find(c => c.front.name === 'RCL_002')!.id, on: g.card('RCL_001').id })
+  const msgs = a.take(); assert.deepEqual(msgs.flatMap(m => (m.t === 'state' && m.actions) || []), []); assert.ok(msgs.some(m => m.t === 'state' && m.cue?.kind === 'play'))
+})
+test('Professor\'s Research discards face up and draws unseen', t => {
+  const g = driven({ ...CARDS, SSH_178: Trainer('Discard your hand and draw 7 cards. | You may play only 1 Supporter card during your turn.') })(t, ['Burner'], ['Wall'], { hand: ['SSH_178', 'Spark'], deck: Array(8).fill('Frail') }), { a, b } = g; actsOf(b); g.play('SSH_178')
+  const [x] = actsOf(b); assert.deepEqual(x.outcomes.map(q => q.what === 'cards' && [q.n, q.fronts?.map(f => f.name)]), [[1, ['Spark']], [7, undefined]])
+  assert.equal(actsOf(a).length, 1)
+})
+test('Ordinary Rod and a Stadium are told as well', t => {
+  const ROD = Trainer('Choose 1 or both: - Shuffle up to 2 Pokemon from your discard pile into your deck. - Shuffle up to 2 basic Energy cards from your discard pile into your deck.', 'Trainer - Item')
+  const g = driven({ ...CARDS, SSH_171: ROD })(t, ['Burner'], ['Wall'], { hand: ['SSH_171'], deck: ['Wall', 'Slab'], discard: ['Frail', 'Spark'] }), { a } = g; actsOf(a); g.play('SSH_171'); g.settle()
+  const [x] = actsOf(a); assert.equal(x.key, 'SSH_171'); assert.ok(x.outcomes.every(q => q.what === 'cards'))
+  const field = Trainer("Once during each player's turn, that player may search their deck for an Evolution [G] Pokemon, reveal it, and put it into their hand. Then, that player shuffles their deck.", 'Trainer - Stadium')
+  const h = driven({ ...CARDS, RCL_170: field, Moth: mon('', { Type: 'Grass', Stage: 'Stage 1 - Frail' }) })(t, ['Burner'], ['Wall'], { hand: ['RCL_170'], deck: ['Moth', 'Slab'] })
+  h.lay('RCL_170'); actsOf(h.a); h.a.do({ do: 'ability', id: h.room.game.cards().find(c => h.data.prints[c.print].name === 'RCL_170')!.id }); h.settle(() => ['Moth']); const [y] = actsOf(h.a); assert.equal(y.key, 'RCL_170'); assert.equal(y.source.at, 'zone')
+  assert.ok(y.outcomes.some(q => q.what === 'cards' && q.fronts?.[0].name === 'Moth'))
 })
 test('Tricolored Scales is an action once it is accepted, and the evolution keeps its cue', t => {
   const g = driven(CARDS)(t, ['FST_002'], ['Wall'], { hand: ['FST_003'] }), { a } = three(g)
