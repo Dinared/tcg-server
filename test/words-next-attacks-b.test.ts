@@ -11,6 +11,13 @@ const cards = {
   Four: mon('', { 'Retreat Cost': '4' }), Two: mon('', { 'Retreat Cost': '2' }),
   Halve: mon("[C] Halve: Put damage counters on your opponent's Active Pokemon until its remaining HP is halved, rounded down.", { HP: '200' }),
   Filler: mon(),
+  Master: mon('[C] Master: 30 damage. If this Pokemon has a Belt card attached to it, this attack does 60 more damage.'),
+  Belt: { Stage: 'Trainer - Item - Pokemon Tool', Text: 'Look at this.' },
+  Venom: mon('[C] Venom: 30 damage. If this Pokemon has less Energy attached to it than the Defending Pokemon, the Defending Pokemon is now Poisoned.'),
+  Strip: mon('[C] Strip: 30 damage. Discard all Energy attached to this Pokemon. Ignore this effect if you have no cards in your hand.'),
+  Sprout: mon("[C] Sprout: 10 damage. Draw a card. If this Pokemon didn't evolve from Loudred during this turn, this attack does nothing."),
+  Multi: mon('[C] Multi: 60+ damage. Does 60 damage plus 10 more damage for each Small on your Bench, plus 20 more damage for each Tiny on your Bench, and 40 more damage for each Medium on your Bench.'),
+  Tiny: mon(undefined, { HP: '30' }), Medium: mon(undefined, { HP: '90' }),
 }
 
 test('draw counts only the Pokemon in play with that exact Retreat Cost', t => {
@@ -78,4 +85,48 @@ test('the worked example of the halving wording must agree with it', () => {
   assert.equal(right.kind, 'attack')
   assert.deepEqual(right.steps.map(s => s.do), ['counters'])
   assert.equal(readPokemon({ name: 'Halver', hp: '200', text: text(3) })[0].kind, 'manual')
+})
+
+test('a Belt card attached to this Pokemon adds 60 damage', t => {
+  const g = match(t, cards, ['Master'], ['Plain'], { a: ['Belt'] })
+  g.hit()
+  assert.equal(g.harm('Plain'), 90)
+})
+
+test('without the attached card the attack does only its printed damage', t => {
+  const g = match(t, cards, ['Master'], ['Plain'], { a: ['Fire Energy'] })
+  g.hit()
+  assert.equal(g.harm('Plain'), 30)
+})
+
+test('each named Pokemon on the Bench adds its own amount of damage', t => {
+  const g = match(t, cards, ['Multi', 'Small', 'Small', 'Tiny', 'Medium'], ['Plain'], { a: ['Fire Energy'] })
+  g.hit()
+  assert.equal(g.harm('Plain'), 60 + 10 + 10 + 20 + 40)
+})
+
+test('the energy discard is ignored when there are no cards in hand', t => {
+  const g = match(t, cards, ['Strip'], ['Plain'], { a: ['Fire Energy'] }, ['Filler'])
+  const attached = () => g.room.game.data.table.filter(c => c.holder === 0 && c.on && g.room.game.data.prints[c.print].name === 'Fire Energy').length
+  assert.equal(attached(), 1)
+  g.hit()
+  assert.equal(attached(), 0)
+})
+
+test('when the Pokemon did not evolve from the named one, the attack does nothing', t => {
+  const g = match(t, cards, ['Sprout'], ['Plain'], { a: ['Fire Energy'] })
+  g.hit()
+  assert.equal(g.harm('Plain'), 0)
+})
+
+test('less Energy than the Defending Pokemon poisons it', t => {
+  const g = match(t, cards, ['Venom'], ['Plain'], { a: ['Fire Energy'], b: ['Fire Energy', 'Fire Energy'] })
+  g.hit()
+  assert.equal(g.card('Plain', 1).counters[g.room.game.rules.ours!.texts!.poisoned as string], 1)
+})
+
+test('Pokemon that are not evolved count for both players', t => {
+  const g = match(t, { ...cards, Grown: mon('', { Stage: 'Stage 1' }), Riot: mon("[C] Riot: 30+ damage. Does 30 damage plus 10 more damage for each Pokemon that isn't an evolved Pokemon in play (both yours and your opponent's).") }, ['Riot', 'Small', 'Grown'], ['Plain'], { a: ['Fire Energy'] })
+  g.hit()
+  assert.equal(g.harm('Plain'), 30 + 10 * 3)
 })
