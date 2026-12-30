@@ -22,6 +22,8 @@ const cards = {
   Upstreamer: mon('[C] Upstream: 10x damage. Search your discard pile for all Energy cards. This attack does 10 damage times the number of Energy cards you find there. Show them to your opponent, and put them on top of your deck. Shuffle your deck afterward.'),
   Dogpile: mon('[C][C][C] Dogpile: 10x damage. Count the number of Pokemon on your Bench. This attack does 10 times that number of damage to the Defending Pokemon, and this Pokemon does 10 times that number of damage to itself.'),
   Potion: { Stage: 'Trainer - Item', Text: 'Heal 30 damage from 1 of your Pokemon.' }, Ticket: { Stage: 'Trainer - Supporter', Text: 'Draw a card.' },
+  Glider: mon('[R][C][C] Sand: 60+ damage. If you attach a [R] Energy card from your hand to this Pokemon during this turn, this attack does 60 damage plus 20 more damage.'),
+  Row: mon('[C][C] Link: 50+ damage. This attack does 50 damage plus 30 more damage for each Row (excluding this one) you have in play.'),
   Echoer: mon('[C][C] Echo: 50 damage. Choose Item cards or Supporter cards. During your opponent\'s next turn, they can\'t play any of the chosen cards from their hand.'),
 }
 
@@ -150,8 +152,8 @@ test('a reduction that lasts through the opponent turn reads as a lasting effect
 })
 
 test('a named card in the own discard pile adds damage, and the other copies of a name are counted without this one', () => {
-  const [duo] = readPokemon({ name: 'Scout', hp: '60', text: '[P][C][C] Tail: 50+ damage. If Rocket & Kid is in your discard pile, this attack does 80 more damage.' })
-  assert.deepEqual(stepsOf(duo), [{ do: 'if', test: { cards: 1, zone: { zone: 'discard', who: 'you' }, of: { is: 'card', named: 'Rocket & Kid' } }, steps: [{ do: 'more', n: 80 }] }])
+  const [duo] = readPokemon({ name: 'Scout', hp: '60', text: '[P][C][C] Tail: 50+ damage. If Twin Pair is in your discard pile, this attack does 80 more damage.' })
+  assert.deepEqual(stepsOf(duo), [{ do: 'if', test: { cards: 1, zone: { zone: 'discard', who: 'you' }, of: { is: 'card', named: 'Twin Pair' } }, steps: [{ do: 'more', n: 80 }] }])
   const [rows] = readPokemon({ name: 'Row', hp: '60', text: '[L][C] Link: 50+ damage. This attack does 50 damage plus 30 more damage for each Row (excluding this one) you have in play.' })
   assert.deepEqual(stepsOf(rows), [{ do: 'more', n: { each: 30, per: { count: 'pokemon', which: { side: 'you', of: [{ is: 'pokemon', named: 'Row', other: true }] } } } }])
 })
@@ -162,13 +164,13 @@ test('a Pokemon type can be written in lower case', () => {
 })
 
 test('the Energy attached this turn from the hand counts for the attached test', () => {
-  const [line] = readPokemon({ name: 'Glider', hp: '200', text: '[F][C][C] Sand: 60+ damage. If you attach a [F] Energy card from your hand to this Pokemon during this turn, this attack does 60 damage plus 20 more damage.' })
-  assert.deepEqual(stepsOf(line), [{ do: 'if', test: { on: { who: 'this' }, attached: { is: 'energy', type: 'F' } }, steps: [{ do: 'more', n: 20 }] }])
+  const [line] = readPokemon({ name: 'Glider', hp: '200', text: '[R][C][C] Sand: 60+ damage. If you attach a [R] Energy card from your hand to this Pokemon during this turn, this attack does 60 damage plus 20 more damage.' })
+  assert.deepEqual(stepsOf(line), [{ do: 'base', n: 60 }, { do: 'if', test: { on: { who: 'this' }, attached: { is: 'energy', type: 'R' } }, steps: [{ do: 'more', n: 20 }] }])
 })
 
 test('the Retreat Costs of several named Pokemon add up', () => {
-  const [line] = readPokemon({ name: 'Piloish', hp: '200', text: '[F][C][C] Footsteps: 30+ damage. This attack does 10 more damage for each [C] in the Retreat Cost of your Swinub, this Pokemon, and Mamoswine.' })
-  assert.deepEqual(stepsOf(line), [{ do: 'more', n: { each: 10, per: { count: 'retreat', on: { side: 'you', pick: 'all', of: [{ is: 'pokemon', named: 'Swinub' }, { is: 'pokemon', named: 'Piloish' }, { is: 'pokemon', named: 'Mamoswine' }] } } } }])
+  const [line] = readPokemon({ name: 'Stomper', hp: '200', text: '[F][C][C] Footsteps: 30+ damage. This attack does 10 more damage for each [C] in the Retreat Cost of your Snuffle, this Pokemon, and Maulwhale.' })
+  assert.deepEqual(stepsOf(line), [{ do: 'more', n: { each: 10, per: { count: 'retreat', on: { side: 'you', pick: 'all', of: [{ is: 'pokemon', named: 'Snuffle' }, { is: 'pokemon', named: 'Stomper' }, { is: 'pokemon', named: 'Maulwhale' }] } } } }])
 })
 
 test('the damage to each Pokemon in play is counted from the Bench, to the Defending Pokemon and to itself', t => {
@@ -203,4 +205,48 @@ test('a Pokemon that needs two named Pokemon in play does nothing without them, 
 test('Energy of the discard pile is counted and put back in a fixed order with a type', () => {
   const [line] = readPokemon({ name: 'Vortex', hp: '200', text: '[C] Dragon Vortex: 20x damage. Does 20 damage times the number of [W] Energy cards and [L] Energy cards in your discard pile. Then, shuffle all of those cards back into your deck.' })
   assert.deepEqual((stepsOf(line) as { do: string }[]).map(q => q.do), ['base', 'shuffle in'])
+})
+
+test('the reduction lasts through the opponent turn: their attack on this Pokemon does less, or the full damage if the may was not done', t => {
+  for (const yes of [true, false]) {
+    const g = match(t, cards, ['Rocker'], ['Hitter'], { a: ['Fire Energy', 'Fire Energy', 'Fire Energy', 'Fire Energy'], b: ['Fire Energy'] })
+    attack(g, yes)
+    assert.equal(g.harm('Hitter'), yes ? 40 : 80)
+    g.b.do({ do: 'phase', by: 1 })
+    g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' })
+    if (g.q(g.b)) g.answer(g.b)
+    assert.equal(g.harm('Rocker', 0), yes ? 20 : 60, 'their 60 damage less 40, or all 60')
+  }
+})
+
+test('Energy attached this turn from the hand adds the extra damage, Energy from an earlier turn does not', t => {
+  const early = match(t, cards, ['Glider'], ['Plain'], { a: ['Fire Energy', 'Fire Energy', 'Fire Energy'] })
+  attack(early)
+  assert.equal(early.harm('Plain'), 60, 'no Energy from the hand this turn')
+  const now = match(t, cards, ['Glider'], ['Plain'], { a: ['Fire Energy', 'Fire Energy'] })
+  now.room.game.add(0, [{ plugin: 'pokemon', name: 'Fire Energy', set: '', faces: ['x'], fields: cards['Fire Energy'] }], now.room.game.rules.deck!, 'x')
+  now.a.do({ do: 'draw', n: 1 })
+  now.a.do({ do: 'allow' })
+  now.a.do({ do: 'attach', ids: [now.a.hand().find(c => c.front.name === 'Fire Energy')!.id], to: now.card('Glider', 0)!.id })
+  attack(now)
+  assert.equal(now.harm('Plain'), 80)
+})
+
+test('the extra damage per Pokemon in the Retreat Costs is multiplied in a match', t => {
+  const cost = { 'Retreat Cost': '2' }
+  const g = match(t, { ...cards, Heavy: mon('[C][C] Press: 20 damage. This attack does 10 more damage for each [C] in the Retreat Cost of your Snuffle, this Pokemon, and Maulwhale.', cost), Snuffle: mon('', { 'Retreat Cost': '1' }), Maulwhale: mon('', { 'Retreat Cost': '3' }) }, ['Heavy', 'Snuffle', 'Maulwhale'], ['Plain'], { a: ['Fire Energy', 'Fire Energy'] })
+  attack(g)
+  assert.equal(g.harm('Plain'), 20 + 10 * (2 + 1 + 3))
+  const short = match(t, { ...cards, Heavy: mon('[C][C] Press: 20 damage. This attack does 10 more damage for each [C] in the Retreat Cost of your Snuffle, this Pokemon, and Maulwhale.', cost), Snuffle: mon('', { 'Retreat Cost': '1' }) }, ['Heavy', 'Snuffle'], ['Plain'], { a: ['Fire Energy', 'Fire Energy'] })
+  attack(short)
+  assert.equal(short.harm('Plain'), 20 + 10 * (2 + 1), 'a Pokemon not in play adds nothing')
+})
+
+test('the damage per other Pokemon of the same name counts only those in play', t => {
+  const g = match(t, cards, ['Row', 'Row', 'Row'], ['Plain'], { a: ['Fire Energy', 'Fire Energy'] })
+  attack(g)
+  assert.equal(g.harm('Plain'), 50 + 30 * 2)
+  const alone = match(t, cards, ['Row'], ['Plain'], { a: ['Fire Energy', 'Fire Energy'] })
+  attack(alone)
+  assert.equal(alone.harm('Plain'), 50)
 })
