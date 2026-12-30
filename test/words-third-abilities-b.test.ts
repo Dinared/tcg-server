@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { HAND } from '../shared/zones.ts'
+import { seats, toTable } from '../shared/layout.ts'
+import { BENCH } from './course.ts'
+import { match as duel } from './duel.ts'
+import { readPokemon } from '../plugins/pokemon/text.ts'
+import type { Viewer } from './room.ts'
+
+const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
+const able = (name: string, text: string, label = 'Poke-Power', more: Record<string, string> = {}) => mon(`${label}: ${name}. ${text} | [C] Tap: 50 damage.`, more)
+const CARDS: Record<string, Record<string, string>> = {
+  Plain: mon(), Other: mon(), 'Fire Energy': { Stage: 'Energy' }, 'React Energy': { Stage: 'Energy' },
+  Mossy: able('Reach', "Once during your turn (before your attack), if this Pokemon has no React Energy cards attached to it, you may search your deck for a React Energy card and attach it to this Pokemon. Shuffle your deck afterward. This power can't be used if this Pokemon is affected by a Special Condition."),
+  Hollow: able('Hush', "Once during your turn (before your attack), if you have Hollow on your Bench, you may look at the top card of your opponent's deck and put it back on top of his or her deck."),
+  Tangle: able('Mend', 'Whenever you attach a React Energy card from your hand to this Pokemon, remove all damage counters from this Pokemon.', 'Poke-Body'),
+}
+const match = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = [], coins: boolean[] = [true]) => {
+  const g = duel(t, CARDS, anns, bobs, on, hand), { game } = g.room, { rules } = game; let flips = 0
+  game.coin = () => coins[Math.min(flips++, coins.length - 1)]
+  const give = (names: string[], seat = 0, zone = HAND) => game.add(seat, names.map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), zone, 'x')
+  const view = (seat: number): Viewer => (seat === 0 ? g.a : g.b)
+  const held = (n: string, seat = 0) => game.data.seats[seat].piles[HAND].find(c => game.data.prints[c.print].name === n)!.id
+  const use = (n: string, seat = 0) => { view(seat).do({ do: 'ability', id: g.card(n, seat).id }) }
+  const tie = (n: string, to: string, seat = 0) => { view(seat).do({ do: 'attach', ids: [held(n, seat)], to: g.card(to, seat).id }) }
+  const place = (n: string, seat = 0, x = 0) => { const id = held(n, seat); view(seat).do({ do: 'place', moves: [{ id, ...toTable(seats(10)[seat], BENCH[0] + x * 0.66, BENCH[1]) }], up: true }) }
+  const evolve = (from: string, to: string, seat = 0) => { const c = g.card(from, seat); delete (c as unknown as { since?: number }).since; view(seat).do({ do: 'evolve', id: held(to, seat), on: c.id }) }
+  const settle = () => {
+    for (let i = 0; i < 30 && (g.q() || g.q(g.b)); i++) {
+      const v = g.q() ? g.a : g.b, q = g.q(v)!
+      if (q.cards) { const ok = q.cards.filter(c => c.ok).slice(0, Math.max(q.least ?? 1, 1)); v.do({ do: 'answer', step: q.step, port: 'pick', ids: ok.map(c => c.id) }) }
+      else { const c = q.choices[0]; v.do({ do: 'answer', step: q.step, port: c.port, ...(c.value === undefined ? {} : { value: c.value }) }) }
+    }
+  }
+  const attack = (n?: string, seat = 0) => { const v = view(seat); v.do({ do: 'allow' }); v.do({ do: 'attack' }); const q = g.q(v); if (q?.choices[0]?.port === 'attack') { const c = n ? q.choices.find(c => c.label.startsWith(n)) : q.choices[0]; if (!c) return false; v.do({ do: 'answer', step: q.step, port: 'attack', value: c.value }) } return true }
+  const pass = (seat = 0) => view(seat).do({ do: 'turnto', by: 1 })
+  return { ...g, game, rules, give, held, use, tie, place, evolve, settle, attack, pass, view }
+}
+
+test('the search power reads as a search for React Energy, only while none is attached', () => {
+  const [line] = readPokemon({ name: 'Mossy', hp: '200', text: CARDS.Mossy.Text.split(' | ')[0] })
+  assert.equal(line.kind, 'ability')
+  assert.deepEqual(line.needs, { not: { on: { who: 'this' }, stuck: 'React Energy' } })
+  assert.deepEqual(line.steps, [{ do: 'may', steps: [{ do: 'take', take: [{ n: 1, of: [{ is: 'energy', named: 'React Energy' }] }], from: { zone: 'deck', who: 'you' }, to: { who: 'this' } }, { do: 'shuffle', who: 'you' }] }])
+})
+
+test('a healing body reads React Energy from the hand as a fed trigger that heals all damage', () => {
+  const [line] = readPokemon({ name: 'Mend', hp: '200', text: CARDS.Tangle.Text.split(' | ')[0] })
+  assert.equal(line.kind, 'ability')
+  assert.deepEqual(line.fed, { by: 'you', of: [{ is: 'energy', named: 'React Energy' }] })
+  assert.deepEqual(line.steps, [{ do: 'heal', n: 'all', on: { who: 'this' } }])
+})
+
+test('a power that needs a copy of its name on the Bench reads as any copy in play on the Bench', () => {
+  const [line] = readPokemon({ name: 'Hollow', hp: '200', text: CARDS.Hollow.Text.split(' | ')[0] })
+  assert.equal(line.kind, 'ability')
+  assert.deepEqual(line.needs, { inPlay: 1, of: { is: 'pokemon', same: true }, bench: true })
+  assert.deepEqual(line.steps, [{ do: 'may', steps: [{ do: 'look', top: 1, of: 'opponent' }, { do: 'leave on top' }] }])
+})
+
+test('a search power is offered to its player only while no React Energy is attached', t => {
+  const g = match(t, ['Mossy'], ['Plain'])
+  g.room.game.add(0, [{ plugin: 'pokemon', name: 'React Energy', set: '', faces: ['x'], fields: CARDS['React Energy'] }], 'Deck', 'x')
+  g.use('Mossy')
+  assert.ok(g.q(), 'the owner is asked')
+  assert.ok(!g.q(g.b), 'the opponent is not asked')
+  const h = match(t, ['Mossy'], ['Plain'], { a: ['React Energy'] })
+  h.use('Mossy')
+  assert.ok(!h.q(), 'nothing is offered while React Energy is attached')
+})
