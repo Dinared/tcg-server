@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { parseChatSounds } from '../server/sounds.ts'
 import { action, cardAction, type Context, parseLine, parseScripts } from '../shared/commands.ts'
 import { lostLife, type RoomInfo, type ToServer } from '../shared/messages.ts'
 import { HAND, SHARED, TABLE } from '../shared/zones.ts'
@@ -179,9 +178,15 @@ test('a table saved by the previous version opens with everything in place', t =
   writeFileSync(join(dir, `${s.id}.json`), JSON.stringify(s)); const back = new Viewer(again().get(s.id)!, null, a.key)
   assert.equal(back.hand().length, 2); assert.deepEqual(back.view.table[0].counters, { white: 3 }); back.do({ do: 'turnto', by: 1 }); back.do({ do: 'global', index: 0, op: '+', n: 1 }); back.do({ do: 'pile', ids: [back.view.table[0].id], zone: 'Discard', at: 'top' }); assert.equal(back.view.table.length, 0); assert.ok(!back.got.some(m => m.t === 'notice')); assert.equal((back.c, TABLE), 'table')
 })
-test('chat sounds are read from Lackey\'s odd file', () => {
-  const w = parseChatSounds('"PoP.wav":"*Pass or Play*","Pop*""no.wav":"no","nope*"\n"gg.wav":"gg*"\n'), of = (s: string) => w.find(q => q.is.test(s))?.sound
-  assert.deepEqual(['pop?', 'nope!', 'NO', 'gg all', 'note'].map(of), ['pop', 'no', 'no', 'gg', undefined])
+test("only a card's own sound is played: moves, phases and chat have no spoken default", t => {
+  const { a, b } = table(t), did = (does: () => void) => { b.take(); does(); return b.take().flatMap(m => (m.t === 'log' ? m.lines : [])).at(-1)! }
+  a.do({ do: 'spawn', name: 'Chime', at: [{ x: 0, z: 0 }] }); const loud = a.view.table.at(-1)!.id
+  assert.equal(did(() => a.do({ do: 'pile', ids: [loud], zone: 'Discard', at: 'top' })).sound, 'chime', 'the card\'s own sound is kept')
+  a.do({ do: 'spawn', name: 'Tok', at: [{ x: 0, z: 0 }] }); const plain = a.view.table.at(-1)!.id
+  const quiet = did(() => a.do({ do: 'pile', ids: [plain], zone: 'Discard', at: 'top' })); assert.match(quiet.text, /moves/); assert.equal(quiet.sound, undefined, 'a card without one is quiet')
+  const phase = did(() => a.do({ do: 'phase', n: 1 })); assert.match(phase.text, /Main/); assert.equal(phase.sound, undefined, 'a phase is quiet')
+  assert.equal(did(() => a.do({ do: 'say', text: 'Pass or play?' })).sound, 'gamechat', 'chat always uses the chat sound')
+  assert.equal(did(() => a.do({ do: 'say', text: 'gg' })).sound, 'gamechat')
 })
 test('every command and its short form is understood', t => {
   const { context } = table(t), x = context(['id']), does = (l: string) => { const r = parseLine(l, x); assert.deepEqual(r.errors, [], l); return r.steps.map(s => ('do' in s ? s.do : s.local)).join() }

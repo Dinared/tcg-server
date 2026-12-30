@@ -63,7 +63,6 @@ async function table(t: TestContext) {
     plugins: { installed: new Map([['magic', { data: { info: INFO }, pictures, folder: () => dir }]]), folder: () => dir },
     downloads: { keepOnly: () => {}, waiting: 0, running: 0 },
     db: { find, get: () => undefined },
-    sounds: { said: () => 'gamechat' },
     mentions: { find: () => [], links: () => [] },
     fronts: { front, back: () => '/img/back', other: () => null, face: () => null, artFile: () => null },
   } as unknown as Services
