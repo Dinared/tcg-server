@@ -1,6 +1,6 @@
 # Implementation plan for remaining wordings
 
-Start from the latest main. Freeze the report, audit and mutation results in ignored local data before integrating changes. The current report counts 505 incomplete cards out of 21,284, including eight from G onward. Treat each manual line as a unit of work and check the whole card again after merging.
+Start from the latest main. Freeze the report, audit and mutation results in ignored local data before integrating changes. The current report counts 461 incomplete cards out of 21,284, including seven from G onward. Treat each manual line as a unit of work and check the whole card again after merging.
 
 ## Divide the audit by line
 
@@ -18,14 +18,14 @@ Merge by family, resolve overlaps and inspect every changed reading against loca
 
 ## Results and next batches
 
-The first batch completed 37 cards and the second 48, including eight from G onward. Of 505 remaining cards, 484 have one blocker and 21 have two. The 526 manual lines below include 27 inconsistent readings and one ambiguous power. Counts use the audit categories for manual lines and say nothing about whether a line that is read can also be carried out. The audit found no card that is read whole and then refused.
+The first batch completed 37 cards. The second completed 68, including nine from G onward, counted on both sides with freshly compared card texts. Of 461 remaining cards, 445 have one blocker and 16 have two. The 477 manual lines below include 21 inconsistent readings. Counts use the audit categories for manual lines and say nothing about whether a line that is read can also be carried out. The audit found no card that is read whole and then refused.
 
 | Group | Lines left | Next work and acceptance checks |
 |---|---:|---|
-| Attacks | 240 | Ask for named Pokémon and cards as targets, costs and counts (PAL_009, DLR_100). Record a choice between kinds of cards and end the restriction at the right turn (PAR_112). Then take damage per Energy to one Benched Pokémon, and a choice between two costs (N4_107). |
-| Abilities | 179 | Cap effects that several copies share (AQ_003, SS_038). Change the cost of one named attack (DS_008, DS_009, CG_094). Show a hand for as long as a Pokémon is in play (FO_052, LC_057), and check that nothing leaks once it stops. |
-| Other rules | 107 | Use an attached card between turns and at the start of a turn, before Poison does its damage (N1_093, N1_094, N1_099). Let the attached card name its own Pokémon in what happens to it (ROS_084, SIT_168). |
+| Attacks | 212 | Ask for named Pokémon and cards as targets, costs and counts (PAL_009, DLR_100). Record a choice between kinds of cards and end the restriction at the right turn (PAR_112). Then take damage per Energy to one Benched Pokémon, and a choice between two costs (N4_107). |
+| Abilities | 165 | Cap effects that several copies share (AQ_003, SS_038). Change the cost of one named attack (DS_008, DS_009, CG_094). Show a hand for as long as a Pokémon is in play (FO_052, LC_057), and check that nothing leaks once it stops. |
+| Other rules | 100 | Use an attached card between turns and at the start of a turn, before Poison does its damage (N1_093, N1_094, N1_099). Let the attached card name its own Pokémon in what happens to it (ROS_084, SIT_168). |
 
 For the other recent cards, check evolution history (PAR_150), a search by the types of attached Energy (SCR_065), a coin for each Trainer card the opponent plays (30C_084, with PHF_002 from an older set), and a trigger that calls its Pokémon by name (MEG_101).
 
-Keep guesses that need unavailable measurements or an unrestricted name manual. So are lines whose words are damaged in the source: the lost Energy in EM_079, the repeated amount in TK3M_005 and the missing attack name in SSP_188. Verify them separately, together with the ambiguous N4_059 reading. Use the local audit for the complete inventory, including rarely repeated effects. A match must demonstrate each new mechanism before its wording is accepted.
+Keep guesses that need unavailable measurements or an unrestricted name manual. Verify the N4_059 reading separately. When the words of a line look damaged, first compare the plugin's own file with its correction in news.json. EM_079 and TK3M_005 were right in the plugin and broken by a correction. Audit only after the server has compared the texts with the current check, because older corrections give other counts. Use the local audit for the complete inventory, including rarely repeated effects. A match must demonstrate each new mechanism before its wording is accepted.
