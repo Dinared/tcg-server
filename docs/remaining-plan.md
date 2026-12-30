@@ -1,6 +1,6 @@
 # Implementation plan for remaining wordings
 
-Start from the latest main. Freeze the report, audit and mutation results in ignored local data before integrating changes. The current report counts 356 incomplete cards out of 21,284, including one from G onward. Treat each manual line as a unit of work and check the whole card again after merging.
+Start from the latest main. Freeze the report, audit and mutation results in ignored local data before integrating changes. The current report counts 300 incomplete cards out of 21,284, including one from G onward. Treat each manual line as a unit of work and check the whole card again after merging.
 
 ## Divide the audit by line
 
@@ -18,15 +18,15 @@ Merge by family, resolve overlaps and inspect every changed reading against loca
 
 ## Results and next batches
 
-The first batch completed 37 cards, the second 68 and the third 105, including six from G onward. Of 356 remaining cards, 347 have one blocker and nine have two. The 365 manual lines below include 21 inconsistent readings. Counts use the audit categories for manual lines and say nothing about whether a line that is read can also be carried out. The audit found no card that is read whole and then refused.
+The first batch completed 37 cards, the second 68, the third 105 and the fourth 56. Of 300 remaining cards, 293 have one blocker and seven have two. The 307 manual lines below include 21 inconsistent readings. Counts use the audit categories for manual lines and say nothing about whether a line that is read can also be carried out. The audit found no card that is read whole and then refused.
 
 | Group | Lines left | Next work and acceptance checks |
 |---|---:|---|
-| Attacks | 156 | Let an effect last only while the Pokémon stays Poisoned by that attack (SW_109). Remember what was so before the damage (UD_004). Let the opponent pay before the damage, or flip until heads (MT_003). Many of the other singletons have not been tried yet. |
-| Abilities | 124 | Change the cost of one named attack, or only its Colorless part (DS_008, DS_009, CG_094, DF_097). Let each player keep part of their Bench (PL_125). Halve damage and round it up (G2_041). Shuffle an attacker away when its coins fail (G2_013). |
-| Other rules | 85 | Make Resistance smaller (G2_109), discard down to a number at the end of every turn (NP_028), and let the opponent keep only some of their Bench (UPR_120). Guesses such as G1_097 need facts that the data does not hold. |
+| Attacks | 133 | Let an effect last only while the Pokémon stays Poisoned by that attack (SW_109). Let the opponent pay before the damage, or flip until heads (MT_003). Let both players put Basic Pokémon from their decks onto the Bench by turns (HS_028). Shuffle attached Energy into the opponent's deck (SK_134). |
+| Abilities | 103 | React when this Pokémon would be Knocked Out, with a choice (SF_018, LA_040, CG_100, XYP_093). Put another Pokémon in the place of this one (EVS_103, LOT_013). Let each player keep part of their Bench (PL_125). Shuffle an attacker away when its coins fail (G2_013). |
+| Other rules | 71 | Let a player use a Stadium as often as they like (G2_122, AR_091). Let the opponent keep only some of their Bench (UPR_120). Compare the highest HP with "less than" (RG_094). Guesses such as G1_097 need facts that the data does not hold. |
 
-The third batch added these mechanics: a coin that decides whether a card is played at all, named markers, a hand that stays open, a skipped draw, a reaction after the opponent plays a Supporter, effects of several copies that count once, Pokémon that become Tools, attached cards used between turns, and Technical Machines that are counted or moved. Matches with invented cards show each of them.
+The fourth batch added these mechanics: the cost of one named attack; damage that is halved or doubled; prevention by the side, the Special Conditions or the Energy of the attacker; a Pokémon that goes into the deck instead of being Knocked Out; smaller Resistance; a check at the end of the turn of each player; winning by the Lost Zone; types compared with the acting Pokémon and with Energy; and Tools that lend an Ability to their Pokémon.
 
 These lines were tried and stay manual on purpose:
 
@@ -35,6 +35,10 @@ These lines were tried and stay manual on purpose:
 - N1_022: a sentence in brackets about Weakness contradicts how such damage is usually worked out.
 - SMP_164: the text means every copy of its Pokémon, but its own name is read as "this Pokémon".
 - UL_023 and LA_045: the text can be read, but the match never offered the power.
+- SK_034: both players choose how many damage counters to remove, and only the player who acts can be asked for a number.
+- PL_124: the opponent discards a card to attack, which would mix up the count of cards that the attack itself discards.
+- RR_007 and TR_024: Supporters that stay in play have no place on the table yet.
+- DS_009 and DS_013: the words of the cost are damaged, or name an attack whose effect would have to be left out.
 
 Of the recent cards only PAR_150 is left. It has to know from which Pokémon its attacker evolved in this turn.
 
