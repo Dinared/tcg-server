@@ -9,6 +9,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Hurler: mon("[F][F][F][C] Hurl Dust: 50 damage. If your opponent has any Benched Pokemon, this attack does 30 damage instead of 50 and choose 1 of those Benched Pokemon. This attack does 30 damage to that Pokemon. (Don't apply Weakness and Resistance for Benched Pokemon.)"),
   'Fighting Energy': energy, 'Lightning Energy': energy, 'Fire Energy': energy,
   Crasher: mon('[C][C][C] Thunder Wave: 40 damage. You may discard all [L] Energy cards attached to this Pokemon. If you do, this attack does 80 damage.'),
+  'Ember Titan': mon('[R][R][R][L][L] White-hot Flame: 100 damage. Discard 1 [R] Energy card and 1 [L] Energy card attached to this Pokemon or this attack does nothing. Flip a coin. If tails, this Pokemon does 30 damage to itself.', { HP: '200' }),
   Sparker: mon('[L][L][L] Bolt Crash: 40 damage. You may discard all [L] Energy cards attached to this Pokemon. If you do, this attack does 80 damage.'),
 }
 /** Ann attacks Bob. `coins` is how the next coins fall. */
@@ -56,4 +57,16 @@ test('Bolt Crash discards only the Lightning Energy, and keeps the other kinds',
 test('the may of the discard-for-damage attack does nothing when there is no Lightning Energy, so the damage stays 40', t => {
   const g = start(t, ['Crasher'], ['Plain'], { a: ['Fire Energy', 'Fire Energy', 'Fire Energy'] }); use(g, true)
   assert.equal(energyOn(g, 'Crasher'), 3, 'the Fire Energy stay attached'); assert.equal(g.harm('Plain'), 40, 'and the damage is the printed 40')
+})
+
+const TITAN = { a: ['Fire Energy', 'Fire Energy', 'Fire Energy', 'Lightning Energy', 'Lightning Energy'] }
+/** Ann picks the first card offered, each time she is asked which Energy to discard. */
+const pickFirst = (g: G) => { for (let i = 0; i < 2 && g.q()?.cards; i++) { const q = g.q()!; g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards!.find(x => x.ok)!.id] }) } }
+
+test('White-hot Flame discards one Fire and one Lightning Energy, and on tails the attacker takes 30 damage', t => {
+  const tails = start(t, ['Ember Titan'], ['Plain'], TITAN, [false]); tails.hit(); pickFirst(tails)
+  assert.equal(energyOn(tails, 'Ember Titan'), 3, 'one Fire and one Lightning discarded, three left'); assert.equal(tails.harm('Plain'), 100, 'the attack hits for 100')
+  assert.equal(tails.harm('Ember Titan', 0), 30, 'tails: 30 damage to itself')
+  const heads = start(t, ['Ember Titan'], ['Plain'], TITAN, [true]); heads.hit(); pickFirst(heads)
+  assert.equal(heads.harm('Ember Titan', 0), 0, 'heads: no damage to itself')
 })
