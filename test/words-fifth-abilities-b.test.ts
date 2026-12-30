@@ -11,6 +11,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Blimp: mon('[C] Float: 20 damage.', { Stage: 'Stage 1 - Plain' }),
   Plainer: mon(undefined, { Stage: 'Stage 1 - Plain' }), Mirage: mon(undefined, { Stage: 'Stage 1 - Plain' }),
   Brute: mon('[C] Smash: 200 damage.'), Wisher: mon("Poke-Power: Last Request. Once during your opponent's turn, if Wisher would be Knocked Out by damage from an attack, you may search your deck for any 1 card and put it into your hand. Shuffle your deck afterward."), Fainter: mon("Poke-Power: Ghost Reflex. Once during your opponent's turn, if Fainter would be Knocked Out by damage from an attack, you may flip a coin. If heads, the Attacking Pokemon is Knocked Out."),
+  Freebie: mon('[-] Slap: 70 damage.'),
   Skunker: mon("Poke-Power: Stink Out. Once during your turn (before your attack), when you play this Pokemon from your hand to evolve 1 of your Active Pokemon, you may choose 1 of the Defending Pokemon. If that Pokemon tries to attack during your opponent's next turn, that attack does nothing. (If the Defending Pokemon is no longer your opponent's Active Pokemon, this effect ends.)", { Stage: 'Stage 1 - Plain' }),
   'Fire Energy': energy,
 }
@@ -154,4 +155,12 @@ test("Stink Out does nothing when declined, and the Defending Pokemon's attack g
   const g = start(t, ['Plain'], ['Hard'], FIRE, [true], ['Skunker']); evolve(g, false)
   g.a.do({ do: 'turnto', by: 1 }); bobSwing(g, 'Bash')
   assert.ok((g.card('Skunker', 0)?.counters.white ?? 0) > 0, 'the attack hit, so damage is placed')
+})
+
+test("Stink Out ends when the Defending Pokemon is no longer the opponent's Active Pokemon", t => {
+  const g = start(t, ['Plain'], ['Hard', 'Freebie'], FIRE, [true], ['Skunker']); evolve(g, true)
+  g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'retreat' })
+  for (let k = 0; k < 3 && g.q(g.b); k++) { const q = g.q(g.b)!; if (q.cards) { g.b.do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards[0].id] }); continue } const c = q.choices?.find(c => c.port !== 'no'); if (!c) break; g.b.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) }
+  bobSwing(g, 'Slap')
+  assert.equal(g.card('Skunker', 0)?.counters.white ?? 0, 7, 'the new Active Pokemon attacks as usual: 70 damage is 7 counters')
 })
