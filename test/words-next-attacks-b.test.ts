@@ -63,3 +63,11 @@ test('putting a Pokemon and its cards in your hand reads with either wording', (
     assert.deepEqual(line.steps, [{ do: 'pick up', take: { side: 'you', pick: 1 }, to: { zone: 'hand', who: 'you' } }])
   }
 })
+
+test('more damage that depends on a test on the Bench reads with or without a damage base', () => {
+  for (const text of ['[C] Bolt: 10+ damage. Does 20 more damage if you have any Lightning Pokemon on your Bench.', '[C] Bolt: 10 damage. This attack does 20 more damage if you have any Lightning Pokemon on your Bench.']) {
+    const [line] = readPokemon({ name: 'Bolt', hp: '60', text })
+    assert.equal(line.kind, 'attack', text)
+    assert.deepEqual(line.steps, [{ do: 'if', test: { inPlay: 1, of: { type: 'L' }, bench: true }, steps: [{ do: 'more', n: 20 }] }])
+  }
+})
