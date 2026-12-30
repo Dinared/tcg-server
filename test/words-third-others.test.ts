@@ -43,13 +43,20 @@ test('a stadium that makes Weakness ignored reads as hits through, for one kind 
   assert.deepEqual(line, { kind: 'always', effect: { rule: 'hits through', on: { side: 'both', type: 'W' }, what: ['weakness'], to: { side: 'both', titled: 'Quill' } } })
 })
 
-test('a stadium that adds damage to the Defending Pokemon-EX reads with that tag as the target', () => {
-  const [line] = readPokemon({ name: 'Arena', hp: '', text: "The attacks of each [F] Pokemon in play (both yours and your opponent's) do 20 more damage to the Defending Pokemon-EX (before applying Weakness and Resistance)." })
-  assert.deepEqual(line, { kind: 'always', effect: { rule: 'deals more', on: { side: 'both', type: 'F' }, n: 20, to: { side: 'opponent', at: 'active', tag: 'EX' } } })
-})
-
 test('a Trainer whose only sentence ends in an exclamation mark reads as shuffling the deck', () => {
   const [line] = readPokemon({ name: 'Mixer', hp: '', text: 'Shuffle your deck!' })
   assert.deepEqual(line, { kind: 'play', steps: [{ do: 'shuffle', who: 'you' }] })
 })
 
+test('a stadium that adds damage to the Defending Pokemon-EX reads with that tag as the target', () => {
+  const [line] = readPokemon({ name: 'Arena', hp: '', text: "The attacks of each [F] Pokemon in play (both yours and your opponent's) do 20 more damage to the Defending Pokemon-EX (before applying Weakness and Resistance)." })
+  assert.deepEqual(line, { kind: 'always', effect: { rule: 'deals more', on: { side: 'both', type: 'F' }, n: 20, to: { side: 'opponent', at: 'active', tag: 'EX' } } })
+})
+
+test('an Energy that provides every type once at a time and puts a counter on its Pokemon when attached from the hand', () => {
+  const [line] = readPokemon({ name: 'Prism Energy', hp: '', text: 'Attach Prism Energy to 1 of your Pokemon. While in play, Prism Energy provides every type of Energy but provides only 1 Energy at a time. (Has no effect other than providing Energy.) When you attach this card from your hand to 1 of your Pokemon, put 1 damage counter on that Pokemon. (While not in play, Prism Energy counts as [C] Energy.)' })
+  assert.equal(line.kind, 'several')
+  const [, provides, attached] = line.kind === 'several' ? line.parts : []
+  assert.deepEqual(provides, { kind: 'provides', units: ['*'] })
+  assert.deepEqual(attached, { kind: 'attached', steps: [{ do: 'counters', n: 1, on: { who: 'this' } }] })
+})
