@@ -79,3 +79,12 @@ test('a draw that may be skipped is followed by a discard that cannot, and an En
     { do: 'if', test: { threw: [{ is: 'energy' }] }, steps: [{ do: 'draw', n: 1 }] },
   ])
 })
+
+test('a retreat counter needs 40 or more remaining HP, read as more than 30 since HP come in tens', () => {
+  const [line] = readPokemon({ name: 'Gravel', hp: '200', text: 'Poke-Body: Gravity. If your opponent\'s Active Pokemon retreats and has 40 or more remaining HP, put 3 damage counters on that Pokemon.' })
+  assert.equal(line.kind, 'ability')
+  assert.deepEqual(line.always, {
+    rule: 'retreat trigger', on: { side: 'opponent', at: 'active' }, when: 'retreats',
+    steps: [{ do: 'each', on: { who: 'that' }, steps: [{ do: 'if', test: { not: { on: { who: 'that' }, hp: 30 } }, steps: [{ do: 'counters', n: 3, on: { who: 'that' } }] }] }],
+  })
+})
