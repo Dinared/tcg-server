@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { CHOICES, dress, LAYERS, NOW, PHRASES, type Layer, type Sounds } from '../client/src/azulaSounds.ts'
 import { families, rosters } from '../client/src/manaInstruments.ts'
 import { THEMES, COLORS, MANA, sharesOf, themeFor, trackNamed, tuneOf } from '../client/src/manaThemes.ts'
 import { Medley, MESH, Score, type Tone, type Track } from '../client/src/music.ts'
@@ -12,6 +13,9 @@ const names = Object.keys(COLORS), modes = ['idle', 'combat'] as const
 const pairs = names.flatMap(a => names.filter(b => b !== a).map(b => `${a}+${b}`)), more = ['white+blue+black', 'red+green+white+blue', 'white+blue+black+red+green', names.join('+')]
 const folder = join(import.meta.dirname, '../client/public/orchestra'), index = JSON.parse(readFileSync(join(folder, 'index.json'), 'utf8')) as Record<string, { names?: string[] }>
 const notes = (a: Tone[], ...parts: string[]) => a.filter(e => parts.includes(e[0])).map(e => [e[1], e[3]])
+
+/** Each instrument to try in the theme of Azula alone, and all layers at once. */
+const tries: Sounds[] = [...Object.entries(CHOICES).flatMap(([k, { of }]) => Object.keys(of).map(v => ({ ...NOW, [k]: v }) as Sounds)), { ...NOW, layers: Object.keys(LAYERS) as Layer[] }]
 
 test('there is a theme for each color of mana, and all bars are whole and in time', () => {
   assert.deepEqual(names, ['white', 'blue', 'black', 'red', 'green', 'colorless'])
@@ -50,7 +54,7 @@ test('another color joins without the melody beginning again, and another melody
   const s = new Score(MANA.find('white')!), first = s.step().bpm; assert.equal(first, COLORS.white.pace[0]); s.fighting = true; for (let i = 0; i < 40; i++) s.step(); assert.equal(s.step().bpm, COLORS.white.pace[2])
 })
 test('every instrument and drum that plays has been recorded, and nothing else has', () => {
-  const cast = new Set([...names, 'azula'].flatMap(n => castOf(MANA.find(n) as Track))); assert.deepEqual([...cast].sort(), Object.keys(index).sort()); for (const n of cast) assert.ok(statSync(join(folder, `${n}.mp3`)).size > 1000, n); assert.deepEqual([...index.drums.names!].sort(), [...KIT].sort())
+  const cast = new Set([...names.map(n => MANA.find(n)!), MANA.find('azula')!, ...tries.map(s => dress(MANA.find('azula')!, s))].flatMap(castOf)); assert.deepEqual([...cast].sort(), Object.keys(index).sort()); for (const n of cast) assert.ok(statSync(join(folder, `${n}.mp3`)).size > 1000, n); assert.deepEqual([...index.drums.names!].sort(), [...KIT].sort())
 })
 
 test('Azula has a drumless third section and the same horn cues across modes', () => {
@@ -74,6 +78,34 @@ test('Azula has a drumless third section and the same horn cues across modes', (
     assert.ok(middle.some(([part, , length]) => part === 'coil' && length > 2))
     assert.deepEqual(notes(middle, 'shake').slice(0, 3), [[70.75, 65], [71, 65], [71.25, 65]])
     assert.ok(tones.some(([part, at]) => part === 'drum' && at === 96))
+  }
+})
+
+test('other instruments for Azula keep her melody, and the first version is as it was', () => {
+  const track = MANA.find('azula')!
+  assert.deepEqual(dress(track, NOW), track)
+  for (const s of tries) {
+    const t = dress(track, s)
+    assert.equal(t.tune, track.tune)
+    for (const m of modes) {
+      assert.deepEqual(notes(t[m], 'lead'), notes(track[m], 'lead'))
+      if (s.snake !== 'erhu') assert.deepEqual(notes(t[m], 'coil', 'shake'), notes(track[m], 'coil', 'shake'))
+      for (const [part, at, length, , loud] of t[m]) assert.ok(t.band![m][part]?.length && Number.isInteger(at * 8) && length > 0 && at + length <= t.len && loud > 0 && loud <= 1, `${JSON.stringify(s)} ${m} ${part} ${at}`)
+    }
+  }
+})
+
+test('the erhu has a line of its own, bowed without a break, and nothing fast plays over it', () => {
+  const t = dress(MANA.find('azula')!, { snake: 'erhu', call: 'both', runs: 'zither', layers: Object.keys(LAYERS) as Layer[] }), bows = ['bow', 'climb', 'sink', 'flick']
+  for (const m of modes) {
+    assert.equal(notes(t[m], 'coil', 'shake').length, 0)
+    for (const [bar, { bars }] of Object.entries(PHRASES)) {
+      const from = Number(bar) * 4, to = from + bars * 4, line = t[m].filter(e => bows.includes(e[0]) && e[1] >= from && e[1] < to)
+      assert.equal(line[0][1], from)
+      // Notes the recordings reach, and at most a short breath between them.
+      line.forEach((e, i) => { const next = line[i + 1]?.[1] ?? to; assert.ok(e[3] >= 62 && e[3] <= 79 && e[1] + e[2] <= next && next - e[1] - e[2] <= 0.25, `${m} at ${e[1]}`) })
+      assert.equal(t[m].filter(e => ['run', 'rally', 'lead'].includes(e[0]) && e[1] < to && e[1] + e[2] > from).length, 0, `${m} from ${from}`)
+    }
   }
 })
 
