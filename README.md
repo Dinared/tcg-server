@@ -108,6 +108,10 @@ leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plu
 
 The art of cards in play stands over them as a hologram that turns to whoever looks: creatures and Pokémon keep it, other cards show it for ten seconds when they are
 played. Cards that lie face down or are attached to another one have none, and a stack of equal cards has one. Pointing at a card makes the holograms in front of it faint. Options can switch them off.
+
+Whoever sits all the way back in their seat gets the Action Cam: when a card is played, moved or tapped, attacks or uses an ability, the camera goes to it for four seconds, with what is printed for that action beside it.
+A click, the wheel, a key of the table or looking around ends it at once, and that click plays nothing. Leaning in, spectators and "less movement" have no Action Cam. The game goes on meanwhile.
+
 Which kinds keep theirs is `holograms` in each plugin.json; for Pokémon it also says where the art is on the picture of a card, by set and kind. Magic art comes from Scryfall.
 Below the art, on the right, stand the attack and defense of a creature, or the HP a Pokémon has left. They follow the counters on the card: click your creature for "+1 damage", or your Pokémon for "+10 damage".
 A card with nothing left darkens under a red X and loses its hologram; in Magic, taking it off the table is up to you. Damage in Magic stays until you take it off. Which fields and counters count is `vitals` in each plugin.json.
