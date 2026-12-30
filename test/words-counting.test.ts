@@ -71,7 +71,11 @@ test('both sides are compared', t => {
 test('what cannot be counted exactly stays unread', () => {
   for (const text of [
     `[C] Odd: 20 damage. Put damage counters on ${FOE} equal to the number of damage counters on 1 of your Benched Pokemon.`, '[C] Odd: 10x damage. Does 10 damage times the number of Nexts you have in play.',
-    `[C] Odd: For each of your opponent's Benched Pokemon, flip a coin. If heads, this attack does 20 damage to that Pokemon. ${PLAIN} Then, Odd does 10 damage times the number of tails to itself.`, '[C] Odd: 30+ damage. Flip 2 coins. For each heads, discard a [R] Energy card attached to Odd or this attack does nothing. This attack does 30 damage plus 20 more damage for each heads.',
     '[C] Odd: 30x damage. Discard all Energy attached to this Pokemon. This attack does 30 damage times the number of [R] Energy cards you discarded.',
   ]) assert.equal(readPokemon({ name: 'Odd', text, hp: '100' })[0].kind, 'manual', text)
+})
+test('all coins of an attack are counted together, and a cost for each heads needs that many cards', () => {
+  const steps = (text: string) => { const [l] = readPokemon({ name: 'Odd', text, hp: '100' }); assert.equal(l.kind, 'attack', text); return l.kind === 'attack' ? l.steps : [] }
+  assert.deepEqual(steps(`[C] Odd: For each of your opponent's Benched Pokemon, flip a coin. If heads, this attack does 20 damage to that Pokemon. ${PLAIN} Then, Odd does 10 damage times the number of tails to itself.`).at(-1), { do: 'damage', n: { each: 10, per: { count: 'tails', all: true } }, to: { who: 'this' } })
+  assert.deepEqual(steps('[C] Odd: 30+ damage. Flip 2 coins. For each heads, discard a [R] Energy card attached to Odd or this attack does nothing. This attack does 30 damage plus 20 more damage for each heads.')[1], { do: 'if', test: { compare: [{ count: 'heads' }, { count: 'attached', on: { who: 'this' }, of: [{ is: 'energy', type: 'R' }] }], is: 'more' }, steps: [{ do: 'nothing' }] })
 })
