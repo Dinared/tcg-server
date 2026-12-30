@@ -1,6 +1,6 @@
 import {
   BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh,
-  MeshBasicMaterial, MeshLambertMaterial, Plane, PlaneGeometry, Quaternion, Vector3, type Material, type PerspectiveCamera, type Ray, type Scene, type Texture, type WebGLRenderer,
+  MeshBasicMaterial, MeshLambertMaterial, Plane, PlaneGeometry, Quaternion, Vector3, type Material, type PerspectiveCamera, type Ray, type Scene, type Texture,
 } from 'three'
 import { type Box, CARD_H, CARD_T, CARD_W, handOnScreen, pileAt, type Seat, toTable } from '../../shared/layout.ts'
 import type { RoomInfo } from '../../shared/messages.ts'
@@ -9,6 +9,7 @@ import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
 import type { CardView } from '../../shared/types.ts'
 import { counterDie } from './dice.ts'
 import { fan, tilt } from './figures.ts'
+import { onTop } from './onTop.ts'
 import { options } from './options.ts'
 import { FrontCache, paint, sharp, type Front } from './textures.ts'
 
@@ -50,10 +51,6 @@ function cardGeometry(part: 'body' | 'open' | 'front'): BufferGeometry {
   g.setAttribute('position', new Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new Float32BufferAttribute(uv, 2))
   return g
 }
-
-/** Your hand has the nearest bit of the depth range to itself: nothing on the table can cover it, and its cards still cover each other. */
-function onTop(m: Mesh, on: boolean) { m.onBeforeRender = on ? nearest : nothing; m.onAfterRender = on ? whole : nothing }
-const range = (far: number) => (gl: WebGLRenderer) => { gl.getContext().depthRange(0, far) }, nearest = range(0.01), whole = range(1), nothing = () => {}
 
 interface Pose { p: Vector3; q: Quaternion; s: number }
 /** `view` poses are relative to the camera: your own hand. */
