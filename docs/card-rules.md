@@ -5,16 +5,16 @@ Made by `node tools/cardrules.ts` on 2026-12-30. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 20,731 of 21,284 | 97% |
-| Whole cards with regulation mark G or later | 5,056 of 5,072 | 99% |
-| Attacks | 28,999 of 29,262 | 99% |
-| Abilities, Poké-Powers and Poké-Bodies | 4,146 of 4,338 | 95% |
-| Everything else, such as Trainers | 3,109 of 3,235 | 96% |
+| **Whole cards** | 20,779 of 21,284 | 97% |
+| Whole cards with regulation mark G or later | 5,064 of 5,072 | 99% |
+| Attacks | 29,022 of 29,262 | 99% |
+| Abilities, Poké-Powers and Poké-Bodies | 4,159 of 4,338 | 95% |
+| Everything else, such as Trainers | 3,128 of 3,235 | 96% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
 
 27 more lines have wordings that are known but do not fit together, mostly mistakes in the plugin such as a missing "+". 1 can be read in more than one way. Both stay with the players.
-107 lines that were read may have lost something, by a simple comparison of words and numbers.
+115 lines that were read may have lost something, by a simple comparison of words and numbers.
 
 ## What to add next
 
@@ -22,8 +22,6 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 
 | Lines | Stopped at | Example |
 |---|---|---|
-| 6 | which way this card faces before you play | BKT_145 |
-| 3 | discard this Pokemon with the effect of Roxie, | CEC_076 |
 | 3 | Energy cards attached to it aren't affected by | N3_017 |
 | 3 | face down in front of you and tell | G1_097 |
 | 3 | M Alakazam-EX from your hand to evolve this | FCO_025 |
@@ -36,8 +34,6 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 2 | damage instead of N to the Defending Pokemon. | SW_029 |
 | 2 | doesn't discard a card from their hand, the | MT_039 |
 | 2 | each player's turn, the player may move an | AR_091 |
-| 2 | effects of attacks on each player and their | STS_104 |
-| 2 | effects of attacks on you and each of | UNM_190 |
 | 2 | Energy cards attached to them. Choose N of | AQ_022 |
 | 2 | hand without looking and put them face down | DP_120 |
 | 2 | hand, and put it onto their Bench. Then, | DP_007 |
@@ -58,7 +54,11 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 2 | use the effect of that card as the | SF_048 |
 | 2 | use the VSTAR Power on this card. Star | SIT_156 |
 | 2 | uses its Hidden Power attack, that attack does | N2_014 |
-| 2 | you have no cards in your hand. | SV_146 |
 | 2 | you play a Pokemon that has the Spore | UNM_014 |
-| 2 | your deck for a basic Energy card and | CES_141 |
 | 2 | your opponent if they accepts your challenge. If | RO_074 |
+| 2 | your opponent plays a Supporter card from their | SW_001 |
+| 1 | (the end) | SK_129 |
+| 1 | -EX (before applying Weakness and Resistance). | FFI_090 |
+| 1 | , discard N of them and this attack | N4_007 |
+| 1 | , Imprison markers, and Shock-wave markers from your | DF_023 |
+| 1 | , is Pokemon-ex, this attack does N damage | EM_020 |
