@@ -36,6 +36,13 @@ test('drawn lists a card once, at the pose it is drawn at', () => {
   assert.equal(d.id, 'a'); assert.equal(d.view?.id, 'a'); assert.equal(d.faceUp, true); assert.equal(d.front, front)
   same(d.pose.p, t.cards.get('a')!.now.p); assert.equal(d.pose.s, 1)
 })
+test('drawn says which way the player of each card looks, however the card lies, and keeps that for a copy', () => {
+  const t = table(), yaw = (id: string) => drawnOf(t).get(id)!.facing, far = toTable(SEAT[1], 0, 0.2)
+  t.sync([view('mine', { ...spot(0, 0.2), turn: 2 }), view('theirs', { x: far.x, z: far.z, holder: 1, turn: 2 })], { instant: true }); t.update(1)
+  assert.equal(yaw('mine'), 0); assert.equal(yaw('theirs'), Math.PI)
+  const at = t.cards.get('theirs')!.now; t.pretend('theirs', at, front); t.sync([view('mine', spot(0, 0.2))], { instant: true }); t.update(1)
+  t.pretend('theirs', { p: new Vector3(0, 0.2, 1), q: at.q, s: 1 }, front); assert.equal(drawnOf(t).get('theirs')!.view, null); assert.equal(yaw('theirs'), Math.PI, 'also when it is on the other half')
+})
 test('an attached card is drawn where its host is drawn, and follows a host that is drawn elsewhere', () => {
   const t = table(), at = spot(0, 0.2)
   t.sync([view('host', at), view('att', { ...at, on: 'host' })], { instant: true }); t.update(1)

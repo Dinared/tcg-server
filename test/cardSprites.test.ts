@@ -72,6 +72,21 @@ test('the foot is 40% of the card towards its printed top, just above it, for ev
   }
 })
 
+test('on a card that lies turned, a figure still looks the way its player does, and stands at the edge furthest from them', async t => {
+  const p = pictures(t), { s, scene } = sprites(t, p.load)
+  for (const yaw of [0, Math.PI]) for (let turn = 0; turn < 4; turn++) {
+    const at = pose(1, -2, turn, yaw), ahead = new Vector3(0, 0, yaw ? 1 : -1), far = (turn % 2 ? CARD_W : CARD_H) * 0.4, foot = anchorOf(at, yaw).sub(at.p)
+    assert.ok(foot.distanceTo(ahead.clone().multiplyScalar(far).setY(CARD_T)) < 1e-9, `seat ${yaw}, turn ${turn}`)
+    for (const side of ['front', 'back'] as const) {
+      const f = frame([card('a', at, { facing: yaw })], at.p.clone().addScaledVector(ahead, side === 'front' ? 4 : -4).setY(2)); s.update(f); await tick(); await tick(); s.update(f)
+      assert.equal(s.sides().get('a'), side, `seat ${yaw}, turn ${turn}`)
+      assert.ok(new Vector3(0, 0, 1).applyQuaternion(groupOf(scene, 'a')!.quaternion).dot(ahead) * (side === 'front' ? 1 : -1) > 1 - 1e-9)
+    }
+  }
+  // While the card is being turned, the foot moves with no jump.
+  let before = anchorOf(pose(0, 0), 0)
+  for (let i = 1; i <= 360; i++) { const now = anchorOf(pose(0, 0, i / 90), 0); assert.ok(now.distanceTo(before) < 0.02, `${i}`); before = now }
+})
 test('from either seat, the team you sit with shows its backs and the other team its fronts', () => {
   for (const yaw of [0, Math.PI]) {
     const mine = Math.sign(Math.cos(yaw)), eye = new Vector3(0, 2, mine * 4)

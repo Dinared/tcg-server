@@ -10,7 +10,7 @@ import { OPAQUE, skinOf, solidOf } from './solid.ts'
 import { fetchPicture } from './textures.ts'
 
 /** A card as it is drawn in this picture: also one that an animation moves, or a copy of one that has left the table. */
-export interface DrawnCard { id: string; /** Null for a copy. */ view: CardView | null; front: CardFront | null; faceUp: boolean; pose: CardPose }
+export interface DrawnCard { id: string; /** Null for a copy. */ view: CardView | null; front: CardFront | null; faceUp: boolean; pose: CardPose; /** Which way its player looks over the table, as the yaw of their seat. A card may lie turned, but its figure looks the same way as they do. Without it, along the card. */ facing?: number }
 export interface SpriteFrame {
   /** Every card drawn on the table, from `CardTable.drawn()`. Not those in a hand. */
   cards: Iterable<DrawnCard>
@@ -29,7 +29,7 @@ export type Side = 'front' | 'back'
 /** Where the opaque art of a picture is, in pixels from its top left corner. `right` and `bottom` are just past the last pixel. */
 export interface Box { left: number; top: number; right: number; bottom: number }
 
-/** How far the feet are from the middle of the card towards its printed top, as part of its height. */
+/** How far the feet are from the middle of the card towards the edge, as part of the whole length of the card in that direction. */
 const REACH = 0.4
 /** The opaque art of a sprite fits within this many widths and heights of the card, at full height. */
 const FIT = { w: 1.6, h: 1.1 }
@@ -60,15 +60,21 @@ export function eligible(cards: Iterable<DrawnCard>, only: ReadonlySet<string> |
   return out
 }
 
-/** The foot of the figure: the middle of the card, 40% of its height towards the printed top, just above the card. Turns with the card. */
-export function anchorOf(pose: CardPose): Vector3 {
-  return new Vector3(0, CARD_T, -REACH * CARD_H).multiplyScalar(pose.s).applyQuaternion(pose.q).add(pose.p)
+/**
+ * The foot of the figure: from the middle of the card, 80% of the way to the edge that is furthest from its player, just above the card. On a card that is not turned that is the printed
+ * top. It stays on the card when that is turned, tilted or moved.
+ */
+export function anchorOf(pose: CardPose, facing = turnOf(pose)): Vector3 {
+  const to = new Vector3(-Math.sin(facing), 0, -Math.cos(facing)).applyQuaternion(pose.q.clone().invert()); to.y = 0
+  if (to.lengthSq() < 1e-9) to.set(0, 0, -1)
+  // How far the edge is along this way.
+  to.normalize().multiplyScalar(2 * REACH * Math.min(CARD_H / 2 / Math.max(1e-9, Math.abs(to.z)), CARD_W / 2 / Math.max(1e-9, Math.abs(to.x)))); to.y = CARD_T
+  return to.multiplyScalar(pose.s).applyQuaternion(pose.q).add(pose.p)
 }
 
-/** The side that `eye` sees of a figure that faces the printed top: its front from there, its back from behind. Seen right from its edge or from straight above, the side before stays. */
-export function sideOf(pose: CardPose, eye: Vector3, before: Side | null): Side {
-  const view = eye.clone().sub(anchorOf(pose)), top = new Vector3(0, 0, -1).applyQuaternion(pose.q); top.y = 0
-  const dot = top.normalize().dot(view.normalize())
+/** The side that `eye` sees of a figure: its front from where it looks to, its back from behind. Seen right from its edge or from straight above, the side before stays. */
+export function sideOf(pose: CardPose, eye: Vector3, before: Side | null, facing = turnOf(pose)): Side {
+  const dot = new Vector3(-Math.sin(facing), 0, -Math.cos(facing)).dot(eye.clone().sub(anchorOf(pose, facing)).normalize())
   return dot > BAND ? 'front' : dot < -BAND ? 'back' : before ?? (dot < 0 ? 'back' : 'front')
 }
 
@@ -155,7 +161,7 @@ interface Pair { key: string; sp: SpritePair; users: number; state: 'loading' | 
 /** A card's figure: one body in the scene that is reused for any card, and the pair and side it shows. */
 interface Body { id: string; group: Group; mesh: Mesh<BufferGeometry, MeshBasicMaterial>; pair: Pair | null; side: Side | null; fade: number }
 
-/** Stands a solid figure on each card in play, cut out of its pictures. It faces the printed top and does not turn to you: from there you see the front, from behind the back. */
+/** Stands a solid figure on each card in play, cut out of its pictures. It looks the way its player does and does not turn to you: from there you see the front, from behind the back. */
 export class CardSprites {
   private scene: Scene; private redraw: () => void; private now: () => number
   private pictures: Pictures
@@ -182,17 +188,17 @@ export class CardSprites {
     const beat = options.quality === 'low' ? SLOW : BEAT, time = options.calm ? 0 : Math.floor(now / beat) * beat; let next = Infinity
     const seen = new Set<string>()
     for (const d of want) {
-      const pair = this.pairFor(d.front!.sprite!), pose = d.pose
+      const pair = this.pairFor(d.front!.sprite!), pose = d.pose, facing = d.facing ?? turnOf(pose)
       let b = this.live.get(d.id)
       if (!b) { b = this.body(d.id); this.live.set(d.id, b); this.scene.add(b.group) }
       if (b.pair !== pair) { if (b.pair) b.pair.users--; b.pair = pair; pair.users++ }
       seen.add(d.id); b.group.name = d.id
-      b.side = sideOf(pose, f.eye, b.side)
+      b.side = sideOf(pose, f.eye, b.side, facing)
       const look = pair.state === 'ready' && pair.looks ? pair.looks[b.side] : null, face = new Vector3(0, 1, 0).applyQuaternion(pose.q)
       if (!look || face.y <= 0) { b.group.visible = false; continue }
-      // Its own picture looks along the card, and the front is that of the figure turned around.
-      const anchor = anchorOf(pose), W = look.w * pair.scale * pose.s, H = look.h * pair.scale * pose.s
-      b.group.visible = true; b.group.position.copy(anchor); b.group.rotation.set(0, turnOf(pose) + (b.side === 'front' ? Math.PI : 0), 0)
+      // Its back is seen from its player's side, and the front is that of the figure turned around.
+      const anchor = anchorOf(pose, facing), W = look.w * pair.scale * pose.s, H = look.h * pair.scale * pose.s
+      b.group.visible = true; b.group.position.copy(anchor); b.group.rotation.set(0, facing + (b.side === 'front' ? Math.PI : 0), 0)
       b.mesh.scale.set(W, H, W); b.mesh.position.set(W * (0.5 - look.foot[0] + (look.at.x ?? 0)), H * (look.foot[1] - 1 + (look.at.y ?? 0)), 0)
       const { film } = look, { index, left } = frameAt(film.ends, time), frame = film.frames[index]; next = Math.min(next, time + left)
       b.mesh.geometry = frame.solid ??= solidOf(frame.rgba, film.width, film.height, (film.box.right - film.box.left) / 2) ?? new BufferGeometry()

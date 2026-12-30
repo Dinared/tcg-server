@@ -56,7 +56,7 @@ function cardGeometry(part: 'body' | 'open' | 'front'): BufferGeometry {
 
 interface Pose { p: Vector3; q: Quaternion; s: number }
 /** A card drawn at another pose, with a copy of its front when no live card of it is left. */
-interface Over { p: Vector3; q: Quaternion; s: number; front: Front | null; mesh: Mesh | null; /** What the card was when playback took it. */ info: CardFront | null }
+interface Over { p: Vector3; q: Quaternion; s: number; front: Front | null; mesh: Mesh | null; /** What the card was when playback took it. */ info: CardFront | null; /** Which way its player looks. */ facing: number }
 /** `view` poses are relative to the camera: your own hand. */
 type Space = 'world' | 'view'
 const pose = (): Pose => ({ p: new Vector3(), q: new Quaternion(), s: 1 })
@@ -472,17 +472,19 @@ export class CardTable {
     if (host && hostNow) out.p.add(OFFSET.subVectors(host.p, hostNow.now.p))
     return out
   }
+  /** Which way the player of a card looks. Of cards that belong to nobody any more, the row of seats they lie at tells it. */
+  private facing(holder: number | undefined, z: number) { return (holder === undefined ? undefined : this.seats[holder]?.yaw) ?? (z < 0 ? Math.PI : 0) }
   /** Every card drawn on the table, once each, with the pose it is drawn at: not those in your hand, and a copy for each card that is gone. The entries are reused, so read them before the next call. */
   drawn(): Iterable<DrawnCard> {
     const out = this.drawnList; let n = 0
-    const put = (id: string, view: CardView | null, front: CardFront | null, at: Pose) => {
-      let d = out[n]; if (!d) out[n] = d = { id, view, front, faceUp: true, pose: pose() }
-      d.id = id; d.view = view; d.front = front; d.faceUp = view ? view.faceUp : true; d.pose.p.copy(at.p); d.pose.q.copy(at.q); d.pose.s = at.s; n++
+    const put = (id: string, view: CardView | null, front: CardFront | null, at: Pose, facing: number) => {
+      let d = out[n]; if (!d) out[n] = d = { id, view, front, faceUp: true, pose: pose(), facing }
+      d.id = id; d.view = view; d.front = front; d.faceUp = view ? view.faceUp : true; d.pose.p.copy(at.p); d.pose.q.copy(at.q); d.pose.s = at.s; d.facing = facing; n++
     }
     // A card that has just left for a pile is still drawn as the one it was on the table.
     const left = (c: Card, o = this.over.get(c.view.id)) => !!o?.info && c.view.zone !== TABLE
-    for (const c of this.cards.values()) if (!c.held && !left(c)) put(c.view.id, c.view, c.view.front, this.drawnAt(c, this.drawnScratch))
-    for (const [id, o] of this.over) { const c = this.cards.get(id); if (o.info && (c ? left(c) : o.front)) put(id, null, o.info, o) }
+    for (const c of this.cards.values()) if (!c.held && !left(c)) put(c.view.id, c.view, c.view.front, this.drawnAt(c, this.drawnScratch), this.facing(c.view.holder, c.now.p.z))
+    for (const [id, o] of this.over) { const c = this.cards.get(id); if (o.info && (c ? left(c) : o.front)) put(id, null, o.info, o, o.facing) }
     out.length = n; return out
   }
   /** Writes every position: where a card is, or where playback shows it. What playback shows is only drawn, never stored. */
@@ -525,7 +527,7 @@ export class CardTable {
   pretend(id: string, pose: CardPose | null, front?: CardFront) {
     const o = this.over.get(id)
     if (!pose) { if (o) this.unpretend(id, o); return }
-    const entry = o ?? { p: new Vector3(), q: new Quaternion(), s: 1, front: null, mesh: null, info: null }
+    const entry = o ?? { p: new Vector3(), q: new Quaternion(), s: 1, front: null, mesh: null, info: null, facing: this.facing(this.cards.get(id)?.view.holder, pose.p.z) }
     if (!o) this.over.set(id, entry)
     entry.p.copy(pose.p); entry.q.copy(pose.q); entry.s = pose.s; if (front) entry.info = front
     if (!entry.front && front && !this.cards.has(id)) {
