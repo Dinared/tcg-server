@@ -1,6 +1,7 @@
 import type { GameCard, Print } from '../game.ts'
 import { ownCode } from '../ownCode.ts'
 import type { Choice, Gate, GateState } from './gate.ts'
+import type { ActionDraft } from '../battle.ts'
 
 /**
  * What the server asks the code of one game, which lies beside its plugin.json as rules.ts. The server itself knows no game: neither its words nor its cards.
@@ -122,14 +123,19 @@ export interface SetupSubject {
 /** Saved with the table while a card is being carried out, with whatever else the game keeps there. */
 export interface Carried { /** Who played it. */ seat: number; card: string; name: string; text: string; /** Goes up with every answer. */ step: number
   /** So many cards were played together as one, and the others that came with it. */ count?: number; also?: string[]
-  /** The card stays where it is afterwards. */ stays?: true; /** It was an attack, so there is no other this turn. */ attacked?: true; /** The turn goes on once it is over. */ ends?: true; /** There may be a second attack, so it does not go on yet. */ again?: true; /** Its attack or ability was announced, so everybody was shown what it is. */ told?: true }
+  /** The card stays where it is afterwards. */ stays?: true; /** It was an attack, so there is no other this turn. */ attacked?: true; /** The turn goes on once it is over. */ ends?: true; /** There may be a second attack, so it does not go on yet. */ again?: true; /** Its attack or ability was announced, so everybody was shown what it is. */ told?: true
+  /** The action it is carried out as, once one is begun. Told to everybody when it is over. */ action?: ActionDraft }
 export interface PlayQuestion { seat: number; text: string; choices: Choice[]; /** What to choose from: only those that are `ok`, from `least` to `most`. */ cards?: { card: GameCard; ok: boolean; /** The name of the card it is on, where that makes a difference. */ on?: string }[]; least?: number; most?: number }
 /** What happens to a condition when its phase recovers from it. */
 export interface Recovering { /** Whether the condition goes away. */ recovers: boolean; /** Nothing more is said about the condition, as the card has left play. */ gone?: true }
 /** What the table does for a card. All of it goes through what players could do as well. */
 export interface PlayTable {
   /** Shows everybody an attack or ability of a card in play, for the Action Cam. Logs nothing. */
-  act(c: GameCard, what: { kind: 'attack' | 'ability'; name: string; text: string; cost?: string; damage?: string }): void
+  act(c: GameCard, what: { kind: 'attack' | 'ability'; name: string; text: string; cost?: string; damage?: string }, e?: Carried): void
+  /** The effect hit a card in play with `damage`. `prevented` if something said that it does nothing. Call before the damage is done. */
+  struck(e: Carried, c: GameCard, damage: number, prevented?: boolean): void
+  /** The attack of the effect hit nothing. */
+  missed(e: Carried): void
   /** Everybody still in the game, clockwise. */
   seats(): number[]; /** Whose turn it is. */ whose(): number | null
   /** The same player takes another turn right after this one, without what lies between turns if asked. */
