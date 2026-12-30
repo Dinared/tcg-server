@@ -15,6 +15,16 @@ Open a table on the start page, then press Invite and send the link. Up to 10 pe
 their portrait that flies around freely: W, A, S, D or the arrows, E and Q for up and down, Shift for faster, and any mouse button to look around. Your seat
 belongs to your browser, so closing or reloading the page is fine, and tables survive a restart of the server.
 
+**Laptop graphics.** The table requests high-performance WebGL. The browser and operating system choose the GPU.
+Add `?fps` to the address of an open table to see the frame rate, drawing buffer size and renderer name if available.
+Remove it after testing because it keeps the table drawing even when idle.
+On Windows 11, go to Settings → System → Display → Graphics, select your browser, choose Options → High performance,
+save and restart the browser. This affects all sites in that browser and can use more battery.
+
+In Options, turn on automatic resolution reduction to trade some sharpness for smoother motion.
+Below 45 fps over 1.5 seconds of rendering, the table lowers its resolution a step, down to the Low setting's resolution.
+It steps back up after about six seconds at 58 fps or more. Low already uses the minimum resolution.
+
 Others on your home network can only reach the server when it listens to them: `HOST=0.0.0.0 npm start`. Then open it by your
 computer's own network address before pressing Invite, so that the link works for them too.
 

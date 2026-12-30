@@ -24,6 +24,7 @@ import { Dice } from './dice.ts'
 import { AURAS, Effects } from './effects.ts'
 import { Figures } from './figures.ts'
 import { type Change, RemoteGame, savedKey } from './game.ts'
+import { rendererName, Resolution } from './resolution.ts'
 import { Holograms } from './holograms.ts'
 import { connect } from './input.ts'
 import { openLibrary, type Page } from './library.ts'
@@ -114,7 +115,12 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     redraw()
   }
   /** Quality and motion can be changed while playing. */
-  const look = () => { gl.setPixelRatio(options.quality === 'low' ? Math.min(devicePixelRatio, 1) * 0.75 : Math.min(devicePixelRatio, options.quality === 'medium' ? 1 : 2)); room.shadows = options.quality !== 'low'; document.body.classList.toggle('calm', options.calm); shine(); awake = true }
+  const resolution = new Resolution()
+  const look = () => {
+    resolution.configure(options.quality, devicePixelRatio)
+    gl.setPixelRatio(resolution.ratio)
+    room.shadows = options.quality !== 'low'; document.body.classList.toggle('calm', options.calm); shine()
+  }
   look()
   loadTexture(new URL('./wood.jpg', import.meta.url).href, undefined, detailed() ? 0 : 512).then(t => { setGrain(t); redraw() }, e => console.warn('wood', e))
   // The table can do without the room: until it is here there is a plain floor.
@@ -448,8 +454,11 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
 
   /** Draws only while something changes, so an idle table costs next to nothing. */
   let last = performance.now(), told = '', toldAt = 0
-  const speed = new URLSearchParams(location.search).has('fps') ? { frames: 0, work: 0, since: last } : null
+  const speed = new URLSearchParams(location.search).has('fps') ? { frames: 0, work: 0, since: last, renderer: rendererName(gl.getContext()) } : null
+  let rendered = false
   function frame(t: number) {
+    if (options.adaptive && rendered) resolution.sample(t - last)
+    rendered = false
     const dt = Math.min(0.05, (t - last) / 1000); last = t
     if (!watching) tellReach(t)
     if (figures.talk(s => Math.max(voice.level(s), speech.level(s)))) awake = true
@@ -458,6 +467,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     // Of the other tables only a few steps are drawn each second. Nothing at ours changed then.
     const elsewhere = others.update(game.clock.now, shot.view)
     if (awake || cards.dirty || lifting || speed || shot.active || playback.busy) {
+      rendered = true
+      if (gl.getPixelRatio() !== resolution.ratio) gl.setPixelRatio(resolution.ratio)
       const before = performance.now()
       cards.raise = lifting ? cards.raise + (goal - cards.raise) * (1 - Math.exp(-dt * 11)) : goal
       const flying = camera.update(dt), face = faced ? figures.myFace(camera.gaze()) : null; figures.mineAt = face
@@ -475,7 +486,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     } else if (elsewhere) { drawSprites(); room.draw(gl, shot.view) }
     voice.update(camera.cam, (s, to) => figures.mouth(s, to))
     if (t - toldAt > GAZE_MS && faced) tellGaze(t)
-    if (speed && t - speed.since > 1000) { $('fps').textContent = `${Math.round(speed.frames * 1000 / (t - speed.since))} fps · ${(speed.work / speed.frames).toFixed(1)} ms per frame · ${gl.info.render.calls} draws · ${cards.cards.size} cards`; Object.assign(speed, { frames: 0, work: 0, since: t }) }
+    if (speed && t - speed.since > 1000) { $('fps').textContent = `${Math.round(speed.frames * 1000 / (t - speed.since))} fps · ${(speed.work / speed.frames).toFixed(1)} ms per frame · ${gl.info.render.calls} draws · ${cards.cards.size} cards · ${canvas.width}×${canvas.height} · ${speed.renderer}`; Object.assign(speed, { frames: 0, work: 0, since: t }) }
     requestAnimationFrame(frame)
   }
   requestAnimationFrame(frame)
