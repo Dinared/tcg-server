@@ -14,6 +14,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Mossy: able('Reach', "Once during your turn (before your attack), if this Pokemon has no React Energy cards attached to it, you may search your deck for a React Energy card and attach it to this Pokemon. Shuffle your deck afterward. This power can't be used if this Pokemon is affected by a Special Condition."),
   Hollow: able('Hush', "Once during your turn (before your attack), if you have Hollow on your Bench, you may look at the top card of your opponent's deck and put it back on top of his or her deck."),
   Oracle: able('Oracle', 'Once during your turn (before your attack), you may draw a card. Then, discard a card from your hand. If you discard an Energy card, draw 1 more card.'),
+  Lure: able('Ring', "Once during your turn (before your attack), if this Pokemon is your Active Pokemon, you may choose 1 of your opponent's Benched Pokemon that has a maximum HP of 100 or more and switch it with 1 of the Defending Pokemon. This power can't be used if this Pokemon is affected by a Special Condition."),
+  Big: mon(undefined, { HP: '100' }), Big2: mon(undefined, { HP: '120' }), Small: mon(undefined, { HP: '60' }),
   Gravel: able('Gravity', "If your opponent's Active Pokemon retreats and has 40 or more remaining HP, put 3 damage counters on that Pokemon. You can't use more than 1 Gravity Poke-Body each turn.", 'Poke-Body'),
   Low: mon(undefined, { HP: '30' }), Mid: mon(undefined, { HP: '40' }), High: mon(undefined, { HP: '60' }), Next: mon(undefined, { HP: '60' }),
   Tangle: able('Mend', 'Whenever you attach a React Energy card from your hand to this Pokemon, remove all damage counters from this Pokemon.', 'Poke-Body'),
@@ -128,3 +130,27 @@ for (const [name, counters] of [['Low', 0], ['Mid', 3], ['High', 3]] as const) {
     assert.equal(g.slot('Next', 1), 'active')
   })
 }
+
+test('a switch offers only benched Pokemon of 100 maximum HP or more, and the owner decides', t => {
+  const g = match(t, ['Lure'], ['Plain', 'Big', 'Big2', 'Small'])
+  g.use('Lure')
+  g.view(0).do({ do: 'answer', step: g.q()!.step, port: 'power', value: 0 })
+  assert.ok(!g.q(g.b), 'the opponent is not asked')
+  g.pick('Big2'); g.settle()
+  assert.equal(g.slot('Big2', 1), 'active'); assert.equal(g.slot('Big', 1), 'bench'); assert.equal(g.slot('Small', 1), 'bench')
+})
+
+test('a Lure Ring with one benched Pokemon of 100 maximum HP or more switches it without a choice', t => {
+  const g = match(t, ['Lure'], ['Plain', 'Big', 'Small'])
+  g.use('Lure')
+  g.view(0).do({ do: 'answer', step: g.q()!.step, port: 'power', value: 0 })
+  g.settle()
+  assert.equal(g.slot('Big', 1), 'active'); assert.equal(g.slot('Small', 1), 'bench')
+})
+
+test('a Lure Ring with no benched Pokemon of 100 maximum HP or more cannot be used', t => {
+  const g = match(t, ['Lure'], ['Plain', 'Small'])
+  g.use('Lure')
+  assert.equal(g.q(), undefined)
+  assert.equal(g.slot('Plain', 1), 'active')
+})

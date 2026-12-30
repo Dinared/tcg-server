@@ -1344,7 +1344,7 @@ const helpers = (e: Effect, s: Step & { do: 'use supporter' }, t: PlayTable) => 
 function swaps(e: Effect, s: Step & { do: 'switch' }, t: PlayTable) {
   const mons = t.mons(s.who === 'you' ? e.seat : opponents(e, t)[0]), me = t.all().find(c => c.id === e.by), can = (c: GameCard) => s.who === 'you' || !safe(e, c, t), front = mons.find(m => m.slot === 'active' && (!s.out || fitsNow(s.out, m.card, t)))
   const locked = front && !s.retreat && lasting(e, front.card, t, ['no switch']).length > 0; if (locked) return { active: undefined, all: [], guarded: front.card }
-  const some = mons.filter(m => m.slot !== 'active' && (!s.of || fitsNow(s.of, m.card, t)) && !(s.except && me && plain(t, me) === plain(t, m.card)) && (s.left === undefined || (capacity(m.card, t) || Infinity) - m.damage <= s.left)), all = some.filter(m => can(m.card))
+  const some = mons.filter(m => m.slot !== 'active' && (!s.of || fitsNow(s.of, m.card, t)) && !(s.except && me && plain(t, me) === plain(t, m.card)) && (s.left === undefined || (capacity(m.card, t) || Infinity) - m.damage <= s.left) && (s.hpAtLeast === undefined || capacity(m.card, t) >= s.hpAtLeast)), all = some.filter(m => can(m.card))
   return { active: front && can(front.card) ? front : undefined, all, guarded: front && !can(front.card) ? front.card : some.find(m => !can(m.card))?.card }
 }
 
