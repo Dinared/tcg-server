@@ -44,6 +44,7 @@ body:not(.playing) :is(#table, #chat, #top) { display: none }
 #menu kbd { opacity: .55; font: inherit }
 /* --x and --y are set when it would lie over the card pointed at. */
 #preview { position: fixed; z-index: 2; left: var(--x, 12px); top: var(--y, 104px); width: min(330px, 26vw); pointer-events: none; background: var(--panel); border-radius: 16px; padding: 8px; max-height: calc(100vh - var(--y, 104px) - 12px); overflow: hidden; display: flex; flex-direction: column }
+canvas.energy { width: 1.2em; height: 1.2em; vertical-align: -0.23em }
 #preview img { width: 100%; border-radius: 12px; min-height: calc(40vh - 40px); object-fit: contain }
 #preview div { padding: 8px 4px 2px; flex: none } #preview p { margin: 4px 0 0; white-space: pre-line; font-size: 1em } #preview .explained { opacity: .75; font-style: italic } #preview .explained:empty { display: none }
 #fps { position: fixed; right: 12px; bottom: 8px; opacity: .6; font-variant-numeric: tabular-nums; pointer-events: none }
