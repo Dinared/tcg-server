@@ -3363,7 +3363,7 @@ say('line', "{b:text} This card can't be put into {to:stayTo} from the discard p
 cardsStay("this card can't be put into {to:stayTo} from the discard pile", s => ({ rule: 'cards stay', place: { zone: 'discard', who: 'you' }, to: s.to, self: true }))}
 
 /** The damage of an attack without a sign is not what is printed after all. */
-const INSTEAD = /\bis Knocked Out instead of damaged by this attack\b|\bthis attack does (?:\d+ damage instead\b|(?:no damage|nothing to the Defending)\b)|\bthis attack's base damage is \d+\.|\bIf you do, this attack does \d+ damage\.|If heads, this attack does \d+ damage\. If tails, this attack does nothing\./
+const INSTEAD = /\bis Knocked Out instead of damaged by this attack\b|\bthis attack does (?:\d+ damage instead\b|(?:no damage|nothing to the Defending)\b)|\bthis attack's base damage is \d+\.|\b[Yy]ou may [^.]*\. If you do, this attack does \d+ damage\.|If heads, this attack does \d+ damage\. If tails, this attack does nothing\./
 /** Reads the text of one card. `name` may have the set behind it, as in the plugin: "Name (SET)". */
 /** The lines of a text. What a Tool lends sometimes stands behind the sentence that lends it, and is a line of its own. */
 export const linesIn = (text: string) => text.replace(/(?<= can use the (?:attack|VSTAR Power) on this card\. \(You still need the necessary Energy to use this attack\.\))\. (?=\[)/g, ' | ')
