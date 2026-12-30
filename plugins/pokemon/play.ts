@@ -160,7 +160,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'come back': return !s.by && !s.attack && !s.ability
       case 'at turn end': return !s.by && can(q.steps)
       case 'play no more': return !s.by && q.of.every(known)
-      case 'mill bottom': case 'leave on top': return true
+      case 'mill bottom': case 'leave on top': case 'step down': return true
       case 'clear effects': return !s.by
       case 'swap energy': return !s.by && sideOf(q.on) === 'you' && known(q.of) && known(q.for) && (single(q.on, s) || 'side' in q.on && q.on.pick === 1 && mon(q.on, s))
       case 'turn prize': return s.by ? q.who === 'them' : q.who === 'you' || q.who === 'opponent'
@@ -1546,6 +1546,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     case 'attack': return { seat: q.as, text: 'Which attack?', choices: [...attacks(e, t).map((a, value) => ({ port: 'attack', value, label: a.by ? `${label(a)} – ${placed(t, t.all().find(c => c.id === a.by)!)}` : label(a) })), { port: 'no', label: 'No attack' }] }
     case 'attach': { const all = goals(e, s.to, s.not, t), [one, two] = s.ids.flatMap(id => [t.all(), t.pile(q.as, 'hand'), t.pile(q.as, 'deck'), t.pile(q.as, 'discard')].flatMap(l => l.filter(c => c.id === id))); return q.ids || all.length <= 1 ? null : choose(q.as, one && !two ? `Choose the Pokémon for ${plain(t, one)}.` : count(1, 1, 'Pokémon'), all.map(card => ({ card, ok: true })), 1, 1) }
     case 'swap energy': { const o = toStrip(e, t, s.on, { n: 1, of: [s.of] }, s.with); return o.ok.length <= 1 ? null : choose(q.as, 'Choose the Energy card to switch.', o.ok.map(card => ({ card, ok: true, on: placed(t, t.host(card)) })), 1, 1) }
+    case 'step down': { const l = t.mons(q.as).filter(m => m.slot !== 'active'), c = t.mons(q.as).find(m => m.slot === 'active')?.card; return !c || l.length <= 1 || safe(e, c, t) || staysCard(e, c, s.to, t) ? null : choose(q.as, 'Choose the new Active Pokémon.', l.map(m => ({ card: m.card, ok: true })), 1, 1) }
     case 'skip stage': { const all = leaps(t, q.as, !!s.early); return all.length <= 1 ? null : choose(q.as, 'Choose the Stage 2 card from your hand.', all.map(l => ({ card: l.card, ok: true })), 1, 1) }
     case 'leap': { const all = leaps(t, q.as, !!s.early).find(l => l.card.id === s.id)?.onto ?? []; return q.ids || all.length <= 1 ? null : choose(q.as, 'Choose the Pokémon that evolves.', all.map(card => ({ card, ok: true })), 1, 1) }
     case 'switch': {
@@ -1670,7 +1671,7 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
     if ('take' in s && Array.isArray(s.take) && s.take[0]?.distinct && new Set(ids.map(id => plain(t, q.cards!.find(c => c.card.id === id)!.card))).size < ids.length) { e.step--; return 'No two of them can have the same name' }
     if (s.do === 'keep' || s.do === 'they choose' || s.do === 'thin bench' || s.do === 'put back') { carry(e, t, ids); return true }
     if (s.do === 'use supporter' || s.do === 'keep benched') carry(e, t, ids)
-    else if ('take' in s && Array.isArray(s.take) || s.do === 'use effect' || s.do === 'trade top' || s.do === 'use card' || s.do === 'discard down' || s.do === 'clear field' || s.do === 'order' || s.do === 'skip stage' || s.do === 'swap energy' || s.do === 'evolve' && growing(e, first, s, t).length <= 1) carry(e, t, ids); else first.ids = ids
+    else if ('take' in s && Array.isArray(s.take) || s.do === 'use effect' || s.do === 'trade top' || s.do === 'use card' || s.do === 'discard down' || s.do === 'clear field' || s.do === 'order' || s.do === 'skip stage' || s.do === 'swap energy' || s.do === 'step down' || s.do === 'evolve' && growing(e, first, s, t).length <= 1) carry(e, t, ids); else first.ids = ids
   } else if (s.do === 'may') { e.todo.shift(); e.did = a.port === 'yes'; const next = e.did ? s.steps : s.otherwise; if (next) e.todo.unshift(...entries(first.as, next)) }
   else if (s.do === 'attack') { e.todo.shift(); if (a.port === 'attack') launch(e, attacks(e, t)[a.value!], t) }
   else if (s.do === 'counters up to') first.step = { ...s, put: a.value }
@@ -2131,6 +2132,11 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       e.todo.unshift({ as, step: { do: 'take', take: [{ n: 1, of: [{ ...s.for, ...(type ? { unlike: type } : {}) }] }], from: { zone: s.with, who: 'you' }, to: { who: 'that' } } }, { as, step: { do: 'swap out', id: c.id, to: s.with } }); break
     }
     case 'swap out': if (e.did) t.move(as, [s.id], s.to); break
+    case 'step down': {
+      const l = t.mons(as), c = l.find(m => m.slot === 'active')?.card, next = l.filter(m => m.slot !== 'active').map(m => m.card.id); did(!!c); if (!c) break
+      if (safe(e, c, t) || staysCard(e, c, s.to, t)) { did(false); t.say(as, `: ${plain(t, c)} is not affected`); break }
+      t.leave(c, s.to, false, chosen?.[0] ?? next[0]); if (s.to === 'deck') t.shuffle(as); break
+    }
     case 'as basic': {
       const l = (e.justBenched ?? []).flatMap(id => t.all().find(c => c.id === id) ?? []); did(l.length > 0)
       for (const c of l) t.mark(c, null, { rule: 'counts as basic', on: { who: 'this' } }); break

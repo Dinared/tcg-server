@@ -60,3 +60,11 @@ test('one from the discard pile has to be of another type', t => {
   g.a.do({ do: 'ability', id: g.card('Painter').id }); while (g.q() && !g.q()!.cards) g.answer(g.a); if (g.q()) g.choose(['Water Energy'])
   assert.deepEqual(g.held('Painter'), ['Water Energy']); assert.deepEqual(g.trash(0), ['Fire Energy', 'Fire Energy'])
 })
+
+test('both Active Pokemon leave, and whoever attacks chooses the next one first', t => {
+  for (const [name, zone] of [['Snare', 'deck'], ['Plunge', 'trash']] as const) {
+    const g = match(t, [name, 'Plain', 'Filler'], ['Wet', 'Plain', 'Filler'], [], { a: ['Fire Energy'], b: ['Water Energy'] })
+    g.hit(); assert.ok(!g.q(g.b)?.cards, 'the other player waits'); g.choose(['Filler']); assert.equal(g.slot('Filler'), 'active'); assert.equal(g.slot('Wet', 1), 'active')
+    g.choose(['Plain'], g.b); assert.equal(g.slot('Plain', 1), 'active'); assert.ok(g[zone](0).includes(name) && g[zone](0).includes('Fire Energy')); const all = [...g[zone](1), ...g.pile(HAND, 1)]; assert.ok(all.includes('Wet') && all.includes('Water Energy'))
+  }
+})
