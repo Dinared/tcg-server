@@ -11,6 +11,9 @@ const CARDS: Record<string, Record<string, string>> = {
   Ally: mon(undefined, 'Water'), Target: mon(undefined, 'Water'),
   'Twin Energy': energy('This card provides [C][C] Energy.'),
   'Fire Energy': { Stage: 'Energy' },
+  Gloomer: mon("[W][W][W] Crush: 50 damage. | Pokemon Power: Frighten. As long as this Pokemon is your Active Pokemon, all of your opponent's Baby Pokemon Powers stop working and your opponent's Baby Pokemon can't attack. This power stops working while this Pokemon is Asleep, Confused, or Paralyzed.", 'Water'),
+  Tadpup: mon('Pokemon Power: Nap Draw. Once during your turn (before your attack), you may draw a card. | [C] Hit: 10 damage.', 'Fire', { Stage: 'Baby', HP: '60' }),
+  Scrapper: mon('[C] Hit: 10 damage.', 'Fire'),
 }
 
 /** Ann's Active uses the Vine Lash attack, which needs two [G] Energy. */
@@ -34,4 +37,43 @@ test('the coat changes only Energy that gives nothing but [C]: a Fire Energy sta
 
 test('the coat works only on a [G] Pokémon', t => {
   assert.equal(lash(t, 'Wet', ['Twin Energy']).harm('Target', 1), 0, 'a Water Pokémon is not [G], so the Energy stays colorless')
+})
+
+/** Ann's Active is the Gloomer, or the card named first. Bob's Baby is his Active and attacks on his turn, with a Fire Energy. */
+function babyTurn(t: TestContext, anns: string[], bob = 'Tadpup', paralyzed = false) {
+  const g = match(t, CARDS, anns, [bob], { b: ['Fire Energy'] })
+  g.a.do({ do: 'turnto', by: 1 })
+  if (paralyzed) g.card('Gloomer')!.turn = 1
+  g.b.do({ do: 'attack' }); if (g.q(g.b)) g.answer(g.b)
+  return g
+}
+
+test('Frighten: the opponent\'s Baby cannot attack while the Gloomer is Active', t => {
+  assert.equal(babyTurn(t, ['Gloomer', 'Ally']).harm('Gloomer', 0), 0, 'the Baby attack is stopped')
+})
+
+test('Frighten: without the Gloomer Active, the same Baby attack hits', t => {
+  assert.equal(babyTurn(t, ['Scrapper', 'Ally', 'Gloomer']).harm('Scrapper', 0), 10, 'a Gloomer on the Bench does nothing')
+})
+
+test('Frighten: an opponent who is not a Baby is not stopped', t => {
+  assert.equal(babyTurn(t, ['Gloomer', 'Ally'], 'Scrapper').harm('Gloomer', 0), 10, 'only Baby Pokémon are stopped')
+})
+
+test('Frighten is switched off while the Gloomer is Paralyzed, so the Baby attack hits again', t => {
+  assert.equal(babyTurn(t, ['Gloomer', 'Ally'], 'Tadpup', true).harm('Gloomer', 0), 10, 'Paralyzed turns the power off')
+})
+
+test('Frighten: the Baby power of the opponent stops working, a Baby on the Bench is not Active', t => {
+  const power = (anns: string[]) => {
+    const g = match(t, CARDS, anns, ['Tadpup'], {})
+    g.room.game.add(1, [{ plugin: 'pokemon', name: 'Target', set: '', faces: ['x'], fields: CARDS.Target }, { plugin: 'pokemon', name: 'Target', set: '', faces: ['x'], fields: CARDS.Target }], 'Deck', 'x')
+    g.a.do({ do: 'turnto', by: 1 })
+    const before = g.b.hand().length
+    g.b.do({ do: 'ability', id: g.card('Tadpup', 1).id })
+    for (let i = 0; i < 4 && g.q(g.b); i++) { const q = g.q(g.b)!; g.b.do({ do: 'answer', step: q.step, port: q.choices[0].port, value: q.choices[0].value }) }
+    return g.b.hand().length - before
+  }
+  assert.equal(power(['Gloomer', 'Ally']), 0, 'the Gloomer is Active, so the Baby power does nothing')
+  assert.equal(power(['Scrapper', 'Gloomer']), 1, 'without an Active Gloomer the Baby draws a card')
 })
