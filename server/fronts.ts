@@ -9,7 +9,7 @@ import type { Keywords } from './keywords.ts'
 import type { Plugin, Plugins } from './plugins.ts'
 import type { Sprites, SpriteFile } from './sources.ts'
 
-type Known = { path: string; plugin: string; priority: number } | { file: string }
+type Known = { path: string; plugin: string; priority: number } | { file: string } | { sprite: string; path: string; priority: number }
 
 /** Gives pictures addresses that say nothing about the card, so an address alone cannot be used to look a card up. */
 export class Fronts {
@@ -45,17 +45,17 @@ export class Fronts {
     const h = this.ours.get(c.plugin)?.holograms, path = this.artFile(c); if (path) return { url: this.token(this.key(c.plugin, path), { path, plugin: c.plugin, priority }) }
     let a = this.cut.get(c.fields); if (a === undefined) { const at = h && windowOf(h, c.set, c.fields); this.cut.set(c.fields, a = at ? { at } : null) } return a
   }
-  /** The two sides of a creature that stands over it, if the owner supplied them. Each side gets a new address whenever its picture changes. */
-  private sprite(c: Print): SpritePair | null {
+  /** The two sides of a creature that stands over it, if the game has them. Each side gets a new address whenever its picture changes. */
+  private sprite(c: Print, priority: number): SpritePair | null {
     const ours = this.ours.get(c.plugin), kind = ours && kindOf(ours, c.fields).kind
     if (!ours?.vitals?.kinds.includes(kind ?? '')) return null
     const s = this.sprites.get(c.plugin)?.of(c.name); if (!s) return null
-    const side = (f: SpriteFile) => ({ url: this.file(f.path, f.changed), x: f.x, y: f.y })
+    const side = (f: SpriteFile) => ({ url: this.token(`sprite ${c.plugin} ${f.path} ${f.changed}`, { sprite: c.plugin, path: f.path, priority }), x: f.x, y: f.y })
     return { species: s.species, height: s.height, front: side(s.front), back: side(s.back) }
   }
   /** `priority` is how urgent the picture is when somebody asks for it and it still has to be downloaded. The art and the sprite are only for cards that lie face up `inPlay`. */
   front(c: Print, priority: number, inPlay = false): CardFront {
-    const art = inPlay && this.art(c, priority), sprite = inPlay && this.sprite(c), ours = this.ours.get(c.plugin), script = field(c, 'script'), sound = field(c, 'sound'), explained = this.explain(c)
+    const art = inPlay && this.art(c, priority), sprite = inPlay && this.sprite(c, priority), ours = this.ours.get(c.plugin), script = field(c, 'script'), sound = field(c, 'sound'), explained = this.explain(c)
     const face = this.face(c), url = face ? this.token(this.key(c.plugin, face), { path: face, plugin: c.plugin, priority }) : '/img/none'
     return { url, ...(ours?.energyIcons ? { energyIcons: ours.energyIcons } : {}), name: c.name, text: [field(c, 'type'), field(c, 'text').replaceAll(' | ', '\n')].filter(Boolean).join('\n'), ...(explained.length ? { explained } : {}), ...(script ? { script } : {}), ...(sound ? { sound } : {}), ...(ours ? kindOf(ours, c.fields) : {}), ...(art ? { art } : {}), ...(sprite ? { sprite } : {}) }
   }
@@ -72,6 +72,11 @@ export class Fronts {
   open(token: string, who: string): string | 'waiting' | null {
     const k = this.known.get(token); if (!k) return null
     if ('file' in k) return k.file
+    if ('sprite' in k) {
+      const s = this.sprites.get(k.sprite); if (!s) return null
+      if (s.open) return s.open(k.path, `view ${who}`, k.priority)
+      return existsSync(k.path) ? k.path : null
+    }
     const p = this.plugins.installed.get(k.plugin)?.pictures; if (!p) return null
     const state = p.state(k.path)
     if (state === 'here') return p.file(k.path)

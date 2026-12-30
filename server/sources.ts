@@ -20,6 +20,8 @@ export interface SpriteOf { species: number; height: number; front: SpriteFile; 
 export interface Sprites {
   /** The sprite of a card by its name, or null if there is none. */
   of(name: string): SpriteOf | null
+  /** Where one side is once it is here. Asking for it queues a download; `waiting` while it comes, null if there is none. */
+  open?(path: string, who: string, priority: number): string | 'waiting' | null
 }
 /** Where the server finds more about the cards of one game. It lies beside its plugin.json as sources.ts. */
 export interface GameSources {
@@ -30,7 +32,7 @@ export interface GameSources {
   /** Better pictures. */
   pictures?(downloads: Downloads): Elsewhere
   voices?(dir: string, downloads: Downloads): Voices
-  /** Pictures the owner supplied, read from this folder. */
-  sprites?(dir: string): Sprites
+  /** Pictures to stand over cards of this game, kept in this folder and downloaded as needed. */
+  sprites?(dir: string, downloads: Downloads): Sprites
 }
 export const sources = await ownCode<GameSources>('sources', 'sources')

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -122,4 +122,67 @@ test('another form of a species has no sprite, as it looks different', t => {
   const f = new SpriteFiles(made(t))
   for (const n of ['Butterfree VMAX (DAA)', 'Alolan Caterpie (X)', 'M Venomoth EX (X)', 'Mega Venomoth ex (X)']) assert.equal(f.of(n), null, n)
   for (const n of ['Butterfree V (DAA-1)', "Erika's Caterpie (X)", 'Dark Venomoth (X)']) assert.ok(f.of(n), n)
+})
+test('every species of the Pokédex is known by name, not only the five offline ones', t => {
+  for (const [card, id] of [['Tinkatink (SVI)', 957], ['Tinkatuff (SVI)', 958], ['Tinkaton (SVI)', 959], ['Pikachu (BS)', 25], ['Terapagos (SCR)', 1024]] as const) assert.deepEqual(speciesOf(card), [id], card)
+  const dir = mkdtempSync(join(tmpdir(), 'sprites-all-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const asked: string[] = [], image = Buffer.concat([PNG, Buffer.alloc(60)]), f = new SpriteFiles(dir, { file: async (url: string) => { asked.push(url); return image } })
+  const s = f.of('Tinkatink (SVI)'); assert.equal(s?.species, 957); assert.equal(f.open(s!.front.path, 'view a', 1), 'waiting')
+  return new Promise<void>(resolve => setImmediate(() => {
+    assert.equal(f.open(s!.front.path, 'view a', 1), join(dir, '957-front.png'))
+    assert.deepEqual(asked, ['https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/957.png']); resolve()
+  }))
+})
+test('without a manifest the species are downloaded from PokeAPI when first needed', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sprites-down-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const asked: string[] = [], image = Buffer.concat([PNG, Buffer.alloc(60)])
+  const downloads = { file: async (url: string) => { asked.push(url); return image } }, f = new SpriteFiles(dir, downloads)
+  assert.equal(f.of('Caterpie (RCL)')?.species, 10); assert.equal(f.of('Venomoth (SIT)')?.species, 49)
+  assert.deepEqual(asked, [], 'nothing is downloaded until somebody asks for it')
+  const s = f.of('Caterpie (RCL)')!, front = `${dir}/10-front.png`, back = `${dir}/10-back.png`
+  assert.deepEqual({ ...s, front: { ...s.front, path: 'x' }, back: { ...s.back, path: 'x' } }, { species: 10, height: 0.6, front: { path: 'x', x: 0, y: 0, changed: 0 }, back: { path: 'x', x: 0, y: 0, changed: 0 } })
+  assert.equal(f.open(s.front.path, 'view a', 1), 'waiting'); assert.equal(f.open(s.front.path, 'view b', 2), 'waiting')
+  await new Promise(r => setImmediate(r))
+  assert.equal(f.open(s.front.path, 'view a', 1), front); assert.equal(f.open(s.back.path, 'view a', 1), 'waiting')
+  await new Promise(r => setImmediate(r))
+  assert.equal(f.open(s.back.path, 'view a', 1), back)
+  assert.equal(readFileSync(front, 'hex'), image.toString('hex')); assert.equal(readFileSync(back, 'hex'), image.toString('hex'))
+  assert.deepEqual(asked, [
+    'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/10.png',
+    'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/back/10.png',
+  ], 'each side is asked for once')
+})
+test('a failed or wrong download is not kept, and is not asked for again at once', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sprites-bad-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const [what, get] of [['offline', async () => { throw new Error('offline') }], ['a web page', async () => Buffer.from('<!doctype html>'.padEnd(200))]] as const) {
+    const log = logged(t), asked: string[] = [], f = new SpriteFiles(dir, { file: async (url: string) => { asked.push(url); return get() } }), s = f.of('Metapod (RCL)')!
+    assert.equal(f.open(s.front.path, 'view a', 1), 'waiting', what); await new Promise(r => setImmediate(r))
+    assert.equal(f.open(s.front.path, 'view a', 1), null, what); assert.equal(f.open(s.front.path, 'view a', 1), null, what)
+    assert.equal(existsSync(s.front.path), false, what); assert.equal(asked.length, 1, what); assert.equal(log.mock.calls.length, 1, what); log.mock.restore()
+  }
+})
+test('a manifest entry is kept over the downloaded picture', async t => {
+  const dir = made(t), asked: string[] = [], f = new SpriteFiles(dir, { file: async (url: string) => { asked.push(url); return Buffer.concat([PNG, Buffer.alloc(60)]) } })
+  const card = (name: string, code: string) => ({ plugin: 'pokemon', name, set: code.split('_')[0], faces: [code], fields: { Stage: 'Basic', HP: '60', Type: 'Grass' } })
+  const fronts = new Fronts({ installed: new Map() } as unknown as Plugins, new Map([['pokemon', pokemon]]), undefined, new Map([['pokemon', f]]))
+  const sp = fronts.front(card('Caterpie (RCL)', 'RCL_001'), 1, true).sprite!
+  assert.equal(sp.height, 0.6); assert.deepEqual({ x: sp.front.x, y: sp.front.y }, { x: 0.02, y: 0 })
+  assert.equal(fronts.open(sp.front.url.slice(5), 'a'), join(dir, '10-front.png')); assert.deepEqual(asked, [], 'nothing is downloaded for a supplied picture')
+})
+test('the address of a downloaded sprite is waiting, then serves the file', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sprites-front-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const asked: string[] = [], image = Buffer.concat([PNG, Buffer.alloc(60)]), f = new SpriteFiles(dir, { file: async (url: string) => { asked.push(url); return image } })
+  const fronts = new Fronts({ installed: new Map() } as unknown as Plugins, new Map([['pokemon', pokemon]]), undefined, new Map([['pokemon', f]]))
+  const print = card('Butterfree (RCL)', 'RCL_003'), before = fronts.front(print, 1, true).sprite!
+  assert.equal(fronts.open(before.front.url.slice(5), 'a'), 'waiting'); await new Promise(r => setImmediate(r))
+  assert.equal(fronts.open(before.front.url.slice(5), 'a'), join(dir, '12-front.png'))
+  assert.equal(fronts.open(before.back.url.slice(5), 'a'), 'waiting'); await new Promise(r => setImmediate(r))
+  assert.equal(fronts.open(before.back.url.slice(5), 'a'), join(dir, '12-back.png'))
+  assert.deepEqual(asked, [
+    'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/12.png',
+    'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/back/12.png',
+  ])
+  const after = fronts.front(print, 1, true).sprite!
+  assert.notEqual(after.front.url, before.front.url, 'a new address once the picture is here')
+  assert.equal(fronts.front(print, 1, false).sprite, undefined, 'still only in play')
 })
