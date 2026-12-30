@@ -2048,6 +2048,11 @@ export function attack(seat: number, first: number, free: boolean, t: PlayTable)
   const w = !free && !anyway(by, 'attack', t) && dazed(by, t); if (w) return `${name} is ${w[0].toUpperCase()}${w.slice(1)} and can't attack`
   return t.opening() ? 'Whoever begins cannot attack in the first turn' : lasting(e, by, t).some(q => q.effect.rule === 'no attack' && !q.effect.only) ? `${name} can't attack this turn` : `${name} has no attack it can use now with the Energy it has`
 }
+/** The Pokémon that can do something in the attack phase: the Active one with an attack it can use, those that can attack from the Bench, and those with an ability that is used instead of an attack. */
+export function attackers(seat: number, t: PlayTable): string[] {
+  const e = attack(seat, 0, false, t), instead = t.mons(seat).map(m => m.card).filter(c => ready({ ...blank(seat, c, '', 0), only: c.id }, t).some(p => p.line.insteadOfAttack)).map(c => c.id)
+  return [...new Set([...(typeof e === 'string' ? [] : attacks(e, t).map(a => a.by ?? e.card)), ...instead])]
+}
 /** The attack that was chosen: from here on it counts, whatever comes of it. */
 function launch(e: Effect, a: Mine, t: PlayTable) {
   if (a.by) { e.by = a.by; e.card = a.by }
