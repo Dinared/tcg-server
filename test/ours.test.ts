@@ -68,6 +68,8 @@ for (const seat of [0, 1]) test(`a game with only buttons, from seat ${seat + 1}
 
   // Evolving keeps damage and cards, and cures.
   assert.ok(!t.labels(t.card('Cindragon').id).includes('Evolve Cindling')); assert.equal(matches(t.field(), t.card('Cindrake')).length, 1)
+  const extra = t.card('Cindragon')
+  assert.ok(matches(t.field(), { ...extra, front: { ...extra.front!, extraHosts: [t.card('Cindling').id] } }).some(h => h.id === t.card('Cindling').id))
   t.push(t.card('Cindrake').id, 'Evolve Cindling'); let c = t.card('Cindrake')
   assert.deepEqual([c.counters, c.turn, t.slot('Cindrake')], [{ white: 5 }, 0, 'active']); assert.ok(['Fire', 'Belt', 'Cindling'].every(n => t.card(n).on === c.id))
   t.push(t.card('Cindragon').id, 'Evolve Cindrake'); c = t.card('Cindragon')

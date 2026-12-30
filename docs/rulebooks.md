@@ -114,8 +114,8 @@ Begins at `begin`.
 - `first` Who begins? (asks)
   - `choose` to `hand`; then write down who begins, draw the first hand
 - `hand` Looks at the hand (goes on by itself)
-  - to `place` if the hand has a Basic Pokémon
-  - to `again` if the hand has no Basic Pokémon
+  - to `place` if it is known who begins and the hand has a Basic Pokémon
+  - to `again` if it is known who begins and the hand has no Basic Pokémon
 - `again` No Basic Pokémon (asks)
   - `redraw` to `hand`; then show the hand, shuffle it into the deck and draw a new one
 - `place` Put down your Pokémon (asks)

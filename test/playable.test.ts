@@ -14,6 +14,9 @@ const CARDS: Record<string, Record<string, string>> = {
   Scribe: mon('Psychic', { Text: 'Ability: Gift. Once during your turn, you may draw 2 cards. | [C] Tap: 10 damage.' }), Lamp: mon('Metal', { Text: 'Ability: Glow. Once during your turn, if this Pokemon is in the Active Spot, you may draw a card. | [C][C] Tap: 10 damage.' }),
   Sniper: mon('Grass', { Text: "[C] Shot: 10 damage. This attack can be used even if this Pokemon is on the Bench." }), Bank: { Stage: 'Trainer - Stadium', Text: "Once during each player's turn, that player may draw a card." },
   Mimic: mon('Psychic', { Text: "Poke-Power: Psymimic. Once during your turn, instead of Mimic's normal attack, you may choose 1 of your opponent's Pokemon's attacks. Mimic copies that attack including its Energy costs and anything else required in order to use that attack, such as discarding Energy cards. (No matter what type that Pokemon is, Mimic's type is still Psychic.) This power can't be used if Mimic is affected by a Special Condition." }),
+  Duo: { Stage: 'Trainer - Item', Text: "You must play 2 Duo cards at once. (This effect works one time for 2 cards.) | Switch 1 of your opponent's Benched Pokemon with their Active Pokemon." },
+  Either: { Stage: 'Trainer - Item', Text: "You may play 2 Either cards at once. - If you played 1 card, draw a card. - If you played 2 cards, switch 1 of your opponent's Benched Pokemon with their Active Pokemon. (This effect works one time for 2 cards.)" },
+  Held: { Stage: 'Trainer - Supporter', Text: "Draw a card. If you didn't play this Held from your hand, it does nothing." },
   Costly: { Stage: 'Trainer - Item', Text: "Discard 2 cards from your hand. (If you can't discard 2 cards, you can't play this card.) Draw 3 cards." },
 }
 const told = (v: Viewer) => (v.got.findLast((m): m is Extract<ToClient, { t: 'playable' }> => m.t === 'playable')?.cards ?? {})
@@ -87,4 +90,13 @@ test('an ability that is used instead of an attack shines from the Bench in the 
 })
 test('nothing in the hand shines in the attack phase', t => {
   const g = match(t, ['Fin', 'Fire Energy', 'Tea']); assert.equal(Object.keys(told(g.a)).length, 3); g.a.do({ do: 'phase', n: ATTACK_PHASE }); assert.deepEqual(told(g.a), {}, 'and the player is told'); g.a.do({ do: 'phase', n: 1 }); assert.equal(Object.keys(told(g.a)).length, 3)
+})
+test('a card that has to be played with another of its name shines only with enough of them', t => {
+  const two = ['Duo', 'Duo'], bench = (cards: string[]) => { const g = duel(t, CARDS, ['Pup'], ['Fin', 'Fin'], {}, cards); return Object.keys(g.room.game.playable(0)).length }
+  assert.equal(bench(['Duo']), 0); assert.equal(bench(two), 2)
+  assert.equal(bench(['Either']), 1, 'one alone does something else'); assert.equal(bench(['Either', 'Either']), 2)
+})
+test('a card shines by where it came from, as it asks when it is played', t => {
+  const g = duel(t, CARDS, ['Pup'], ['Fin'], {}, ['Held', 'Tea']), id = g.a.hand().find(c => c.front.name === 'Held')!.id
+  assert.ok(id in g.room.game.playable(0), 'it is played from the hand')
 })
