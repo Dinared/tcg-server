@@ -49,3 +49,55 @@ test('the reading of the Stadium line: both sides, the maximum HP, Poke-Powers o
   const [line] = readPokemon({ name: 'Haze', hp: undefined, text: "Any Pokemon (both yours and your opponent's) with maximum HP less than 70 can't use any Poke-Powers." })
   assert.notEqual(line.kind, 'manual')
 })
+
+const DOJO = "The attacks of non-Ultra Beast Pokemon that have any basic [F] Energy attached to them (both yours and your opponent's) do 10 more damage to the opponent's Active Pokemon (before applying Weakness and Resistance). If the attacking player has more Prize cards remaining than their opponent, those attacks do 40 more damage instead."
+const FIGHT = { Fighter: mon('[C] Tap: 20 damage.'), Dummy: mon('[C] Tap: 20 damage.'), Target: mon('[C] Tap: 20 damage.'), Beast: mon('[C] Tap: 20 damage.', { Stage: 'Basic - Ultra Beast' }), Dojo: { Stage: 'Trainer - Stadium', Text: DOJO }, 'Fighting Energy': { Stage: 'Energy' } }
+const fight = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, inHand: string[] = []) => {
+  const g = duel(t, { ...CARDS, ...FIGHT }, anns, bobs, on, inHand), { game } = g.room, { rules } = game
+  const stock = (seat: number, n: number) => game.add(seat, Array(n).fill(0).map(() => ({ plugin: 'pokemon', name: 'Plain', set: '', faces: ['x'], fields: CARDS.Plain })), 'Prizes', 'x')
+  return { ...g, rules, stock }
+}
+
+test('the Dojo adds 10 damage to the opponent Active when the attacker does not have more Prize cards left', t => {
+  const g = fight(t, ['Fighter'], ['Target'], { a: ['Fighting Energy'] }, ['Dojo'])
+  g.put(g.a, 'Dojo', 1.32, -0.72, true)
+  g.hit()
+  assert.equal(g.harm('Target', 1), 30)
+})
+
+test('the Dojo adds 40 damage when the attacker has more Prize cards left than the opponent', t => {
+  const g = fight(t, ['Fighter'], ['Target'], { a: ['Fighting Energy'] }, ['Dojo'])
+  g.stock(0, 2)
+  g.put(g.a, 'Dojo', 1.32, -0.72, true)
+  g.hit()
+  assert.equal(g.harm('Target', 1), 60)
+})
+
+test('the Dojo adds only 10 damage when the attacker has fewer Prize cards left, and nothing without Basic [F] Energy', t => {
+  const g = fight(t, ['Fighter'], ['Target'], { a: ['Fighting Energy'] }, ['Dojo'])
+  g.stock(1, 2)
+  g.put(g.a, 'Dojo', 1.32, -0.72, true)
+  g.hit()
+  assert.equal(g.harm('Target', 1), 30)
+  const h = fight(t, ['Fighter'], ['Target'], {}, ['Dojo'])
+  h.put(h.a, 'Dojo', 1.32, -0.72, true)
+  h.hit()
+  assert.equal(h.harm('Target', 1), 20)
+})
+
+test('the opponent attacking uses the Prize count of the opponent, and the owner is the one hit', t => {
+  const g = fight(t, ['Target', 'Dummy'], ['Fighter'], { b: ['Fighting Energy'] }, ['Dojo'])
+  g.stock(1, 2)
+  g.put(g.a, 'Dojo', 1.32, -0.72, true)
+  g.a.do({ do: 'turnto', by: 1 })
+  g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); if (g.q(g.b)) g.answer(g.b)
+  assert.equal(g.harm('Target', 0), 60)
+})
+
+test('the Dojo does not add damage to an Ultra Beast Pokemon', t => {
+  const g = fight(t, ['Beast'], ['Target'], { a: ['Fighting Energy'] }, ['Dojo'])
+  g.stock(0, 2)
+  g.put(g.a, 'Dojo', 1.32, -0.72, true)
+  g.hit()
+  assert.equal(g.harm('Target', 1), 20)
+})
