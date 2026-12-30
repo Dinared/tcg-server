@@ -2627,7 +2627,7 @@ step("choose 1 of {on:mon}'s non-GX attacks and use it as this attack", s => ({ 
 // Prize cards, numbers and halves
 say('test', '<you have{y:yes}|your opponent has> only 1 Prize card <remaining|left>', s => ({ prizes: s.y ? 'you' : 'opponent', atMost: 1 }))
 step('{x:does} {n:n} damage to {to:target} for each {c:count}', s => (s.to.pick === 'all' ? { do: 'damage', n: each(s), to: s.to } : undefined)); say('number', "Pokemon in play (both yours and your opponent's)", () => ({ count: 'pokemon', which: { side: 'both' } }))
-passive('any damage done to {on:mon} by attacks is increased by {n:n} (after applying Weakness and Resistance)', s => ({ rule: 'takes less', on: s.on, n: -s.n }))
+passive('any damage done to {on:mon} by attacks is increased by {n:n} (after applying Weakness and Resistance)', s => ({ rule: 'takes less', on: s.on, n: -s.n })); passive("any damage done to {on:mon} by your opponent's Pokemon is increased by {n:n} (after applying Weakness and Resistance)", s => ({ rule: 'takes less', on: s.on, n: -s.n, foe: true }))
 say('block', 'if {c:test}, {a:steps}. If tails, this attack does nothing (not even damage).', s => ('coins' in s.c && s.c.coins === 'heads' ? [{ do: 'if', test: { coins: 'tails' }, steps: [{ do: 'nothing' }] }, { do: 'if', test: s.c, steps: s.a }] : undefined))
 // When it can be used
 const DOZE = 'this attack can be used even if this Pokemon is Asleep'

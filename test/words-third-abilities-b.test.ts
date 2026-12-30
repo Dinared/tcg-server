@@ -21,6 +21,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Burner: mon('[C] Burn: 10 damage. Discard all Energy attached to the Defending Pokemon.'),
   Gravel: able('Gravity', "If your opponent's Active Pokemon retreats and has 40 or more remaining HP, put 3 damage counters on that Pokemon. You can't use more than 1 Gravity Poke-Body each turn.", 'Poke-Body'),
   Low: mon(undefined, { HP: '30' }), Mid: mon(undefined, { HP: '40' }), High: mon(undefined, { HP: '60' }), Next: mon(undefined, { HP: '60' }),
+  Brawny: able('Guard', 'As long as Brawny is your Active Pokemon, any damage done to Brawny by your opponent\'s Pokemon is increased by 60 (after applying Weakness and Resistance).', 'Poke-Body'),
   Tangle: able('Mend', 'Whenever you attach a React Energy card from your hand to this Pokemon, remove all damage counters from this Pokemon.', 'Poke-Body'),
 }
 const match = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = [], coins: boolean[] = [true]) => {
@@ -180,4 +181,15 @@ test("an opponent's Pokemon Power cannot discard the Energy of a Pokemon with Un
   h.pass()
   h.use('Shedder', 1); h.settle()
   assert.deepEqual(attached(h, 'Plain', 0), [])
+})
+
+test('an opponent attack adds 60 to the damage on Brawny only while it is the Active Pokemon', t => {
+  const g = match(t, ['Brawny'], ['Burner'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  g.pass()
+  g.attack('Burn', 1); g.settle()
+  assert.equal(g.harm('Brawny', 0), 70)
+  const h = match(t, ['Plain', 'Brawny'], ['Burner'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  h.pass()
+  h.attack('Burn', 1); h.settle()
+  assert.equal(h.harm('Brawny', 0), 0)
 })
