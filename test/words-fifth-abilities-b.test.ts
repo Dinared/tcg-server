@@ -5,7 +5,7 @@ import { match as duel } from './duel.ts'
 const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '100', Type: 'Fire', Text, ...more })
 const energy = { Stage: 'Energy' }
 const CARDS: Record<string, Record<string, string>> = {
-  Plain: mon(), Weakling: mon('[C] Poke: 10 damage.'), Hard: mon('[C] Bash: 70 damage.'), Hopper: mon('[C] Hop: 100 damage. Switch this Pokemon with 1 of your Benched Pokemon.'), Diver: mon('[C] Dive: 100 damage. Shuffle this Pokemon and all cards attached to it into your deck.'),
+  Plain: mon(), Weakling: mon('[C] Poke: 10 damage.'), Hard: mon('[C] Bash: 70 damage.'), Resenter: mon("Poke-Power: Grudge Shell. Once during your opponent's turn, if Resenter would be Knocked Out by damage from an attack, you may put 4 damage counters on the Attacking Pokemon and each of your opponent's Pokemon that has the same name as the Attacking Pokemon."), Hopper: mon('[C] Hop: 100 damage. Switch this Pokemon with 1 of your Benched Pokemon.'), Diver: mon('[C] Dive: 100 damage. Shuffle this Pokemon and all cards attached to it into your deck.'),
   Shifter: mon("Ability: Shift. Once during your turn (before your attack), you may choose a Stage 1 Pokemon, except any Mirage, from your discard pile. If you do, discard this Pokemon and all attached cards, and put the chosen Pokemon in its place. | [C] Nudge: 10 damage.", { HP: '100' }),
   Drifter: mon("Ability: Drift. Once during your turn (before your attack), you may search your deck for Blimp, put this Pokemon and all cards attached to it in the Lost Zone, and put that Blimp in its place. Then, shuffle your deck. | [C] Nudge: 10 damage."),
   Blimp: mon('[C] Float: 20 damage.', { Stage: 'Stage 1 - Plain' }),
@@ -106,4 +106,16 @@ test('Ghost Reflex knocks out an attacker that switched back to the Bench, and o
   const h = start(t, ['Diver', 'Plain'], ['Fainter', 'Plain'], FIRE, [true]); swing(h, 'Dive'); react(h)
   assert.equal(h.card('Fainter', 1), undefined, 'the Fainter is knocked out'); assert.ok(!h.card('Diver', 0), 'the attacker is in the deck, so nothing happens to it')
   assert.ok(h.data.seats[0].piles.Deck?.some(c => h.data.prints[c.print].name === 'Diver'), 'and it is in the deck')
+})
+
+/** Damage counters on each Pokemon of this seat with this name, in play. */
+const counted = (g: G, seat: number, n: string) => g.data.table.filter(c => c.holder === seat && name(g, c) === n && !c.on).map(c => c.counters.white ?? 0)
+
+test('Grudge Shell puts 4 damage counters on the attacker and on its namesakes of the other player, and only then', t => {
+  const g = start(t, ['Brute', 'Brute', 'Plain'], ['Resenter'], FIRE, [true]); swing(g, 'Smash'); react(g)
+  assert.equal(g.card('Resenter', 1), undefined, 'the Resenter is knocked out')
+  assert.deepEqual(counted(g, 0, 'Brute').sort(), [4, 4], 'the attacker and its namesake get 4 counters each'); assert.equal(counted(g, 0, 'Plain')[0] ?? 0, 0, 'others are not hit')
+  const h = start(t, ['Brute', 'Plain'], ['Resenter'], FIRE, [true]); swing(h, 'Smash'); react(h, false)
+  assert.deepEqual(counted(h, 0, 'Brute'), [0], 'declined, so nothing is placed'); assert.ok(h.card('Brute'))
+  const k = start(t, ['Hard', 'Plain'], ['Resenter'], FIRE, [true]); swing(k, 'Bash'); assert.equal(k.q(k.b), undefined, 'a Resenter that survives asks nothing')
 })
