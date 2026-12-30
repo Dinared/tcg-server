@@ -85,7 +85,14 @@ export class Card {
   get moving() { return this.t < 1 || this.drop < 1 }
 }
 
-const noteGeometry = new PlaneGeometry(0.58, 0.145).rotateX(-Math.PI / 2)
+/** How much of a note sticks out from under its card, and how far it goes in under it. */
+const NOTE = { wide: 0.58, out: 0.145, tuck: 0.03 }
+/** A note with the edge of the card at the origin, sticking out towards +z. It comes out from between the faces of the card and then bends up, so that it lies over a card in the next row. All that is written is on the part that shows. */
+const noteGeometry = (() => {
+  const rows = [[-NOTE.tuck, 0], [0, 0], [0.05, CARD_T / 2 + 0.003], [NOTE.out, CARD_T / 2 + 0.003]], g = new PlaneGeometry(NOTE.wide, 1, 1, rows.length - 1).rotateX(-Math.PI / 2), { position, uv } = g.attributes
+  rows.forEach(([z, y], j) => { for (const i of [j * 2, j * 2 + 1]) { position.setY(i, y); position.setZ(i, z); uv.setY(i, Math.min(1, 1 - z / NOTE.out)) } })
+  g.computeVertexNormals(); return g
+})()
 /** How high papers lie on a card. */
 const FLAT = CARD_T / 2 + 0.001
 const PAINT: Record<string, string> = { white: '#f3f1ea', red: '#dc3b2b', orange: '#ee8522', yellow: '#f2cf3a', green: '#37a04a', blue: '#2f74d0', indigo: '#4a45b8', violet: '#a35bd6', purple: '#7a2f92', black: '#26272d' }
@@ -254,7 +261,7 @@ export class CardTable {
   private drop(c: Card) { this.dropFront(c); c.extras?.removeFromParent(); this.dropBack(c) }
   private dropBack(c: Card) { if (c.back) { c.back.front.users--; c.back.mesh.removeFromParent(); c.back = null } }
 
-  /** Puts counters where the plugin wants them, the note at the bottom, and shows the card's own back. */
+  /** Puts counters where the plugin wants them, the note under the bottom edge, sticking out, and shows the card's own back. */
   private setExtras(c: Card) {
     const v = c.view, dead = !!vitalsOf(this.ours, v)?.beaten, t = this.ours?.tax, tax = t && v.tax && this.zones.get(v.zone)?.label === t.zone ? v.tax : 0, now = v.zone === TABLE || tax ? JSON.stringify([v.counters, v.note, v.still, v.back, tax, tax && v.index, dead]) : ''; if (now === c.shown || !now && !c.shown) return
     const before = c.shown ? JSON.parse(c.shown) as [Record<string, number>] : [{} as Record<string, number>]
@@ -290,7 +297,7 @@ export class CardTable {
     if (dead) { const m = new Mesh(beatenGeometry, beatenCover()); add(m, 0.5, 0.5, CARD_T / 2 + 0.002, false); m.castShadow = m.receiveShadow = false }
     // Cards beside each other there show little more than their left edge, so each has it a bit lower than the one before.
     if (tax) add(slip(`${v.id} tax`, 'orange', { text: `+${tax}` }), 0.16, 0.13 + (v.index % 3) * 0.25, FLAT, true)
-    if (v.note) add(notePaper(v.note), 0.5, 0.9, CARD_T / 2 + 0.003, false)
+    if (v.note) add(notePaper(v.note), 0.5, 1, 0, false)
     if (v.still) { const m = slip(`${v.id} lock`, 'white', { draw: 'lock' }); m.scale.setScalar(0.7); add(m, 0.88, 0.09, FLAT, true) }
     for (const m of g.children) { m.userData.home = m.position.clone(); m.userData.states = states }
     if (g.children.length) { c.extras = g; this.scene.add(g) }

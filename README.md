@@ -54,7 +54,7 @@ under `piles` in the plugin. All of this is described in
 
 A new game of Pokémon ("New game" in the menu) sets itself up with questions: the coin flip and who begins, a new hand when there is no Basic Pokémon,
 the Active Pokémon and the Bench, the prizes, and extra cards for the hands others had to show. Everybody answers at their own pace, the others only see whom the game
-waits for, and the questions are still there after the server starts again. "Set up by hand instead" ends them for everybody and leaves all cards where they are.
+waits for, and the questions are still there after the server starts again. "Set up by hand instead", in the bottom left corner, ends them for everybody and leaves all cards where they are.
 
 "Next phase" and "Next turn" do what needs no decision and stop where somebody has something to do. In Pokémon a turn draws its card and waits in Play; Checkup adds
 the damage of Poison and Burn, flips the coins for Burned and Asleep, ends Paralyzed after a turn of its own player, and goes on to the next player. In Magic a turn untaps, draws (whoever begins a game of two does not draw first)

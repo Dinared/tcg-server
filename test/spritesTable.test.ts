@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PerspectiveCamera, Quaternion, Scene, Texture, Vector3 } from 'three'
+import { Box3, PerspectiveCamera, Quaternion, Scene, Texture, Vector3 } from 'three'
 import type { Card } from '../client/src/cards.ts'
 import { Holograms } from '../client/src/holograms.ts'
 import { options } from '../client/src/options.ts'
@@ -103,6 +103,17 @@ test('beside a paper with the HP, states lie behind the damage on your side and 
     for (const d of damage) { assert.ok(across ? near(d) < -0.1 : Math.abs(near(d)) < 0.03, why); assert.ok(d.top.z * k < -0.999, why) }
     for (const s of states) assert.ok(across ? near(s) > half && s.top.y > 0.5 : near(s) < -0.2 && Math.abs(s.top.y) < 1e-6, why)
     assert.ok(Math.abs(states[0].at.x - states[1].at.x) > (across ? 0.6 : 0.2), why)
+  }
+})
+test('a note sticks out from under the foot of its card, over a card in the next row', () => {
+  for (const holder of [0, 1]) for (const turn of [0, 1, 2, 3]) {
+    const t = table(), at = toTable(SEAT[holder], 0, 0.2); t.sync([view('a', { x: at.x, z: at.z, holder, turn, note: '90 HP' })], { instant: true }); t.update(1)
+    const c = t.cards.get('a')!, g = c.extras!; g.updateMatrixWorld(true); assert.equal(g.children.length, 1)
+    // As seen from the card: its foot is at +z.
+    const box = new Box3().setFromObject(g).applyMatrix4(g.matrixWorld.clone().invert()), why = `card of ${holder}, turn ${turn}`
+    assert.ok(box.min.z < CARD_H / 2 && box.min.z > CARD_H / 2 - 0.05, `only its edge is under the card: ${why}`); assert.ok(box.max.z > CARD_H / 2 + 0.14, why)
+    assert.ok(box.min.y > -CARD_T / 2 && box.max.y > CARD_T / 2, why)
+    const foot = new Vector3(0, 0, 1).applyQuaternion(c.now.q); same(foot, new Vector3(0, 0, 1).applyQuaternion(g.quaternion), why)
   }
 })
 
