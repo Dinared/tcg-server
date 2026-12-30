@@ -15,7 +15,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Gym: { Stage: 'Trainer - Stadium', Text: GYM }, 'Zeno Pal': mon(),
   Plain: mon(), Next: mon(), Ruins: { Stage: 'Trainer - Stadium', Text: RUINS }, Zone: { Stage: 'Trainer - Stadium', Text: ZONE }, Evo: mon(undefined, { Stage: 'Stage 1 - Plain' }),
   Cheer: { Stage: 'Trainer - Supporter', Text: 'Draw 2 cards.' }, Trinket: { Stage: 'Trainer - Item', Text: 'Draw a card.' }, Fresh: { Stage: 'Trainer - Item', Text: 'Draw a card.' },
-  'Fire Energy': { Stage: 'Energy' },
+  'Fire Energy': { Stage: 'Energy' }, Star: { Stage: 'Trainer - Pokemon Tool', Text: 'At any time between turns, if the Pokemon this card is attached to is Benched and has 2 or more damage counters on it, search your deck for an Evolution card that Pokemon evolves into and put it on top of that Pokemon. (This counts as evolving that Pokemon.) Shuffle your deck afterward. Then, discard this card.' }, Grown: { Stage: 'Stage 1 - Next' },
 }
 /** Ann's turn with the Stadium `stadium` in play. `hand` is Ann's hand, `deck` the cards left for her to draw or search. */
 const start = (t: TestContext, hand: string[], deck: string[] = ['Fresh', 'Fresh', 'Fresh'], stadium = 'Ruins', inPlay = ['Plain'], coins = [true], on: { a?: string[] } = {}) => {
@@ -129,4 +129,18 @@ test('heads lets the player use an Item of the opponent discard pile, which stay
   const won = play(true); assert.deepEqual(won.bobDiscard, ['Cheer2', 'Trinket'], 'the Item stays in the discard pile of the opponent'); assert.equal(won.drew, 1, 'the Item was used: a card drawn')
   const lost = play(false); assert.equal(lost.drew, 0, 'tails: nothing happens'); assert.deepEqual(lost.bobDiscard, ['Cheer2', 'Trinket'])
   const no = play(true, false); assert.equal(no.drew, 0, 'the player may decline')
+})
+
+test('between turns a Tool on a Benched Pokemon with 2 damage counters evolves it from the deck, then is discarded', t => {
+  const play = (counters: number) => {
+    const g = duel(t, CARDS, ['Plain', 'Next'], ['Next'], {}, ['Star']), { game } = g.room; game.coin = () => true
+    game.add(0, ['Grown', 'Fresh'].map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), game.rules.deck!, 'x')
+    g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Star')!.id], to: g.card('Next').id }); g.card('Next').counters.white = counters
+    g.a.do({ do: 'turnto', by: 1 }); if (g.q(g.a)?.cards) g.pick('Grown'); else if (g.q(g.a)) g.answer(g.a)
+    return { g, pile: (zone: string) => g.data.seats[0].piles[zone].map(c => g.data.prints[c.print].name).toSorted() }
+  }
+  const { g, pile } = play(2)
+  assert.ok(g.data.table.some(c => g.data.prints[c.print].name === 'Grown' && c.holder === 0), 'the Evolution card is put on the Benched Pokemon')
+  assert.ok(pile(g.room.game.rules.discard!).includes('Star'), 'the Tool is discarded afterward')
+  const less = play(1); assert.ok(less.g.card('Star'), 'with fewer than 2 damage counters nothing happens and the Tool stays')
 })
