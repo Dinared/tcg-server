@@ -11,7 +11,7 @@
   main { max-width: 860px; margin: 0 auto; padding: 32px 16px 64px; display: grid; gap: 28px; }
   h1 { font: 600 30px/1.15 Georgia, serif; margin: 0 0 6px; } h2 { font: 600 17px/1.3 Georgia, serif; margin: 0 0 10px; }
   p { margin: 0; color: var(--quiet); max-width: 64ch; }
-  .colors { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .colors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   button { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; cursor: pointer; }
   button:hover { border-color: var(--quiet); } :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
   .color { padding: 12px 4px 10px; display: grid; justify-items: center; gap: 8px; font-size: 14px; }
@@ -25,7 +25,7 @@
   .now strong { font: 600 21px/1.3 Georgia, serif; } #time { color: var(--quiet); font-variant-numeric: tabular-nums; min-height: 1.5em; }
   .bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; } .bars button { height: 14px; padding: 0; border: 0; background: var(--line); border-radius: 3px; overflow: hidden; } .bars b { display: block; height: 100%; width: 0; background: var(--ink); }
   select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
-  #sounds { display: grid; gap: 14px; } #sounds[hidden] { display: none; } #sounds h2 { margin: 0; } #layers { gap: 8px; } #layers [aria-pressed=true] { background: var(--ink); color: var(--ground); }
+  #sounds { display: grid; gap: 14px; } #sounds[hidden], #sounds [hidden] { display: none; } #sounds h2 { margin: 0; } #layers { gap: 8px; } #layers [aria-pressed=true] { background: var(--ink); color: var(--ground); }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; } dt { font-weight: 600; } dd { margin: 0; color: var(--quiet); }
   @media (max-width: 560px) { .colors { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
@@ -41,7 +41,7 @@
     <label>Volume <input id="volume" type="range" min="0" max="1" step="0.05"></label>
   </div>
   <section id="sounds" hidden><h2>Azula’s instruments</h2><div class="row" id="choices"></div><div class="row" id="layers"></div>
-    <p>The erhu has a coiling line of its own: early in the first part, through most of the third, and in the middle of the last. The others step back for it. Choose a part in the bar below to go there. Guitar, bass and rock drums play only in combat.</p><div><button id="before">Back to the first version</button></div></section>
+    <p>The erhu has a coiling line of its own: early in the first part, through most of the third, and in the middle of the last. The others step back for it. Choose a part in the bar below to go there. <span id="backing">Guitar, bass and rock drums play only in combat.</span></p><div><button id="before">Back to the first version</button></div></section>
   <section class="now"><strong id="name"></strong><div class="bars" id="bars"></div><div id="time"></div><dl id="shares"></dl></section>
   <section class="small"><h2>Opponents’ themes, heard in combat</h2><div class="colors" id="foes"></div><p style="margin-top:10px">With none chosen, combat uses your own themes. Otherwise your melody stays and theirs take the place of your other themes.</p></section>
 </main>

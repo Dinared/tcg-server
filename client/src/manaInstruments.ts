@@ -27,6 +27,7 @@ export const rosters: Record<string, Roster> = {
   green: { ...percussion, brass: 'horn', wind: 'panflute', bowed: 'fiddle', short: 'celloShort', plucked: 'guitar', bass: 'fingered', voice: 'ooh', organ: 'organ', mallet: 'marimba', synth: 'halo' },
   colorless: { ...percussion, brass: 'trumpet', wind: 'clarinet', bowed: 'tremolo', short: 'stringsShort', plucked: 'pizzicato', bass: 'bass', voice: 'ooh', organ: 'drawbar', mallet: 'vibraphone', synth: 'glass' },
   azula: { ...percussion, brass: 'horn', wind: 'shakuhachi', bowed: 'tremolo', short: 'celloShort', plucked: 'dulcimer', bass: 'fingered', voice: 'ooh', organ: 'drawbar', mallet: 'kalimba', synth: 'glass' },
+  ozai: { ...percussion, brass: 'trombone', wind: 'bassoon', bowed: 'strings', short: 'contrabassShort', plucked: 'harp', bass: 'bass', voice: 'choir', organ: 'organ', mallet: 'bells', synth: 'halo' },
   'fire-nation': { ...percussion, brass: 'brass', wind: 'bassoon', bowed: 'cello', short: 'celloShort', plucked: 'pizzicato', bass: 'bass', voice: 'choir', organ: 'drawbar', mallet: 'bells', synth: 'halo' },
 }
 

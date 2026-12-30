@@ -14,8 +14,10 @@ const pairs = names.flatMap(a => names.filter(b => b !== a).map(b => `${a}+${b}`
 const folder = join(import.meta.dirname, '../client/public/orchestra'), index = JSON.parse(readFileSync(join(folder, 'index.json'), 'utf8')) as Record<string, { names?: string[] }>
 const notes = (a: Tone[], ...parts: string[]) => a.filter(e => parts.includes(e[0])).map(e => [e[1], e[3]])
 
+const fullAzula: Sounds = { snake: 'erhu', call: 'both', runs: 'zither', layers: Object.keys(LAYERS) as Layer[] }
+
 /** Each instrument to try in the theme of Azula alone, and all layers at once. */
-const tries: Sounds[] = [...Object.entries(CHOICES).flatMap(([k, { of }]) => Object.keys(of).map(v => ({ ...NOW, [k]: v }) as Sounds)), { ...NOW, layers: Object.keys(LAYERS) as Layer[] }]
+const tries: Sounds[] = [...Object.entries(CHOICES).flatMap(([k, { of }]) => Object.keys(of).map(v => ({ ...NOW, [k]: v }) as Sounds)), { ...NOW, layers: Object.keys(LAYERS) as Layer[] }, fullAzula]
 
 test('there is a theme for each color of mana, and all bars are whole and in time', () => {
   assert.deepEqual(names, ['white', 'blue', 'black', 'red', 'green', 'colorless'])
@@ -95,8 +97,74 @@ test('other instruments for Azula keep her melody, and the first version is as i
   }
 })
 
+test('Azula brings one coiling line in any slot, only in the modes she joins', () => {
+  const azula = MANA.find('azula')!, erhu = dress(azula, fullAzula)
+  const bows = ['bow', 'climb', 'sink', 'flick']
+  for (const id of ['azula+ozai', 'ozai+azula', 'fire-nation+ozai+azula', 'blue+white+red+azula', 'ozai>ozai+azula', 'red+azula>red+blue']) {
+    const base = MANA.find(id)!, mixed = dress(base, fullAzula)
+    const [idle, combat = idle] = id.split('>')
+    for (const mode of modes) {
+      const present = (mode === 'idle' ? idle : combat).split('+').includes('azula')
+      const rhythm = (tones: Tone[], ...parts: string[]) => tones.filter(t => parts.includes(t[0])).map(([part, at, beats]) => [part, at, beats])
+      assert.deepEqual(rhythm(base[mode], 'coil', 'shake'), present ? rhythm(azula[mode], 'coil', 'shake') : [], id)
+      assert.deepEqual(rhythm(mixed[mode], ...bows), present ? rhythm(erhu[mode], ...bows) : [], id)
+      assert.deepEqual(notes(mixed[mode], 'coil', 'shake'), [])
+      assert.deepEqual(notes(mixed[mode], 'lead', 'leadB'), notes(base[mode], 'lead', 'leadB'))
+      if (!present) assert.deepEqual(mixed[mode], base[mode])
+      if (base.tune !== 'azula') {
+        assert.deepEqual(mixed.band![mode].lead, base.band![mode].lead)
+        assert.equal(notes(mixed[mode], 'run', 'chug', 'kit', 'spiccato').length, 0)
+      }
+    }
+  }
+})
+
+test('a visiting coiling line follows the host harmony without losing its shape', () => {
+  for (const snake of ['shakuhachi', 'englishHorn', 'erhu'] as const) {
+    const line = (id: string, mode: typeof modes[number]) => dress(MANA.find(id)!, { ...NOW, snake })[mode]
+      .filter(([part]) => ['coil', 'shake', 'bow', 'climb', 'sink', 'flick'].includes(part))
+    for (const mode of modes) {
+      const original = line('azula', mode)
+      assert.deepEqual(line('azula+ozai', mode), original)
+      for (const host of Object.keys(THEMES).filter(id => id !== 'azula')) {
+        const guest = line(host + '+azula', mode)
+        const harmony = MANA.find(host)![mode].filter(([part]) => ['lead', 'leadB', 'voices', 'pad', 'bass', 'organ'].includes(part))
+        // Count the beats spent a semitone away from a sounding pitch class.
+        const clashes = (phrase: Tone[]) => {
+          let total = 0
+          for (const [, at, beats, pitch] of phrase) for (const [, start, length, note] of harmony) {
+            if ([1, 11].includes(Math.abs(note - pitch) % 12)) total += Math.max(0, Math.min(at + beats, start + length) - Math.max(at, start))
+          }
+          return total
+        }
+        assert.ok(clashes(guest) < clashes(original), [host, mode, snake].join(' '))
+        assert.equal(guest.length, original.length)
+        guest.forEach(([part, at, beats, note, loud], i) => {
+          const [p, start, length, pitch, v] = original[i]
+          assert.deepEqual([part, at, beats, loud], [p, start, length, v])
+          assert.ok(note >= 62 && note <= 79 && Math.abs(note - pitch) <= 2)
+          if (i && at - guest[i - 1][1] < 4) {
+            const step = note - guest[i - 1][3], written = pitch - original[i - 1][3]
+            assert.equal(Math.sign(step), Math.sign(written))
+            if (part === 'bow' && beats === 0.25) assert.equal(step, written)
+          }
+        })
+      }
+    }
+  }
+})
+
+test('Azula’s bass and kick share the pulse and leave the middle section open', () => {
+  const { combat } = dress(MANA.find('azula')!, fullAzula)
+  const kicks = notes(combat, 'kit').filter(([, n]) => KIT[n] === 'rockKick').map(([at]) => at)
+  assert.deepEqual(notes(combat, 'pick').map(([at]) => at), kicks)
+  assert.deepEqual(kicks.filter(at => at < 4), [0, 1.5, 3])
+  assert.ok(kicks.every(at => at < 64 || at >= 96))
+  assert.ok(kicks.includes(96))
+})
+
 test('the erhu has a line of its own, bowed without a break, and nothing fast plays over it', () => {
-  const t = dress(MANA.find('azula')!, { snake: 'erhu', call: 'both', runs: 'zither', layers: Object.keys(LAYERS) as Layer[] }), bows = ['bow', 'climb', 'sink', 'flick']
+  const t = dress(MANA.find('azula')!, fullAzula), bows = ['bow', 'climb', 'sink', 'flick']
   for (const m of modes) {
     assert.equal(notes(t[m], 'coil', 'shake').length, 0)
     for (const [bar, { bars }] of Object.entries(PHRASES)) {
@@ -122,6 +190,28 @@ test('Fire Nation keeps the horn calls and replaces the snake with a drum featur
   }
 })
 
+test('Ozai frames the Fire Nation calls with a fanfare and a choral interlude', () => {
+  const ozai = MANA.find('ozai')!, nation = MANA.find('fire-nation')!
+  assert.ok(ozai.bpm < nation.bpm)
+  assert.deepEqual(notes(ozai.idle, 'lead'), notes(ozai.combat, 'lead'))
+  for (const name of castOf(ozai)) assert.ok(index[name], name)
+  for (const mode of modes) {
+    const tones = ozai[mode]
+    assert.deepEqual(notes(tones, 'bass'), notes(nation[mode], 'bass'))
+    const calls = notes(nation[mode], 'lead'), lead = notes(tones, 'lead')
+    assert.ok(lead.length > calls.length)
+    for (const [at, note] of calls) assert.ok(lead.some(([t, n]) => t === at && n === note))
+    let end = 0
+    for (const [part, at, beats, , loud] of tones) {
+      assert.ok(ozai.band![mode][part]?.length && Number.isInteger(at * 8) && at >= 0 && beats > 0 && at + beats <= ozai.len && loud > 0 && loud <= 1)
+      if (part === 'lead') { assert.ok(at >= end); end = at + beats }
+    }
+    const oath = tones.filter(([, at]) => at >= 64 && at < 80)
+    assert.ok(notes(oath, 'voices').length)
+    assert.equal(notes(oath, 'drum', 'timpani', 'lead').length, 0)
+  }
+})
+
 test('every theme has a recorded player in every family and swaps only within families', () => {
   const ids = Object.keys(THEMES)
   const family = (name: string) => Object.keys(families).find(k => (families[k as keyof typeof families] as readonly string[]).includes(name))
@@ -138,7 +228,8 @@ test('every theme has a recorded player in every family and swaps only within fa
         assert.deepEqual(notes(mixed[mode], 'lead', 'leadB'), notes(solo[mode], 'lead', 'leadB'))
         assert.deepEqual(notes(mixed[mode], 'drum'), notes(MANA.find(other)![mode], 'drum'))
         for (const [part, players] of Object.entries(mixed.band![mode])) {
-          const before = solo.band![mode][part] ?? solo.band![mode].lead
+          const source = part === 'coil' || part === 'shake' ? MANA.find('azula')! : solo
+          const before = source.band![mode][part] ?? source.band![mode].lead
           assert.deepEqual(players.map(p => family(p.of)), before.map(p => family(p.of)), id + '+' + other + ' ' + part)
         }
       }
