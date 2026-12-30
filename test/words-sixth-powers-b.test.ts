@@ -8,6 +8,12 @@ const energy = { Stage: 'Energy' }
 const tool = (Text: string) => ({ Stage: 'Trainer - Pokemon Tool', Text })
 const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(),
+  Psy: mon('Ability: Mind Pulse. When you play M Psy from your hand to evolve this Pokemon, before it evolves, you may put 2 damage counters on your opponent\'s Active Pokemon and 3 damage counters on 1 of your opponent\'s Benched Pokemon.', { HP: '100' }),
+  'M Psy': mon('[C] Surge: 10 damage.', { Stage: 'Stage 1 - Psy', HP: '150' }),
+  'Plain Evo': mon(undefined, { Stage: 'Stage 1 - Psy', HP: '100' }),
+  Bulk: mon('[C] Bash: 10 damage.', { HP: '200' }),
+  Mush: mon('Ability: Mist Burst. Whenever you play a Pokemon that has the Spore attack from your hand during your turn, you may leave your opponent\'s Active Pokemon Asleep and Poisoned.'),
+  Sporer: mon('[C] Spore: 10 damage.'), Sporer2: mon('[C] Spore: 10 damage.', { Stage: 'Stage 1 - Seedling' }), Seedling: mon('[C] Nap: 10 damage.'),
   Tiny: mon('[C] Nap: 10 damage.', { HP: '50' }),
   Friend: mon('[C] Nap: 10 damage.'),
   Blocker: mon('Ability: Vault Sign. Your opponent puts any Prize cards they would take in the Lost Zone instead of into their hand.'),
@@ -17,8 +23,8 @@ const CARDS: Record<string, Record<string, string>> = {
 }
 const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
 /** Ann attacks Bob. */
-const start = (t: TestContext, anns: string[], bobs: string[], on = FIRE as { a?: string[]; b?: string[] }) => {
-  const g = duel(t, CARDS, anns, bobs, on), { rules } = g.room.game
+const start = (t: TestContext, anns: string[], bobs: string[], on = FIRE as { a?: string[]; b?: string[] }, hand: string[] = []) => {
+  const g = duel(t, CARDS, anns, bobs, on, hand), { rules } = g.room.game
   if (!rules.zones.some(z => z.label === LOST)) rules.zones.push({ ...rules.zones.find(z => z.key === rules.discard)!, key: LOST, label: LOST })
   for (const seat of [0, 1]) g.data.seats[seat].piles[LOST] = []
   return g
@@ -54,4 +60,51 @@ test('Prize cards for a Pokemon with the discard Tool that is Knocked Out by an 
   assert.equal(lost(g), 0)
   assert.equal(piles(g, 0).Prizes.length, prizes - 1, 'the Prize card left the Prize cards')
   assert.equal(piles(g, 0).Discard.length, discard + 1, 'and went to the discard pile')
+})
+
+/** Ann plays a card from her hand onto her Pokemon to evolve it. */
+const evolve = (g: ReturnType<typeof start>, name: string, onto: string) => { const c = g.a.hand().find(x => x.front.name === name); assert.ok(c, `${name} in hand`); g.a.do({ do: 'evolve', id: c.id, on: g.card(onto).id }) }
+
+test('evolving the Pokemon with the ability by a named card puts the counters, as the player chooses', t => {
+  const g = start(t, ['Psy'], ['Bulk', 'Plain'], FIRE, ['M Psy'])
+  evolve(g, 'M Psy', 'Psy')
+  g.answer(g.a)
+  assert.equal(g.harm('Bulk', 1), 20, 'two counters on the Active Pokemon')
+  assert.equal(g.harm('Plain', 1), 30, 'three counters on the chosen Benched Pokemon')
+})
+
+test('the player chooses which Benched Pokemon gets the three counters', t => {
+  const g = start(t, ['Psy'], ['Bulk', 'Plain', 'Friend'], FIRE, ['M Psy'])
+  evolve(g, 'M Psy', 'Psy'); g.answer(g.a); g.pick('Friend')
+  assert.equal(g.harm('Friend', 1), 30); assert.equal(g.harm('Plain', 1), 0); assert.equal(g.harm('Bulk', 1), 20)
+})
+
+test('the counters are not put when the player says no', t => {
+  const g = start(t, ['Psy'], ['Bulk', 'Plain'], FIRE, ['M Psy'])
+  evolve(g, 'M Psy', 'Psy'); g.answer(g.a, 1)
+  assert.equal(g.harm('Bulk', 1), 0); assert.equal(g.harm('Plain', 1), 0)
+})
+
+test('another card that evolves the Pokemon does not trigger the ability', t => {
+  const g = start(t, ['Psy'], ['Bulk', 'Plain'], FIRE, ['Plain Evo'])
+  evolve(g, 'Plain Evo', 'Psy')
+  assert.ok(!g.q()); assert.equal(g.harm('Bulk', 1), 0)
+})
+
+test('a Pokemon with the Spore attack played from the hand to the Bench leaves the opponent Asleep and Poisoned, if the player says so', t => {
+  const g = start(t, ['Plain', 'Mush'], ['Bulk'], FIRE, ['Sporer'])
+  g.put(g.a, 'Sporer', -0.66, 0.58, true); g.answer(g.a)
+  assert.equal(g.card('Bulk', 1)!.turn, 3, 'Asleep'); assert.ok(g.card('Bulk', 1)!.counters.blue, 'Poisoned')
+})
+
+test('the Spore Pokemon played from the hand does not leave the opponent Asleep when the player says no', t => {
+  const g = start(t, ['Plain', 'Mush'], ['Bulk'], FIRE, ['Sporer'])
+  g.put(g.a, 'Sporer', -0.66, 0.58, true); g.answer(g.a, 1)
+  assert.ok(!g.card('Bulk', 1)!.turn)
+})
+
+test('a Pokemon with the Spore attack that evolves from the hand also counts as played', t => {
+  const g = start(t, ['Seedling', 'Mush'], ['Bulk'], FIRE, ['Sporer2'])
+  evolve(g, 'Sporer2', 'Seedling'); g.answer(g.a)
+  assert.equal(g.card('Bulk', 1)!.turn, 3)
 })
