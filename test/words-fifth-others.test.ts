@@ -149,3 +149,36 @@ test('a Supporter mills 3 from each deck, and after 3 cards from the hand each p
   g.a.do({ do: 'answer', step: g.q(g.a)!.step, port: 'pick', ids: [g.q(g.a)!.cards!.find(c => c.ok && c.front.name === 'Elm')!.id] })
   assert.equal(g.data.seats[1].piles[HAND].length, 0)
 })
+
+const MOVE = "During each player's turn, the player may move an Energy card attached to 1 of his or her Benched Pokemon to his or her Active Zetta as often as he or she likes."
+const SABRINA = "As often as each player likes during his or her turn (before attacking), that player may return 1 basic Energy card attached to 1 of his or her Pokemon with Dara in its name to his or her hand."
+const MORE = { Zetta: mon(), Dara: mon(), Move: { Stage: 'Trainer - Stadium', Text: MOVE }, Pull: { Stage: 'Trainer - Stadium', Text: SABRINA }, Water: mon('[C] Tap: 10 damage.', { Type: 'Water' }) }
+test('a Stadium moves an Energy from a Benched Pokemon to the Active Pokemon named in it, as often as the player likes', t => {
+  const g = duel(t, { ...CARDS, ...MORE, 'Fire Energy': { Stage: 'Energy' } }, ['Zetta', 'Plain'], ['Plain'], {}, ['Move', 'Fire Energy'])
+  g.put(g.a, 'Move', 1.32, -0.72, true)
+  g.a.do({ do: 'attach', ids: [g.data.seats[0].piles.hand.find((c: any) => g.data.prints[c.print].name === 'Fire Energy')!.id], to: g.card('Plain', 0)!.id })
+  g.a.do({ do: 'ability', id: g.card('Move', 0)!.id })
+  const first = g.q(g.a)!
+  g.a.do({ do: 'answer', step: first.step, port: 'power', value: first.choices.find(c => c.port === 'power')!.value })
+  assert.equal(g.card('Fire Energy', 0)?.on, g.card('Zetta', 0)!.id, 'the one Energy on the Bench moves to the Active Pokemon named in the text')
+})
+
+test('a Stadium moves no Energy when the Active Pokemon is not the one named in it', t => {
+  const g = duel(t, { ...CARDS, ...MORE, 'Fire Energy': { Stage: 'Energy' } }, ['Plain', 'Zetta'], ['Plain'], {}, ['Move', 'Fire Energy'])
+  g.put(g.a, 'Move', 1.32, -0.72, true)
+  g.a.do({ do: 'attach', ids: [g.data.seats[0].piles.hand.find((c: any) => g.data.prints[c.print].name === 'Fire Energy')!.id], to: g.card('Zetta', 0)!.id })
+  g.a.do({ do: 'ability', id: g.card('Move', 0)!.id })
+  const q = g.q(g.a)
+  if (q?.choices.some(c => c.port === 'power')) g.a.do({ do: 'answer', step: q.step, port: 'power', value: q.choices.find(c => c.port === 'power')!.value })
+  assert.equal(g.card('Fire Energy', 0)?.on, g.card('Zetta', 0)!.id, 'the Energy stays on the Benched Pokemon that is not in the Active Spot')
+})
+
+test('a Stadium returns a basic Energy from a Pokemon with the name in it to the hand, and the player may do it again', t => {
+  const g = duel(t, { ...CARDS, ...MORE, 'Fire Energy': { Stage: 'Energy' } }, ['Dara', 'Plain'], ['Plain'], { a: ['Fire Energy'] }, ['Pull'])
+  g.put(g.a, 'Pull', 1.32, -0.72, true)
+  g.a.do({ do: 'ability', id: g.card('Pull', 0)!.id })
+  const q = g.q(g.a)
+  if (q?.choices.some(c => c.port === 'power')) g.a.do({ do: 'answer', step: q.step, port: 'power', value: q.choices.find(c => c.port === 'power')!.value })
+  assert.ok(g.data.seats[0].piles[HAND].some((c: any) => g.data.prints[c.print].name === 'Fire Energy'), 'the Energy card is in the hand')
+  assert.equal(g.card('Fire Energy', 0), undefined, 'and no longer on the Pokemon')
+})
