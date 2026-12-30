@@ -197,3 +197,44 @@ test('a Stadium lets the player discard an Energy from their Pokemon with the na
   g.a.do({ do: 'answer', step: again.step, port: 'power', value: again.choices.find(c => c.port === 'power')!.value })
   assert.equal(g.card('Fire Energy', 0), undefined, 'using it discards the Energy, and it is offered again on the next use')
 })
+
+const ALONE = "You can't play this card if you have any cards in your hand other than Vela Gambit. Show your hand to your opponent, then draw 5 cards."
+test('a Trainer that can be played only with no other cards in hand draws 5 after showing the hand', t => {
+  const g = duel(t, { ...CARDS, 'Vela Gambit': { Stage: 'Trainer - Item', Text: ALONE } }, ['Plain', 'Next'], ['Plain'], {}, ['Vela Gambit'])
+  const { game } = g.room
+  game.add(0, Array(6).fill(0).map(() => ({ plugin: 'pokemon', name: 'Next', set: '', faces: ['x'], fields: CARDS.Next })), game.rules.deck!, 'x')
+  g.put(g.a, 'Vela Gambit', 1.32, -0.72, true)
+  assert.equal(g.data.seats[0].piles[HAND].length, 5, 'five cards drawn')
+})
+
+test('a Trainer that needs an empty hand is not played when another card is in hand', t => {
+  const g = duel(t, { ...CARDS, 'Vela Gambit': { Stage: 'Trainer - Item', Text: ALONE } }, ['Plain', 'Next'], ['Plain'], {}, ['Vela Gambit', 'Plain'])
+  const { game } = g.room
+  game.add(0, Array(6).fill(0).map(() => ({ plugin: 'pokemon', name: 'Next', set: '', faces: ['x'], fields: CARDS.Next })), game.rules.deck!, 'x')
+  g.put(g.a, 'Vela Gambit', 1.32, -0.72, true)
+  assert.equal(g.data.seats[0].piles[HAND].length, 1, 'no card is drawn')
+  assert.equal(g.data.seats[0].piles[game.rules.deck!].length, 6)
+})
+
+const TRADE = "Trade 2 of the other cards in your hand for up to 2 Basic Pokemon and/or Evolution cards with Vi in their names from your deck. Show those cards to your opponent, then put them into your hand. Shuffle your deck afterward."
+test('a Trainer trades 2 cards from the hand for up to 2 Basic Pokemon with the name in it from the deck', t => {
+  const TRADER = { ...CARDS, 'Vi Bloom': mon(), Trade: { Stage: 'Trainer - Item', Text: TRADE } }
+  const g = duel(t, TRADER, ['Plain', 'Next'], ['Plain'], {}, ['Trade', 'Plain', 'Next'])
+  const { game } = g.room
+  game.add(0, ['Vi Bloom', 'Next', 'Next'].map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: TRADER[name as 'Vi Bloom'] })), game.rules.deck!, 'x')
+  g.put(g.a, 'Trade', 1.32, -0.72, true)
+  const q = g.q(g.a)
+  if (q?.cards) g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: q.cards.filter(c => c.ok && c.front.name === 'Vi Bloom').map(c => c.id) })
+  const hand = g.data.seats[0].piles[HAND].map((c: any) => g.data.prints[c.print].name).toSorted()
+  assert.deepEqual(hand, ['Vi Bloom'])
+  assert.ok(g.data.seats[0].piles[game.rules.discard!].length >= 2, 'the two other cards are discarded')
+})
+
+test('a trade needs 2 other cards in hand to be played', t => {
+  const TRADER = { ...CARDS, 'Vi Bloom': mon(), Trade: { Stage: 'Trainer - Item', Text: TRADE } }
+  const g = duel(t, TRADER, ['Plain', 'Next'], ['Plain'], {}, ['Trade', 'Plain'])
+  g.room.game.add(0, [{ plugin: 'pokemon', name: 'Vi Bloom', set: '', faces: ['x'], fields: TRADER['Vi Bloom'] }], g.room.game.rules.deck!, 'x')
+  g.put(g.a, 'Trade', 1.32, -0.72, true)
+  assert.equal(g.data.seats[0].piles[HAND].length, 1, 'the one other card stays in hand')
+  assert.equal(g.data.seats[0].piles[g.room.game.rules.deck!].length, 1, 'nothing is taken from the deck')
+})
