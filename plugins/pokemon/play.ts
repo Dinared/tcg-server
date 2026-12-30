@@ -2801,9 +2801,14 @@ function noticed(card: GameCard, first: number, t: PlayTable): Effect | null {
 }
 function comes(card: GameCard, how: 'bench' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten' | 'heeded', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Effect | { byHand: string } | null {
   if (how === 'back' && !by) return null // it has gone from play since, so nothing comes back for it
-  const held = greet(card, how, t, by)
+  const held = greet(card, how, t, by); if (!held) return welcomes(card, how, first, t, by, victim)
   if (card.on) return how === 'fed' || how === 'beaten' ? joined(card, how, first, t, by) : null
-  if (held) return held
+  // What the card itself does when it arrives comes first, and the question of the watching one after it. A question about the watching one itself cannot follow another card.
+  const own = JSON.stringify(held.todo).includes('"who":"this"') ? null : welcomes(card, how, first, t, by, victim); if (!own || 'byHand' in own) return held
+  own.todo.push(...held.todo); return own
+}
+function welcomes(card: GameCard, how: 'bench' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten' | 'heeded', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Effect | { byHand: string } | null {
+  if (card.on) return how === 'fed' || how === 'beaten' ? joined(card, how, first, t, by) : null
   const seat = card.holder, name = plain(t, card), host = how === 'fed' && by ? t.host(by) : null, near = host?.id === card.id, p = powers(t, [card]).find(q => awaits(q.line, how, card, by) && (!host || feeds(q.line, card, by!, host, t))), e: Effect = { ...blank(seat, card, name, first), by: card.id, ...(host ? { fed: by!.id, that: host.id } : how === 'back' ? { that: by!.id } : { ...(by ? { attacker: by.id } : {}), ...(victim ? { that: victim.id } : {}) }) }
   let over = false
   if (near && isEnergyOn(t, by!)) for (const { effect: f } of lasting(blankOf(card), card, t, ['bites when fed'])) if (f.rule === 'bites when fed') { if (f.counters) t.hurt(card, f.counters * 10, 'from an attack before'); if (f.special && !immune(blankOf(card), card, f.special, t)) t.afflict(card, f.special); over ||= !!f.ends }

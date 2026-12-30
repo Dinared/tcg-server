@@ -14,6 +14,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Bulk: mon('[C] Bash: 10 damage.', { HP: '200' }),
   Mush: mon('Ability: Mist Burst. Whenever you play a Pokemon that has the Spore attack from your hand during your turn, you may leave your opponent\'s Active Pokemon Asleep and Poisoned.'),
   Sporer: mon('[C] Spore: 10 damage.'), Sporer2: mon('[C] Spore: 10 damage.', { Stage: 'Stage 1 - Seedling' }), Seedling: mon('[C] Nap: 10 damage.'),
+  Sprouter: mon('Ability: Fresh Start. When you play this Pokemon from your hand onto your Bench, you may draw 2 cards. | [C] Spore: 10 damage.'),
   Tiny: mon('[C] Nap: 10 damage.', { HP: '50' }),
   Friend: mon('[C] Nap: 10 damage.'),
   Blocker: mon('Ability: Vault Sign. Your opponent puts any Prize cards they would take in the Lost Zone instead of into their hand.'),
@@ -107,4 +108,10 @@ test('a Pokemon with the Spore attack that evolves from the hand also counts as 
   const g = start(t, ['Seedling', 'Mush'], ['Bulk'], FIRE, ['Sporer2'])
   evolve(g, 'Sporer2', 'Seedling'); g.answer(g.a)
   assert.equal(g.card('Bulk', 1)!.turn, 3)
+})
+
+test('a Pokemon that is played still does what it says itself, before the one that watches it asks', t => {
+  const g = start(t, ['Plain', 'Mush'], ['Bulk'], FIRE, ['Sprouter', 'Plain', 'Plain']); const deck = g.room.game.rules.deck
+  g.a.do({ do: 'pile', ids: g.a.hand().filter(c => c.front.name === 'Plain').map(c => c.id), zone: deck, at: 'top' }); assert.equal(g.a.hand().length, 1)
+  g.put(g.a, 'Sprouter', -0.66, 0.58, true); g.answer(g.a); assert.equal(g.a.hand().length, 2); g.answer(g.a); assert.equal(g.card('Bulk', 1)!.turn, 3)
 })
