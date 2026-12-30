@@ -16,6 +16,9 @@ const CARDS: Record<string, Record<string, string>> = {
   Oracle: able('Oracle', 'Once during your turn (before your attack), you may draw a card. Then, discard a card from your hand. If you discard an Energy card, draw 1 more card.'),
   Lure: able('Ring', "Once during your turn (before your attack), if this Pokemon is your Active Pokemon, you may choose 1 of your opponent's Benched Pokemon that has a maximum HP of 100 or more and switch it with 1 of the Defending Pokemon. This power can't be used if this Pokemon is affected by a Special Condition."),
   Big: mon(undefined, { HP: '100' }), Big2: mon(undefined, { HP: '120' }), Small: mon(undefined, { HP: '60' }),
+  'Unown Keep': able('Keep', "Your opponent's attacks, Pokemon Powers, and Trainer cards can't discard Energy cards from your Pokemon with Unown in their names. (Any other effects still happen.)", 'Pokemon Power'),
+  Shedder: able('Shed', 'Once during your turn, you may discard all Energy attached to the Defending Pokemon.'),
+  Burner: mon('[C] Burn: 10 damage. Discard all Energy attached to the Defending Pokemon.'),
   Gravel: able('Gravity', "If your opponent's Active Pokemon retreats and has 40 or more remaining HP, put 3 damage counters on that Pokemon. You can't use more than 1 Gravity Poke-Body each turn.", 'Poke-Body'),
   Low: mon(undefined, { HP: '30' }), Mid: mon(undefined, { HP: '40' }), High: mon(undefined, { HP: '60' }), Next: mon(undefined, { HP: '60' }),
   Tangle: able('Mend', 'Whenever you attach a React Energy card from your hand to this Pokemon, remove all damage counters from this Pokemon.', 'Poke-Body'),
@@ -153,4 +156,28 @@ test('a Lure Ring with no benched Pokemon of 100 maximum HP or more cannot be us
   g.use('Lure')
   assert.equal(g.q(), undefined)
   assert.equal(g.slot('Plain', 1), 'active')
+})
+
+const attached = (g: ReturnType<typeof match>, name: string, seat: number) => g.data.table.filter(q => q.on === g.card(name, seat)!.id).map(q => g.data.prints[q.print].name)
+
+test('an opponent attack cannot discard the Energy of a Pokemon with Unown in its name, but a Pokemon without it loses its Energy', t => {
+  const g = match(t, ['Unown Keep'], ['Burner'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  g.pass()
+  g.attack('Burn', 1); g.settle()
+  assert.deepEqual(attached(g, 'Unown Keep', 0), ['Fire Energy'])
+  const h = match(t, ['Plain'], ['Burner'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  h.pass()
+  h.attack('Burn', 1); h.settle()
+  assert.deepEqual(attached(h, 'Plain', 0), [])
+})
+
+test("an opponent's Pokemon Power cannot discard the Energy of a Pokemon with Unown in its name", t => {
+  const g = match(t, ['Unown Keep'], ['Shedder'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  g.pass()
+  g.use('Shedder', 1); g.settle()
+  assert.deepEqual(attached(g, 'Unown Keep', 0), ['Fire Energy'])
+  const h = match(t, ['Plain'], ['Shedder'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  h.pass()
+  h.use('Shedder', 1); h.settle()
+  assert.deepEqual(attached(h, 'Plain', 0), [])
 })
