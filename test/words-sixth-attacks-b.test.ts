@@ -9,10 +9,10 @@ const CARDS: Record<string, Record<string, string>> = {
   Ironvine: mon("[C][C][C] Spike Hurl: 80 damage. This attack does 20 damage times the amount of [M] Energy attached to this Pokemon to 1 of your opponent's Benched Pokemon. You can't do more than 100 damage to a Benched Pokemon in this way. (Don't apply Weakness and Resistance for Benched Pokemon.)"),
   Sludgy: mon('[W][W] Blight Wave: 50x damage. If your opponent\'s Active Pokemon is Poisoned, this attack does 50 damage for each damage counter on that Pokemon.'),
   'Metal Energy': energy, 'Fire Energy': energy, 'Water Energy': energy, 'Psychic Energy': energy,
-  Gastly: mon('[P] Little Grudge: During your opponent\'s next turn, if this Pokemon is Knocked Out by damage from an attack, discard an Energy attached to the Attacking Pokemon.', { HP: '30' }),
+  Wisp: mon('[P] Small Spite: During your opponent\'s next turn, if this Pokemon is Knocked Out by damage from an attack, discard an Energy attached to the Attacking Pokemon.', { HP: '30' }),
   Basher: mon('[W][C] Bash: 60 damage.'),
-  Gumshoos: mon('[C][C] Stakeout Headbutt: 30+ damage. If your opponent\'s Active Pokemon moved from the Bench to the Active Spot during your opponent\'s last turn, this attack does 120 more damage.'),
-  Dragonair: mon("[C][C] Dragon's Wish: During your next turn, you may attach any number of Energy cards from your hand to your Pokemon."),
+  Lookout: mon('[C][C] Long Watch: 30+ damage. If your opponent\'s Active Pokemon moved from the Bench to the Active Spot during your opponent\'s last turn, this attack does 120 more damage.'),
+  Streamer: mon("[C][C] Plenty: During your next turn, you may attach any number of Energy cards from your hand to your Pokemon."),
   Zapper: mon("[W][C] Dissolve: 60 damage. Discard an Energy attached to the Defending Pokemon at the end of your opponent's next turn."),
   Burrower: mon('[W][C] Burrow Trap: Flip a coin. If tails, this attack does nothing. If heads, prevent all effects of an attack, including damage, done to this Pokemon during your opponent\'s next turn. If this Pokemon is your Active Pokemon at the end of your opponent\'s next turn, put 6 damage counters on 1 of your opponent\'s Benched Pokemon.'),
 }
@@ -65,37 +65,37 @@ test('tails does nothing at all, so the next turn is not protected and nothing i
   assert.ok(!g.q(g.a), 'nobody is asked'); assert.equal(g.harm('Weakling'), 0)
 })
 
-test('an attack that Knocks out Gastly during the next turn costs the attacker an Energy, chosen by the one who used Little Grudge', t => {
-  const g = start(t, ['Gastly', 'Plain'], ['Basher'], { a: ['Psychic Energy'], b: ['Water Energy', 'Water Energy'] })
+test('an attack that Knocks out Wisp during the next turn costs the attacker an Energy, chosen by the one who used Small Spite', t => {
+  const g = start(t, ['Wisp', 'Plain'], ['Basher'], { a: ['Psychic Energy'], b: ['Water Energy', 'Water Energy'] })
   const left = () => g.data.table.filter(c => c.on === g.card('Basher', 1)!.id).length
   g.hit(); assert.equal(left(), 2, 'nothing goes yet, the attack is in the next turn')
   g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); g.answer(g.b, 0)
-  assert.ok(g.q(g.a), 'the one who used Little Grudge is asked'); g.pick('Water Energy')
+  assert.ok(g.q(g.a), 'the one who used Small Spite is asked'); g.pick('Water Energy')
   assert.equal(left(), 1, 'one Energy of the Attacking Pokemon is discarded')
 })
 
-test('Little Grudge asks nothing when the attack does not Knock out Gastly', t => {
-  const g = start(t, ['Gastly', 'Plain'], ['Basher'], { a: ['Psychic Energy'], b: ['Water Energy', 'Water Energy'] })
+test('Small Spite asks nothing when the attack does not Knock out Wisp', t => {
+  const g = start(t, ['Wisp', 'Plain'], ['Basher'], { a: ['Psychic Energy'], b: ['Water Energy', 'Water Energy'] })
   const left = () => g.data.table.filter(c => c.on === g.card('Basher', 1)!.id).length
   g.hit(); g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); g.answer(g.b, 1)
   assert.ok(!g.q(g.a), 'Bob used No attack, so nothing is asked'); assert.equal(left(), 2)
 })
 
-test('Dragon\'s Wish lets the next turn attach any number of Energy from hand, but not the turn after', t => {
-  const g = start(t, ['Dragonair', 'Plain'], ['Plain'], { a: ['Water Energy', 'Water Energy'] }, ['Water Energy', 'Water Energy', 'Water Energy', 'Water Energy', 'Water Energy'])
-  const on = () => g.data.table.filter(c => c.on === g.card('Dragonair')!.id).length
+test('Plenty lets the next turn attach any number of Energy from hand, but not the turn after', t => {
+  const g = start(t, ['Streamer', 'Plain'], ['Plain'], { a: ['Water Energy', 'Water Energy'] }, ['Water Energy', 'Water Energy', 'Water Energy', 'Water Energy', 'Water Energy'])
+  const on = () => g.data.table.filter(c => c.on === g.card('Streamer')!.id).length
   g.hit(); g.b.do({ do: 'turnto', by: 1 })
-  for (let i = 0; i < 3; i++) g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Water Energy')!.id], to: g.card('Dragonair')!.id })
+  for (let i = 0; i < 3; i++) g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Water Energy')!.id], to: g.card('Streamer')!.id })
   assert.equal(on(), 5, 'three more Energy in the next turn, with the two from before')
   g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'turnto', by: 1 })
-  g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Water Energy')!.id], to: g.card('Dragonair')!.id })
+  g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Water Energy')!.id], to: g.card('Streamer')!.id })
   assert.equal(on(), 6, 'the turn after, the usual one Energy is still fine')
-  g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Water Energy')!.id], to: g.card('Dragonair')!.id })
+  g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Water Energy')!.id], to: g.card('Streamer')!.id })
   assert.equal(on(), 6, 'but no second one, as the effect is over')
 })
 
-test('Stakeout Headbutt adds 120 when the opponent\'s Active Pokemon came up from the Bench during their last turn', t => {
-  const g = start(t, ['Gumshoos', 'Plain'], ['Plain', 'Weakling'], { a: ['Water Energy', 'Water Energy'], b: ['Water Energy'] })
+test('Long Watch adds 120 when the opponent\'s Active Pokemon came up from the Bench during their last turn', t => {
+  const g = start(t, ['Lookout', 'Plain'], ['Plain', 'Weakling'], { a: ['Water Energy', 'Water Energy'], b: ['Water Energy'] })
   g.a.do({ do: 'turnto', by: 1 })
   g.b.do({ do: 'retreat' }); g.answer(g.b); g.b.do({ do: 'turnto', by: 1 })
   assert.equal(g.card('Weakling', 1)!.rose, 4, 'Weakling came up in Bob\'s turn, the one before this')
