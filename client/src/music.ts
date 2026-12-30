@@ -2,9 +2,11 @@ import { type Field, slotOf, vitalsOf } from '../../shared/ours.ts'
 import type { Ours } from '../../shared/ours.ts'
 import type { CardView } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
-import { BAR, FULL, MedleyTiming, MusicTiming, ScoreTiming, STEP, handoffGain, modeGain, type MedleyFrame, type Mode, type Now, type ScoreFrame, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
+import { BAR, FULL, MedleyTiming, MusicTiming, ScoreTiming, STEP, handoffGain, modeGain, type MedleyFrame, type Mode, type MusicPosition, type Now, type ScoreFrame, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
+import type { MusicCue } from '../../shared/musicMemory.ts'
+import { vary } from './musicVariation.ts'
 import { options } from './options.ts'
-import { trackNamed, tuneOf } from './themes.ts'
+import { NEUTRAL, trackNamed, tuneOf } from './themes.ts'
 
 export { AFTER, FAST, FULL, MESH, slowest, type Mode, type Now } from '../../shared/music.ts'
 
@@ -49,12 +51,27 @@ export interface Sound { mode: Mode; tone: Tone }
 const softer = (list: Sound[], by: (part: string) => number) => list.flatMap(({ mode, tone }): Sound[] => { const k = by(tone[0]); return k > 0.03 ? [{ mode, tone: [tone[0], tone[1], tone[2], tone[3], tone[4] * k] }] : [] })
 
 function renderScore(frame: ScoreFrame<Track>): Sound[] {
-  const { track, beat, fear, mix } = frame, bar = Math.floor(beat / BAR) * BAR
+  const { fear, mix, callback } = frame
+  const track = frame.variation ? vary(frame.track, frame.variation) : frame.track
+  // A returning lead recalls two bars of the opening with the current band.
+  // The score clock keeps running underneath, including throughout evolutions.
+  const beat = callback?.kind === 'return' ? callback.offset : frame.beat
+  const bar = Math.floor(beat / BAR) * BAR
   const due = (mode: Mode, more: Tone[]) => [...track[mode], ...more].filter(e => e[1] >= beat - 1e-6 && e[1] < beat + STEP - 1e-6).map((tone): Sound => ({ mode, tone }))
-  return (['idle', 'combat'] as const).flatMap(mode => {
+  const sounds = (['idle', 'combat'] as const).flatMap(mode => {
     if (mode === 'idle' ? mix === 1 : mix === 0) return []
     return softer(due(mode, fear ? alarm(track, mode, bar) : []), part => modeGain(frame, mode, part))
   })
+  if (callback?.kind === 'commander') {
+    // Reinforce the call with combat percussion even when the lead is calm.
+    const parts = ['drum', 'timpani', 'rally', 'motif']
+    sounds.push(...softer(due('combat', []), part => parts.includes(part) ? 0.3 * callback.intensity * (1 - mix) : 0))
+  }
+  if (callback?.kind === 'return' || callback?.kind === 'winner') {
+    // Bring the recalled melody forward by thinning the accompaniment.
+    return softer(sounds, part => ['lead', 'lead2', 'leadB'].includes(part) ? 1 : 0.55)
+  }
+  return sounds
 }
 
 /** Render the two sides planned by the shared timeline with their local notes. */
@@ -156,7 +173,7 @@ export class Synth implements Instruments {
 const tracks = new Map<string, Track | null>()
 function find(theme: string): Track | null { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }
 /** The music of Pokémon. */
-const HANDHELD: Style = { find, tuneOf, instruments: (c, out, track) => new Synth(c, out, track) }
+const HANDHELD: Style = { waiting: NEUTRAL, find, tuneOf, instruments: (c, out, track) => new Synth(c, out, track) }
 
 /** Plays the theme of whoever has the turn: calmer most of the time, and in full in a fight. */
 export class Music {
@@ -165,19 +182,34 @@ export class Music {
   private wake = () => this.go()
   private style: Style
   /** Where in which track it is, or null while nothing plays. */
-  get place() { const s = this.timing.medley.now; return s && this.timer ? { track: s.track, beat: s.beat, mix: s.mix } : null }
-  constructor(style: Style = HANDHELD) {
-    this.style = style; this.timing = new MusicTiming(style)
+  get place() { const s = this.timing.medley.now; return s && this.timer ? { track: s.track, beat: s.beat, mix: s.mix, variation: s.variation, cue: this.timing.currentCue } : null }
+  constructor(style: Style = HANDHELD, seed?: string) {
+    this.style = style; this.timing = new MusicTiming(style, seed)
     // Browsers stay silent until the first click on a page.
     for (const e of ['pointerdown', 'keydown']) addEventListener(e, this.wake); document.addEventListener('visibilitychange', this.wake)
   }
+  reset(seed: string) {
+    this.stop()
+    this.timing = new MusicTiming(this.style, seed)
+  }
+  save() { return this.timing.save() }
+  restore(position: MusicPosition) {
+    const timing = new MusicTiming(this.style)
+    timing.restore(position)
+    this.stop()
+    for (const y of this.synths.values()) y.leave()
+    this.synths.clear()
+    this.timing = timing
+    this.go()
+  }
+  cue(event: MusicCue) { this.timing.cue(event); this.go() }
   follow(now: Now) {
     if (this.timing.follow(now, !this.timer)) this.go()
   }
   private loaded(track: Track | null | undefined) { return !track || !this.ctx || (this.style.ready?.(this.ctx, track) ?? true) }
   private loud() { return options.music * (this.under ? UNDER : 1) }
   /** Goes on from another beat of the track. */
-  seek(beat: number) { const s = this.timing.medley.now; if (!s) return; s.beat = beat; for (const y of this.synths.values()) y.hush() }
+  seek(beat: number) { const s = this.timing.medley.now; if (!s) return; s.seek(beat); for (const y of this.synths.values()) y.hush() }
   /** After a change of the volume. At 0 nothing is played at all. */
   volume() { if (this.ctx) this.out!.gain.setTargetAtTime(this.loud(), this.ctx.currentTime, 0.05); this.go() }
   /** Makes way for somebody who speaks. */
@@ -197,7 +229,7 @@ export class Music {
     if (this.at < c.currentTime) this.at = c.currentTime + 0.05
     while (this.at < c.currentTime + this.ahead) {
       this.timing.turn(track => this.loaded(track)); if (this.silent) return this.stop()
-      if (!this.loaded(this.timing.medley.now?.track)) { this.at = c.currentTime + 0.1; return }
+      if (!this.loaded(this.timing.medley.now?.track) || !this.loaded(this.timing.medley.outgoing)) { this.at = c.currentTime + 0.1; return }
       const { sounds, second } = renderMedley(this.timing.advance()), inside = (at: number) => { const k = at % STEP; return k > STEP - 1e-6 ? 0 : k }
       for (const { track, mode, tone } of sounds) { let y = this.synths.get(track); if (!y) this.synths.set(track, y = this.style.instruments(c, this.out!, track)); y.play(mode, tone, this.at + inside(tone[1]) * second, second) }
       this.at += STEP * second
