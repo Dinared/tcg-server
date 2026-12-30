@@ -48,3 +48,8 @@ test('a stadium that adds damage to the Defending Pokemon-EX reads with that tag
   assert.deepEqual(line, { kind: 'always', effect: { rule: 'deals more', on: { side: 'both', type: 'F' }, n: 20, to: { side: 'opponent', at: 'active', tag: 'EX' } } })
 })
 
+test('a Trainer whose only sentence ends in an exclamation mark reads as shuffling the deck', () => {
+  const [line] = readPokemon({ name: 'Mixer', hp: '', text: 'Shuffle your deck!' })
+  assert.deepEqual(line, { kind: 'play', steps: [{ do: 'shuffle', who: 'you' }] })
+})
+
