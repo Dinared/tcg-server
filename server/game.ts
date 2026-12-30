@@ -12,6 +12,8 @@ import { type Carried, codeOf, type GameCode, type PlayTable, type Setup, type S
 import type { CardPlayed } from './rules/limits.ts'
 import { type BetweenTurns, cameIntoPlay, type IntoPlay, type PhaseBegins, tableBooks, type TableBooks } from './rules/table.ts'
 import { HAND, parsePlace, placeId, SHARED, seatOf, sharedName, TABLE, type Zone, type ZoneSet } from '../shared/zones.ts'
+import { type BattleAction, type BattleOutcome, type BattlePlace, battleKey, type Condition } from '../shared/battle.ts'
+import type { ActionDraft, CardSnap, DraftOutcome, PileSnap } from './battle.ts'
 
 /** A card as printed. Copied into the game, so an update of the plugin does not change a game that is going on. */
 export interface Print { plugin: string; name: string; set: string; faces: string[]; fields: Record<string, string> }
@@ -81,7 +83,11 @@ export interface Outcome {
   coins?: { seat: number; text: string; values: number[] }[]
   /** What the Action Cam may show of it, in order. Never saved. */
   cues?: Cue[]
+  /** The actions that were carried out to their end by this command, in order. Told to whoever may see them. */
+  actions?: ActionDraft[]
 }
+/** A card as it is now, as plain data. */
+export const snapOf = (c: GameCard): CardSnap => ({ id: c.id, print: c.print, holder: c.holder, zone: c.zone, x: c.x, z: c.z, turn: c.turn, up: c.up })
 interface Origin { id: string; seat: number; zone: string; index: number; size: number }
 
 const MOST_CARDS = 5000, SEATS = allSeats(10), PEEKS = 0.21
@@ -345,6 +351,19 @@ export class Game {
   }
   /** Notes in `o` what happened to a card, if the Action Cam should hear of it. */
   private note(o: Outcome, card: GameCard, kind: ActionKind) { const cues = this.cue(card, kind, true); if (cues.length) (o.cues ??= []).push(...cues) }
+  /** Adds what an effect did to its action, if it is one that is told. */
+  private record(e: Carried | undefined, what: DraftOutcome) { if (e?.action) e.action.outcomes.push(what) }
+  /** What cards that an effect moved between piles did, for its action. Moves on the table, and the card itself, are not told. Counts always show, prints only where they are public. */
+  private moved(draft: ActionDraft, moved: Outcome['moved'], revealed: Set<string>) {
+    const groups = new Map<string, Extract<DraftOutcome, { what: 'cards' }>>()
+    for (const { card, from } of moved) {
+      if (card.id === draft.source.id || card.zone === TABLE || from.zone === TABLE || (card.zone === from.zone && card.holder === from.seat)) continue
+      const shown = this.isPublic(this.zone(from.zone)) || this.isPublic(this.zone(card.zone)) || revealed.has(card.id), k = `${from.seat}|${from.zone}|${card.holder}|${card.zone}|${shown}`
+      const g = groups.get(k) ?? { what: 'cards' as const, from: { seat: from.seat, zone: from.zone }, to: { seat: card.holder, zone: card.zone }, n: 0, ...(shown ? { prints: [] as number[] } : {}) }
+      g.n++; g.prints?.push(card.print); groups.set(k, g)
+    }
+    for (const g of groups.values()) draft.outcomes.push(g)
+  }
   /** The cards a command names, as they are before it. */
   private targets(seat: number, c: Command): GameCard[] {
     switch (c.do) {
@@ -465,7 +484,8 @@ export class Game {
   /** Does something for a player as if they had asked for it. */
   private also(o: Outcome, seat: number, c: Command) {
     this.depth++; let r: Outcome; try { r = this.perform(seat, c) } finally { this.depth-- }
-    o.log.push(...r.log.map(l => ({ seat, ...l }))); o.moved.push(...r.moved); if (r.cues) (o.cues ??= []).push(...r.cues); if (r.shuffled) o.shuffled = r.shuffled; if (r.shown) (o.passing ??= []).push({ by: seat, from: r.shown.from || 'the table', cards: r.shown.cards })
+    o.log.push(...r.log.map(l => ({ seat, ...l }))); o.moved.push(...r.moved); if (r.cues) (o.cues ??= []).push(...r.cues); if (r.actions) (o.actions ??= []).push(...r.actions); if (r.shuffled) o.shuffled = r.shuffled; if (r.shown) (o.passing ??= []).push({ by: seat, from: r.shown.from || 'the table', cards: r.shown.cards })
+    const draft = this.data.effect?.action; if (draft) this.moved(draft, r.moved, new Set([...r.shown?.to === null ? r.shown.cards.map(q => q.id) : [], ...(r.passing ?? []).flatMap(p => p.cards.map(q => q.id))]))
   }
 
   // ---- Turns and phases.
@@ -574,7 +594,15 @@ export class Game {
       anotherTurn: skipBetween => { if (d.turn.seat !== null) d.extraTurn = { seat: d.turn.seat, ...(skipBetween ? { skipBetween: true as const } : {}) } },
       skipDraw: seat => { d.skipDraw = [...new Set([...(d.skipDraw ?? []), seat])] },
       // The last announcement of a card replaces the one before, such as a copied attack.
-      act: (c, what) => { o.cues = [...(o.cues ?? []).filter(q => q.card !== c || q.kind !== what.kind || q.cause?.card !== c), { card: c, kind: what.kind, cause: { card: c, name: what.name, text: what.text, ...(what.cost ? { cost: what.cost } : {}), ...(what.damage ? { damage: what.damage } : {}) } }] },
+      act: (c, what, e) => {
+        const p = print(c), key = battleKey(p, kindOf(ours, p.fields).kind === 'trainer' ? undefined : what.name)
+        // An announced action with a key is told when it is over, so it has no cue now. Once something happened, the next one is not told.
+        if (e && key) { if (!e.action?.outcomes.length) { e.action = { id: randomUUID(), key, seat: e.seat, cue: { id: c.id, kind: what.kind, name: p.name, title: what.name, text: what.text, ...(what.cost ? { cost: what.cost } : {}), ...(what.damage ? { damage: what.damage } : {}) }, source: snapOf(c), outcomes: [] }; e.told = true } return }
+        if (e) delete e.action
+        o.cues = [...(o.cues ?? []).filter(q => q.card !== c || q.kind !== what.kind || q.cause?.card !== c), { card: c, kind: what.kind, cause: { card: c, name: what.name, text: what.text, ...(what.cost ? { cost: what.cost } : {}), ...(what.damage ? { damage: what.damage } : {}) } }]
+      },
+      struck: (e, c, damage, prevented) => this.record(e, { what: 'hit', target: snapOf(c), damage, ...(prevented ? { prevented: true as const } : {}) }),
+      missed: e => { if (e.action && !e.action.outcomes.some(q => q.what === 'hit')) e.action.missed = true },
       ground: (seat, id) => { const z = this.rules.zones.find(q => this.inPlay(q)); if (z) { desk.discardStadium(); also(seat, { do: 'pile', ids: [id], zone: z.key, at: 'top' }) } },
       endAfterDraw: seat => { d.endAfterDraw = [...new Set([...(d.endAfterDraw ?? []), seat])] },
       lastTurn: seat => (d.noted ?? []).filter(q => q.seat === seat && q.turn === d.last?.[seat]).map(q => q.what),      move: (seat, ids, to, reveal) => also(seat, { do: 'pile', ids, zone: key[to], at: to === 'bottom' ? 'bottom' : 'top', ...(reveal ? { reveal } : {}) }),
@@ -593,11 +621,11 @@ export class Game {
       bench: (seat, ids) => { const p = toTable(SEATS[seat], ...bench.at); also(seat, { do: 'place', moves: ids.map(id => ({ id, ...p })), up: true, home: true }) },
       attach: (seat, ids, to) => also(seat, { do: 'attach', ids, to }), evolve: (seat, id, on) => also(seat, { do: 'evolve', id, on }),
       early: () => d.turn.n <= this.seats.filter(s => !d.seats[s].out).length, fresh: c => c.since === d.turn.n, shrunk: c => c.shrunk === d.turn.n, from: c => names(kindOf(ours, print(c).fields).from), before: name => this.before(name).flatMap(names),
-      swap: (seat, a, b) => { const at = { x: a.x, z: a.z }; Object.assign(a, { x: b.x, z: b.z }); Object.assign(b, at); well(a); this.arrange(a); this.arrange(b); say(seat, `: ${this.names([b])} is now Active instead of ${this.names([a])}`); this.note(o, b, 'switch'); this.notice() },
+      swap: (seat, a, b) => { this.record(d.effect, { what: 'switch', from: snapOf(a), to: snapOf(b) }); const at = { x: a.x, z: a.z }; Object.assign(a, { x: b.x, z: b.z }); Object.assign(b, at); well(a); this.arrange(a); this.arrange(b); say(seat, `: ${this.names([b])} is now Active instead of ${this.names([a])}`); this.note(o, b, 'switch'); this.notice() },
       discardStadium: () => { for (const [, z, l] of this.piles()) if (this.inPlay(z) && l.length) { const [c] = l; also(this.data.seats[c.owner] ? c.owner : this.seats[0], { do: 'pile', ids: l.map(q => q.id), zone: key.discard, at: 'top' }) } },
       heal: (c, n) => { const worth = this.rules.worth[x.damage] ?? 1, old = c.counters[x.damage] ?? 0, now = n === 'all' ? 0 : Math.max(0, old - Math.round(n / worth)); if (now < old) c.healed = d.turn.n; if (now) c.counters[x.damage] = now; else delete c.counters[x.damage]; say(c.holder, `: ${this.names([c])} is healed of ${(old - now) * worth} damage and has ${now * worth} left`) },
       cure: (c, w) => { if (w) { const by = x[w as keyof typeof x]; if (typeof by === 'number') c.turn = 0; else delete c.counters[by]; return say(c.holder, `: ${this.names([c])} is not ${w[0].toUpperCase()}${w.slice(1)} any more`) } say(c.holder, well(c) ? `: ${this.names([c])} recovers from its conditions` : `: ${this.names([c])} has no conditions`) },
-      afflict: (c, w, n, coins, ko) => { const by = x[w as keyof typeof x]; if (typeof by === 'number') { c.turn = by; delete c.deep; if (coins || n || ko) c.deep = { turn: by, ...(coins ? { coins } : {}), ...(n ? { hurt: n } : {}), ...(ko ? { ko: true } : {}) } } else { c.counters[by] = 1; if (c.worse) delete c.worse[by]; if (n) (c.worse ??= {})[by] = n } say(c.holder, `: ${this.names([c])} is now ${w[0].toUpperCase()}${w.slice(1)}`) },
+      afflict: (c, w, n, coins, ko) => { this.record(d.effect, { what: 'condition', target: snapOf(c), which: w as Condition }); const by = x[w as keyof typeof x]; if (typeof by === 'number') { c.turn = by; delete c.deep; if (coins || n || ko) c.deep = { turn: by, ...(coins ? { coins } : {}), ...(n ? { hurt: n } : {}), ...(ko ? { ko: true } : {}) } } else { c.counters[by] = 1; if (c.worse) delete c.worse[by]; if (n) (c.worse ??= {})[by] = n } say(c.holder, `: ${this.names([c])} is now ${w[0].toUpperCase()}${w.slice(1)}`) },
       tradePrize: (seat, at) => {
         const all = this.prizeZone ? piles(seat)[this.prizeZone] : [], lie = all.filter(c => !c.up), top = piles(seat)[deck].at(-1), c = at !== undefined ? all[at] : lie.length ? lie[randomInt(lie.length)] : undefined
         if (!c || c.up || !top) return false
@@ -701,6 +729,8 @@ export class Game {
     const group = rule ? fresh.filter(({ card }, i) => rule.same.includes(i)).map(({ card }) => card) : [hit]
     const e = code.begin({ seat, id: hit.id, name: p.name, text: field(p, 'text').split(' | ')[0], fromHand: true, ...(group.length > 1 ? { count: group.length } : {}) }, play, randomInt(1e6), this.desk(o)); if (typeof e === 'string') return byHand(e)
     if (group.length > 1) { e.count = group.length; e.also = group.filter(c => c.id !== hit.id).map(c => c.id) }
+    // A Trainer with a key is told as an action once it is over, so its play is not shown on its own.
+    if (battleKey(p)) { e.action = { id: randomUUID(), key: battleKey(p)!, seat, cue: { id: hit.id, kind: 'play', name: p.name, title: e.name, text: e.text }, source: snapOf(hit), outcomes: [] }; e.told = true; o.cues = o.cues?.filter(q => q.card !== hit || q.kind !== 'play') }
     d.effect = e; this.goOnWith(o, true)
   }
   /** Cards that just came into play, whose text may say that something happens then. Only what is played from the hand is `bench`, all else that comes there is `landed`. */
@@ -739,7 +769,7 @@ export class Game {
   /** Goes on with the card until somebody is asked or it is done, and then puts it away. */
   private goOnWith(o: Outcome, fresh = false) {
     const e = this.data.effect; if (!e || !this.code!.cards!.run(e, this.desk(o))) return
-    delete this.data.effect; if (e.attacked) this.attacked(); else if (e.ends) this.past()
+    delete this.data.effect; if (e.action) { (o.actions ??= []).push(e.action); delete e.action }; if (e.attacked) this.attacked(); else if (e.ends) this.past()
     const twice = e.attacked && e.again; if (twice) this.data.again = e.seat
     // What somebody still gets for a card that was beaten comes before the next turn.
     if (e.ends && !twice) { const { came } = this.data; if (came) { this.data.came = came.filter(q => q.how === 'beaten' || q.how === 'back' || q.how === 'landed'); if (!this.data.came.length) delete this.data.came } if (!this.over() && !this.halt(o, this.code!.words.turn)) if (this.pending() || this.data.came) this.data.halted = true; else this.goOn(o, e.seat, false) }
@@ -1061,7 +1091,10 @@ export class Game {
     const busy = this.pending(); if (busy && why.includes(busy)) throw new Refused(busy)
     if (why.length && d.allow !== seat) throw new Refused(`${why.join('. ')}. If a card says otherwise, /allow lets you play one card all the same`)
     // What comes to nothing goes from the hand to the discard pile instead of where it was meant to go.
+    // Asked before the command is done, as the card is still in hand then.
+    const adaptive = cmd.do === 'evolve' ? this.adaptive(cmd) : null
     const foil = this.foil(seat, cmd, all), o = foil?.how ? foil.o : this.perform(seat, cmd); if (foil && !foil.how) { o.log.unshift(...foil.o.log); if (foil.o.coins) o.coins = [...foil.o.coins, ...o.coins ?? []] }
+    if (adaptive && !foil?.how) this.adapted(o, seat, adaptive)
     this.notice(); if (!foil?.how) this.fed(o, cmd.do === 'attach')
     const heeds = this.code?.cards?.heeds; if (heeds && this.rules.ours?.texts && all.some(s => s.fresh && heeds(s))) for (const s of this.seats) if (s !== seat) for (const { card: q } of this.mons(s)) (d.came ??= []).push({ card: q.id, how: 'heeded' })
     this.welcome(o); this.resume(o); this.comeBack(o); if (this.rules.ours?.texts && d.turn.seat !== null && !d.setup && !d.effect) { const wait = this.code?.cards?.tidy?.(this.desk(o)); if (wait) { d.effect = wait; this.goOnWith(o) } } if (d.standing) { d.standing = d.standing.filter(m => (m.turn ?? d.turn.n) >= d.turn.n); if (!d.standing.length) delete d.standing } if (d.marks && this.rules.ours) { d.marks = d.marks.filter(m => (m.turn ?? d.turn.n) >= d.turn.n && d.table.some(q => q.id === m.card && !q.on && (m.slot === undefined || slotOf({ ours: this.rules.ours!, me: q.holder, seat: SEATS[q.holder] }, q) === m.slot))); if (!d.marks.length) delete d.marks }
@@ -1070,8 +1103,40 @@ export class Game {
     if (foil?.how !== 'free' && cmd.do === 'attach' && all.some(s => s.counts.length)) { const on = d.table.find(q => q.id === cmd.to); if (on) (d.went ??= []).push(...all.flatMap(s => s.counts.map(what => ({ on: this.root(on).id, what })))) }
     if (foil?.how !== 'free') for (const k of all.flatMap(s => s.counts)) (d.played ??= {})[k] = (d.played[k] ?? 0) + 1
     // Setting up is not an action, and neither is starting again.
-    if (setup || d.setup || cmd.do === 'restart') delete o.cues
+    if (setup || d.setup || cmd.do === 'restart') { delete o.cues; delete o.actions }
     return o
+  }
+  /** The evolution onto `host` that only Adaptive Evolution allows, by the card that evolves, which has it: the host came into play this turn or it is the first turn. Null otherwise. */
+  private adaptive(c: Extract<Command, { do: 'evolve' }>): { host: GameCard; next: GameCard } | null {
+    const d = this.data, host = d.table.find(q => q.id === c.on && !q.on), next = this.cards().find(q => q.id === c.id)
+    if (!host || !next || !/(^|\| )Ability: Adaptive Evolution\b/.test(field(this.data.prints[next.print], 'text'))) return null
+    return host.since === d.turn.n || this.desk({ log: [], moved: [] }).early() ? { host, next } : null
+  }
+  /** Tells the evolution that Adaptive Evolution allowed, as an ability of its own, and not as a play. Nothing else is in it. */
+  private adapted(o: Outcome, seat: number, { next }: { next: GameCard }) {
+    const evolved = this.data.table.find(q => q.id === next.id), key = battleKey(this.data.prints[next.print], 'Adaptive Evolution'); if (!evolved || !key) return
+    o.cues = o.cues?.filter(q => q.card !== evolved || q.kind !== 'play')
+    const text = field(this.data.prints[next.print], 'text').match(/Ability: Adaptive Evolution\. ([^|]*)/)?.[1].trim() ?? ''
+    const action: ActionDraft = { id: randomUUID(), key, seat, cue: { id: evolved.id, kind: 'ability', name: this.data.prints[evolved.print].name, title: 'Adaptive Evolution', text }, source: snapOf(evolved), outcomes: [] }
+    o.actions = [...o.actions ?? [], action]
+  }
+  /** The actions of a command that one viewer may see, in order. Whatever is private to others is left out, with what it did. */
+  actionsFor(viewer: number | null, o: Outcome, front: (p: Print) => CardFront): BattleAction[] {
+    const seen = (s: CardSnap) => s.zone !== TABLE || (s.up && (!this.data.seats[s.holder]?.hidden || viewer === s.holder))
+    const card = (s: CardSnap): BattlePlace => (s.zone === TABLE ? { at: 'card', id: s.id, seat: s.holder, x: s.x, z: s.z, turn: s.turn, front: front(this.data.prints[s.print]) } : { at: 'zone', seat: s.holder, zone: s.zone })
+    const pile = (p: PileSnap): BattlePlace => ({ at: 'zone', seat: p.seat, zone: p.zone })
+    return (o.actions ?? []).flatMap((a): BattleAction[] => {
+      if (!seen(a.source)) return []
+      const outcomes = a.outcomes.flatMap((q): BattleOutcome[] => {
+        switch (q.what) {
+          case 'hit': return seen(q.target) ? [{ what: 'hit', target: card(q.target), damage: q.damage, ...(q.prevented ? { prevented: true as const } : {}) }] : []
+          case 'condition': return seen(q.target) ? [{ what: 'condition', target: card(q.target), which: q.which }] : []
+          case 'switch': return seen(q.from) && seen(q.to) ? [{ what: 'switch', from: card(q.from), to: card(q.to) }] : []
+          case 'cards': return [{ what: 'cards', from: pile(q.from), to: pile(q.to), n: q.n, ...(q.prints ? { fronts: q.prints.map(p => front(this.data.prints[p])) } : {}) }]
+        }
+      })
+      return [{ id: a.id, key: a.key, seat: a.seat, cue: a.cue, source: card(a.source), ...(a.missed ? { missed: true as const } : {}), outcomes }]
+    })
   }
   /** Lets the game code say whether what is played comes to nothing. If so it is discarded from the hand, and maybe does not count. */
   private foil(seat: number, c: Command, all: CardPlayed[]): { o: Outcome; how: 'counts' | 'free' | null } | null {
