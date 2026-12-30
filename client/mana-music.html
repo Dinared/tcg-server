@@ -23,7 +23,7 @@
   label { display: flex; align-items: center; gap: 10px; color: var(--quiet); font-size: 14px; } input { accent-color: var(--ink); width: 130px; }
   .now { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px; display: grid; gap: 14px; }
   .now strong { font: 600 21px/1.3 Georgia, serif; } #time { color: var(--quiet); font-variant-numeric: tabular-nums; min-height: 1.5em; }
-  .bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; } .bars div { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; } .bars b { display: block; height: 100%; width: 0; background: var(--ink); }
+  .bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; } .bars button { height: 14px; padding: 0; border: 0; background: var(--line); border-radius: 3px; overflow: hidden; } .bars b { display: block; height: 100%; width: 0; background: var(--ink); }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; } dt { font-weight: 600; } dd { margin: 0; color: var(--quiet); }
   @media (max-width: 560px) { .colors { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
@@ -38,7 +38,7 @@
     <label>Cards on the field <input id="heat" type="range" min="0" max="1" step="0.05" value="0.3"></label>
     <label>Volume <input id="volume" type="range" min="0" max="1" step="0.05"></label>
   </div>
-  <section class="now"><strong id="name"></strong><div class="bars" id="bars" aria-hidden="true"></div><div id="time"></div><dl id="shares"></dl></section>
+  <section class="now"><strong id="name"></strong><div class="bars" id="bars"></div><div id="time"></div><dl id="shares"></dl></section>
   <section class="small"><h2>Opponents’ themes, heard in combat</h2><div class="colors" id="foes"></div><p style="margin-top:10px">With none chosen, combat uses your own themes. Otherwise your melody stays and theirs take the place of your other themes.</p></section>
 </main>
 <script type="module" src="/src/manaLab.ts"></script>

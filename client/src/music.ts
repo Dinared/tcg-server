@@ -216,6 +216,8 @@ export class Music {
   }
   private loaded(track: Track | null | undefined) { return !track || !this.ctx || (this.style.ready?.(this.ctx, track) ?? true) }
   private loud() { return options.music * (this.under ? UNDER : 1) }
+  /** Goes on from another beat of the track. */
+  seek(beat: number) { const s = this.medley.now; if (!s) return; s.beat = beat; for (const y of this.synths.values()) y.hush() }
   /** After a change of the volume. At 0 nothing is played at all. */
   volume() { if (this.ctx) this.out!.gain.setTargetAtTime(this.loud(), this.ctx.currentTime, 0.05); this.go() }
   /** Makes way for somebody who speaks. */

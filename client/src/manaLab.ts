@@ -28,7 +28,7 @@ $('idle').onclick = () => { fighting = false; show() }; $('combat').onclick = ()
 $('stop').onclick = () => { mine = []; show() }
 $<HTMLInputElement>('heat').oninput = e => { heat = Number((e.target as HTMLInputElement).value); show() }
 options.music = 0.6; $<HTMLInputElement>('volume').value = String(options.music); $<HTMLInputElement>('volume').oninput = e => { options.music = Number((e.target as HTMLInputElement).value); music.volume() }
-for (const _ of PARTS) { const d = document.createElement('div'); d.append(document.createElement('b')); $('bars').append(d) }
+for (const [i, p] of PARTS.entries()) { const d = document.createElement('button'); d.setAttribute('aria-label', `Go to: ${p}`); d.append(document.createElement('b')); d.onclick = () => music.seek(i * 32); $('bars').append(d) }
 function tick() {
   const parts = mine[0] === 'azula' ? ['Pursuit', 'Horn call', 'Coiling flute', 'Return'] : mine[0] === 'fire-nation' ? ['March', 'Horn call', 'War drums', 'Return'] : PARTS
   const p = music.place; $('time').textContent = p ? `${parts[Math.floor(p.beat / 32)]}, bar ${Math.floor(p.beat / 4) % 8 + 1} of 8` : ''
