@@ -1,3 +1,5 @@
+import { substitute } from './manaInstruments.ts'
+import { fireTheme } from './azula.ts'
 import type { Band, Mode, Player, Style, Tone, Track } from './music.ts'
 import { type Drum, KIT, Orchestra, ready } from './orchestra.ts'
 import { chordsOf, into, LYDIAN, MAJOR, MINOR, MIXOLYDIAN, type Part, read, step } from './themes.ts'
@@ -109,9 +111,10 @@ const SHARES = {
   lead: [0, 0, 0, 0, 0, 0], second: [0, 1, 1, 1, 1, 1], drums: [0, 1, 1, 1, 1, 1], figure: [0, 1, 2, 2, 2, 2], bass: [0, 0, 2, 2, 4, 4], pad: [0, 0, 0, 3, 3, 3],
 }
 type Share = keyof typeof SHARES
+const owner = (k: Share, count: number) => SHARES[k][Math.min(count, 6) - 1]
 const TOLD: Record<Share, string> = { lead: 'melody and chords', second: 'second melody', drums: 'drums', figure: 'accompaniment', bass: 'bass', pad: 'held chords' }
 /** What each colour brings to a mix, in words. */
-export const sharesOf = (names: string[]) => names.map((name, i) => ({ name, brings: (Object.keys(SHARES) as Share[]).filter(k => SHARES[k][names.length - 1] === i).map(k => TOLD[k]) }))
+export const sharesOf = (names: string[]) => names.map((name, i) => ({ name, brings: (Object.keys(SHARES) as Share[]).filter(k => owner(k, names.length) === i).map(k => TOLD[k]) }))
 
 const SIXTEENTH = 0.25, clashes = (a: number, b: number) => [1, 11].includes(Math.abs(a - b) % 12)
 /** Which octave a melody around `mean` goes to. */
@@ -119,13 +122,13 @@ const octave = (mid: number, mean: number) => 12 * Math.round((mid - mean) / 12)
 
 /** Writes out one version, for one colour or several. */
 function write(mode: Mode, all: Theme[]): { tones: Tone[]; band: Band } {
-  const of = (k: Share) => all[SHARES[k][all.length - 1]], tune = of('lead'), second = of('second'), mixed = all.length > 1, fight = mode === 'combat', out: Tone[] = []
+  const of = (k: Share) => all[owner(k, all.length)], tune = of('lead'), second = of('second'), mixed = all.length > 1, fight = mode === 'combat', out: Tone[] = []
   const parts = [tune.a, tune.b, tune.a, tune.c], sung = parts.flatMap(p => read(tune, p)), mean = sung.reduce((s, n) => s + n.note, 0) / sung.length
-  // In a mix the second colour sings the second part.
-  const move = (l: Seat[], from: number) => l.map(({ mid = from, ...p }): Player => ({ ...p, up: octave(mid, from) })), leadB = mixed ? second.band[mode].lead : tune.band[mode].other
+  // Set the register before substituting players from the other themes.
+  const move = (l: Seat[], from: number) => l.map(({ mid = from, ...p }): Player => ({ ...p, up: octave(mid, from) }))
   // The parts below are written around these notes.
   const FIGURE = 60, PAD = 60, LOW = 40, MOTIF = 67
-  const band: Band = { lead: move(tune.band[mode].lead, mean), leadB: move(leadB, mean), duet: move(tune.band[mode].other, mean).map(p => ({ ...p, loud: p.loud * 0.5 })), motif: move(second.band[mode].motif, MOTIF), figure: move(of('figure').band[mode].figure, FIGURE), pad: move(of('pad').band[mode].pad, PAD), glory: move(tune.band[mode].glory, PAD), bass: move(of('bass').band[mode].bass, LOW), timpani: [{ of: 'timpani', loud: 0.42, hall: 0.35, fall: 0.8 }], drum: [{ of: 'drums', loud: second.kit[fight ? 1 : 0], hall: fight ? 0.28 : 0.4 }] }
+  const band: Band = { lead: move(tune.band[mode].lead, mean), leadB: move(tune.band[mode].other, mean), duet: move(tune.band[mode].other, mean).map(p => ({ ...p, loud: p.loud * 0.5 })), motif: move(tune.band[mode].motif, MOTIF), figure: move(tune.band[mode].figure, FIGURE), pad: move(tune.band[mode].pad, PAD), glory: move(tune.band[mode].glory, PAD), bass: move(tune.band[mode].bass, LOW), timpani: [{ of: 'timpani', loud: 0.42, hall: 0.35, fall: 0.8 }], drum: [{ of: 'drums', loud: second.kit[fight ? 1 : 0], hall: fight ? 0.28 : 0.4 }] }
   const call = second.motif.split('|').map(bar => read({ name: `${second.name}, call`, key: 0, scale: [0, 1, 2, 3, 4, 5, 6] }, { chords: '', tune: bar }))
   parts.forEach((p, round) => {
     const from = round * 32, notes = read(tune, p), chords = chordsOf(tune, p), height = round === 3
@@ -161,15 +164,57 @@ function write(mode: Mode, all: Theme[]): { tones: Tone[]; band: Band } {
 }
 
 const AND = '+', VERSUS = '>'
-const listOf = (id: string) => { const l = id.split(AND); return l.length <= 6 && new Set(l).size === l.length && l.every(n => Object.hasOwn(COLORS, n)) ? l.map(n => COLORS[n]) : null }
-/** The melody and its speed count twice as much as each of the others. */
-const mixOf = (all: Theme[], k: 0 | 1 | 2) => (all[0].pace[k] + all.reduce((s, t) => s + t.pace[k], 0)) / (all.length + 1)
-/** Whose melody it has. */
+export const THEMES: Record<string, { name: string; mood: string; pace: [number, number, number] }> = {
+  ...COLORS,
+  azula: { name: 'Fire Lord Azula', mood: 'A coiling flute between the horn calls', pace: [72, 90, 128] },
+  'fire-nation': { name: 'Fire Nation', mood: 'Two ranks of war drums trade calls under the horns', pace: [72, 90, 128] },
+}
+const listOf = (id: string) => {
+  const names = id.split(AND)
+  return new Set(names).size === names.length && names.every(n => Object.hasOwn(THEMES, n)) ? names : null
+}
+const mixOf = (all: string[], k: 0 | 1 | 2) => (THEMES[all[0]].pace[k] + all.reduce((s, id) => s + THEMES[id].pace[k], 0)) / (all.length + 1)
 export const tuneOf = (id: string) => id.split(VERSUS)[0].split(AND)[0]
-/** The track for colours joined by "+", the most important first. After ">" come those for the fight, which begin with the same one: `white+blue>white+red`. */
+const fire = (id: string) => id === 'azula' || id === 'fire-nation'
+
+function solo(mode: Mode, id: string) {
+  if (!fire(id)) return write(mode, [COLORS[id]])
+  return fireTheme(id, mode)
+}
+
+function arrange(mode: Mode, ids: string[]) {
+  const [first, second] = ids
+  if (!second) return solo(mode, first)
+  // Colour scores can fit one another's calls and figures to the lead chords.
+  // The two through-composed scores instead share their actual drum performances.
+  const colorsOnly = ids.every(id => !fire(id))
+  const score = colorsOnly ? write(mode, ids.map(id => COLORS[id])) : solo(mode, first)
+  const { band } = score
+  if (!colorsOnly) {
+    const donor = solo(mode, second)
+    band.drum = donor.band.drum
+    const keep = score.tones.filter(([part]) => part !== 'drum')
+    score.tones = keep.concat(donor.tones.filter(([part]) => part === 'drum')).sort((a, b) => a[1] - b[1])
+    if (fire(first)) {
+      band.leadB = band.lead
+      for (const tone of score.tones) if (tone[0] === 'lead' && tone[1] >= 32 && tone[1] < 64) tone[0] = 'leadB'
+    }
+  }
+  const roles: Record<string, Share> = { leadB: 'second', motif: 'second', rally: 'second', figure: 'figure', pursuit: 'figure', answer: 'figure', bass: 'bass', pad: 'pad', organ: 'pad' }
+  for (const [part, role] of Object.entries(roles)) {
+    const donor = ids[owner(role, ids.length)]
+    if (band[part] && donor !== first) band[part] = substitute(band[part], donor)
+  }
+  return score
+}
+
+/** First theme leads. Themes after ">" accompany it only during combat. */
 export function trackNamed(id: string): Track | null {
-  const [calm, fight = calm] = id.split(VERSUS).map(listOf); if (!calm || !fight || calm[0] !== fight[0]) return null
-  const a = write('idle', calm), b = write('combat', fight)
+  const sides = id.split(VERSUS)
+  if (sides.length > 2) return null
+  const [calm, fight = calm] = sides.map(listOf)
+  if (!calm || !fight || calm[0] !== fight[0]) return null
+  const a = arrange('idle', calm), b = arrange('combat', fight)
   return { len: 128, bpm: mixOf(fight, 2), pace: [mixOf(calm, 0), mixOf(calm, 1)], tune: tuneOf(id), band: { idle: a.band, combat: b.band }, idle: a.tones, combat: b.tones }
 }
 /** The colours of a player and, for the fight, of the opponents. Those of the opponents take the place of all but the first. */
