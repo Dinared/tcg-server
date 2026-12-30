@@ -7,9 +7,11 @@ const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) =>
 const RUINS = "Once during each player's turn (before he or she attacks), if he or she has not played a Supporter card, that player may reveal his or her hand to his or her opponent. If that player reveals his or her hand and there is no Supporter card there, that player draws a card."
 const ZONE = "Once during each player's turn (before he or she attacks), if that player has an Evolution card in his or her hand, he or she may search his or her deck for a basic Energy card, show it to his or her opponent, and put it into his or her hand. Then that player chooses an Evolution card from his or her hand, shows it to his or her opponent, and puts it into his or her deck. That player shuffles his or her deck afterward."
 const GYM = "Once during each player's turn (before attacking), that player may flip a coin. If heads, that player may shuffle 1 of his or her Pokemon in play with Zeno in its name and any cards attached to it into his or her deck."
+const PSY = "Flip a coin. If heads, choose a Trainer card in your opponent's discard pile that isn't put in play (like PlusPower or Mysterious Fossil). You may use that card as if it were in your hand, if you do everything required in order to play that card (like discarding cards). The card stays in your opponent's discard pile."
+const NARROW = 'No player may have more than 4 Pokemon on his or her Bench. When this card is played, if a player has 5 Pokemon on his or her Bench, that player chooses 1 of them and returns it and all cards attached to it to his or her hand. (If both players have to return a Pokemon, your opponent returns a Pokemon first.)'
 const GATE = 'A player must discard 2 cards from his or her hand in order to play a Purge Card or Big Purge card.'
 const CARDS: Record<string, Record<string, string>> = {
-  Gate: { Stage: 'Trainer - Stadium', Text: GATE }, 'Purge Card': { Stage: 'Trainer - Item', Text: 'Draw a card.' }, 'Big Purge': { Stage: 'Trainer - Item', Text: 'Draw a card.' },
+  Gate: { Stage: 'Trainer - Stadium', Text: GATE }, Psy: { Stage: 'Trainer - Item', Text: PSY }, Cheer2: { Stage: 'Trainer - Supporter', Text: 'Draw 2 cards.' }, Narrow: { Stage: 'Trainer - Stadium', Text: NARROW }, 'Purge Card': { Stage: 'Trainer - Item', Text: 'Draw a card.' }, 'Big Purge': { Stage: 'Trainer - Item', Text: 'Draw a card.' },
   Gym: { Stage: 'Trainer - Stadium', Text: GYM }, 'Zeno Pal': mon(),
   Plain: mon(), Next: mon(), Ruins: { Stage: 'Trainer - Stadium', Text: RUINS }, Zone: { Stage: 'Trainer - Stadium', Text: ZONE }, Evo: mon(undefined, { Stage: 'Stage 1 - Plain' }),
   Cheer: { Stage: 'Trainer - Supporter', Text: 'Draw 2 cards.' }, Trinket: { Stage: 'Trainer - Item', Text: 'Draw a card.' }, Fresh: { Stage: 'Trainer - Item', Text: 'Draw a card.' },
@@ -85,4 +87,46 @@ test('a player discards 2 cards from the hand first to play a named card, and th
   const exact = start(t, ['Purge Card', 'Trinket', 'Fresh'], ['Fresh'], 'Gate'); exact.put(exact.a, 'Purge Card', 1.32, -0.72, true); assert.deepEqual(hand(exact), ['Fresh'], 'the two others go without a choice, and the card drawn is the one left'); assert.deepEqual(gone(exact), ['Fresh', 'Purge Card', 'Trinket'])
   const short = start(t, ['Purge Card'], ['Fresh'], 'Gate'); short.put(short.a, 'Purge Card', 1.32, -0.72, true); assert.deepEqual(gone(short), [], 'not enough cards: nothing is discarded'); assert.deepEqual(deck(short), ['Fresh'], 'and nothing is drawn'); assert.ok(!short.q(short.a), 'nothing is asked')
   const other = start(t, ['Trinket', 'Fresh'], ['Fresh'], 'Gate'); other.put(other.a, 'Trinket', 1.32, -0.72, true); assert.ok(!other.q(other.a), 'other cards cost nothing extra')
+})
+
+test('a full Bench gives up the Pokemon chosen to the hand, the opponent first, with what is attached to them', t => {
+  const five = Array<string>(6).fill('Plain')
+  const g = duel(t, CARDS, five, five, { a: ['Fire Energy'] }, ['Narrow', 'Fire Energy', 'Fire Energy']), table = g.data.table
+  const benchOf = (seat: number) => table.filter(c => c.zone === 'table' && c.holder === seat && g.data.prints[c.print].name === 'Plain' && c.id !== g.card('Plain', seat)!.id)
+  const energy = g.a.hand().find(c => c.front.name === 'Fire Energy')!, tied = benchOf(0)[0]
+  g.a.do({ do: 'attach', ids: [energy.id], to: tied.id }); const onIt = () => g.data.table.find(c => c.on === tied.id && g.data.prints[c.print].name === 'Fire Energy'); assert.ok(onIt(), 'the Energy is on the Bench Pokemon')
+  const hands = (seat: number) => g.data.seats[seat].piles[HAND].filter(c => g.data.prints[c.print].name === 'Plain').length
+  const inHand = () => g.data.seats[0].piles[HAND].filter(c => g.data.prints[c.print].name === 'Fire Energy').length
+  const before = [hands(0), hands(1)], held = inHand()
+  g.lay('Narrow')
+  const bob = g.q(g.b); assert.ok(bob?.cards, 'Bob is asked first'); assert.ok(!g.q(g.a), 'Ann waits')
+  g.b.do({ do: 'answer', step: bob.step, port: 'pick', ids: [bob.cards!.find(c => c.ok)!.id] })
+  const ann = g.q(g.a); assert.ok(ann?.cards, 'then Ann')
+  g.a.do({ do: 'answer', step: ann.step, port: 'pick', ids: [tied.id] })
+  assert.equal(benchOf(0).length, 4, 'Ann has four on the Bench'); assert.equal(benchOf(1).length, 4, 'Bob has four on the Bench')
+  assert.equal(hands(0), before[0] + 1, 'Ann has the Pokemon back in the hand'); assert.equal(hands(1), before[1] + 1, 'Bob has one too')
+  assert.equal(onIt(), undefined, 'and the Energy attached to it went with it'); assert.equal(inHand(), held + 1, 'the Energy is in the hand')
+})
+
+test('only a player with a full Bench is asked, and nobody at four', t => {
+  const ann = duel(t, CARDS, Array<string>(6).fill('Plain'), Array<string>(4).fill('Plain'), {}, ['Narrow']); ann.lay('Narrow')
+  assert.ok(!ann.q(ann.b), 'Bob has four, nothing to return'); assert.ok(ann.q(ann.a)?.cards, 'Ann chooses')
+  const four = duel(t, CARDS, Array<string>(5).fill('Plain'), Array<string>(5).fill('Plain'), {}, ['Narrow']); four.lay('Narrow')
+  assert.ok(!four.q(four.a) && !four.q(four.b), 'five on the Bench is fine when the Gym is not in play yet, four each is allowed')
+})
+
+test('heads lets the player use an Item of the opponent discard pile, which stays there, and tails or a refusal does nothing', t => {
+  const play = (heads: boolean, yes = true) => {
+    const g = duel(t, CARDS, ['Plain'], ['Next'], {}, ['Psy']), { game } = g.room; game.coin = () => heads
+    game.add(1, ['Trinket', 'Cheer2'].map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), game.rules.discard!, 'x')
+    game.add(0, ['Fresh'].map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), game.rules.deck!, 'x')
+    const bobDiscard = () => g.data.seats[1].piles[game.rules.discard!].map(c => g.data.prints[c.print].name).toSorted()
+    const hand0 = g.data.seats[0].piles[HAND].length
+    g.put(g.a, 'Psy', 1.32, -0.72, true)
+    for (let i = 0; i < 4 && g.q(g.a); i++) { const q = g.q(g.a)!; if (q.cards) { assert.ok(!q.cards.some(c => c.front.name === 'Cheer2'), 'a Supporter is not put in play, so it is not offered'); g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards.find(c => c.ok && c.front.name === 'Trinket')!.id] }); continue } const c = q.choices.find(c => c.port === (yes ? 'yes' : 'no')) ?? q.choices[0]; g.a.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) }
+    return { bobDiscard: bobDiscard(), drew: g.data.seats[0].piles[HAND].length - hand0 + 1, deckLeft: g.data.seats[0].piles[game.rules.deck!].length }
+  }
+  const won = play(true); assert.deepEqual(won.bobDiscard, ['Cheer2', 'Trinket'], 'the Item stays in the discard pile of the opponent'); assert.equal(won.drew, 1, 'the Item was used: a card drawn')
+  const lost = play(false); assert.equal(lost.drew, 0, 'tails: nothing happens'); assert.deepEqual(lost.bobDiscard, ['Cheer2', 'Trinket'])
+  const no = play(true, false); assert.equal(no.drew, 0, 'the player may decline')
 })

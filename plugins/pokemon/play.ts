@@ -127,7 +127,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
     if (more(q, s)) return true
     switch (q.do) {
       case 'as many as': return amount(q.n, s) && can(q.steps, s)
-      case 'use effect': case 'copy from pile': return !s.by && !!s.attack && known(q.of) && (q.do !== 'copy from pile' || q.top === undefined || q.from.zone === 'deck')
+      case 'use effect': case 'copy from pile': return !s.by && known(q.of) && (!!s.attack && (q.do !== 'copy from pile' || q.top === undefined || q.from.zone === 'deck') || q.do === 'use effect' && !q.milled && q.from.zone === 'discard')
       case 'trim hand': return !s.by && q.who === 'opponent'
       case 'point out': case 'show cards': return !s.by && picks(q.take); case 'shuffle shown': case 'win': case 'look at prize': return !s.by; case 'take prize': return true
       case 'add prize': {
@@ -1116,6 +1116,8 @@ function settleBench(t: PlayTable): Effect | void {
     const l = bySeat.get(seat) ?? []; l.push(r.effect); bySeat.set(seat, l)
   }
   for (const r of live) if (r.effect.first) for (const seat of r.seats) if (count(seat) > r.effect.n) bump(r.owner)
+  for (const r of live) if (r.effect.second) for (const seat of r.seats) if (count(seat) > r.effect.n) bump(t.seats().find(q => q !== r.owner) ?? r.owner)
+  const back = new Map<number, 'hand'>(); for (const r of live) for (const seat of r.seats) if (r.effect.back) back.set(seat, r.effect.back)
   for (const [seat, l] of bySeat) { const n = Math.min(...l.map(q => q.n)); if (count(seat) > n) goal(seat, n) }
   for (const p of prev) {
     const now = live.find(r => r.key === p.key), has = new Set(now?.seats ?? [])
@@ -1125,7 +1127,7 @@ function settleBench(t: PlayTable): Effect | void {
   const order = [...goals].filter(([seat, n]) => count(seat) > n).map(([seat]) => seat), mid = t.whose()
   if (!order.length) return
   order.sort((a, b) => (prio.get(b) ?? 0) - (prio.get(a) ?? 0) || Number(b === mid) - Number(a === mid) || t.seats().indexOf(a) - t.seats().indexOf(b))
-  const e: Effect = { seat: order[0], card: '', name: 'The Bench is too full', text: '', step: 0, heads: 0, coins: 0, did: false, looked: [], todo: order.map(seat => ({ as: seat, step: { do: 'thin bench', left: goals.get(seat)! } })), stays: true }
+  const e: Effect = { seat: order[0], card: '', name: 'The Bench is too full', text: '', step: 0, heads: 0, coins: 0, did: false, looked: [], todo: order.map(seat => ({ as: seat, step: { do: 'thin bench', left: goals.get(seat)!, ...(back.has(seat) ? { into: back.get(seat) } : {}) } })), stays: true }
   return e
 }
 /** What has to be so whenever nothing else is going on: cards leave whom they cannot be attached to, and conditions go away where there cannot be any. */
@@ -1532,7 +1534,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     case 'sifted': if (s.every) return null; { const o = offered(e, q, s, t); return !o.all.length ? null : choose(q.as, count(o.least, o.most, 'of these cards'), [...o.ok.map(card => ({ card, ok: true })), ...o.all.filter(c => !o.ok.includes(c)).map(card => ({ card, ok: false }))], o.least, o.most) }
     case 'they choose': { const all = t.pile(e.seat, 'deck').filter(c => e.looked.includes(c.id)).reverse().filter(c => s.to !== 'discard' || !staysCard(e, c, 'discard', t)); return all.length <= s.n ? null : choose(opponents(e, t)[0], `Choose ${s.n} ${s.to === 'hand' ? 'that go to the hand of your opponent' : 'to discard'}.`, all.map(card => ({ card, ok: true })), s.n, s.n) }
     case 'face': { const [a, b] = ['first', 'second']; return { seat: q.as, text: 'Which way does it face?', choices: [{ port: 'side', value: 0, label: `The ${a} text is for you, the ${b} for your opponent` }, { port: 'side', value: 1, label: `The ${a} text is for your opponent, the ${b} for you` }] } }
-    case 'thin bench': { const { all, n } = crowd(e, q.as, s.left, t); return n <= 0 || all.length <= n ? null : choose(q.as, `Choose ${n} Pokémon of your Bench to discard.`, all.map(card => ({ card, ok: true })), n, n) }
+    case 'thin bench': { const { all, n } = crowd(e, q.as, s.left, t); return n <= 0 || all.length <= n ? null : choose(q.as, s.into ? `Choose ${n} Pokémon of your Bench to return to your hand.` : `Choose ${n} Pokémon of your Bench to discard.`, all.map(card => ({ card, ok: true })), n, n) }
     case 'draw some': { const n = Math.min(number(e, s.n, t, q.as), t.pile(q.as, 'deck').length); return n > 0 ? { seat: q.as, text: 'How many cards do you draw?', choices: Array.from({ length: n + 1 }, (_, i) => ({ port: 'n', value: n - i, label: String(n - i) })) } : null }
     case 'mill': { if (!s.upTo) return null; const seat = s.who === 'you' ? q.as : opponents(e, t)[0], most = Math.min(number(e, s.n, t, seat), t.pile(seat, 'deck').length); return most > 0 ? { seat: q.as, text: 'How many cards?', choices: Array.from({ length: most + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) } : null }
     case 'exchange': case 'stack': { const zone = 'from' in s && s.from || 'deck'; return from(s.take[0], { zone, who: 'you' }, `from your ${zone === 'discard' ? 'discard pile' : zone}`) }
@@ -1908,7 +1910,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'they choose': {
       const l = t.pile(e.seat, 'deck').filter(c => e.looked.includes(c.id)).map(c => c.id), ids = (chosen ?? l.slice(-s.n)).filter(id => s.to !== 'discard' || (c => !c || !staysCard(e, c, 'discard', t))(cardOf(t, id))), rest = l.filter(id => !ids.includes(id)); e.looked = []; if (ids.length) t.move(e.seat, ids, s.to, true); if (rest.length && s.rest === 'hand') t.move(e.seat, rest, 'hand', true); else if (rest.length && s.rest === 'bottom') t.move(e.seat, rest, 'bottom'); break
     }
-    case 'thin bench': { const { all, n } = crowd(e, as, s.left, t); for (const c of chosen ? all.filter(k => chosen.includes(k.id)) : all.slice(0, Math.max(0, n))) t.leave(c, 'discard'); break }
+    case 'thin bench': { const { all, n } = crowd(e, as, s.left, t); for (const c of chosen ? all.filter(k => chosen.includes(k.id)) : all.slice(0, Math.max(0, n))) t.leave(c, s.into ?? 'discard'); break }
     case 'stand in': {
       const [c] = targets(e, s.on, t), [id] = c ? cards(s.take[0], { zone: s.from, who: 'you' }) : [], card = id ? [...t.pile(as, s.from)].find(q => q.id === id) : undefined; did(!!c && !!id && mayEnter(t, c!.holder, card!)); if (!c || !id || !mayEnter(t, c.holder, card!)) { t.say(as, 'takes no card'); break }
       if (s.old === 'discard all' || s.old === 'lost all') { t.leave(c, s.old === 'lost all' ? 'lost' : 'discard', false, id); break }
