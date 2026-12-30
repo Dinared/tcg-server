@@ -9,6 +9,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Ironvine: mon("[C][C][C] Spike Hurl: 80 damage. This attack does 20 damage times the amount of [M] Energy attached to this Pokemon to 1 of your opponent's Benched Pokemon. You can't do more than 100 damage to a Benched Pokemon in this way. (Don't apply Weakness and Resistance for Benched Pokemon.)"),
   Sludgy: mon('[W][W] Blight Wave: 50x damage. If your opponent\'s Active Pokemon is Poisoned, this attack does 50 damage for each damage counter on that Pokemon.'),
   'Metal Energy': energy, 'Fire Energy': energy, 'Water Energy': energy,
+  Zapper: mon("[W][C] Dissolve: 60 damage. Discard an Energy attached to the Defending Pokemon at the end of your opponent's next turn."),
 }
 /** Ann attacks Bob's Active Pokemon. */
 const start = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => duel(t, CARDS, anns, bobs, on, hand)
@@ -27,4 +28,21 @@ test('a Poisoned Active Pokemon takes 50 for each damage counter on it, and noth
   assert.equal(two.harm('Plain'), 120, 'two counters give 100, and the Poison adds 10')
   const h = start(t, ['Sludgy'], ['Plain'], { a: ['Water Energy', 'Water Energy'] }); h.card('Plain', 1)!.counters.white = 2; h.hit()
   assert.equal(h.harm('Plain'), 20, 'not Poisoned: this attack does nothing')
+})
+
+test('an Energy of the Defending Pokemon goes at the end of the opponent\'s next turn, and the attacker chooses it', t => {
+  const g = start(t, ['Zapper'], ['Plain'], { a: ['Water Energy', 'Water Energy'], b: ['Fire Energy', 'Fire Energy'] })
+  const left = () => g.data.table.filter(c => c.on === g.card('Plain', 1)!.id).length
+  g.hit(); assert.equal(g.harm('Plain'), 60); assert.equal(left(), 2, 'nothing goes yet')
+  g.a.do({ do: 'turnto', by: 1 }); assert.equal(left(), 2, 'not at the end of the turn that follows the attack')
+  g.b.do({ do: 'turnto', by: 1 })
+  assert.ok(g.q(g.a)?.cards, 'the one who attacked is asked'); assert.ok(!g.q(g.b), 'the other player is not asked')
+  g.pick('Fire Energy'); assert.equal(left(), 1, 'one Energy is discarded')
+  g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'turnto', by: 1 }); assert.ok(!g.q(g.a), 'it happens once'); assert.equal(left(), 1)
+})
+
+test('nothing is asked when the Defending Pokemon has no Energy at that time', t => {
+  const g = start(t, ['Zapper'], ['Plain'], { a: ['Water Energy', 'Water Energy'] })
+  g.hit(); g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'turnto', by: 1 })
+  assert.ok(!g.q(g.a))
 })
