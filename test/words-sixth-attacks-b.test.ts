@@ -19,3 +19,12 @@ test('damage to a Benched Pokemon counts the Metal Energy on the attacker and is
   assert.equal(bench(['Metal Energy', 'Metal Energy', 'Metal Energy']).harm('Weakling'), 60, 'three make 60')
   assert.equal(bench(Array(6).fill('Metal Energy')).harm('Weakling'), 100, 'six would be 120, but it stops at 100')
 })
+
+test('a Poisoned Active Pokemon takes 50 for each damage counter on it, and nothing changes when it is not Poisoned', t => {
+  const g = start(t, ['Sludgy'], ['Plain'], { a: ['Water Energy', 'Water Energy'] }); const d = g.card('Plain', 1)!; d.counters.white = 1; d.counters.blue = 1; g.hit()
+  assert.equal(g.harm('Plain'), 70, 'the counter already there, 50 for it, and 10 more from the Poison between turns')
+  const two = start(t, ['Sludgy'], ['Plain'], { a: ['Water Energy', 'Water Energy'] }); two.card('Plain', 1)!.counters.white = 2; two.card('Plain', 1)!.counters.blue = 1; two.hit()
+  assert.equal(two.harm('Plain'), 120, 'two counters give 100, and the Poison adds 10')
+  const h = start(t, ['Sludgy'], ['Plain'], { a: ['Water Energy', 'Water Energy'] }); h.card('Plain', 1)!.counters.white = 2; h.hit()
+  assert.equal(h.harm('Plain'), 20, 'not Poisoned: this attack does nothing')
+})
