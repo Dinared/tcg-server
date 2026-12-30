@@ -5,10 +5,10 @@ Made by `node tools/cardrules.ts` on 2026-12-30. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 20,682 of 21,284 | 97% |
-| Whole cards with regulation mark G or later | 5,037 of 5,072 | 99% |
-| Attacks | 28,981 of 29,262 | 99% |
-| Abilities, Poké-Powers and Poké-Bodies | 4,125 of 4,336 | 95% |
+| **Whole cards** | 20,685 of 21,284 | 97% |
+| Whole cards with regulation mark G or later | 5,040 of 5,072 | 99% |
+| Attacks | 28,982 of 29,262 | 99% |
+| Abilities, Poké-Powers and Poké-Bodies | 4,127 of 4,336 | 95% |
 | Everything else, such as Trainers | 3,098 of 3,237 | 95% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
