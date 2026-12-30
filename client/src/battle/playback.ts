@@ -20,6 +20,8 @@ export interface PlaybackParts {
   pretend(id: string, pose: CardPose | null, front?: CardFront): void
   /** Where a card of the table is now, or null. */
   live(id: string): CardPose | null
+  /** Whether this card is not on the table any more. */
+  gone(id: string): boolean
   /** The timeline of a cast. Built when the action starts. */
   animate(cast: Cast): Timeline
 }
@@ -148,18 +150,17 @@ export class Playback {
   private current(o: Pick<Current, 'tl' | 'cast' | 'start' | 'shot' | 'ends'>): Current {
     const fronts = new Map<string, CardFront>()
     for (const p of o.cast ? placesOf(o.cast.action) : []) if (p.at === 'card') fronts.set(p.id, p.front)
-    return { ...o, before: -1, touched: new Set(), ended: new Set(), held: new Map(), fronts }
+    const c: Current = { ...o, before: -1, touched: new Set(), ended: new Set(), held: new Map(), fronts }
+    // A Trainer that was used and a Pokémon that was beaten may have left the table. They stay in the picture until all of it is over, also while the camera comes.
+    for (const p of o.cast ? placesOf(o.cast.action) : []) if (p.at === 'card' && !c.held.has(p.id) && this.parts.gone(p.id)) {
+      const pose = o.cast!.at(p); c.held.set(p.id, { pose, front: p.front }); c.touched.add(p.id); this.parts.pretend(p.id, pose, p.front)
+    }
+    return c
   }
   /** Shows the timeline at `now`. Each card it moves is drawn where the motion says, blending into the live card at the end. */
   private frame(c: Current, now: number) {
     const tl = c.tl!, ms = Math.min(now - c.start, tl.length)
     if (ms === c.before) return
-    // The source of a Trainer may be gone from the table. Then a copy stands in for its whole timeline, unless a motion moves it.
-    if (c.before < 0 && c.cast) {
-      const src = c.cast.action.source
-      if (src.at === 'card' && !tl.motions.some(m => m.id === src.id)) c.held.set(src.id, { pose: c.cast.source, front: src.front })
-      for (const [id, h] of c.held) { c.touched.add(id); this.parts.pretend(id, h.pose, h.front) }
-    }
     this.parts.stage.show(tl, c.before, ms)
     c.before = ms
     for (const m of tl.motions) {

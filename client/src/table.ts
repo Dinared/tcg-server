@@ -329,7 +329,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const poseOf = (place: BattlePlace): CardPose => {
     if (place.at === 'card') {
       const seat = seatAt(place.seat), live = cards.cards.get(place.id)
-      return { p: new Vector3(place.x, live ? live.now.p.y : CARD_T / 2 + 0.004, place.z), q: new Quaternion().setFromAxisAngle(up, seat.yaw - place.turn * Math.PI / 2), s: 1 }
+      return { p: new Vector3(place.x, live?.view.zone === TABLE ? live.y : CARD_T / 2 + 0.004, place.z), q: new Quaternion().setFromAxisAngle(up, seat.yaw - place.turn * Math.PI / 2), s: 1 }
     }
     const owner = seatOf(place.zone, place.seat), seat = seatAt(owner === SHARED ? me : place.seat)
     const at = place.zone !== HAND && cards.hasZone(place.zone) ? cards.spot(owner, place.zone) : toTable(seat, 0, 1.55)
@@ -341,7 +341,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     const known = new Map<string, CardPose>(), at = (place: BattlePlace) => { const k = JSON.stringify(place); let p = known.get(k); if (!p) known.set(k, p = poseOf(place)); return p }
     return { action, source: at(action.source), at, calm: options.calm }
   }
-  const playback = new Playback({ stage, camera: shot, cast: castOf, pretend: (id, pose, front) => cards.pretend(id, pose, front), live: id => cards.cards.get(id)?.now ?? null, animate })
+  const playback = new Playback({ stage, camera: shot, cast: castOf, pretend: (id, pose, front) => cards.pretend(id, pose, front), live: id => cards.cards.get(id)?.now ?? null, gone: id => cards.cards.get(id)?.view.zone !== TABLE, animate })
   // Dismissing with a press or a key lets go of the camera only, and says whether there was a shot to dismiss.
   const input = connect({ canvas, camera, cards, game, figures, reach: ray => room.reach(ray), seats, marks, redraw, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, personMenu, whisper, selected: drawScripts, shot: { get active() { return shot.active }, dismiss: () => { const was = shot.active; playback.release(); return was } } })
 
@@ -418,7 +418,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }
 
   // An animated shot on a narrow window puts its panel along the bottom, so that the points keep the top.
-  const showPanel = () => panel.show(shot.shown, shot.box(innerWidth, innerHeight), shot.animated && innerWidth < 720)
+  const showPanel = () => panel.show(shot.shown, shot.box(innerWidth, innerHeight), shot.animated && innerWidth < innerHeight)
   const resize = () => { gl.setSize(innerWidth, innerHeight, false); camera.cam.aspect = innerWidth / innerHeight; camera.cam.updateProjectionMatrix(); redraw(); showPanel() }
   addEventListener('resize', resize); resize()
 
@@ -457,9 +457,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       const flying = camera.update(dt), face = faced ? figures.myFace(camera.gaze()) : null; figures.mineAt = face
       if (face) bumps.update(t, face, figures.faces(), camera)
       if (flying) input.follow()
-      const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position, camera.gaze()), moving = cards.update(dt), shining = holograms.update(dt, camera.cam.position, cards.dragged.keys().next().value ?? cards.pointed), rolling = dice.update(dt), glowing = effects.update(dt), shooting = shot.update(t)
+      const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position, camera.gaze()), moving = cards.update(dt), shining = holograms.update(dt, camera.cam.position, cards.dragged.keys().next().value ?? cards.pointed), rolling = dice.update(dt), glowing = effects.update(dt); shot.update(t)
       // Playback comes after the cards are placed, and its copies of cards are written over them.
-      const playing = playback.update(t); if (cards.dirty) cards.write()
+      const playing = playback.update(t), shooting = shot.update(t); if (cards.dirty) cards.write()
       // Your hand and the holograms step aside while a close look is on, and are back in the frame it ends.
       if (cards.closeUp !== shot.active) { cards.closeUp = shot.active; holograms.hidden = shot.active; document.body.classList.toggle('shot', shot.active); if (shot.active) showPreview(null); cards.update(0) }
       showPanel()
@@ -480,7 +480,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
 
   return {
     players() { hum(); void players() },
-    change(c: Change) { hum(); cards.sync(game.views(), c); if (c.instant) playback.stop(); if (c.actions?.length) playback.offer(c.actions, performance.now()); if (c.cue) playback.cue(c.cue, performance.now()); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); if (c.cries) void cry(game.room!.plugin, c.cries); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
+    change(c: Change) { hum(); cards.sync(game.views(), c); if (c.instant) playback.stop(); if (c.actions?.length && !document.hidden) playback.offer(c.actions, performance.now()); if (c.cue && !document.hidden) playback.cue(c.cue, performance.now()); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); if (c.cries) void cry(game.room!.plugin, c.cries); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
     table() { hum(); drawTurn(); drawStats(); drawMarks(); void players(); redraw() },
     vote, asked, playable: shine,
     saves(l: SavedGame[]) { savesWindow(game, l) },

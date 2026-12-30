@@ -41,7 +41,7 @@ function timeline(length: number, marks: number[] = [], motion?: string): Timeli
 function rig(opts: { eligible?: boolean; timelines?: Record<string, Timeline>; seat?: number } = {}) {
   const mine = SEAT[opts.seat ?? 0], seat = new SeatCamera(mine)
   for (let i = 0; i < 400; i++) seat.update(1 / 60)
-  const state = { eligible: opts.eligible ?? true }
+  const state = { eligible: opts.eligible ?? true, gone: new Set<string>() }
   // A close look at an ordinary cue reads the card it is about: here one that stands on the mat.
   const cam = new ActionCam({ base: seat.cam, eligible: () => state.eligible && seat.ready, pose: () => pose(mine.x, mine.z) })
   const shows: { id: string; before: number; ms: number }[] = [], fired: { id: string; at: number }[] = [], pretended = new Map<string, CardPose>(), clears = { n: 0 }, built: string[] = []
@@ -60,7 +60,7 @@ function rig(opts: { eligible?: boolean; timelines?: Record<string, Timeline>; s
     stage, camera: cam,
     cast: (a: BattleAction): Cast | null => (a.id === 'nothing' ? null : { action: a, source: pose(0, 0), at: () => pose(0, 0), calm: false }),
     pretend: (id, p) => { if (p) pretended.set(id, p); else pretended.delete(id) },
-    live: () => pose(0, 0),
+    live: () => pose(0, 0), gone: id => state.gone.has(id),
     animate: (c: Cast) => { built.push(c.action.id); const tl = timelines[c.action.id] ?? timeline(1000); owner.set(tl, c.action.id); return tl },
   }
   const pb = new Playback(parts)
@@ -184,7 +184,7 @@ test('a resize refits the points: all of them stay in the picture', () => {
     r.seat.cam.aspect = aspect; r.seat.cam.updateProjectionMatrix(); r.tick(t += 100)
     const H = 900, W = Math.round(H * aspect), box = r.cam.box(W, H)
     assert.ok(box, `the points are on screen at ${aspect}`)
-    assert.ok(box.left >= W * 0.5 - 1e-6 && box.right <= W * 0.95 + 1e-6, `across at ${aspect}`)
+    assert.ok(box.left >= W * (aspect < 1 ? 0.05 : 0.5) - 1e-6 && box.right <= W * 0.95 + 1e-6, `across at ${aspect}`)
     assert.ok(box.top >= H * 0.08 - 1e-6 && box.bottom <= H * 0.92 + 1e-6, `up at ${aspect}`)
   }
 })
@@ -271,4 +271,17 @@ test('pretend changes only what is drawn: the card keeps its place, and giving i
   table.pretend('gone', null); table.update(0)
   assert.equal(scene.children.length, count, 'the copy is removed')
   assert.equal(table.pretending, false)
+})
+
+test('an action after an ordinary close look waits for all of its hold, and has a shot of its own', () => {
+  const r = rig({ timelines: { a: timeline(1000, [0]) } }), end = TRAVEL_MS + HOLD_MS
+  r.pb.cue(cue('look'), 0); r.pb.offer([act('a')], 0); r.tick(0); assert.equal(r.cam.phase, 'entering')
+  r.tick(end - 1); assert.equal(r.cam.phase, 'holding'); assert.equal(r.built.length, 0)
+  r.tick(end); assert.deepEqual(r.built, ['a']); assert.equal(r.cam.phase, 'entering'); assert.equal(r.fired.length, 0)
+  r.tick(end + TRAVEL_MS); assert.equal(shownOf(r.cam), 'src'); assert.equal(r.fired.length, 1)
+})
+test('cards that have left the table stay in the picture from the first moment to the last', () => {
+  const r = rig({ timelines: { a: timeline(1000) } }); r.state.gone.add('src').add('dst')
+  r.pb.offer([act('a', 'src', 0, 'dst')], 0); r.tick(0); assert.deepEqual([...r.pretended.keys()], ['src', 'dst'])
+  r.tick(TRAVEL_MS + HOLD_MS - 1); assert.equal(r.pretended.size, 2); r.tick(TRAVEL_MS + HOLD_MS); assert.equal(r.pretended.size, 0)
 })

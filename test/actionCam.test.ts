@@ -239,7 +239,7 @@ test('an animated shot refits on resize, and the entry is over when the camera s
   for (const aspect of [16 / 9, 4 / 3, 9 / 16]) {
     r.seat.cam.aspect = aspect; r.seat.cam.updateProjectionMatrix(); r.cam.update(t += 100)
     const H = 900, W = Math.round(H * aspect), box = r.cam.box(W, H)!
-    assert.ok(box.left >= W * 0.5 - 1e-6 && box.right <= W * 0.95 + 1e-6, `across at ${aspect}`)
+    assert.ok(box.left >= W * (aspect < 1 ? 0.05 : 0.5) - 1e-6 && box.right <= W * 0.95 + 1e-6, `across at ${aspect}`)
   }
   // A long animation keeps the picture up for its own length, not the hold alone.
   r.cam.update(1000 + TRAVEL_MS + 1200 - 1); assert.equal(r.cam.phase, 'holding')

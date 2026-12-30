@@ -73,6 +73,7 @@ export class ActionCam implements ShotPort {
   private frame = { centre: new Vector3(), scale: 1 }
   private eye = new Vector3()
   private right = new Vector3()
+  private rise = new Vector3()
   private look = new Matrix4()
   /** Scratch space, so that framing a card every frame makes no new objects. */
   private work = new Vector3()
@@ -88,7 +89,7 @@ export class ActionCam implements ShotPort {
   /** Whether the shot shown is of an animation, which lays out the panel differently on narrow screens. */
   get animated(): boolean { return this.span !== null }
   /** When the entry of the shot ends: the moment its animation starts. */
-  get entersAt(): number | null { return this.span && (this.phase === 'entering' || this.phase === 'holding') ? this.since + (this.phase === 'entering' ? TRAVEL_MS : 0) : null }
+  get entersAt(): number | null { return this.phase === 'entering' || this.phase === 'holding' ? this.since + (this.phase === 'entering' ? TRAVEL_MS : 0) : null }
 
   /** A shot for this card, now or after the one that runs. Missed ones are forgotten. */
   offer(cue: ActionCue, now: number): boolean { return this.queue({ cue, span: null }, now) }
@@ -123,6 +124,8 @@ export class ActionCam implements ShotPort {
   private queue(shot: Shot, now: number): boolean {
     if (this.active && shot.cue === this.cue) return false
     if (this.phase === 'idle') { if (this.ready(shot)) { this.begin(shot, now, 'entering', this.parts.base); return true } return false }
+    // The hold is over to the millisecond, but this frame has not moved on yet.
+    if (this.phase === 'holding' && now >= this.since + this.dur() - 1 && this.ready(shot)) { this.begin(shot, now, 'entering', this.cam); return true }
     // Only one shot waits, so a newer one replaces an older one that has not been shown yet.
     if (this.phase !== 'returning') { this.pending = shot; return false }
     if (this.ready(shot)) { this.begin(shot, now, 'entering', this.cam); return true }
@@ -213,7 +216,9 @@ export class ActionCam implements ShotPort {
     this.right.set(1, 0, 0).applyQuaternion(goal.q)
     // Half the width of the window per unit of depth, which is what the slide has to match.
     const across = Math.tan(MathUtils.degToRad(cam.fov) / 2) * cam.aspect
-    const put = (d: number) => goal.p.copy(s.centre).addScaledVector(this.eye, d).addScaledVector(this.right, -MIDDLE * d * across)
+    // A narrow window has the panel below instead of beside it, so the middle goes up and not to the right.
+    const rise = this.rise.set(0, 1, 0).applyQuaternion(goal.q), aside = narrow ? 0 : MIDDLE, above = narrow ? (NARROW.top + NARROW.bottom) / 2 : 0
+    const put = (d: number) => goal.p.copy(s.centre).addScaledVector(this.eye, d).addScaledVector(this.right, -aside * d * across).addScaledVector(rise, -above * d * across / cam.aspect)
     const fits = (d: number) => {
       put(d); cam.position.copy(goal.p); cam.quaternion.copy(goal.q); cam.updateMatrixWorld()
       const e = this.edges
