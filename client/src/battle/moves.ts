@@ -103,14 +103,26 @@ export function corners(pose: CardPose): Vector3[] {
   const ex = new Vector3(1, 0, 0).applyQuaternion(pose.q), ez = new Vector3(0, 0, 1).applyQuaternion(pose.q), hw = CARD_W / 2 * pose.s, hh = CARD_H / 2 * pose.s
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => new Vector3(pose.p.x + ex.x * hw * a + ez.x * hh * b, pose.p.y, pose.p.z + ex.z * hw * a + ez.z * hh * b))
 }
-/** Points that must stay in the picture: the corners of the cards, the way between them, and room for effects around each of those, `margin` wide. */
-export function bounds(cards: CardPose[], path: Vector3[] = [], margin = 0.3): Vector3[] {
+/** The picture of a creature that stands on a card, in card sizes: its foot this far towards the printed top, up to `high` tall, and `half` wide to each side. */
+export const FIGURE = { foot: 0.4, high: 0.55, half: 0.4 }
+/** The corners of the figure that stands on a card at `pose`, upright in the world. Square around the foot, so that it is whole from any side. */
+export function figure(pose: CardPose): Vector3[] {
+  const top = new Vector3(0, 0, -1).applyQuaternion(pose.q); top.y = 0
+  const foot = pose.p.clone().addScaledVector(top, FIGURE.foot * CARD_H * pose.s), hw = FIGURE.half * CARD_W * pose.s, high = FIGURE.high * CARD_H * pose.s
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].flatMap(([x, z]) => [new Vector3(foot.x + x * hw, foot.y, foot.z + z * hw), new Vector3(foot.x + x * hw, foot.y + high, foot.z + z * hw)])
+}
+/** Points that must stay in the picture: the corners of the cards, the way between them, and room for effects around each of those, `margin` wide. The figures of the cards, and of the `walk` poses, are kept whole as well. */
+export function bounds(cards: CardPose[], path: Vector3[] = [], margin = 0.3, walk: CardPose[] = []): Vector3[] {
   const pts = [...cards.flatMap(corners), ...path]
-  return pts.flatMap(p => [p, new Vector3(p.x - margin, p.y, p.z - margin), new Vector3(p.x + margin, p.y, p.z + margin), new Vector3(p.x + margin, p.y, p.z - margin), new Vector3(p.x - margin, p.y, p.z + margin)])
+  return [...pts.flatMap(p => [p, new Vector3(p.x - margin, p.y, p.z - margin), new Vector3(p.x + margin, p.y, p.z + margin), new Vector3(p.x + margin, p.y, p.z - margin), new Vector3(p.x - margin, p.y, p.z + margin)]), ...[...cards, ...walk].flatMap(figure)]
+}
+/** Where a motion goes, sampled as whole poses: the turn and the size too. */
+export function poses(m: Motion, step = 50): CardPose[] {
+  const out = { p: new Vector3(), q: new Quaternion(), s: 1 }, list: CardPose[] = [], at = (t: number) => { m.sample(t, out); list.push({ p: out.p.clone(), q: out.q.clone(), s: out.s }) }
+  for (let t = m.from; t < m.to; t += step) at(t)
+  at(m.to); return list
 }
 /** Where a motion goes, sampled. */
 export function trace(m: Motion, step = 50): Vector3[] {
-  const out = { p: new Vector3(), q: new Quaternion(), s: 1 }, pts: Vector3[] = []
-  for (let t = m.from; t < m.to; t += step) { m.sample(t, out); pts.push(out.p.clone()) }
-  m.sample(m.to, out); pts.push(out.p.clone()); return pts
+  return poses(m, step).map(p => p.p)
 }
