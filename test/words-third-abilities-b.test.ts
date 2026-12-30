@@ -70,14 +70,14 @@ test('a search power is offered to its player only while no React Energy is atta
   assert.ok(!h.q(), 'nothing is offered while React Energy is attached')
 })
 
-test('a draw that may be skipped is followed by a discard that cannot, and an Energy discard draws again', () => {
+test('the whole power is one may: draw, discard, and draw again after an Energy discard', () => {
   const [line] = readPokemon({ name: 'Oracle', hp: '200', text: CARDS.Oracle.Text.split(' | ')[0] })
   assert.equal(line.kind, 'ability')
-  assert.deepEqual(line.steps, [
-    { do: 'may', steps: [{ do: 'draw', n: 1 }] },
+  assert.deepEqual(line.steps, [{ do: 'may', steps: [
+    { do: 'draw', n: 1 },
     { do: 'discard', take: [{ n: 1, of: [{ is: 'card' }] }], from: { zone: 'hand', who: 'you' } },
     { do: 'if', test: { threw: [{ is: 'energy' }] }, steps: [{ do: 'draw', n: 1 }] },
-  ])
+  ] }])
 })
 
 test('a retreat counter needs 40 or more remaining HP, read as more than 30 since HP come in tens', () => {
@@ -87,4 +87,32 @@ test('a retreat counter needs 40 or more remaining HP, read as more than 30 sinc
     rule: 'retreat trigger', on: { side: 'opponent', at: 'active' }, when: 'retreats',
     steps: [{ do: 'each', on: { who: 'that' }, steps: [{ do: 'if', test: { not: { on: { who: 'that' }, hp: 30 } }, steps: [{ do: 'counters', n: 3, on: { who: 'that' } }] }] }],
   })
+})
+
+const deck = (g: ReturnType<typeof match>, n: number) => g.room.game.add(0, Array.from({ length: n }, () => ({ plugin: 'pokemon', name: 'Plain', set: '', faces: ['x'], fields: CARDS.Plain })), 'Deck', 'x')
+
+test('declining the power keeps the hand and the deck as they were', t => {
+  const g = match(t, ['Oracle'], ['Plain'], {}, ['Plain'])
+  deck(g, 3)
+  g.use('Oracle')
+  g.view(0).do({ do: 'answer', step: g.q()!.step, port: 'no' })
+  assert.equal(g.a.hand().length, 1)
+})
+
+test('using the power draws, discards, and draws again only when an Energy card was the discard', t => {
+  const energy = match(t, ['Oracle'], ['Plain'], {}, ['Fire Energy'])
+  deck(energy, 3)
+  energy.use('Oracle')
+  energy.view(0).do({ do: 'answer', step: energy.q()!.step, port: 'power', value: 0 })
+  energy.pick('Fire Energy')
+  energy.settle()
+  assert.equal(energy.a.hand().length, 2, 'draw 1, discard Energy, draw 1 more')
+
+  const plain = match(t, ['Oracle'], ['Plain'], {}, ['Plain'])
+  deck(plain, 3)
+  plain.use('Oracle')
+  plain.view(0).do({ do: 'answer', step: plain.q()!.step, port: 'power', value: 0 })
+  plain.pick('Plain')
+  plain.settle()
+  assert.equal(plain.a.hand().length, 1, 'draw 1, discard a card that is not Energy, no more')
 })
