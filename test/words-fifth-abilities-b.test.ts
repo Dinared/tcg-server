@@ -5,12 +5,12 @@ import { match as duel } from './duel.ts'
 const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '100', Type: 'Fire', Text, ...more })
 const energy = { Stage: 'Energy' }
 const CARDS: Record<string, Record<string, string>> = {
-  Plain: mon(), Weakling: mon('[C] Poke: 10 damage.'), Hard: mon('[C] Bash: 70 damage.'),
+  Plain: mon(), Weakling: mon('[C] Poke: 10 damage.'), Hard: mon('[C] Bash: 70 damage.'), Hopper: mon('[C] Hop: 100 damage. Switch this Pokemon with 1 of your Benched Pokemon.'), Diver: mon('[C] Dive: 100 damage. Shuffle this Pokemon and all cards attached to it into your deck.'),
   Shifter: mon("Ability: Shift. Once during your turn (before your attack), you may choose a Stage 1 Pokemon, except any Mirage, from your discard pile. If you do, discard this Pokemon and all attached cards, and put the chosen Pokemon in its place. | [C] Nudge: 10 damage.", { HP: '100' }),
-  Drifter: mon("Ability: Drift. Once during your turn (before your attack), you may search your deck for Balloon, put this Pokemon and all cards attached to it in the Lost Zone, and put that Balloon in its place. Then, shuffle your deck. | [C] Nudge: 10 damage."),
-  Balloon: mon('[C] Float: 20 damage.', { Stage: 'Stage 1 - Plain' }),
+  Drifter: mon("Ability: Drift. Once during your turn (before your attack), you may search your deck for Blimp, put this Pokemon and all cards attached to it in the Lost Zone, and put that Blimp in its place. Then, shuffle your deck. | [C] Nudge: 10 damage."),
+  Blimp: mon('[C] Float: 20 damage.', { Stage: 'Stage 1 - Plain' }),
   Plainer: mon(undefined, { Stage: 'Stage 1 - Plain' }), Mirage: mon(undefined, { Stage: 'Stage 1 - Plain' }),
-  Brute: mon('[C] Smash: 200 damage.'), Wisher: mon("Poke-Power: Final Wish. Once during your opponent's turn, if Wisher would be Knocked Out by damage from an attack, you may search your deck for any 1 card and put it into your hand. Shuffle your deck afterward."), Fainter: mon("Poke-Power: Fainting Spell. Once during your opponent's turn, if Fainter would be Knocked Out by damage from an attack, you may flip a coin. If heads, the Attacking Pokemon is Knocked Out."),
+  Brute: mon('[C] Smash: 200 damage.'), Wisher: mon("Poke-Power: Last Request. Once during your opponent's turn, if Wisher would be Knocked Out by damage from an attack, you may search your deck for any 1 card and put it into your hand. Shuffle your deck afterward."), Fainter: mon("Poke-Power: Ghost Reflex. Once during your opponent's turn, if Fainter would be Knocked Out by damage from an attack, you may flip a coin. If heads, the Attacking Pokemon is Knocked Out."),
   'Fire Energy': energy,
 }
 const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
@@ -56,14 +56,14 @@ test('declining the "may" keeps this Pokemon in play', t => {
 test('a Pokemon that the lost-zone search does not find leaves this one in play, and the ability is used up', t => {
   const g = start(t, ['Drifter', 'Plain'], ['Plain']); const zone = lost(g)
   use(g, 'Drifter', true); assert.ok(g.card('Drifter'), 'nothing to find, so it stays'); assert.equal(zone.length, 0)
-  put(g, 0, 'Deck', ['Balloon']); g.a.do({ do: 'ability', id: g.card('Drifter').id }); assert.equal(g.q(), undefined, 'used up for this turn, even though nothing was found')
-  assert.equal(g.card('Balloon'), undefined)
+  put(g, 0, 'Deck', ['Blimp']); g.a.do({ do: 'ability', id: g.card('Drifter').id }); assert.equal(g.q(), undefined, 'used up for this turn, even though nothing was found')
+  assert.equal(g.card('Blimp'), undefined)
 })
 
 test('the search for the Pokemon puts this one in the Lost Zone with its cards, and the found one takes its place', t => {
-  const g = start(t, ['Drifter', 'Plain'], ['Plain'], { a: ['Fire Energy'], b: ['Fire Energy'] }); const zone = lost(g); put(g, 0, 'Deck', ['Balloon'])
-  use(g, 'Drifter', true, 'Balloon')
-  assert.ok(g.card('Balloon'), 'the one found is in play'); assert.equal(g.card('Drifter'), undefined, 'this one is gone')
+  const g = start(t, ['Drifter', 'Plain'], ['Plain'], { a: ['Fire Energy'], b: ['Fire Energy'] }); const zone = lost(g); put(g, 0, 'Deck', ['Blimp'])
+  use(g, 'Drifter', true, 'Blimp')
+  assert.ok(g.card('Blimp'), 'the one found is in play'); assert.equal(g.card('Drifter'), undefined, 'this one is gone')
   assert.ok(zone.some(c => name(g, c) === 'Drifter'), 'to the Lost Zone'); assert.equal(g.data.table.filter(c => c.holder === 0 && c.on && name(g, c) === 'Fire Energy').length, 0, 'its Energy went along')
 })
 
@@ -72,21 +72,21 @@ const swing = (g: G, name: string) => { g.a.do({ do: 'allow' }); g.a.do({ do: 'a
 /** Bob answers what his Pokemon asks: `yes` for a "may". */
 const react = (g: G, yes = true) => { for (let k = 0; k < 3; k++) { const q = g.q(g.b); if (!q) break; const c = q.choices.find(c => (yes ? c.port !== 'no' : c.port === 'no')); if (!c) break; g.b.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) } }
 
-test("Fainting Spell knocks out the attacker on heads, and not on tails, when this Pokemon is knocked out by an attack", t => {
+test("Ghost Reflex knocks out the attacker on heads, and not on tails, when this Pokemon is knocked out by an attack", t => {
   for (const [coin, gone] of [[true, true], [false, false]] as const) {
     const g = start(t, ['Brute'], ['Fainter'], FIRE, [coin]); swing(g, 'Smash'); react(g)
     assert.equal(g.card('Fainter', 1), undefined, 'Fainter is knocked out either way'); assert.equal(!g.card('Brute'), gone, `heads ${coin}`)
   }
 })
 
-test("Fainting Spell does nothing when this Pokemon survives, and when the player declines", t => {
+test("Ghost Reflex does nothing when this Pokemon survives, and when the player declines", t => {
   const g = start(t, ['Hard'], ['Fainter'], FIRE, [true]); swing(g, 'Bash')
   assert.ok(g.card('Fainter', 1)); assert.equal(g.q(g.b), undefined, 'no question for Bob'); assert.ok(g.card('Hard'))
   const d = start(t, ['Brute'], ['Fainter'], FIRE, [true]); swing(d, 'Smash'); react(d, false)
   assert.ok(d.card('Brute'), 'declined, so the attacker stays')
 })
 
-test('Final Wish searches the deck for any card when this Pokemon would be Knocked Out by an attack, and only then', t => {
+test('Last Request searches the deck for any card when this Pokemon would be Knocked Out by an attack, and only then', t => {
   const g = start(t, ['Brute'], ['Wisher'], FIRE, [true]); put(g, 1, 'Deck', ['Plain', 'Weakling']); const before = g.data.seats[1].piles.hand?.length ?? g.b.hand().length
   swing(g, 'Smash'); react(g); const q = g.q(g.b)
   if (q?.cards) g.b.do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards.find(c => c.ok && c.front.name === 'Weakling')!.id] })
@@ -95,4 +95,15 @@ test('Final Wish searches the deck for any card when this Pokemon would be Knock
   assert.ok(!g.card('Wisher', 1), 'and Wisher is knocked out')
   const h = start(t, ['Hard'], ['Wisher'], FIRE, [true]); put(h, 1, 'Deck', ['Plain']); swing(h, 'Bash'); assert.equal(h.q(h.b), undefined, 'not when it survives')
   const d = start(t, ['Brute'], ['Wisher'], FIRE, [true]); put(d, 1, 'Deck', ['Plain']); swing(d, 'Smash'); react(d, false); assert.equal(d.b.hand().length, 0, 'declined: nothing is searched')
+})
+
+test('Ghost Reflex knocks out an attacker that switched back to the Bench, and one that went to the deck is not knocked out', t => {
+  const g = start(t, ['Hopper', 'Plain'], ['Fainter', 'Plain'], FIRE, [true]); swing(g, 'Hop'); react(g)
+  assert.equal(g.card('Fainter', 1), undefined, 'the Fainter is knocked out')
+  const q = g.q(g.a); if (q?.choices) g.a.do({ do: 'answer', step: q.step, port: q.choices[0].port, value: q.choices[0].value })
+  assert.equal(g.card('Hopper'), undefined, 'the attacker that went to the Bench is knocked out too')
+  assert.ok(discard(g, 0).some(c => name(g, c) === 'Hopper'), 'it is in the discard pile')
+  const h = start(t, ['Diver', 'Plain'], ['Fainter', 'Plain'], FIRE, [true]); swing(h, 'Dive'); react(h)
+  assert.equal(h.card('Fainter', 1), undefined, 'the Fainter is knocked out'); assert.ok(!h.card('Diver', 0), 'the attacker is in the deck, so nothing happens to it')
+  assert.ok(h.data.seats[0].piles.Deck?.some(c => h.data.prints[c.print].name === 'Diver'), 'and it is in the deck')
 })
