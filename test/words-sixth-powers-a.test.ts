@@ -14,6 +14,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Glider: mon('[C] Glide: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), 'Fire Energy': energy,
   Lumber: mon("Poke-Power: Gusto. Once during your turn (before your attack), if Lumber is your Active Pokemon, you may flip a coin. If heads, Lumber's Lazy Blow attack's base damage is 130 during this turn. If tails, Lumber can't attack or retreat during this turn. (If Lumber is no longer your Active Pokemon, this effect ends.) | [C] Lazy Blow: 20 damage."),
   Wall: mon(undefined, { HP: '200' }),
+  Speeder: mon("Poke-Power: Quick Charge. Once during your turn (before your attack), you may flip a coin until you get tails. For each heads, search your discard pile for a basic [R] Energy card or a basic [L] Energy card and attach it to this Pokemon. This power can't be used if this Pokemon is affected by a Special Condition or if you have another this Pokemon in play.", { HP: '90' }), 'Lightning Energy': energy, 'Water Energy': energy,
   'Unown Dee': mon(HASTEN + ' | [C] Scratch: 10 damage.', { HP: '60' }),
   Eye: mon('[C] Blink: 10 damage.', { HP: '60' }),
 }
@@ -112,4 +113,32 @@ test('Hasten can be used while Unown Dee is Asleep, but not while two Unown Dee 
   const [first] = twice.data.table.filter(c => c.holder === 0 && twice.data.prints[c.print].name === 'Unown Dee')
   twice.a.do({ do: 'ability', id: first.id }); assert.ok(!twice.q()?.choices.some(c => c.port === 'power'), 'the power only works with one Unown Dee in play')
   assert.match(twice.notices(twice.a).at(-1)!, /no ability that you use|can't be used|not/)
+})
+
+/** Coins in order; the last one repeats. */
+const flips = (g: ReturnType<typeof start>, coins: boolean[]) => { let n = 0; g.room.game.coin = () => coins[Math.min(n++, coins.length - 1)] }
+const charge = (g: ReturnType<typeof start>, on = true) => { g.a.do({ do: 'ability', id: g.card('Speeder')!.id }); const c = g.q()?.choices.find(c => c.port === 'power'); if (c && on) g.a.do({ do: 'answer', step: g.q()!.step, port: 'power', value: c.value }) }
+const attached = (g: ReturnType<typeof start>) => g.data.table.filter(c => c.on === g.card('Speeder')!.id).map(c => g.data.prints[c.print].name)
+
+/** Nothing attached at the start. */
+const NONE = { b: ['Fire Energy'] }
+test('Quick Charge takes one basic Energy of its types for each heads, and stops at tails', t => {
+  const g = start(t, ['Speeder'], ['Hopper'], NONE); flips(g, [true, true, false]); for (const e of ['Fire Energy', 'Lightning Energy', 'Water Energy', 'Fire Energy']) discard(g, 0, e)
+  charge(g); for (const want of ['Fire Energy', 'Lightning Energy']) if (g.q()) g.pick(want)
+  assert.deepEqual(attached(g).sort(), ['Fire Energy', 'Lightning Energy'], 'two heads, two cards; the Water Energy stays')
+  assert.equal(g.data.seats[0].piles[g.room.game.rules.discard!].length, 2)
+})
+
+test('declining the power, or a second Speeder in play, changes nothing', t => {
+  const no = start(t, ['Speeder'], ['Hopper'], NONE); flips(no, [true, false]); discard(no, 0, 'Fire Energy'); charge(no, false)
+  assert.deepEqual(attached(no), [])
+  const two = start(t, ['Speeder', 'Speeder'], ['Hopper'], NONE); flips(two, [true, false]); discard(two, 0, 'Fire Energy')
+  const [first] = two.data.table.filter(c => c.holder === 0 && two.data.prints[c.print].name === 'Speeder')
+  two.a.do({ do: 'ability', id: first.id }); assert.ok(!two.q()?.choices.some(c => c.port === 'power'), 'not with another in play')
+})
+
+test('Quick Charge does not work while its Pokemon is Asleep', t => {
+  const ill = start(t, ['Speeder'], ['Hopper'], NONE); ill.card('Speeder')!.turn = 3; flips(ill, [true, false]); discard(ill, 0, 'Fire Energy')
+  ill.a.do({ do: 'ability', id: ill.card('Speeder')!.id }); assert.ok(!ill.q()?.choices.some(c => c.port === 'power'), 'stops working while Asleep')
+  assert.deepEqual(attached(ill), [])
 })
