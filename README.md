@@ -114,6 +114,7 @@ A card with nothing left darkens under a red X and loses its hologram; in Magic,
 
 Whoever sits all the way back in their seat gets the Action Cam: when a card is played, moved or tapped, attacks or uses an ability, the camera goes to it for four seconds, with what is printed for that action beside it.
 A click, the wheel, a key of the table or looking around ends it at once, and that click plays nothing. Leaning in, spectators and "less movement" have no Action Cam. The game goes on meanwhile.
+Some Pokémon cards also have an animation of their own, with sounds: a card that uses Ram or Tackle charges at the defender, and Koga's Trap throws a poisoned dart. Everybody sees them, also spectators. Several in a row wait for each other. "Less movement" shows a still glow instead.
 
 Behind the players other tables stand, where matches that were really played are played again, move by move. Everybody sees the same there, also who comes later, and after about three hours it begins again.
 Nothing there can be clicked. It moves in small steps, or in every frame with very high graphics, and only while something happens in view. Medium graphics have fewer tables and low ones none, and Options can switch them off.
@@ -141,7 +142,7 @@ These themes were written for this project, in `client/src/themes.ts`.
 Magic has music too, but the game does not play it yet. To listen to it, run `npx vite` and open `/mana-music.html` at the address it shows. There is a theme for each color of mana and one for colorless, each calm and for combat, in `client/src/manaThemes.ts`. Fire Lord Azula brings her coiling line wherever she appears in a mix. Choose its instrument while it plays, or pick Azula first to adjust her full ensemble from `client/src/azulaSounds.ts`.
 Choose several colors to mix them: the first gives the melody, and the others bring their own instruments, drums, accompaniment and a second melody into it.
 
-New visual effects are tried out on a page of their own first: run `npx vite` and open `/effects.html`. It shows several looks for the Burn marker, and a green aura for playable cards of each type, with sliders. The game does not use the ones for the Burn marker yet. They are in `client/src/effects.ts`.
+New visual effects are tried out on a page of their own first: run `npx vite` and open `/effects.html`. It shows several looks for the Burn marker, and a green aura for playable cards of each type, with sliders. Its Battle tab plays the animation of each attack, ability and card, for a hit, a miss and other outcomes; these are in `client/src/battle/`. The game does not use the ones for the Burn marker yet. Those and the auras are in `client/src/effects.ts`.
 
 In Pokémon the cards in your hand that you can play now have a green light around them, which moves in its own way for each type. So do cards with an ability that you can use now. In the attack phase your hand has none, and only the Pokémon that can attack have it: the Active one, and one on the Bench only if its attack works from there or its ability is used instead of an attack. The same rules decide this that would refuse it, and nobody else is told. Options can switch it off. Magic has no such limits here, so there it does not show.
 
