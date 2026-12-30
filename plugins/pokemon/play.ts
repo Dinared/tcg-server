@@ -24,6 +24,8 @@ const IS: Record<Kind['is'], (stage: string, hp: string) => boolean> = {
 const STAGES = { basic: /^(Basic|Baby)/, stage1: /^Stage 1/, stage2: /^Stage 2/, evolution: /\S - \S/ }
 const RULE_BOX = /\((ex|EX|GX|V|Radiant|Prism Star)\)|^(VMAX|VSTAR|V-UNION|Mega|Break|Legend)/
 /** Whether a name in a text is this card, also when the text says it as a plural. */
+/** The name, with its form words after it: `Gloam Leaf Coat` is Gloam, but `Gloamy` is not. */
+const formOf = (name: string, base: string): boolean => { const n = name.replace(/ \([^()]*\)$/, ''); return n === base || n.startsWith(`${base} `) }
 const sameName = (a: string, b: string): boolean => {
   const plainName = (s: string) => cardName(s).replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim()
   const x = plainName(a), y = plainName(b)
@@ -44,6 +46,7 @@ export function fits(k: Partial<Kind>, p: { name: string; fields: Record<string,
   if (k.ill || k.ills || k.marked || k.fuelMost !== undefined || k.fuelCards !== undefined || k.evolvedFrom && !new RegExp(`- ${k.evolvedFrom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(s) || k.evolvedFromLike && !s.includes(k.evolvedFromLike) || k.labels && !k.labels.some(w => new RegExp(`(^|\\| )${w}: `).test(field(p, 'text'))) || k.skill && !new RegExp(`(?:^|\\| )[^:|]+: ${k.skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[.|])`, 'i').test(field(p, 'text'))) return false
   if (k.fed || k.fuel || k.damaged || k.whole || k.but?.some(q => fits(q, p))) return false
   if (k.named && !sameName(p.name, k.named)) return false
+  if (k.forms && !formOf(p.name, k.forms)) return false
   if (k.knows && !new RegExp(`(^|\\| )(\\[.\\])+ ?${k.knows.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ?:`).test(field(p, 'text'))) return false
   if (k.any && !k.any.some(q => fits(q, p)) || k.owned !== undefined && k.owned !== /\w's /.test(p.name) || k.charged) return false
   if (k.whose && !p.name.startsWith(`${k.whose} `)) return false
@@ -203,7 +206,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'arrange': return !s.by && (q.of === 'you' || q.of === 'opponent') && amount(q.top, s)
       case 'shuffle in': return own(q.from.who, s) && (q.take ? q.from.zone !== 'deck' && pile(q.from) && picks(q.take) : q.from.zone === 'hand')
       case 'discard': return q.from.zone === 'hand' && (!!q.seen && !s.by && q.from.who === 'opponent' || own(q.from.who, s) || !s.by && !!q.random && q.from.who === 'opponent') && picks(q.take)
-      case 'take': if (theirPile(q)) return !s.by && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy'); return (q.from === 'looked' || pile(q.from) && own(q.from.who, s)) && q.take.every(p => p.of.every(k => k.same || k.evolvesFrom ? live(s) && !s.by && known({ ...k, same: undefined, evolvesFrom: undefined }) : known(k))) && ('zone' in q.to ? own(q.to.who, s) && (['hand', 'top', 'bottom', 'bench', 'discard', 'lost'].includes(q.to.zone) || q.to.zone === 'stadium' && !s.by && q.take.length === 1 && q.take[0].n === 1 && q.take[0].of.every(k => k.is === 'stadium')) : places(q.to, s) && q.take.every(p => p.of.every(k => k.is === 'energy' || k.is === 'tool' && ('side' in q.to && q.to.tooled === false || live(s) && p.n === 1 && 'who' in q.to && (q.to.who === 'this' || q.to.who === 'that' || q.to.who === 'one')))))
+      case 'take': if (theirPile(q) || theirTop(q)) return !s.by && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy'); return (q.from === 'looked' || pile(q.from) && own(q.from.who, s)) && q.take.every(p => p.of.every(k => k.same || k.evolvesFrom ? live(s) && !s.by && known({ ...k, same: undefined, evolvesFrom: undefined }) : known(k))) && ('zone' in q.to ? own(q.to.who, s) && (['hand', 'top', 'bottom', 'bench', 'discard', 'lost'].includes(q.to.zone) || q.to.zone === 'stadium' && !s.by && q.take.length === 1 && q.take[0].n === 1 && q.take[0].of.every(k => k.is === 'stadium')) : places(q.to, s) && q.take.every(p => p.of.every(k => k.is === 'energy' || k.is === 'tool' && ('side' in q.to && q.to.tooled === false || live(s) && p.n === 1 && 'who' in q.to && (q.to.who === 'this' || q.to.who === 'that' || q.to.who === 'one')))))
       case 'heal': return (q.n !== 'damage done' || !!s.attack) && mon(q.on, s)
       case 'cure': return mon(q.on, s) && (!q.one || single(q.on, s))
       case 'stack': return !s.by && picks(q.take)
@@ -218,7 +221,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'damage': return (!!s.attack || !!s.ability && !q.instead) && !s.by && amount(q.n, s) && mon(q.to, s)
       case 'counters': return !s.by && amount(q.n, s) && (mon(q.on, s) || spread(q.on))
       // They choose the card, but it is still known whose it is.
-      case 'strip': if (!s.by && !q.cost && 'who' in q.from && q.from.who === 'defending' && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy')) return true; if (!s.by && !q.cost && 'side' in q.from && q.from.side === 'both' && q.from.at === 'active' && q.take.length === 1 && q.take[0].n === 'all') return mon(q.from, s) && q.take[0].of.every(k => known(k) && k.is === 'energy'); return s.by ? !q.cost && 'who' in q.from && (q.from.who === 'defending' && live(s) || q.from.who === 'that' || q.from.who === 'one') && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy') : (single(q.from, s) || !q.cost && (source(q.from, q.take, s) || 'side' in q.from && q.from.pick === 'all' && mon(q.from, s))) && q.take.length === 1 && q.take[0].of.every(k => known(k) && (k.is === 'energy' || k.is === 'tool'))
+      case 'strip': if (!s.by && !q.cost && 'who' in q.from && q.from.who === 'defending' && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy')) return true; if (!s.by && !q.cost && 'side' in q.from && q.from.side === 'both' && q.from.at === 'active' && q.take.length === 1 && q.take[0].n === 'all') return mon(q.from, s) && q.take[0].of.every(k => known(k) && (k.is === 'energy' || k.is === 'card')); return s.by ? !q.cost && 'who' in q.from && (q.from.who === 'defending' && live(s) || q.from.who === 'that' || q.from.who === 'one') && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy') : (single(q.from, s) || !q.cost && (source(q.from, q.take, s) || 'side' in q.from && q.from.pick === 'all' && mon(q.from, s))) && q.take.length === 1 && q.take[0].of.every(k => known(k) && (k.is === 'energy' || k.is === 'tool'))
       case 'move energy': return !s.by && source(q.from, q.take, s) && q.take.length === 1 && q.take[0].of.every(k => k.is === 'energy' || k.is === 'tool' || k.is === 'card' && k.trait === 'Technical Machine') && sideOf(q.to) === sideOf(q.from) && (onto(q.to, s) || shares(q.to, s))
       case 'move counters': return !s.by && (onto(q.from, s) || fromAll(q) && mon(q.from, s)) && onto(q.to, s)
       case 'knock out': return !s.by && (single(q.on, s) || 'side' in q.on && (q.on.pick === 1 || q.on.pick === 'all') && mon(q.on, s))
@@ -250,6 +253,8 @@ const spread = (m: Mon) => 'side' in m && !!m.spread && (m.side === 'you' || m.s
 const places = (m: Mon, s: Scene) => ('side' in m ? m.side === 'you' && (mon(m, s) && (m.pick === 1 || m.at === 'active') || !s.by && spread(m)) || !!s.by && !!s.foe && m.side === 'opponent' && spread(m) : single(m, s))
 /** Energy from the discard pile of the opponent goes to their Pokémon. */
 const theirPile = (s: Step) => s.do === 'take' && s.from !== 'looked' && s.from.zone === 'discard' && s.from.who === 'opponent' && !('zone' in s.to) && sideOf(s.to) === 'opponent'
+/** From the discard pile of the opponent to the top of their deck. */
+const theirTop = (s: Step) => s.do === 'take' && s.from !== 'looked' && s.from.zone === 'discard' && s.from.who === 'opponent' && 'zone' in s.to && s.to.zone === 'top' && s.to.who === 'opponent'
 /** All of some cards on one Pokémon, which is chosen first. */
 const emptied = (s: Step & { do: 'pick up' }) => Array.isArray(s.take) && s.take[0].n === 'all' && !!s.from && 'side' in s.from && s.from.side !== 'both' && s.from.pick === 1
 const pile = (p: Place) => p.zone === 'deck' || p.zone === 'hand' || p.zone === 'discard'
@@ -282,7 +287,7 @@ function leaps(t: PlayTable, seat: number, early = false): { card: GameCard; ont
 }
 /** The cards one can choose from, and how many it takes. */
 function options(e: Effect, q: Entry, p: Pick, from: Place | 'looked', t: PlayTable, limit = Infinity, owner?: number) {
-  const seat = owner ?? (q.step.do === 'discard' && q.step.seen || q.as === e.seat && theirPile(q.step as Step) ? opponents(e, t)[0] : q.as)
+  const seat = owner ?? (q.step.do === 'discard' && q.step.seen || q.as === e.seat && (theirPile(q.step as Step) || theirTop(q.step as Step)) ? opponents(e, t)[0] : q.as)
   const all = from === 'looked' ? [...t.pile(q.as, 'discard'), ...t.pile(q.as, 'deck'), ...t.lying(q.as, PRIZES)].filter(c => e.looked.includes(c.id)).reverse() : [...t.pile(seat, from.zone as 'deck')].reverse(), me = p.of.some(k => k.same || k.evolvesFrom) && t.all().find(c => c.id === e.by)
   const enter = (q.step.do === 'take' && 'zone' in q.step.to && q.step.to.zone === 'bench') ? (seat ?? q.as) : q.step.do === 'stand in' ? targets(e, q.step.on, t)[0]?.holder : q.step.do === 'exchange' ? targets(e, { who: 'this' }, t)[0]?.holder : undefined
   const ref = !p.like ? [] : p.like.from === 'discard' ? t.pile(e.seat, 'discard').filter(c => fits({ is: 'pokemon' }, t.print(c))) : typeof p.like.from === 'object' ? targets(e, p.like.from, t) : p.like.from === 'fuel' ? [] : t.mons(p.like.from === 'you' ? e.seat : opponents(e, t)[0]).map(m => m.card)
@@ -508,7 +513,8 @@ function rerollers(e: Effect, t: PlayTable): string[] {
   return [...new Set(out)]
 }
 /** Attached cards that fit, by what they provide and not by their names. */
-const stuck = (t: PlayTable, c: GameCard, p: Pick) => t.attached(c).filter(q => !q.under && p.of.some(k => { const { type, ...rest } = k; return fitsOn(rest, q, t) && (k.is !== 'energy' || !type || countUnits(given(t, q).most, type) > 0) }))
+/** An evolution card on a Pokémon is one of its stages, which is part of it, so it is not an attached card unless asked for. */
+const stuck = (t: PlayTable, c: GameCard, p: Pick) => t.attached(c).filter(q => !q.under && !(fits({ is: 'pokemon', stage: 'evolution' }, t.print(q)) && !p.of.some(k => k.is === 'pokemon')) && p.of.some(k => { const { type, ...rest } = k; return fitsOn(rest, q, t) && (k.is !== 'energy' || !type || countUnits(given(t, q).most, type) > 0) }))
 /** As many cards as it takes for so many Energy, since one card can be worth more. */
 function fewest(t: PlayTable, l: GameCard[], n: number): number { let left = n, k = 0; for (const v of l.map(c => Math.max(1, isEnergyOn(t, c) ? given(t, c).units.length : 1)).sort((a, b) => b - a)) { if (left <= 0) break; left -= v; k++ } return k }
 /** Whether the chosen cards are worth as much as asked for, or as there is. */
@@ -1925,7 +1931,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       if (s.from !== 'looked' && s.from.zone === 'hand' && typeof s.take[0].n === 'number' && !s.take[0].upTo && ids.length < s.take[0].n) did(false)
       e.looked = e.looked.filter(id => !ids.includes(id))
       if (!('zone' in to)) if ('side' in to && to.spread) { const { spread: _, ...one } = to; e.todo.unshift(...ids.map((id): Entry => ({ as, step: { do: 'attach', ids: [id], to: { ...one, pick: 1 } } }))) } else e.todo.unshift({ as, step: { do: 'attach', ids, to }, more: true }); else if (bench) t.bench(as, ids); else if (to.zone === 'stadium') { if (ids.length) t.ground(as, ids[0]) }
-      else t.move(as, ids, to.zone === 'top' ? 'deck' : to.zone as 'hand', !!s.reveal); break
+      else t.move(theirTop(s) ? opponents(e, t)[0] : as, ids, to.zone === 'top' ? 'deck' : to.zone as 'hand', !!s.reveal); break
     }
     case 'attach': { const to = goals(e, s.to, s.not, t).find(c => !q.ids || q.ids.includes(c.id)); did(!!to); if (to) { t.attach(to.holder, s.ids, to.id); e.that = to.id; e.got ??= {}; e.got[to.id] = (e.got[to.id] ?? 0) + s.ids.length } break }
     case 'skip stage': { const all = leaps(t, as, !!s.early), l = chosen ? all.find(q => q.card.id === chosen[0]) : all[0]; did(!!l); if (l) e.todo.unshift({ as, step: { do: 'leap', id: l.card.id, ...(s.early ? { early: true as const } : {}) } }); break }
