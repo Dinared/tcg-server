@@ -5,9 +5,9 @@ Made by `node tools/cardrules.ts` on 2026-12-30. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 20,680 of 21,284 | 97% |
+| **Whole cards** | 20,682 of 21,284 | 97% |
 | Whole cards with regulation mark G or later | 5,037 of 5,072 | 99% |
-| Attacks | 28,979 of 29,262 | 99% |
+| Attacks | 28,981 of 29,262 | 99% |
 | Abilities, Poké-Powers and Poké-Bodies | 4,125 of 4,336 | 95% |
 | Everything else, such as Trainers | 3,098 of 3,237 | 95% |
 
@@ -59,6 +59,6 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 2 | other Defending Pokemon. (Ignore this effect if your | RS_021 |
 | 2 | player controlling the Active Pokemon with the fewest | SK_020 |
 | 2 | plays with their hand face up. This power | FO_052 |
-| 2 | s. This attack does N damage times the | RO_013 |
 | 2 | this Pokemon and attach it to N of | STS_080 |
 | 2 | this Pokemon. | DPP_035 |
+| 2 | treat it as if it were the same | FO_003 |
