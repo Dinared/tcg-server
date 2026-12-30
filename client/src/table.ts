@@ -136,9 +136,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   const drawSprites = () => sprites.update({ cards: linked ? cards.drawn() : [], eye: shot.view.position, reader: options.holograms ? holograms.reader : undefined, only: shot.active && shot.animated ? playback.participants : null, hidden: !linked || !options.sprites || (shot.active && !shot.animated), pointed: cards.dragged.keys().next().value ?? cards.pointed })
   cards.paperOf = id => holograms.noted(id) ? holograms.reader : null
   const others = new Background(room.scene, loadMatches)
-  const dice = new Dice(room.scene, (r, seat, text) => {
+  const dice = new Dice(room.scene, (_, seat, text) => {
     const p = game.player(seat); log(text, { name: p?.name ?? '', color: p?.color })
-    if (r.dice[0].kind === 'coin' && r.dice.length === 1) sound(r.dice[0].value ? 'heads' : 'tails')
   })
   const marks = new Marks(room.scene), drawMarks = () => {
     const at = new Map(game.views().filter(c => c.zone === TABLE).map(c => [c.id, c])); marks.set(game.info.arrows, s => game.player(s)?.color ?? '#ffd36b', id => at.get(id) ?? null)

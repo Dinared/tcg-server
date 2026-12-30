@@ -22,8 +22,8 @@ export function setup(t: TestContext) {
   const pictures = { state: () => 'here', wantOnly: () => {} }
   const ours = new Map<string, Ours>(), s = {
     dir, plugins: { installed: new Map([['test', { data: { info: INFO }, pictures }]]), folder: () => dir }, downloads: { keepOnly: () => {} },
-    db: { find: (plugin: string, c: { name: string }): Print | undefined => (c.name.startsWith('No') ? undefined : { plugin, name: c.name, set: 'S', faces: /0end/.test(c.name) ? [c.name, 'other'] : [c.name], fields: { Text: `text ${c.name}`, Type: c.name.startsWith('Tok') ? 'Token' : '', Script: SCRIPTS[c.name] ?? '' } }), get: () => undefined },
-    sounds: { said: () => 'gamechat' }, ours,
+    db: { find: (plugin: string, c: { name: string }): Print | undefined => (c.name.startsWith('No') ? undefined : { plugin, name: c.name, set: 'S', faces: /0end/.test(c.name) ? [c.name, 'other'] : [c.name], fields: { Text: `text ${c.name}`, ...(c.name.startsWith('Chime') ? { Sound: 'chime' } : {}), Type: c.name.startsWith('Tok') ? 'Token' : '', Script: SCRIPTS[c.name] ?? '' } }), get: () => undefined },
+    ours,
     fronts: { front: (p: Print, _: number, inPlay?: boolean) => ({ url: `/img/${p.name}`, name: p.name, text: p.fields.Text, ...(inPlay ? { art: { url: `/art/${p.name}` } } : {}) }), artFile: () => null, back: () => '/img/back', other: () => '/img/other', face: () => null },
   } as unknown as Services
   // Cards are called "Annacard1end" here.

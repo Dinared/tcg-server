@@ -19,7 +19,6 @@ import { Limit } from './limits.ts'
 import type { Plugins } from './plugins.ts'
 import { Recorder } from './recorder.ts'
 import { diceFor, draw, type Drawn, MOST_DICE, roll } from './roll.ts'
-import type { Sounds } from './sounds.ts'
 import type { Voices } from './sources.ts'
 
 export const MOST_SEATS = 10
@@ -42,7 +41,7 @@ interface Watcher extends Profile { n: number; key: string; portrait: string | n
 interface Unnamed { n: number; id: string; key: string | null }
 type Gone = Extract<ToClient, { t: 'gone' }>
 interface Client { link: Link; seat: number | null; watcher: Watcher | null; unnamed: Unnamed | null; seen: TableView | null; /** What they were last told about the setup. */ asked: string; /** And about the cards they can play. Null until they were told anything. */ playable: string | null }
-export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; mentions: Mentions; downloads: Downloads; sounds: Pick<Sounds, 'said'>; /** By plugin. */ voices?: Map<string, Pick<Voices, 'open' | 'of'>>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours>; /** Where friends reach this server, if that was set. */ address?: string | null; /** Help browsers connect their voices. */ voice?: VoiceServer[]; /** Folder for recordings of every table, if they are wanted. */ records?: string | null }
+export interface Services { dir: string; plugins: Plugins; db: CardDb; fronts: Fronts; mentions: Mentions; downloads: Downloads; /** By plugin. */ voices?: Map<string, Pick<Voices, 'open' | 'of'>>; /** Our plugins, by the plugin they add to. */ ours: Map<string, Ours>; /** Where friends reach this server, if that was set. */ address?: string | null; /** Help browsers connect their voices. */ voice?: VoiceServer[]; /** Folder for recordings of every table, if they are wanted. */ records?: string | null }
 
 const PROPOSALS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'clear the whole table', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game', load: 'go back to a saved game' }
 const random = (bytes: number) => randomBytes(bytes).toString('base64url')
@@ -296,7 +295,7 @@ export class Room {
         case 'bump': return this.bump(seat, m)
         case 'voice': return this.voice(c, m)
         case 'signal': return this.signal(c, m)
-        case 'say': { const text = said(m.text); if (text) { this.log(seat, text, m.aloud === true ? { chat: true, aloud: true } : { chat: true, sound: this.s.sounds.said(text) }); this.changed() } return }
+        case 'say': { const text = said(m.text); if (text) { this.log(seat, text, m.aloud === true ? { chat: true, aloud: true } : { chat: true, sound: 'gamechat' }); this.changed() } return }
         case 'whisper': {
           const text = said(m.text), to = m.to as number; if (!text) return
           if (!Object.hasOwn(this.saved.players, to)) throw new Refused('There is no such player')

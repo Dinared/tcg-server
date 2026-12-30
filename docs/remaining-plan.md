@@ -1,6 +1,6 @@
 # Implementation plan for remaining wordings
 
-Start from the latest main. Freeze the report, audit and mutation results in ignored local data before integrating changes. The current report counts 300 incomplete cards out of 21,284, including one from G onward. Treat each manual line as a unit of work and check the whole card again after merging.
+Start from the latest main. Freeze the report, audit and mutation results in ignored local data before integrating changes. The current report counts 247 incomplete cards out of 21,284, including one from G onward. Treat each manual line as a unit of work and check the whole card again after merging.
 
 ## Divide the audit by line
 
@@ -18,15 +18,17 @@ Merge by family, resolve overlaps and inspect every changed reading against loca
 
 ## Results and next batches
 
-The first batch completed 37 cards, the second 68, the third 105 and the fourth 56. Of 300 remaining cards, 293 have one blocker and seven have two. The 307 manual lines below include 21 inconsistent readings. Counts use the audit categories for manual lines and say nothing about whether a line that is read can also be carried out. The audit found no card that is read whole and then refused.
+The first batch completed 37 cards, the second 68, the third 105, the fourth 56 and the fifth 53. Of 247 remaining cards, 242 have one blocker and five have two. The 252 manual lines below include 21 inconsistent readings. Counts use the audit categories for manual lines and say nothing about whether a line that is read can also be carried out. The audit found no card that is read whole and then refused.
 
 | Group | Lines left | Next work and acceptance checks |
 |---|---:|---|
-| Attacks | 133 | Let an effect last only while the Pokémon stays Poisoned by that attack (SW_109). Let the opponent pay before the damage, or flip until heads (MT_003). Let both players put Basic Pokémon from their decks onto the Bench by turns (HS_028). Shuffle attached Energy into the opponent's deck (SK_134). |
-| Abilities | 103 | React when this Pokémon would be Knocked Out, with a choice (SF_018, LA_040, CG_100, XYP_093). Put another Pokémon in the place of this one (EVS_103, LOT_013). Let each player keep part of their Bench (PL_125). Shuffle an attacker away when its coins fail (G2_013). |
-| Other rules | 71 | Let a player use a Stadium as often as they like (G2_122, AR_091). Let the opponent keep only some of their Bench (UPR_120). Compare the highest HP with "less than" (RG_094). Guesses such as G1_097 need facts that the data does not hold. |
+| Attacks | 115 | Let an effect last only while the Pokémon stays Poisoned by that attack (SW_109). Let the opponent pay before the damage, or flip until heads (MT_003). Let both players put Basic Pokémon from their decks onto the Bench by turns (HS_028). Shuffle attached Energy into the opponent's deck (SK_134). Count the cards that were discarded from the deck for damage to several Pokémon (CEL_003). |
+| Abilities | 77 | React when this Pokémon would be Knocked Out in the ways that are still missing (CG_100, XYP_093). Let each player keep part of their Bench (PL_125). |
+| Other rules | 60 | Let the opponent choose which of their own Pokémon goes back to the hand (TM_088). TR_085 and N1_090 were not tried yet. Guesses such as G1_097 need facts that the data does not hold. |
 
 The fourth batch added these mechanics: the cost of one named attack; damage that is halved or doubled; prevention by the side, the Special Conditions or the Energy of the attacker; a Pokémon that goes into the deck instead of being Knocked Out; smaller Resistance; a check at the end of the turn of each player; winning by the Lost Zone; types compared with the acting Pokémon and with Energy; and Tools that lend an Ability to their Pokémon.
+
+The fifth batch added these mechanics: a look at a card that only one player sees, chosen from several places; Energy that changes places between two Pokémon; a Pokémon that runs away into the deck when the coins of its attack fail; Weakness to the Energy on the acting Pokémon; a special Evolution right after devolving; a Pokémon that takes the place of another one, whose cards go to the discard pile or the Lost Zone; answers to a Knock Out that hit the attacker or all with its name; a Special Condition that moves to another Pokémon; the top card of an Evolved Pokémon that goes to the bottom of the deck; and prevention that depends on the opponent's coin.
 
 These lines were tried and stay manual on purpose:
 
@@ -37,7 +39,7 @@ These lines were tried and stay manual on purpose:
 - UL_023 and LA_045: the text can be read, but the match never offered the power.
 - SK_034: both players choose how many damage counters to remove, and only the player who acts can be asked for a number.
 - PL_124: the opponent discards a card to attack, which would mix up the count of cards that the attack itself discards.
-- RR_007 and TR_024: Supporters that stay in play have no place on the table yet.
+- RR_007 (its attack) and TR_024: Supporters that stay in play have no place on the table yet.
 - DS_009 and DS_013: the words of the cost are damaged, or name an attack whose effect would have to be left out.
 
 Of the recent cards only PAR_150 is left. It has to know from which Pokémon its attacker evolved in this turn.
