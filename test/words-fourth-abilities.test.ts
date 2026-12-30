@@ -19,6 +19,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Wisher: mon('Poke-Power: Wish. Once during your turn (before your attack), you may draw a card. | [C] Hit: 10 damage.'),
   'Wisher ex': mon('Poke-Power: Wish. Once during your turn (before your attack), you may draw a card. | [C] Hit: 10 damage.', { Stage: 'Basic (ex)' }),
   'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' },
+  Porter: mon("Poke-Power: Teleportation. Once during your turn (before your attack), choose 1 of your Active Pokemon or 1 of your Benched Pokemon and switch this Pokemon with that Pokemon. This power can't be used if this Pokemon is affected by a Special Condition."),
 }
 
 /** Ann attacks with her Active Pokémon, answering the attack question as the player would. */
@@ -128,4 +129,62 @@ test('Teleport Room with no Stadium in play has nothing to discard, so the disca
   for (let i = 0; i < 4 && g.q(); i++) { const q = g.q()!; g.a.do({ do: 'answer', step: q.step, port: q.choices[0].port, value: q.choices[0].value }) }
   assert.deepEqual(shared(g, '*Stadium'), [], 'no Stadium comes into play')
   assert.deepEqual(discardNames(g), ['Field B'])
+})
+
+test('Teleportation switches the Pokémon with the one chosen from the Bench', t => {
+  const g = match(t, CARDS, ['Porter', 'Plain', 'Ally'], ['Target'], {})
+  g.a.do({ do: 'ability', id: g.card('Porter').id })
+  const use = g.q()!
+  g.a.do({ do: 'answer', step: use.step, port: 'power', value: 0 })
+  const pick = g.q()!
+  g.a.do({ do: 'answer', step: pick.step, port: 'pick', ids: [pick.cards!.find(c => c.ok && c.front.name === 'Ally')!.id] })
+  assert.equal(g.slot('Ally'), 'active', 'the chosen Benched Pokémon is now Active')
+  assert.equal(g.slot('Porter'), 'bench', 'the Pokémon with the power goes to the Bench')
+})
+
+const once = 'Once during your turn (before your attack),'
+Object.assign(CARDS, {
+  Seer: mon(`Poke-Power: Read. ${once} you may search your deck for up to any 2 cards and shuffle your deck afterward. Then, put those cards on top of your deck in any order. This power can't be used if Seer is affected by a Special Condition.`),
+  Mover: mon(`Poke-Power: Move. ${once} you may use this power. Discard 2 cards from your hand and choose 1 of your opponent's Active Pokemon that isn't an Evolved Pokemon. Then, your opponent switches that Pokemon with 1 of his or her Benched Pokemon. This power can't be used if Mover is affected by a Special Condition.`),
+  Nurse: mon("Poke-Power: Care. Once during your turn, when you play Nurse from your hand to evolve 1 of your Pokemon, you may discard all Energy cards attached to any number of your Pokemon and remove all damage counters from those Pokemon.", { Stage: 'Stage 1 - Plain' }),
+  Grown: mon(undefined, { Stage: 'Stage 1 - Plain' }),
+})
+type Game = ReturnType<typeof match>
+const use = (g: Game, name: string) => { g.a.do({ do: 'ability', id: g.card(name).id }); if (g.q()?.choices[0]?.port === 'power') g.answer(g.a) }
+const agree = (g: Game) => { const q = g.q(), c = q?.choices.find(c => c.port === 'yes'); if (c) g.a.do({ do: 'answer', step: q!.step, port: 'yes', value: c.value }) }
+
+test('a power that switches with the Active Pokémon also works from the Bench', t => {
+  const g = match(t, CARDS, ['Ally', 'Porter', 'Plain'], ['Target'], {}); use(g, 'Porter')
+  assert.equal(g.slot('Porter'), 'active'); assert.equal(g.slot('Ally'), 'bench'); assert.equal(g.slot('Plain'), 'bench')
+})
+
+test('only the cards that were searched for are put in order on top of the deck', t => {
+  for (const wanted of [['Ally'], ['Ally', 'Target']]) {
+    const g = match(t, CARDS, ['Seer'], ['Target'], {}); g.room.game.add(0, ['Plain', 'Ally', 'Target', 'Weak'].map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), 'Deck', 'x')
+    use(g, 'Seer'); g.pick(...wanted)
+    const names = () => g.data.seats[0].piles.Deck.slice(-wanted.length).map(c => g.data.prints[c.print].name).reverse()
+    if (wanted.length === 1) assert.equal(g.q(), undefined, 'one card has no order, and no other card may be seen')
+    else { assert.deepEqual(g.q()!.cards!.map(c => c.front.name).sort(), ['Ally', 'Target']); g.pick('Target') }
+    assert.deepEqual(names(), wanted.length === 1 ? ['Ally'] : ['Target', 'Ally'])
+  }
+})
+
+test('two cards from the hand make the opponent switch, but not an Evolved Pokémon', t => {
+  const g = match(t, CARDS, ['Mover'], ['Target', 'Plain'], {}, ['Ally', 'Weak']); use(g, 'Mover'); agree(g); if (g.q()) g.pick('Ally', 'Weak')
+  if (g.q(g.b)) g.b.do({ do: 'answer', step: g.q(g.b)!.step, port: 'pick', ids: [g.q(g.b)!.cards!.find(c => c.ok)!.id] })
+  assert.equal(g.a.hand().length, 0); assert.equal(g.slot('Plain', 1), 'active')
+  for (const [bobs, hand] of [[['Grown', 'Plain'], ['Ally', 'Weak']], [['Target', 'Plain'], ['Ally']], [['Target'], ['Ally', 'Weak']]]) {
+    const no = match(t, CARDS, ['Mover'], bobs, {}, hand); use(no, 'Mover'); assert.equal(no.q(), undefined); assert.equal(no.a.hand().length, hand.length)
+  }
+})
+
+test('chosen Pokémon lose their Energy and all of their damage', t => {
+  const g = match(t, CARDS, ['Plain', 'Ally', 'Weak'], ['Target'], { a: ['Fire Energy'] }, ['Nurse'])
+  g.card('Plain').counters.white = 5; g.card('Ally').counters.white = 5; g.card('Weak').counters.white = 5; g.card('Plain').turn = 0
+  g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'Nurse')!.id, on: g.card('Plain').id }); agree(g)
+  g.pick('Nurse', 'Weak'); assert.deepEqual([g.harm('Nurse', 0), g.harm('Weak', 0), g.harm('Ally', 0)], [0, 0, 50])
+  assert.equal(g.card('Fire Energy'), undefined, 'its Energy was discarded'); assert.ok(discardNames(g).includes('Fire Energy'))
+  const none = match(t, CARDS, ['Plain', 'Ally'], ['Target'], { a: ['Fire Energy'] }, ['Nurse']); none.card('Plain').counters.white = 5
+  none.a.do({ do: 'evolve', id: none.a.hand().find(c => c.front.name === 'Nurse')!.id, on: none.card('Plain').id }); none.a.do({ do: 'answer', step: none.q()!.step, port: 'pick', ids: [] })
+  assert.equal(none.harm('Nurse', 0), 50); assert.ok(none.card('Fire Energy'), 'nobody has to choose any')
 })

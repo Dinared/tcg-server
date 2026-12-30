@@ -1981,7 +1981,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       const cardId = q.ids?.[0], card = cardId ? t.all().find(c => c.id === cardId) ?? t.pile(e.seat, 'discard').find(c => c.id === cardId) : undefined, type = s.type
       did(!!card && !!type); if (card?.on && type) { const host = t.host(card), f: Lasting = { rule: 'energy is', on: { who: 'this' }, types: [type], card: card.id, ...(s.unlessSpecial ? { unlessSpecial: s.unlessSpecial } : {}), ...(e.by ? { unlessSpecialOn: e.by } : {}) }; t.mark(host, 0, f); t.say(as, `: ${plain(t, card)} is ${TYPES[type]} Energy this turn`) } break
     }
-    case 'stack': { const ids = cards(s.take[0], { zone: 'deck', who: 'you' }); did(ids.length > 0); if (s.open && ids.length) tells(as, ids, t); if (ids.length) t.stack(as, ids); else t.shuffle(as); break }
+    case 'stack': { const ids = cards(s.take[0], { zone: 'deck', who: 'you' }); did(ids.length > 0); e.put = ids.length; if (s.open && ids.length) tells(as, ids, t); if (ids.length) t.stack(as, ids); else t.shuffle(as); break }
     case 'trade top': { const top = t.pile(as, 'deck').at(-1), id = (chosen ?? t.pile(as, 'hand').map(c => c.id))[0]; did(!!top && !!id); if (top && id) { t.move(as, [top.id], 'hand'); t.move(as, [id], 'deck') } break }
     case 'devolve': {
       const l = on(s.on).filter(c => t.attached(c).some(q => q.under) && !whole(t, c)), dest = stayPlace(s.to); did(false)
