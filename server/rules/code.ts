@@ -49,6 +49,8 @@ export interface GameCode {
     bench?(seat: number, t: PlayTable): number
     /** How many prizes are taken for a card, if `n` go by its own text. `by` is the one whose attack beat it, if one did. */
     spoils?(c: GameCard, by: GameCard | null, n: number, t: PlayTable): number
+    /** Where the Prize cards for a card go, if not into the hand of the player who takes them. Unset means the hand. */
+    prizeTo?(c: GameCard, by: GameCard | null, t: PlayTable): 'discard' | 'lost' | null
     /** What becomes of a condition when a phase recovers from it. Unset does what the rules say by themselves. */
     recover?(c: GameCard, why: string, coin: boolean, counter: string | undefined, t: PlayTable): Recovering | undefined
     /** Which of its conditions stay when it evolves or devolves, by their names in `texts`. None stay when unset. */
