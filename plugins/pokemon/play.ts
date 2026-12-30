@@ -1153,7 +1153,7 @@ export function falls(t: PlayTable) {
   }
 }
 /** Damage from this attack to one card. */
-function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness and Resistance count on the Bench too. */ apply = false): number {
+function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness and Resistance count on the Bench too. */ apply = false, /** They do not count at all. */ through = false): number {
   const by = attackerOf(e, t), slot = t.mons(to.holder).find(m => m.card.id === to.id)?.slot; if (!by || n <= 0) return 0
   // What it does to itself is not changed by anything.
   if (by.id === to.id) {
@@ -1163,7 +1163,7 @@ function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness a
   const active = slot === 'active' && to.holder !== by.holder
   if (!active && /As long as this Pokemon is on your Bench, prevent all damage done to this Pokemon by attacks/i.test(field(t.print(to), 'text'))) { t.say(to.holder, `: ${plain(t, to)} takes no damage on the Bench`); return 0 }
   const chancy = (f: Lasting) => f.rule === 'takes less' && !!f.coin, worked = (l: Lasts[]) => damage({ by: face(t, by), to: face(t, to), n, active: active || apply && to.holder !== by.holder, ignore, mine, theirs: l })
-  const attack = !!e.hit, l = (c: GameCard) => lasting(e, c, t).filter(q => applies(e, q, by, to, t)), [mine, theirs] = [l(by), l(to)], ignore = [...e.hit?.ignore ?? [], ...e.ignores ?? [], ...e.todo.flatMap(q => (q.step.do === 'ignore' ? q.step.what : [])), ...(active && mine.some(q => q.effect.rule === 'ignores effects') ? ['effects'] : [])]; let r = worked(theirs.filter(q => !chancy(q.effect)))
+  const attack = !!e.hit, l = (c: GameCard) => lasting(e, c, t).filter(q => applies(e, q, by, to, t)), [mine, theirs] = [l(by), l(to)], ignore = [...through ? ['weakness', 'resistance'] : [], ...e.hit?.ignore ?? [], ...e.ignores ?? [], ...e.todo.flatMap(q => (q.step.do === 'ignore' ? q.step.what : [])), ...(active && mine.some(q => q.effect.rule === 'ignores effects') ? ['effects'] : [])]; let r = worked(theirs.filter(q => !chancy(q.effect)))
   // A coin is only flipped if there is damage it could be about.
   if (r.n && !ignore.includes('effects')) {
     const won = new Map<Lasts, Lasting>()
@@ -1868,7 +1868,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'nothing': e.todo = []; t.say(as, `: ${e.name} does nothing`); break
     case 'ignore': if (e.hit) e.hit.ignore.push(...s.what); else (e.ignores ??= []).push(...s.what); break
     case 'hit': { const [to] = targets(e, { side: 'opponent', at: 'active' }, t); if (!to) break; e.hit!.to = to.id; e.hit!.done = strike(e, to, e.hit!.n, t); if (!e.hit!.n) t.say(as, `: ${e.name} does no damage`); break }
-    case 'damage': { const n = number(e, s.n, t); for (const c of on(s.to)) { if ('side' in s.to && s.to.pick === 1) e.chosen = c.id; strike(e, c, n, t, s.apply) } break }
+    case 'damage': { const n = number(e, s.n, t); for (const c of on(s.to)) { if ('side' in s.to && s.to.pick === 1) e.chosen = c.id; strike(e, c, n, t, s.apply, s.through) } break }
     case 'counters': {
       const n = Math.min(number(e, s.n, t), s.most ?? Infinity); did(n > 0 && targets(e, s.on, t).length > 0); if ('side' in s.on && s.on.spread) { const { spread: _, ...one } = s.on; e.todo.unshift(...Array.from({ length: n }, (): Entry => ({ as, step: { do: 'counters', n: 1, on: { ...one, pick: 1 } } }))); break }
       if (n) for (const c of on(s.on)) {
@@ -2110,6 +2110,15 @@ const barred = (l: Step[]) => {
   }
   return l
 }
+/**
+ * Older cards say the printed damage once more: "If tails, this attack does 30 damage and ...". Where more may be added that changes nothing, so the rest
+ * of it comes after the damage. Without anything to add, it does that damage only then, and none if the coin says otherwise.
+ */
+const restated = (l: Step[], d: { n: number; op?: string }): Step[] => {
+  const again = (q: Step) => q.do === 'base' && q.n === d.n
+  if (d.op === '+') return l.flatMap(q => (again(q) ? [] : q.do === 'if' && q.steps.some(again) ? (steps => (steps.length ? [{ ...q, steps }] : []))(q.steps.filter(x => !again(x))) : [q]))
+  return d.op ? l : l.map(q => (q.do === 'if' && 'coins' in q.test && q.steps.length === 1 && again(q.steps[0]) ? { do: 'if', test: { not: q.test }, steps: [{ do: 'base', n: 0 }] } as Step : q))
+}
 /** Something in it has to be done before the damage. */
 const before = (v: unknown): boolean => !!v && typeof v === 'object' && ((v as { first?: true }).first === true || Object.values(v).some(before))
 /** What is done for an attack: all of it, or only the printed damage if the rest of the text surely has nothing to do with that. */
@@ -2118,7 +2127,7 @@ export function planned(a: Attack): { steps: Todo[]; whole: boolean } {
   if (l.kind === 'attack' && can(l.steps, { attack: true }) && (!l.needs || tests(l.needs, { attack: true }))) {
     // Everything that says how much damage it is comes before the damage, and the rest after it.
     // What it ignores is true for all of its damage, also if it is said last.
-    const steps = barred([...l.steps.filter(q => q.do === 'ignore'), ...l.steps.filter(q => q.do !== 'ignore')]), ordered = [...steps.filter(q => before(q)), ...steps.filter(q => !before(q))], first = ordered.findLastIndex(q => changes(q) || before(q) || q.do === 'strip' && q.cost) + 1; return { steps: [...ordered.slice(0, first), ...hit, ...ordered.slice(first)], whole: true }
+    const said = a.damage ? restated(l.steps, a.damage) : l.steps, steps = barred([...said.filter(q => q.do === 'ignore'), ...said.filter(q => q.do !== 'ignore')]), ordered = [...steps.filter(q => before(q)), ...steps.filter(q => !before(q))], first = ordered.findLastIndex(q => changes(q) || before(q) || q.do === 'strip' && q.cost) + 1; return { steps: [...ordered.slice(0, first), ...hit, ...ordered.slice(first)], whole: true }
   }
   const apart = !!a.damage && !a.damage.op && !/\bdamage\b(?! counters?)|nothing|Weakness|Resistance|only if|can't use this attack|\bcopy\b|as this attack|in order to/i.test(a.text)
   return { steps: [...(apart ? hit : []), { do: 'by hand' }], whole: false }
