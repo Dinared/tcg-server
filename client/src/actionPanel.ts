@@ -38,6 +38,8 @@ export class ActionPanel {
     const at = panelPlace({ window: { width: innerWidth, height: innerHeight }, card, height: this.box.offsetHeight })
     Object.assign(this.box.style, { left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, maxHeight: `${at.maxHeight}px` })
     this.box.classList.toggle('small', at.small)
+    // Only text that has to be scrolled takes the mouse. Otherwise the wheel and clicks go through to the table, which ends the shot.
+    this.box.classList.toggle('long', this.box.scrollHeight > this.box.clientHeight)
   }
   private fill(cue: ActionCue) {
     const lines = cueLines(cue), on = this.energy()
