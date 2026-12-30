@@ -6,7 +6,7 @@ import type { CardFront, CardView } from '../../shared/types.ts'
 import { towards } from './cardSprites.ts'
 import type { Card } from './cards.ts'
 import { detailed, options } from './options.ts'
-import { type Paper, paper, write as scribble } from './paper.ts'
+import { discard, type Paper, paper, write as scribble } from './paper.ts'
 import { type Front, loadTexture, paint } from './textures.ts'
 
 /** How long cards show their art when they are played, unless their kind keeps it. */
@@ -162,7 +162,7 @@ export class Holograms {
     h.label.material.map = label(now, this.unit)
     h.note = { text: `${now.power === null ? '' : `${now.power}/`}${now.health}${this.unit ? ` ${this.unit}` : ''}`, hurt: now.hurt }; if (h.paper) scribble(h.paper, h.note.text, h.note.hurt)
   }
-  private erase(h: Hologram) { h.label?.removeFromParent(); h.label?.material.dispose(); h.label = null; h.paper?.removeFromParent(); h.paper?.material.dispose(); h.paper = h.note = null }
+  private erase(h: Hologram) { h.label?.removeFromParent(); h.label?.material.dispose(); h.label = null; if (h.paper) discard(h.paper); h.paper = h.note = null }
   private hold(h: Hologram, f: Front | null) { if (f) f.users++; if (h.front) h.front.users--; h.front = f }
   private free(h: Hologram) {
     h.mesh.removeFromParent(); this.erase(h); h.mesh.material.uniforms.map.value = null; this.spare.push(h.mesh)
@@ -212,7 +212,7 @@ export class Holograms {
         h.label.scale.set(wide, tall, 1); h.label.rotation.y = h.mesh.rotation.y; h.label.position.set(p.x + (z * side + x * 0.01) / far, p.y, p.z + (z * 0.01 - x * side) / far)
         h.label.material.opacity = h.k * (u.light.value as number); h.label.visible = !this.off && !h.bare; if (!h.label.parent) this.scene.add(h.label)
       }
-      if (h.bare && h.note && !h.paper) { h.paper = paper(); scribble(h.paper, h.note.text, h.note.hurt) }
+      if (h.bare && h.note && !h.paper) { h.paper = paper(h.id); scribble(h.paper, h.note.text, h.note.hurt) }
       if (h.paper && h.mesh.parent) {
         // At the edge that is nearest to the reader, whoever has the card and however it lies. It does not turn to the eye.
         if (c) { const yaw = this.sides.of(c.view.holder) ?? 0, across = Math.cos(yaw - this.reader) < 0; h.paper.position.copy(towards(c.now, this.reader + Math.PI, across ? NOTE.theirs : NOTE.own)); h.far = across ? AFAR : 1 }

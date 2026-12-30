@@ -1,10 +1,12 @@
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshLambertMaterial, type Texture } from 'three'
+import { BufferGeometry, Float32BufferAttribute, Mesh, MeshLambertMaterial, Vector3, type Texture } from 'three'
 import { CARD_H, CARD_W } from '../../shared/layout.ts'
 import { paint } from './textures.ts'
 
 /** How wide and high the sheet is, and how far it leans back, so that it can be read from above. */
 const WIDE = CARD_W * 0.6, HIGH = CARD_H * 0.21, LEAN = 0.6
 const PIXELS = { w: 512, h: 256 }
+/** A place on the sheet where nothing is written, for its back and its rim. */
+const BLANK: [number, number] = [0.01, 0.98]
 /**
  * Letters as a hand writes them: each is a few strokes through these points, from 0 to 1 to the right and down. The first number is how wide the letter is.
  */
@@ -55,25 +57,57 @@ function sheet(text: string, hurt: boolean): Texture {
   return t
 }
 
-/** A sheet folded over the top, like a name card on a table. Its foot is at the origin and it is read from +z. The edges are not quite straight, and the corners curl. */
-const folded = (() => {
-  const at: number[] = [], uv: number[] = [], index: number[] = [], NX = 8, NY = 4, sin = Math.sin(LEAN), cos = Math.cos(LEAN)
-  for (const back of [false, true]) {
-    const from = at.length / 3
-    for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
-      const u = i / NX, v = j / NY, a = 2 * u - 1, low = (1 - v) ** 2, wave = Math.sin(j * 2.1 + (a < 0 ? 0 : 2)) * 0.012, curl = low * Math.abs(a) ** 3 * 0.1, up = v * cos + low * Math.abs(a) ** 3 * 0.05
-      at.push((a / 2 * (1 + wave) + (back ? 0.01 : 0)) * WIDE, up * HIGH, (back ? -sin * HIGH - (1 - v) * sin * HIGH : -v * sin * HIGH + curl * HIGH))
-      // The back is blank: it takes the colour of the margin.
-      uv.push(back ? 0.01 : u, back ? 0.98 : v)
-    }
-    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const p = from + j * (NX + 1) + i, q = p + NX + 1; index.push(...(back ? [p, q, p + 1, p + 1, q, q + 1] : [p, p + 1, q, p + 1, q + 1, q])) }
+/** How thick the sheet is. Real paper would be too thin to see. */
+const THICK = 0.005
+/** How many pieces the sheet is made of: across, and from its front foot over the fold to its back foot. */
+const NX = 40, NY = 36
+/** Numbers from 0 to 1 that look random, but are always the same for the same `id`. */
+function dice(id: string): () => number {
+  let n = 2166136261; for (const c of id) n = Math.imul(n ^ c.codePointAt(0)!, 16777619)
+  return () => { n = n + 0x6d2b79f5 | 0; let t = Math.imul(n ^ n >>> 15, 1 | n); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 }
+}
+/** One edge of a sheet: how much is missing at each of `n` + 1 places along it, from 0 to 1. It is cut straight but askew, cut with an unsteady hand, or torn. */
+function edge(roll: () => number, n: number): number[] {
+  const kind = roll(), from = roll(), to = roll(), bend = 2 + roll() * 3, at = roll() * 6, line = Array.from({ length: n + 1 }, (_, i) => from + (to - from) * i / n)
+  if (kind < 0.3) return line
+  if (kind < 0.6) return line.map((x, i) => x * 0.5 + 0.25 + 0.25 * Math.sin(at + i / n * bend * Math.PI))
+  let rough = 0; return line.map(x => { rough = rough * 0.55 + (roll() - 0.5) * 0.75; return Math.max(0, Math.min(1, x * 0.5 + 0.25 + rough)) })
+}
+/** A sheet folded over the top, like a name card on a table. Its foot is at the origin and it is read from +z. Its cuts, creases and curled corners follow from `id`. The writing stays clear of the cuts. */
+function folded(id: string): BufferGeometry {
+  const roll = dice(id), left = edge(roll, NY), right = edge(roll, NY), feet = [edge(roll, NX), edge(roll, NX)], snips = [0, 1, 2, 3].map(() => roll() < 0.4 ? 0.1 + roll() * 0.12 : 0), curls = [0, 1].map(() => 0.03 + roll() * 0.14)
+  // A crease is a line over the sheet, along which it is bent to the front or to the back.
+  const creases = Array.from({ length: 4 + Math.floor(roll() * 3) }, () => { const a = roll() * Math.PI; return { x: roll() * 1.6 - 0.8, y: roll() * 1.8 + 0.1, cos: Math.cos(a), sin: Math.sin(a), deep: (0.035 + roll() * 0.035) * (roll() < 0.5 ? -1 : 1), wide: 0.14 + roll() * 0.2 } })
+  const ratio = WIDE / HIGH / 2, middle: Vector3[] = [], normal: Vector3[] = [], uvs: [number, number][] = [], shades: number[] = [], spot = (i: number, j: number) => j * (NX + 1) + i
+  for (let j = 0; j <= NY; j++) for (let i = 0; i <= NX; i++) {
+    const back = j > NY / 2, a = (i / NX * 2 - 1) * 1.02 + left[j] * 0.09 * (1 - i / NX) - right[j] * 0.09 * i / NX, side = a < 0 ? 0 : 1
+    // From the foot of its own half up to the fold.
+    const snip = snips[(back ? 2 : 0) + side], gone = feet[back ? 1 : 0][i] * 0.07 + Math.max(0, Math.abs(a) - 1 + snip) * 1.6, v = gone + (1 - gone) * (back ? 2 - j / NY * 2 : j / NY * 2), t = back ? 2 - v : v
+    // Around the fold the sheet is round.
+    const lean = LEAN + Math.max(0, 1 - (1 - v) / 0.1) * (Math.PI / 2 - LEAN), n = new Vector3(0, Math.sin(lean), back ? -Math.cos(lean) : Math.cos(lean))
+    let out = back ? 0 : (1 - v) ** 2 * Math.abs(a) ** 3 * curls[side], shade = 1
+    for (const c of creases) { const near = Math.max(0, 1 - Math.abs((a - c.x) * ratio * c.cos + (t - c.y) * c.sin) / c.wide); out += near * c.deep; shade -= near ** 5 * 0.13 }
+    middle.push(new Vector3(a / 2 * WIDE, v * Math.cos(LEAN) * HIGH, -(back ? 2 - v : v) * Math.sin(LEAN) * HIGH).addScaledVector(n, out * HIGH)); normal.push(n); uvs.push(back ? BLANK : [(a + 1) / 2, v]); shades.push(shade)
   }
-  const g = new BufferGeometry(); g.setIndex(index); g.setAttribute('position', new Float32BufferAttribute(at, 3)); g.setAttribute('uv', new Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); return g
-})()
+  const at: number[] = [], uv: number[] = [], color: number[] = [], index: number[] = []
+  const put = (p: number, face: 1 | -1, rim: boolean) => { at.push(...middle[p].clone().addScaledVector(normal[p], face * THICK / 2).toArray()); uv.push(...(rim || face < 0 ? BLANK : uvs[p])); const k = rim ? 0.7 : shades[p]; color.push(k, k, k); return at.length / 3 - 1 }
+  for (const face of [1, -1] as const) {
+    const from = at.length / 3; middle.forEach((_, p) => put(p, face, false))
+    for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) { const p = from + spot(i, j), q = p + NX + 1; index.push(...(face > 0 ? [p, p + 1, q, p + 1, q + 1, q] : [p, q, p + 1, p + 1, q, q + 1])) }
+  }
+  // The rim between the two faces has corners of its own, so that it looks cut and not round.
+  const rim: number[] = []
+  for (let i = 0; i < NX; i++) rim.push(spot(i, 0)); for (let j = 0; j < NY; j++) rim.push(spot(NX, j)); for (let i = NX; i > 0; i--) rim.push(spot(i, NY)); for (let j = NY; j > 0; j--) rim.push(spot(0, j))
+  const first = at.length / 3; for (const p of rim) { put(p, 1, true); put(p, -1, true) }
+  rim.forEach((_, k) => { const p = first + k * 2, q = first + (k + 1) % rim.length * 2; index.push(p, p + 1, q, q, p + 1, q + 1) })
+  const g = new BufferGeometry(); g.setIndex(index); g.setAttribute('position', new Float32BufferAttribute(at, 3)); g.setAttribute('uv', new Float32BufferAttribute(uv, 2)); g.setAttribute('color', new Float32BufferAttribute(color, 3)); g.computeVertexNormals()
+  g.computeBoundingBox(); return g.translate(0, -g.boundingBox!.min.y, 0)
+}
 
 export type Paper = Mesh<BufferGeometry, MeshLambertMaterial>
-/** A piece of paper to stand on a card. It cannot be clicked. */
-export function paper(): Paper {
-  const m = new Mesh(folded, new MeshLambertMaterial({ side: DoubleSide })); m.castShadow = m.receiveShadow = true; m.raycast = () => {}; return m
+/** A piece of paper to stand on the card `id`, unlike that of any other card. It cannot be clicked. */
+export function paper(id: string): Paper {
+  const m = new Mesh(folded(id), new MeshLambertMaterial({ vertexColors: true })); m.castShadow = m.receiveShadow = true; m.raycast = () => {}; return m
 }
+export function discard(p: Paper) { p.removeFromParent(); p.geometry.dispose(); p.material.dispose() }
 export function write(p: Paper, text: string, hurt: boolean) { const t = sheet(text, hurt); if (p.material.map !== t) { p.material.needsUpdate = !p.material.map; p.material.map = t } }
