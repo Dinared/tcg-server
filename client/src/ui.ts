@@ -1,3 +1,4 @@
+import { energyText } from './energy.ts'
 import { type Box, CARD_H, CARD_W, previewPlace } from '../../shared/layout.ts'
 import type { Link } from '../../shared/messages.ts'
 import type { CardFront } from '../../shared/types.ts'
@@ -111,7 +112,7 @@ export function showPreview(f: CardFront | null, more = '', card: Box | null = n
   if (!f) { aside = false; return }
   const img = preview.querySelector('img')!; img.hidden = true
   if (f.url) fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false; fitPreview() } }, () => {})
-  preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.textContent = more ? `${more}\n${f.text}` : f.text
+  preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.replaceChildren(...(more ? [more + '\n'] : []), ...energyText(f.text, f.energyIcons))
   preview.querySelector('.explained')!.textContent = (f.explained ?? []).join('\n'); placePreview(card)
 }
 /** Counts the picture before it is there, so that the preview does not move when it arrives. */

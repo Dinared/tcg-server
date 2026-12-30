@@ -47,7 +47,7 @@ export class Fronts {
   front(c: Print, priority: number, inPlay = false): CardFront {
     const art = inPlay && this.art(c, priority), ours = this.ours.get(c.plugin), script = field(c, 'script'), sound = field(c, 'sound'), explained = this.explain(c)
     const face = this.face(c), url = face ? this.token(this.key(c.plugin, face), { path: face, plugin: c.plugin, priority }) : '/img/none'
-    return { url, name: c.name, text: [field(c, 'type'), field(c, 'text').replaceAll(' | ', '\n')].filter(Boolean).join('\n'), ...(explained.length ? { explained } : {}), ...(script ? { script } : {}), ...(sound ? { sound } : {}), ...(ours ? kindOf(ours, c.fields) : {}), ...(art ? { art } : {}) }
+    return { url, ...(ours?.energyIcons ? { energyIcons: ours.energyIcons } : {}), name: c.name, text: [field(c, 'type'), field(c, 'text').replaceAll(' | ', '\n')].filter(Boolean).join('\n'), ...(explained.length ? { explained } : {}), ...(script ? { script } : {}), ...(sound ? { sound } : {}), ...(ours ? kindOf(ours, c.fields) : {}), ...(art ? { art } : {}) }
   }
   /** The other side of a double-faced card. */
   other(c: Print, priority: number): string | null { const face = this.face(c, 1); return face && this.token(this.key(c.plugin, face), { path: face, plugin: c.plugin, priority }) }

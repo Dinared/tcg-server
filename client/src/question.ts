@@ -1,3 +1,4 @@
+import { energyText } from './energy.ts'
 import type { Asked, ToServer } from '../../shared/messages.ts'
 import { fetchPicture } from './textures.ts'
 import { el, showPreview } from './ui.ts'
@@ -5,10 +6,10 @@ import { el, showPreview } from './ui.ts'
 /** What stays chosen when the same question comes again, because something else happened at the table. */
 let picked: { step: number; ids: Set<string> } = { step: -1, ids: new Set() }
 /** The question of a card or of the setup, with its cards to choose from. */
-export function questionBox(a: Asked, watching: boolean, send: (m: ToServer) => void): HTMLElement[] {
+export function questionBox(a: Asked, watching: boolean, energyIcons: boolean, send: (m: ToServer) => void): HTMLElement[] {
   const q = a.question, out: HTMLElement[] = []; showPreview(null)
   if (q) {
-    out.push(el('p', {}, el('b', { textContent: q.title })), el('p', { textContent: q.text })); if (q.hint) out.push(el('p', {}, el('b', { textContent: q.hint })))
+    out.push(el('p', {}, el('b', { textContent: q.title })), el('p', {}, ...energyText(q.text, energyIcons))); if (q.hint) out.push(el('p', {}, el('b', { textContent: q.hint })))
     if (q.cards) {
       const { least = 0, most = 0 } = q, open = new Set(q.cards.filter(c => c.ok).map(c => c.id)); picked = { step: q.step, ids: new Set(picked.step === q.step ? [...picked.ids].filter(id => open.has(id)) : []) }
       const { ids } = picked, done = el('button', { className: 'main' }), draw = () => { done.textContent = ids.size ? `Choose ${ids.size}` : 'Choose none'; done.disabled = ids.size < least; for (const b of buttons) b.ariaPressed = String(ids.has(b.dataset.id!)) }
@@ -17,7 +18,7 @@ export function questionBox(a: Asked, watching: boolean, send: (m: ToServer) => 
         if (c.front.url) void fetchPicture(c.front.url, () => b.isConnected).then(r => { if (r.ok) b.replaceChildren(el('img', { src: c.front.url, alt: c.front.name }), ...on) }, () => {}); return b
       })
       done.onclick = () => send({ do: 'answer', step: q.step, port: q.choices[0].port, ids: [...ids] }); draw(); out.push(el('div', { className: 'pick' }, ...buttons), el('div', { className: 'row' }, done))
-    } else out.push(el('div', { className: 'row' }, ...q.choices.map((c, i) => el('button', { className: i ? '' : 'main', textContent: c.label, onclick: () => send({ do: 'answer', step: q.step, port: c.port, value: c.value }) }))))
+    } else out.push(el('div', { className: 'row' }, ...q.choices.map((c, i) => el('button', { className: i ? '' : 'main', onclick: () => send({ do: 'answer', step: q.step, port: c.port, value: c.value }) }, ...energyText(c.label, energyIcons)))))
   }
   if (!watching) out.push(el('div', { className: 'row' }, el('button', { className: 'more', textContent: a.card ? 'Do the rest by hand' : 'Set up by hand instead', title: 'Ends the questions for everybody. All cards stay where they are', onclick: () => send({ do: 'byhand' }) })))
   if (a.waiting.length) out.push(el('p', { textContent: `Waiting for ${a.waiting.join(', ')}${a.card ? `, because of ${a.card}` : ''}` }))

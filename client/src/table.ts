@@ -381,7 +381,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   /** What the server asks for a card or while a game is set up, and whom everybody waits for. */
   function asked({ asked: a }: Extract<ToClient, { t: 'asked' }>) {
     const box = $('asked'); box.hidden = !a; setting = !!a; drawTurn(); if (!a) return
-    box.replaceChildren(...questionBox(a, watching, m => game.send(m)))
+    box.replaceChildren(...questionBox(a, watching, !!info.ours?.energyIcons, m => game.send(m)))
   }
 
   const resize = () => { gl.setSize(innerWidth, innerHeight, false); camera.cam.aspect = innerWidth / innerHeight; camera.cam.updateProjectionMatrix(); redraw() }
