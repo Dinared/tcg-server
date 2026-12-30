@@ -47,3 +47,16 @@ test('an attack leaves its sign on what lasts', t => {
   const g = match(t, ['Binder'], ['Plain'], [], { a: ['Fire Energy'] }); g.hit()
   assert.ok(g.data.marks!.some(m => m.card === g.card('Plain', 1).id && (m.effect as { hit?: true }).hit))
 })
+
+test('an attached Energy card changes places with one from the deck', t => {
+  const g = match(t, ['Plain'], ['Plain'], ['Trade'], { a: ['Fire Energy'] }); g.add(['Filler', 'Water Energy'], 0)
+  g.play('Trade'); g.choose(['Water Energy']); assert.deepEqual(g.held('Plain'), ['Water Energy']); assert.deepEqual(g.deck(0).sort(), ['Filler', 'Fire Energy'])
+  const h = match(t, ['Plain'], ['Plain'], ['Trade'], { a: ['Fire Energy'] }); h.add(['Filler'], 0)
+  h.play('Trade'); if (h.q()) h.choose([]); assert.deepEqual(h.held('Plain'), ['Fire Energy'], 'nothing came, so it stays')
+})
+
+test('one from the discard pile has to be of another type', t => {
+  const g = match(t, ['Painter'], ['Plain'], [], { a: ['Fire Energy'] }); g.add(['Fire Energy', 'Water Energy'], 0, g.game.rules.discard!)
+  g.a.do({ do: 'ability', id: g.card('Painter').id }); while (g.q() && !g.q()!.cards) g.answer(g.a); if (g.q()) g.choose(['Water Energy'])
+  assert.deepEqual(g.held('Painter'), ['Water Energy']); assert.deepEqual(g.trash(0), ['Fire Energy', 'Fire Energy'])
+})
