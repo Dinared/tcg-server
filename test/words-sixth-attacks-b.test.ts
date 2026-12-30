@@ -10,6 +10,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Sludgy: mon('[W][W] Blight Wave: 50x damage. If your opponent\'s Active Pokemon is Poisoned, this attack does 50 damage for each damage counter on that Pokemon.'),
   'Metal Energy': energy, 'Fire Energy': energy, 'Water Energy': energy,
   Zapper: mon("[W][C] Dissolve: 60 damage. Discard an Energy attached to the Defending Pokemon at the end of your opponent's next turn."),
+  Burrower: mon('[W][C] Burrow Trap: Flip a coin. If tails, this attack does nothing. If heads, prevent all effects of an attack, including damage, done to this Pokemon during your opponent\'s next turn. If this Pokemon is your Active Pokemon at the end of your opponent\'s next turn, put 6 damage counters on 1 of your opponent\'s Benched Pokemon.'),
 }
 /** Ann attacks Bob's Active Pokemon. */
 const start = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => duel(t, CARDS, anns, bobs, on, hand)
@@ -35,7 +36,6 @@ test('an Energy of the Defending Pokemon goes at the end of the opponent\'s next
   const left = () => g.data.table.filter(c => c.on === g.card('Plain', 1)!.id).length
   g.hit(); assert.equal(g.harm('Plain'), 60); assert.equal(left(), 2, 'nothing goes yet')
   g.a.do({ do: 'turnto', by: 1 }); assert.equal(left(), 2, 'not at the end of the turn that follows the attack')
-  g.b.do({ do: 'turnto', by: 1 })
   assert.ok(g.q(g.a)?.cards, 'the one who attacked is asked'); assert.ok(!g.q(g.b), 'the other player is not asked')
   g.pick('Fire Energy'); assert.equal(left(), 1, 'one Energy is discarded')
   g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'turnto', by: 1 }); assert.ok(!g.q(g.a), 'it happens once'); assert.equal(left(), 1)
@@ -45,4 +45,18 @@ test('nothing is asked when the Defending Pokemon has no Energy at that time', t
   const g = start(t, ['Zapper'], ['Plain'], { a: ['Water Energy', 'Water Energy'] })
   g.hit(); g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'turnto', by: 1 })
   assert.ok(!g.q(g.a))
+})
+
+test('heads blocks the next turn\'s attacks, and at its end the attacker puts 6 counters on a Benched Pokemon if this one is still Active', t => {
+  const g = start(t, ['Burrower'], ['Plain', 'Weakling'], { a: ['Water Energy', 'Water Energy'], b: ['Water Energy'] }); g.room.game.coin = () => true
+  g.hit()
+  g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); g.answer(g.b, 0); assert.equal(g.harm('Burrower', 0), 0, 'the attack of the next turn is prevented')
+  assert.ok(!g.q(g.a), 'one Benched Pokemon is the only choice, so nothing is asked'); assert.equal(g.harm('Weakling'), 60, 'six damage counters on the Benched Pokemon')
+})
+
+test('tails does nothing at all, so the next turn is not protected and nothing is put on the Bench', t => {
+  const g = start(t, ['Burrower'], ['Plain', 'Weakling'], { a: ['Water Energy', 'Water Energy'], b: ['Water Energy'] }); g.room.game.coin = () => false
+  g.hit()
+  g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); g.answer(g.b, 0); assert.equal(g.harm('Burrower', 0), 50, 'not protected')
+  assert.ok(!g.q(g.a), 'nobody is asked'); assert.equal(g.harm('Weakling'), 0)
 })

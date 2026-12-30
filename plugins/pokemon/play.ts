@@ -103,6 +103,7 @@ const tests = (t: Test, s: Scene): boolean => 'held' in t ? !s.by && t.held.ever
 const LASTS: Lasting['rule'][] = ['no healing', 'no retreat', 'no attack', 'no switch', 'no weakness', 'no conditions', 'attacks need heads', 'takes less', 'deals less', 'deals more', 'prevent', 'prevent on heads', 'prizes', 'strikes back', 'retreat changes', 'alternate cost', 'cost changes', 'ignores effects', 'free retreat', 'hurts later', 'types', 'energy is', 'retreat trigger', 'retreat needs heads', 'play limit']
 LASTS.push('base is', 'attacks need all heads', 'may run away', 'not fed', 'not evolved', 'bites when fed', 'halved', 'pays back', 'takes along', 'falls when hit', 'befalls', 'survives', 'lost', 'hp like', 'hp becomes', 'no abilities', 'weakness is', 'resistance is', 'no card effects', 'costs nothing', 'evolves from hand', 'evolves at once', 'free attach', 'reacts', 'when benched', 'doubled')
 LASTS.push('strip later')
+LASTS.push('bench later')
 const lasts = (e: Lasting, s: Scene) => e.rule === 'prizes face up' ? true : e.rule === 'plays need heads' ? e.of.every(known) : e.rule === 'treat as heads' ? 'on' in e && mon(e.on, s) : e.rule === 'borrows' ? 'on' in e && mon(e.on, s) && e.from.every(m => mon(m, s)) && (!e.pile || e.pile.every(known)) : e.rule === 'reacts' ? 'on' in e && mon(e.on, s) && e.steps.every(q => can([q], { ability: true, hurt: true })) : 'from' in e && e.rule === 'falls when hit' && !e.from?.every(known) || e.rule === 'no card effects' && !e.of.every(known) || e.rule === 'no counters' && e.from && !e.from.every(known) ? false : e.rule === 'treat as tails' ? e.who === 'opponent' || e.who === 'you' || e.who === 'both' : e.rule === 'cannot play' ? (e.who === 'opponent' || e.who === 'you' || e.who === 'both') && e.of.every(known) : e.rule === 'play limit' ? e.of.every(known) && e.n > 0 : e.rule === 'cannot evolve' || e.rule === 'cannot attach' ? (e.who === 'opponent' || e.who === 'both') && !('here' in e && e.here) && (e.rule === 'cannot evolve' || e.of.every(known)) : e.rule === 'free attach' ? mon(e.on, s) && e.of.every(known) && e.n > 0 : e.rule === 'turn goes on' ? mon(e.on, s) : LASTS.includes(e.rule) && 'on' in e && mon(e.on, s) && !(e.rule === 'deals more' && e.to && !mon(e.to, s)) && !(e.rule === 'prevent' && e.from && !e.from.every(known)) && (!('n' in e) || e.n === 'none' || amount(e.n, s))
 LASTS.push('retreat costs', 'adds damage', 'afflicts', 'gx again', 'no abilities', 'keeps conditions', 'condition coins', 'condition recovery', 'treat as heads', 'coins instead', 'turn goes on', 'mirrors conditions')
 /** Steps of Trainers, and more that can be done with the others. */
@@ -878,6 +879,15 @@ export function ending(t: PlayTable): Effect | undefined {
     t.use(`${c.id} strip later`)
     const e: Effect = { ...blank(f.seat, c, plain(t, c), 0), by: t.host(c).id, hit: { to: c.id, cost: [], name: '', n: 0, ignore: [], done: 0 } }
     e.todo = entries(f.seat, [{ do: 'strip', take: [{ n: 1, of: [{ is: 'energy' }] }], from: { who: 'defending' } }])
+    if (!run(e, t)) return e
+  }
+  // Damage counters go on the Benched Pokemon of the opponent at the end of the turn, if this one is still Active, chosen by the one who used the attack.
+  for (const { card: c } of t.seats().flatMap(s => t.mons(s))) for (const { effect: f } of lasting(blankOf(c), c, t, ['bench later'])) {
+    if (f.rule !== 'bench later' || f.seat === undefined || t.used(`${c.id} bench later`)) continue
+    t.use(`${c.id} bench later`)
+    if (!t.mons(c.holder).some(m => m.card.id === c.id && m.slot === 'active')) continue
+    const e: Effect = { ...blank(f.seat, c, plain(t, c), 0), by: t.host(c).id }
+    e.todo = entries(f.seat, [{ do: 'counters', n: f.n, on: { side: 'opponent', at: 'bench', pick: 1 } }])
     if (!run(e, t)) return e
   }
   const turn = t.whose(); if (turn === null) return
@@ -2195,7 +2205,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
         if (turned.length) t.say(as, `: turns ${turned.map(c => plain(t, c)).join(', ')} face up for the rest of the game`)
         break
       }
-      if (effect.rule === 'strip later') Object.assign(effect, { seat: e.seat, card: targets(e, effect.on, t)[0]?.id })
+      if (effect.rule === 'strip later' || effect.rule === 'bench later') Object.assign(effect, { seat: e.seat, card: targets(e, effect.on, t)[0]?.id })
       if (effect.rule === 'types' && !effect.types.length) break
       const [tied] = s.bond ? targets(e, { who: s.bond }, t) : []; if (s.bond && !tied) break
       // It counts for as long as this mark is there.
