@@ -85,7 +85,7 @@ export function damage(h: Hit): { n: number; how: string[] } {
     let weak = h.ignore.includes('weakness') || theirs.some(ignoresWeakness) ? null : against(weaknessText(h.to, texts('weakness is')), of), strong = h.ignore.includes('resistance') || h.mine.some(q => q.effect.rule === 'ignores resistance') ? null : against(resistanceText(h.to, texts('resistance is')), of)
     // How much Weakness and Resistance count can be said by others, and Resistance can be gone.
     const through = h.mine.flatMap(q => (q.effect.rule === 'hits through' ? q.effect.what : [])), often = theirs.find(q => q.effect.rule === 'weak times')?.effect, away = theirs.find(q => q.effect.rule === 'resistance counts')?.effect
-    if (weak && often?.rule === 'weak times') Object.assign(weak, { sign: 'x', n: often.n }); if (strong && away?.rule === 'resistance counts') strong.n = away.n
+    if (weak && often?.rule === 'weak times') Object.assign(weak, { sign: 'x', n: often.n }); if (strong && away?.rule === 'resistance counts') strong.n = away.less ? Math.max(0, strong.n - away.n) : away.n
     if (through.includes('weakness')) weak = null; if (through.includes('resistance')) strong = null
     if (weak) if (weak.sign === '+') change(weak.n, 'Weakness'); else { const own = h.mine.find(q => q.effect.rule === 'weakness counts')?.effect, x = own?.rule === 'weakness counts' ? own.x : weak.n; n *= x; how.push(`×${x} Weakness`) }
     if (strong) change(-strong.n, 'Resistance')

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { HAND } from '../shared/zones.ts'
 import { match as duel } from './duel.ts'
 
 const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '100', Type: 'Fire', Text, ...more })
@@ -111,4 +112,67 @@ test('an Ability wins the game only when its condition is met and its player agr
     if (mine) add(g, 0, 'Lost Zone', Array(mine).fill('Helper')); if (theirs) add(g, 1, 'Lost Zone', Array(theirs).fill('Helper')); return g
   }
   assert.ok(use(gone(0, 2), 'Absent')); assert.ok(!use(gone(2, 1), 'Absent'))
+})
+
+Object.assign(CARDS, {
+  Focus: mon("[C] Focus: During your next turn, Focus's Double Hit attack's damage (base damage and damage to itself) is doubled. | [C] Double Hit: 20 damage. Focus does 10 damage to itself."),
+  Aim: mon("[C] Aim: During your next turn, Aim's Swift Cut attack's damage is doubled. | [C] Swift Cut: 20+ damage. Flip a coin. If heads, this attack does 20 damage plus 10 more damage. | [C] Other: 10 damage."),
+  Fang: mon('[C] Fang: 30 damage. If, before Fang does damage, the Defending Pokemon has no damage counters on it and is then damaged by this attack (after applying Weakness and Resistance), the Defending Pokemon is now Paralyzed.'),
+  Hider: mon("Poke-Body: Hide. If any basic Energy card attached to Hider is the same type as the Attacking Pokemon's type, any damage done by attacks from that Pokemon to Hider is reduced by 40 (after applying Weakness and Resistance)."),
+  Sturdy: mon(undefined, { Resistance: 'Fire -30' }), Smooth: { Stage: 'Trainer - Stadium', Text: "Each Pokemon's Resistance is reduced by 20. (If a Pokemon's Resistance is -30, it becomes -10.)" },
+  Limit: { Stage: 'Trainer - Stadium', Text: "At the end of each player's turn, if that player has 8 or more cards in his or her hand, that player discards a number of cards until that player has 7 cards left in his or her hand." },
+  Tagger: mon('[C] Tag: Choose [G] [R] [W] [L] [P] [F] [D] [M] or [C] type. Put 1 damage counter on each Pokemon your opponent has in play of the type you chose.'),
+  Wet: mon(undefined, { Type: 'Water' }),
+  Core: mon("[C] Core: Choose an Energy type other than [C]. This attack does 20 damage to each of your opponent's Pokemon with any Energy cards of that type attached to it. Don't apply Weakness and Resistance."),
+  Rainbow: mon("[C] Wave: Choose 1 basic Energy card attached to Rainbow. This attack does 20 damage to each of your opponent's Pokemon that is the same type as the basic Energy card that you chose. (Don't apply Weakness and Resistance for Benched Pokemon.)"),
+})
+/** Uses the attack with this name, answers what it asks and waits for nothing else. */
+const strike = (g: G, name: string, ...choices: string[]) => {
+  g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' })
+  for (const want of [name, ...choices]) { const q = g.q(), c = q?.choices.find(c => c.label.startsWith(want)); if (c) g.a.do({ do: 'answer', step: q!.step, port: c.port, value: c.value }); else if (want !== name) assert.fail(`${want} can be chosen, not only ${q?.choices.map(c => c.label)}`) }
+}
+/** After an attack it is Bob's turn, who does nothing. */
+const round = (g: G) => { assert.equal(g.data.turn.seat, 1); g.b.do({ do: 'turnto', by: 1 }) }
+
+test('all damage of a named attack is doubled in the next turn, and not in the one after that', t => {
+  const g = start(t, ['Focus'], ['Plain']); strike(g, 'Focus'); round(g); strike(g, 'Double Hit')
+  assert.equal(g.harm('Plain'), 40); assert.equal(g.harm('Focus', 0), 20)
+  round(g); strike(g, 'Double Hit'); assert.equal(g.harm('Plain'), 60); assert.equal(g.harm('Focus', 0), 30)
+  const heads = start(t, ['Aim'], ['Plain']); strike(heads, 'Aim'); round(heads); strike(heads, 'Swift Cut'); assert.equal(heads.harm('Plain'), 60, 'with what a coin adds')
+  const other = start(t, ['Aim'], ['Plain']); strike(other, 'Aim'); round(other); strike(other, 'Other'); assert.equal(other.harm('Plain'), 10)
+})
+
+test('only one without damage before the attack is Paralyzed by it', t => {
+  const g = start(t, ['Fang'], ['Plain']); g.hit(); assert.equal(g.card('Plain', 1)!.turn, 1)
+  const h = start(t, ['Fang'], ['Plain']); h.card('Plain', 1)!.counters.white = 1; h.hit(); assert.equal(h.harm('Plain'), 40); assert.equal(h.card('Plain', 1)!.turn, 0)
+})
+
+test('less damage only from the type of a basic Energy attached to it', t => {
+  for (const [energy, dealt] of [['Fire Energy', 10], ['Water Energy', 50]] as const) { const g = start(t, ['Plain'], ['Hider'], { a: ['Fire Energy'], b: [energy] }); g.hit(); assert.equal(g.harm('Hider'), dealt) }
+})
+
+test('a Stadium makes Resistance smaller', t => {
+  const g = start(t, ['Plain'], ['Sturdy'], FIRE, [true], ['Smooth']); g.lay('Smooth'); g.hit(); assert.equal(g.harm('Sturdy'), 40)
+  const h = start(t, ['Plain'], ['Sturdy']); h.hit(); assert.equal(h.harm('Sturdy'), 20)
+})
+
+test('each player discards down to seven at the end of their own turn', t => {
+  const g = start(t, ['Plain'], ['Plain'], {}, [true], ['Limit', ...Array(9).fill('Weakling')]); g.lay('Limit'); assert.equal(g.a.hand().length, 9)
+  add(g, 1, HAND, Array(10).fill('Weakling')); const theirs = g.b.hand().length
+  g.a.do({ do: 'turnto', by: 1 }); const q = g.q(); assert.ok(q?.cards, 'Ann chooses'); assert.ok(!g.q(g.b)); assert.equal(q!.least, 2)
+  g.a.do({ do: 'answer', step: q!.step, port: 'pick', ids: q!.cards!.slice(0, 2).map(c => c.id) }); assert.equal(g.a.hand().length, 7); assert.ok(g.b.hand().length >= theirs, 'not in the turn of Ann')
+  assert.equal(g.data.turn.seat, 1)
+  g.b.do({ do: 'turnto', by: 1 }); const r = g.q(g.b); assert.ok(r?.cards, 'Bob chooses in his turn'); assert.ok(!g.q())
+  g.b.do({ do: 'answer', step: r!.step, port: 'pick', ids: r!.cards!.slice(0, r!.least).map(c => c.id) }); assert.equal(g.b.hand().length, 7)
+})
+
+test('a type is chosen for all Pokemon of it, or for those with such Energy', t => {
+  const g = start(t, ['Tagger'], ['Plain', 'Wet', 'Weakling']); strike(g, 'Tag', 'Fire'); assert.deepEqual(['Plain', 'Wet', 'Weakling'].map(n => g.harm(n)), [10, 0, 10])
+  const h = start(t, ['Core'], ['Plain', 'Wet'], { a: ['Fire Energy'], b: ['Water Energy'] }); strike(h, 'Core', 'Water'); assert.deepEqual([h.harm('Plain'), h.harm('Wet')], [20, 0])
+})
+
+test('only types of basic Energy attached to the attacker can be chosen', t => {
+  const g = start(t, ['Rainbow'], ['Plain', 'Wet'], { a: ['Fire Energy', 'Water Energy'] }); g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' })
+  if (g.q()?.choices[0].port === 'attack') g.answer(g.a)
+  assert.deepEqual(g.q()!.choices.map(c => c.label), ['Fire', 'Water']); g.answer(g.a, 1); assert.deepEqual([g.harm('Plain'), g.harm('Wet')], [0, 20])
 })
