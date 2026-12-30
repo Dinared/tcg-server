@@ -256,3 +256,14 @@ test('a Trainer devolves an Evolved Pokemon by its highest Evolution card, and t
   h.a.do({ do: 'evolve', id: h.a.hand().find(c => c.front.name === 'Shoot')!.id, on: h.card('Sprig', 0)!.id }); h.put(h.a, 'Chop', 1.32, -0.72, true); h.pick('Shoot')
   assert.ok(h.card('Shoot', 0), 'it evolved again'); assert.equal(h.data.seats[0].piles.Deck?.length ?? 0, 0)
 })
+
+test('an Evolution card that serves as Energy is shuffled away with the other attached cards', t => {
+  const g = duel(t, {
+    Base: mon('[C] Tap: 10 damage.', { Type: 'Fire' }), Blow: mon("[C] Blow: Shuffle all cards attached to each player's Pokemon into that player's deck.", { Type: 'Fire' }), 'Fire Energy': { Stage: 'Energy' },
+    Volt: mon('Ability: Melt. Once during your turn (before your attack), you may Knock Out this Pokemon and attach it to one of your [R] Pokemon as a Special Energy card. This card provides 2 [R] Energy only while this card is attached to a Pokemon.', { Stage: 'Stage 1 - Base' }),
+  }, ['Blow', 'Volt', 'Base'], ['Base'], { a: ['Fire Energy'] })
+  g.a.do({ do: 'ability', id: g.card('Volt')!.id })
+  for (let i = 0; i < 4 && g.q(); i++) { const q = g.q()!; if (q.cards) g.pick('Blow'); else g.a.do({ do: 'answer', step: q.step, port: q.choices[0].port, value: q.choices[0].value }) }
+  assert.ok(g.card('Volt')!.on, 'it is attached as Energy'); g.hit()
+  assert.deepEqual(g.data.table.filter(c => c.on), [], 'nothing stays attached')
+})
