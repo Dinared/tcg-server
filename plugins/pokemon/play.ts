@@ -1725,6 +1725,7 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'thin bench': { const { all, n } = crowd(e, as, s.left, t); for (const c of chosen ? all.filter(k => chosen.includes(k.id)) : all.slice(0, Math.max(0, n))) t.leave(c, 'discard'); break }
     case 'stand in': {
       const [c] = targets(e, s.on, t), [id] = c ? cards(s.take[0], { zone: s.from, who: 'you' }) : [], card = id ? [...t.pile(as, s.from)].find(q => q.id === id) : undefined; did(!!c && !!id && mayEnter(t, c!.holder, card!)); if (!c || !id || !mayEnter(t, c.holder, card!)) { t.say(as, 'takes no card'); break }
+      if (s.old === 'discard all') { t.leave(c, 'discard', false, id); break }
       // The one that was in play has the id of the other one now.
       t.exchange(c, id); if (s.old && s.from === 'deck') t.move(as, [id], 'discard'); break
     }
