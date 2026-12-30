@@ -16,6 +16,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Gale: mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck.", { Stage: 'Basic' }), 'Gale Two': mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck.", { Stage: 'Stage 1 - Gale' }),
   Duster: mon('[C] Dust Sweep: 100 damage. Discard all cards from both Active Pokemon.'), 'Duster Two': mon('[C] Dust Sweep: 100 damage. Discard all cards from both Active Pokemon.', { Stage: 'Stage 1 - Duster' }),
   Drifter: mon('[C] Drop Blast: 90 damage. You may have each player shuffle all cards attached to their Active Pokemon into their deck.'), 'Drifter Two': mon('[C] Drop Blast: 90 damage. You may have each player shuffle all cards attached to their Active Pokemon into their deck.', { Stage: 'Stage 1 - Drifter' }),
+  Brooker: mon('[W][C] Brook Pulse: 10x damage. Search your discard pile for as many [W] Energy cards as you like, show them to your opponent, and this attack does 10 damage for each [W] Energy card you chose. Put those cards on top of your deck. Shuffle your deck afterward.'),
   Winder: mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck."),
   'Fire Energy': energy, 'Water Energy': energy, 'Grass Energy': energy,
 }
@@ -127,4 +128,9 @@ test('the evolution the Active Pokemon came from stays when its cards are shuffl
   g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'Drifter Two')!.id, on: g.card('Drifter', 0)!.id })
   g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); g.answer(g.a); g.answer(g.a, 0)
   assert.ok(g.card('Drifter', 0) && g.card('Drifter Two', 0), 'both stages stay'); assert.equal(energyOf(g, 0), 1, 'only the Energy went into the deck')
+})
+test('the Water Energy chosen from the discard pile is the damage and goes on top of the deck', t => {
+  const g = start(t, ['Brooker'], ['Plain'], { a: ['Water Energy', 'Water Energy'], b: ['Fire Energy'] }); add(g, 0, 'Discard', ['Water Energy', 'Water Energy', 'Fire Energy'])
+  const q = chosen(g); assert.ok(q?.cards, 'Ann chooses the Energy from the discard pile'); g.pick('Water Energy')
+  assert.equal(g.harm('Plain'), 10, 'ten for the one chosen'); assert.deepEqual(named(g, pile(g, 0, 'Deck')).slice(0, 1), ['Water Energy'], 'it is on top of the deck')
 })
