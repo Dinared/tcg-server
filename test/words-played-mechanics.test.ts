@@ -46,6 +46,15 @@ const CARDS: Record<string, Record<string, string>> = {
   Thrower: mon("[C] Throw: 40 damage. If the Defending Pokemon isn't an Evolved Pokemon, that Pokemon is Knocked Out instead of damaged by this attack."), Raised: mon(undefined, { Stage: 'Stage 1 - Plain' }),
   Sweets: mon('[C] Sweets: Search your deck for up to 5 Pokemon that are the same type as any Basic Energy attached to this Pokemon, reveal them, and put them into your hand. Then, shuffle your deck.'), Fish: mon(undefined, { Type: 'Water' }),
   Giver: mon('[C] Gift: For each of your Pokemon that has a Fine Cap attached, search your deck for a Basic Energy card and attach it to that Pokemon. Then, shuffle your deck.'), 'Fine Cap': { Stage: 'Trainer - Tool', Text: 'The Pokemon this card is attached to gets +20 HP.' },
+  Finisher: mon("[C] Finish: Discard 2 basic [R] Energy cards or 2 basic [W] Energy cards attached to Finisher. If you discarded 2 basic [R] Energy cards, this attack does 100 damage to the Defending Pokemon. If you discarded 2 basic [W] Energy cards, this attack does 100 damage to 1 of your opponent's Benched Pokemon. (Don't apply Weakness and Resistance for Benched Pokemon.) (If you can't discard cards, this attack does nothing.)"),
+  Puller: mon("[C] Pull: If your opponent's Bench isn't full, look at his or her hand. Choose 1 Basic Pokemon you find there and put it onto your opponent's Bench. Then switch it with the Defending Pokemon. Your opponent chooses the Defending Pokemon to switch."),
+  Raiser: mon("[C] Raise: Put a Basic Pokemon from each player's discard pile onto its owner's Bench."),
+  Unwinder: mon("[C] Unwind: Flip a coin. If heads, choose a Special Energy card attached to 1 of your opponent's Pokemon and have your opponent shuffle that card into his or her deck."), 'Odd Energy': { Stage: 'Energy - Special', Text: 'Provides [C] Energy.' },
+  Nurse: mon('[C] Nurse: Flip 3 coins. Remove a number of damage counters equal to the number of heads from your Pokemon in any way you like.'),
+  Evener: mon('[C] Even: Each player either draws or discards cards until that player has 4 cards in his or her hand. (Your opponent does this first.)'),
+  Smoker: mon("[C] Smoke: The Defending Pokemon is now Burned and Poisoned. Before applying these effects, you may switch 1 of the Defending Pokemon with 1 of your opponent's Benched Pokemon. The new Defending Pokemon is now Burned and Poisoned."),
+  Fetcher: mon('[C] Fetch: Search your deck for a Basic Pokemon card or Evolution card for each Energy attached to Fetcher, show them to your opponent, and put them into your hand. Shuffle your deck afterward.'),
+  Trader: mon('[C] Trade: Choose up to 3 cards from your hand and put them on top of your deck. Then search your deck for that many basic Energy cards. Show those cards to your opponent, then put them into your hand. Shuffle your deck afterward.'),
   Hammer: mon("[C] Smash: Discard a Pokemon Tool or Special Energy card from 1 of your opponent's Pokemon, or discard any Stadium card in play."),
   Sweeper: mon('[C] Sweep: Flip a coin. If heads, discard all Trainer cards your opponent has in play. If tails, discard all Trainer cards (excluding Supporter cards) you have in play.'), Dresser: mon("[C] Dress: Choose any number of your Benched Pokemon that don't already have a Pokemon Tool attached to them. For each of those Pokemon, search your deck for a Pokemon Tool card and attach it to that Pokemon. Then, shuffle your deck."),
   Mover: mon("Poke-Power: Shift. As often as you like during your turn (before your attack), move a Technical Machine card attached to 1 of your Pokemon to another of your Pokemon. This power can't be used if Mover is affected by a Special Condition. | [C] Load: 40+ damage. Does 40 damage plus 20 more damage for each Technical Machine card attached to Mover."),
@@ -231,4 +240,38 @@ test('several Pokémon without a Tool get one each from the deck', t => {
 
 test('one that discards a Tool leaves the Stadium where it is', t => {
   const g = match(t, ['Hammer'], ['Plain'], { a: ['Fire Energy'], b: ['Belt'] }, ['Hall']); decks(g); g.play('Hall'); g.attack(); g.settle('Belt'); assert.ok(!g.card('Belt', 1)); assert.equal(Object.values(g.data.shared).flat().length, 1)
+})
+
+test('one of two kinds of Energy is paid: it decides who is hurt, and too little of both does nothing', t => {
+  const fire = match(t, ['Finisher'], ['Plain', 'Other'], { a: many('Fire Energy', 2) }); decks(fire); fire.attack(); fire.settle(); assert.deepEqual([fire.left('Plain', 1), fire.left('Other', 1), fire.discard().length], [100, 0, 2])
+  const water = match(t, ['Finisher'], ['Plain', 'Other'], { a: many('Water Energy', 2) }); decks(water); water.attack(); water.say('Choice 2'); water.settle('Other'); assert.deepEqual([water.left('Plain', 1), water.left('Other', 1), water.discard().length], [0, 100, 2])
+  const none = match(t, ['Finisher'], ['Plain', 'Other'], { a: ['Fire Energy', 'Water Energy'] }); decks(none); none.attack(); none.settle(); assert.deepEqual([none.left('Plain', 1), none.left('Other', 1)], [0, 0])
+})
+test('a Basic from the hand of the other player comes to their Active Spot', t => {
+  const g = match(t, ['Puller'], ['Plain'], { a: ['Fire Energy'] }); decks(g); g.give(['Other', 'Snack'], 1); g.attack(); g.settle('Other'); assert.ok(g.card('Other', 1)); assert.ok(g.card('Plain', 1)); const spots = ['Other', 'Plain'].map(n => g.slot(n, 1)); assert.match(JSON.stringify(spots[0]), /active/i); assert.doesNotMatch(JSON.stringify(spots[1]), /active/i)
+})
+test('both players get a Basic back on their own Bench', t => {
+  const g = match(t, ['Raiser'], ['Plain'], { a: ['Fire Energy'] }); decks(g); g.give(['Other', 'Snack'], 0, g.game.rules.discard!); g.give(['Third', 'Grown'], 1, g.game.rules.discard!); g.attack(); g.settle()
+  assert.ok(g.card('Other', 0)); assert.ok(g.card('Third', 1)); assert.ok(!g.card('Grown', 1))
+})
+test('a Special Energy goes back into the deck of its player, but only with heads', t => {
+  for (const heads of [true, false]) {
+    const g = match(t, ['Unwinder'], ['Plain'], { a: ['Fire Energy'], b: ['Fire Energy', 'Odd Energy'] }, [], [heads]); decks(g); g.attack(); g.settle()
+    assert.equal(!!g.card('Odd Energy', 1), !heads); assert.ok(g.card('Fire Energy', 1)); assert.equal(g.pile(1, 'Deck').includes('Odd Energy') || g.hand2(1).includes('Odd Energy'), heads)
+  }
+})
+test('one counter for each heads is removed', t => {
+  const g = match(t, ['Nurse', 'Other'], ['Plain'], { a: ['Fire Energy'] }, [], [true, false, true]); decks(g); g.card('Nurse').counters.white = 3; g.card('Other').counters.white = 3; g.attack(); g.settle('Other'); assert.equal(g.left('Nurse', 0) + g.left('Other', 0), 40)
+})
+test('both players end with four cards', t => {
+  const g = match(t, ['Evener'], ['Plain'], { a: ['Fire Energy'] }); decks(g); g.give(many('Snack', 6)); g.attack(); g.say('Snack', 'Snack'); assert.equal(g.hand2().length, 4); assert.equal(g.hand2(1).length, 5, 'four, and the draw of the next turn')
+})
+test('whoever is Active after the switch gets the conditions', t => {
+  for (const swap of [true, false]) { const g = match(t, ['Smoker'], ['Plain', 'Other'], { a: ['Fire Energy'] }, [], [false]); decks(g); g.attack(); if (swap) g.settle('Other'); else { g.say('No'); g.settle() } assert.deepEqual([!!Object.keys(g.card('Plain', 1).counters).length, !!Object.keys(g.card('Other', 1).counters).length], [!swap, swap]) }
+})
+test('one Pokémon for each Energy', t => {
+  const g = match(t, ['Fetcher'], ['Plain'], { a: many('Fire Energy', 2) }); decks(g); g.give(['Snack'], 0, 'Deck'); const had = g.hand2().length; g.attack(); g.say('Filler', 'Filler'); assert.equal(g.hand2().length, had + 2)
+})
+test('as many Energy cards as cards that were put on the deck', t => {
+  const g = match(t, ['Trader'], ['Plain'], { a: ['Fire Energy'] }); decks(g); g.give(many('Water Energy', 4), 0, 'Deck'); g.give(many('Snack', 2)); g.attack(); g.say('Snack', 'Snack'); g.say('Water Energy', 'Water Energy'); assert.deepEqual([g.hand2().filter(n => n === 'Water Energy').length, g.hand2().includes('Snack')], [2, false])
 })
