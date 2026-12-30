@@ -11,6 +11,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Blaze: mon("[R][R][R][C] Burn: 120 damage. Flip a coin. If heads, discard 2 Energy cards attached to Blaze. If tails, discard 4 Energy cards attached to Blaze. (If you can't, this attack does nothing.)", { HP: '200' }),
   Pair: mon("[C] Spark: 120 damage. Flip a coin. If heads, discard 2 Energy cards attached to Pair. If tails, discard 4 Energy cards attached to Pair. (If you can't, this attack does nothing.)", { HP: '200' }),
   'Twin Energy': { Stage: 'Energy - Special', Text: 'Twin Energy provides [C][C] Energy.' },
+  Retro: mon("[C] Cave: If your opponent has 5 or more Prizes, shuffle your hand into your deck and then draw 6 cards. If your opponent has exactly 2 Prizes, choose 1 of your opponent's Evolved Pokemon. Your opponent puts the top card on that Evolved Pokemon on the bottom of his or her deck. (This counts as devolving that Pokemon.)"), Evolved: mon(undefined, { Stage: 'Stage 1 - Plain' }),
   'Fire Energy': energy, 'Water Energy': energy, Spare: mon(),
 }
 /** Ann attacks Bob. `coins` is how the next coins fall. */
@@ -55,4 +56,15 @@ test('a coin discards 2 or 4 Energy from the attacker, and when there are not en
 test('the count for Blast Burn is of Energy cards, so one card that provides 2 is not 2 cards', t => {
   const g = start(t, ['Pair'], ['Plain'], { a: ['Twin Energy'] }, [true]); g.hit()
   assert.equal(energyOn(g, 'Pair'), 1, 'one card, so not enough to discard 2: the card stays'); assert.equal(harm(g), 0, 'and the attack does nothing')
+})
+
+test('Retro Cave puts the top card of an Evolved Pokemon at the bottom of the deck, when the opponent has exactly 2 Prizes', t => {
+  const two = start(t, ['Retro'], ['Evolved', 'Plain'], { a: ['Fire Energy'] }, [true]); add(two, 1, 'Prizes', ['Spare', 'Spare']); add(two, 1, 'Deck', ['Spare', 'Spare', 'Spare'])
+  const base = two.card('Plain', 1)!, top = two.card('Evolved', 1)!; base.on = top.id; base.under = true
+  two.hit(); const deck = two.data.seats[1].piles.Deck ?? []
+  assert.equal(two.card('Evolved', 1), undefined, 'the Evolved Pokemon is gone from play'); assert.ok(two.card('Plain', 1), 'its basic is in play again')
+  assert.equal(two.data.prints[deck[0].print].name, 'Evolved', 'the card went to the bottom of the deck')
+  const three = start(t, ['Retro'], ['Evolved', 'Plain'], { a: ['Fire Energy'] }, [true]); add(three, 1, 'Prizes', ['Spare', 'Spare', 'Spare'])
+  const low = three.card('Plain', 1)!; low.on = three.card('Evolved', 1)!.id; low.under = true
+  three.hit(); assert.ok(three.card('Evolved', 1), 'with 3 Prizes nothing happens')
 })
