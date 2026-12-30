@@ -7,6 +7,8 @@ import { readPokemon } from '../plugins/pokemon/text.ts'
 const mon = (Text = '[C] Tap: 10 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
 const cards = {
   Plain: mon(), Mate: mon(), Filler: { Stage: 'Trainer - Item', Text: '' },
+  Rocketeer: { Stage: 'Trainer - Supporter', Text: "Flip a coin. If heads, search your deck for any card and put it into your hand. Shuffle your deck afterward. If tails, you can't play Trainer cards until the end of your next turn." },
+  Draw: { Stage: 'Trainer - Item', Text: 'Draw a card.' },
   'Dealer Roe': { Stage: 'Trainer - Supporter', Text: 'Each player either draws or discard cards until they have 5 cards in their hand. (Your opponent does this first.)' },
 }
 
@@ -59,4 +61,21 @@ test('an Energy that provides every type once at a time and puts a counter on it
   const [, provides, attached] = line.kind === 'several' ? line.parts : []
   assert.deepEqual(provides, { kind: 'provides', units: ['*'] })
   assert.deepEqual(attached, { kind: 'attached', steps: [{ do: 'counters', n: 1, on: { who: 'this' } }] })
+})
+
+test('after tails, a Trainer that stops you from playing Trainer cards until your next turn stops your own Trainer cards', t => {
+  const g = match(t, cards, ['Plain'], ['Plain'], {}, ['Rocketeer', 'Draw'])
+  g.room.game.coin = () => false
+  g.put(g.a, 'Rocketeer', 1.32, -0.72, true)
+  g.put(g.a, 'Draw', 1.32, -0.72, true)
+  assert.match(g.said()!, /Rocketeer keeps you from playing Draw/)
+  assert.ok(g.a.hand().some(c => c.front.name === 'Draw'))
+})
+
+test('after heads, the same Trainer does not stop you from playing Trainer cards', t => {
+  const g = match(t, cards, ['Plain'], ['Plain'], {}, ['Rocketeer', 'Draw'])
+  g.room.game.coin = () => true
+  g.put(g.a, 'Rocketeer', 1.32, -0.72, true)
+  g.put(g.a, 'Draw', 1.32, -0.72, true)
+  assert.ok(!g.a.hand().some(c => c.front.name === 'Draw'))
 })
