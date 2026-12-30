@@ -1,6 +1,6 @@
 import { substitute } from './manaInstruments.ts'
 import { ozai } from './ozai.ts'
-import { fireTheme } from './azula.ts'
+import { fireTheme, fitCoil } from './azula.ts'
 import type { Band, Mode, Player, Style, Tone, Track } from './music.ts'
 import { type Drum, KIT, Orchestra, ready } from './orchestra.ts'
 import { chordsOf, into, LYDIAN, MAJOR, MINOR, MIXOLYDIAN, type Part, read, step } from './themes.ts'
@@ -201,7 +201,8 @@ function arrange(mode: Mode, ids: string[]) {
       const azula = second === 'azula' ? donor : solo(mode, 'azula')
       band.coil = azula.band.coil
       band.shake = azula.band.shake
-      keep.push(...azula.tones.filter(([part]) => part === 'coil' || part === 'shake'))
+      const line = azula.tones.filter(([part]) => part === 'coil' || part === 'shake')
+      keep.push(...fitCoil(line, keep))
     }
     score.tones = keep.concat(donor.tones.filter(([part]) => part === 'drum')).sort((a, b) => a[1] - b[1])
     if (fire(first)) {

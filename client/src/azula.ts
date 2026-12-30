@@ -1,6 +1,45 @@
 import type { Band, Mode, Tone } from './music.ts'
 import { KIT, type Drum } from './orchestra.ts'
 
+// When Azula visits another theme, bend sustained notes toward its harmony.
+// Keep the direction of each step and move a quick turn with its main note.
+export function fitCoil(line: Tone[], backing: Tone[]): Tone[] {
+  const harmony = backing.filter(([part]) => ['lead', 'leadB', 'voices', 'pad', 'bass', 'organ'].includes(part))
+  const fitted: Tone[] = []
+  for (let i = 0; i < line.length; i++) {
+    const [, at, beats, pitch] = line[i]
+    if (beats < 0.75) { fitted.push(line[i]); continue }
+    let end = i + 1
+    while (line[end]?.[0] === 'bow' && line[end][2] === 0.25) end++
+    const group = line.slice(i, end)
+    const sounding = harmony.filter(([, start, length]) => start < at + beats && start + length > at)
+    // Prefer a chord tone, especially under a long note. Avoid a semitone
+    // against the melody or choir, and favour the original pitch on ties.
+    const cost = (shift: number) => {
+      let total = Math.abs(shift) * 0.55
+      for (const [part, start, length, note] of sounding) {
+        const overlap = Math.min(at + beats, start + length) - Math.max(at, start)
+        const interval = Math.abs(pitch + shift - note) % 12
+        const melody = part === 'lead' || part === 'leadB' || part === 'voices'
+        if (interval === 1 || interval === 11) total += overlap / beats * (melody ? 3 : 1)
+        if (!melody && interval === 0) total -= overlap / beats
+      }
+      return total
+    }
+    const before = fitted.at(-1), after = line[end], last = group.at(-1)![3]
+    let best = 0
+    for (const shift of [-1, 1, -2, 2]) {
+      if (group.some(t => t[3] + shift < 62 || t[3] + shift > 79)) continue
+      if (before && Math.sign(pitch + shift - before[3]) !== Math.sign(pitch - line[i - 1][3])) continue
+      if (after && Math.sign(last + shift - after[3]) !== Math.sign(last - after[3])) continue
+      if (cost(shift) < cost(best)) best = shift
+    }
+    for (const [part, start, length, note, loud] of group) fitted.push([part, start, length, note + best, loud])
+    i = end - 1
+  }
+  return fitted
+}
+
 function band(fight: boolean, nation: boolean): Band {
   const flute = { of: 'shakuhachi', dull: 1350, pan: 0.12 }
   return {

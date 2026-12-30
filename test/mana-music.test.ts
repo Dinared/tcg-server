@@ -105,14 +105,50 @@ test('Azula brings one coiling line in any slot, only in the modes she joins', (
     const [idle, combat = idle] = id.split('>')
     for (const mode of modes) {
       const present = (mode === 'idle' ? idle : combat).split('+').includes('azula')
-      assert.deepEqual(notes(base[mode], 'coil', 'shake'), present ? notes(azula[mode], 'coil', 'shake') : [], id)
-      assert.deepEqual(notes(mixed[mode], ...bows), present ? notes(erhu[mode], ...bows) : [], id)
+      const rhythm = (tones: Tone[], ...parts: string[]) => tones.filter(t => parts.includes(t[0])).map(([part, at, beats]) => [part, at, beats])
+      assert.deepEqual(rhythm(base[mode], 'coil', 'shake'), present ? rhythm(azula[mode], 'coil', 'shake') : [], id)
+      assert.deepEqual(rhythm(mixed[mode], ...bows), present ? rhythm(erhu[mode], ...bows) : [], id)
       assert.deepEqual(notes(mixed[mode], 'coil', 'shake'), [])
       assert.deepEqual(notes(mixed[mode], 'lead', 'leadB'), notes(base[mode], 'lead', 'leadB'))
       if (!present) assert.deepEqual(mixed[mode], base[mode])
       if (base.tune !== 'azula') {
         assert.deepEqual(mixed.band![mode].lead, base.band![mode].lead)
         assert.equal(notes(mixed[mode], 'run', 'chug', 'kit', 'spiccato').length, 0)
+      }
+    }
+  }
+})
+
+test('a visiting coiling line follows the host harmony without losing its shape', () => {
+  for (const snake of ['shakuhachi', 'englishHorn', 'erhu'] as const) {
+    const line = (id: string, mode: typeof modes[number]) => dress(MANA.find(id)!, { ...NOW, snake })[mode]
+      .filter(([part]) => ['coil', 'shake', 'bow', 'climb', 'sink', 'flick'].includes(part))
+    for (const mode of modes) {
+      const original = line('azula', mode)
+      assert.deepEqual(line('azula+ozai', mode), original)
+      for (const host of Object.keys(THEMES).filter(id => id !== 'azula')) {
+        const guest = line(host + '+azula', mode)
+        const harmony = MANA.find(host)![mode].filter(([part]) => ['lead', 'leadB', 'voices', 'pad', 'bass', 'organ'].includes(part))
+        // Count the beats spent a semitone away from a sounding pitch class.
+        const clashes = (phrase: Tone[]) => {
+          let total = 0
+          for (const [, at, beats, pitch] of phrase) for (const [, start, length, note] of harmony) {
+            if ([1, 11].includes(Math.abs(note - pitch) % 12)) total += Math.max(0, Math.min(at + beats, start + length) - Math.max(at, start))
+          }
+          return total
+        }
+        assert.ok(clashes(guest) < clashes(original), [host, mode, snake].join(' '))
+        assert.equal(guest.length, original.length)
+        guest.forEach(([part, at, beats, note, loud], i) => {
+          const [p, start, length, pitch, v] = original[i]
+          assert.deepEqual([part, at, beats, loud], [p, start, length, v])
+          assert.ok(note >= 62 && note <= 79 && Math.abs(note - pitch) <= 2)
+          if (i && at - guest[i - 1][1] < 4) {
+            const step = note - guest[i - 1][3], written = pitch - original[i - 1][3]
+            assert.equal(Math.sign(step), Math.sign(written))
+            if (part === 'bow' && beats === 0.25) assert.equal(step, written)
+          }
+        })
       }
     }
   }

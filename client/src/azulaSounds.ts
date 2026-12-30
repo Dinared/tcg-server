@@ -1,4 +1,4 @@
-import { roots } from './azula.ts'
+import { fitCoil, roots } from './azula.ts'
 import type { Band, Mode, Player, Tone, Track } from './music.ts'
 import { KIT, type Drum } from './orchestra.ts'
 
@@ -46,13 +46,17 @@ export const PHRASES: Record<number, { bars: number; line: Bow[] }> = {
 }
 /** What is left of the others under a phrase: nothing of those that play as high and as fast, and most of the drums. */
 const UNDER: Record<string, number> = { run: 0, rally: 0, sweep: 0, chime: 0, power: 0.6, chug: 0.7, voices: 0.5, pursuit: 0.7, spiccato: 0.7, organ: 0.7, drum: 0.9, kit: 0.8, timpani: 0.9, sub: 1, lead: 1, leadB: 1 }
-function solo(tones: Tone[]): Tone[] {
+function solo(tones: Tone[], guest: boolean): Tone[] {
   const spans = Object.entries(PHRASES).map(([bar, { bars }]) => [Number(bar) * 4, (Number(bar) + bars) * 4])
   const others = tones.filter(e => e[0] !== 'coil' && e[0] !== 'shake').flatMap(([part, at, beats, note, loud]): Tone[] => {
     const k = spans.some(([from, to]) => at < to && at + beats > from) ? UNDER[part] ?? 0.8 : 1
     return k ? [[part, at, beats, note, loud * k]] : []
   })
-  return [...others, ...Object.entries(PHRASES).flatMap(([bar, { line }]) => line.map(([part, at, beats, note, loud]): Tone => [part, Number(bar) * 4 + at, beats, note, loud]))]
+  const bows = Object.entries(PHRASES).flatMap(([bar, { line }]) => {
+    const phrase = line.map(([part, at, beats, note, loud]): Tone => [part, Number(bar) * 4 + at, beats, note, loud])
+    return guest ? fitCoil(phrase, others) : phrase
+  })
+  return [...others, ...bows]
 }
 
 function motif(band: Band, { snake, call }: Sounds, fight: boolean) {
@@ -169,7 +173,7 @@ export function dress(track: Track, sounds: Sounds): Track {
     if (chosen.runs !== 'none') band.run = [{ of: chosen.runs, loud: fight ? 0.34 : 0.26, pan: -0.3, hall: 0.26, fall: 0.25 }]
     for (const l of chosen.layers) Object.assign(band, PLAYERS[l](fight))
     const all = [...track[mode], ...extra(mode, chosen)]
-    return { band, tones: (chosen.snake === 'erhu' ? solo(all) : all).sort((a, b) => a[1] - b[1]) }
+    return { band, tones: (chosen.snake === 'erhu' ? solo(all, track.tune !== 'azula') : all).sort((a, b) => a[1] - b[1]) }
   }
   const idle = made('idle'), combat = made('combat')
   return { ...track, band: { idle: idle.band, combat: combat.band }, idle: idle.tones, combat: combat.tones }
