@@ -7,6 +7,8 @@ const energy = { Stage: 'Energy' }
 const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Mate: mon(), Filler: mon(),
   Typhoon: mon("[C] Gust: 20x damage. Does 20 damage times the number of Energy cards in your opponent's discard pile. Then, put those Energy cards on top of your opponent's deck. Your opponent shuffles their deck afterward."),
+  Mothy: mon('[G] Get Help: 30x damage. Does 30 damage times the number of different types of Gloam on your Bench.'),
+  'Gloam (Grass)': mon(undefined, { Type: 'Grass' }), 'Gloam (Fire)': mon(undefined, { Type: 'Fire' }),
   'Fire Energy': energy, 'Water Energy': energy, 'Grass Energy': energy,
 }
 const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
@@ -35,4 +37,13 @@ test('Energy cards in the opponent discard pile count for damage, then go to the
 test('with no Energy card in the opponent discard pile the attack does nothing and moves nothing', t => {
   const g = start(t, ['Typhoon'], ['Plain']); add(g, 1, 'Discard', ['Plain']); g.hit()
   assert.equal(g.harm('Plain'), 0); assert.equal(bobsEnergy(g), 0); assert.deepEqual(named(g, pile(g, 1, 'Discard')), ['Plain'])
+})
+
+test('the types of the named Pokemon on your Bench, each kind counted once, multiply the damage', t => {
+  const g = start(t, ['Mothy', 'Gloam (Grass)', 'Gloam (Fire)', 'Gloam (Grass)', 'Plain'], ['Plain'], { a: ['Grass Energy'], b: ['Fire Energy'] }); g.hit()
+  assert.equal(g.harm('Plain'), 60, 'two different types, thirty each')
+  const h = start(t, ['Mothy', 'Gloam (Grass)', 'Gloam (Grass)', 'Plain'], ['Plain'], { a: ['Grass Energy'], b: ['Fire Energy'] }); h.hit()
+  assert.equal(h.harm('Plain'), 30, 'one type, thirty')
+  const k = start(t, ['Mothy', 'Plain'], ['Plain'], { a: ['Grass Energy'], b: ['Fire Energy'] }); k.hit()
+  assert.equal(k.harm('Plain'), 0, 'nothing on the Bench, nothing to count')
 })
