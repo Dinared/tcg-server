@@ -15,6 +15,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Glider: mon('[C] Glide: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), 'Fire Energy': energy,
   Lumber: mon("Poke-Power: Gusto. Once during your turn (before your attack), if Lumber is your Active Pokemon, you may flip a coin. If heads, Lumber's Slow Swat attack's base damage is 130 during this turn. If tails, Lumber can't attack or retreat during this turn. (If Lumber is no longer your Active Pokemon, this effect ends.) | [C] Slow Swat: 20 damage."),
   Wall: mon(undefined, { HP: '200' }),
+  Blossom: mon("Poke-Power: Signal. When you attach a [G] Energy card or [P] Energy card from your hand to this Pokemon during your turn, you may use this power. If you attach a [G] Energy card, the Defending Pokemon is now Confused. If you attach a [P] Energy card, the Defending Pokemon is now Poisoned. This power can't be used if this Pokemon is affected by a Special Condition. | [C] Tap: 10 damage.", { HP: '90' }),
   Reactor: mon("Poke-Power: Feel. Once during your turn (before your attack), when you attach a [G] or [P] Energy card from your hand to this Pokemon (excluding effects of attacks or Poke-Powers), you may use this power. If you attach a [G] Energy card, the Defending Pokemon is now Asleep. If you attach a [P] Energy card, the Defending Pokemon is now Poisoned. This power can't be used if this Pokemon is affected by a Special Condition. | [C] Tap: 10 damage.", { HP: '90' }), 'Grass Energy': energy, 'Psychic Energy': energy,
   Speeder: mon("Poke-Power: Quick Charge. Once during your turn (before your attack), you may flip a coin until you get tails. For each heads, search your discard pile for a basic [R] Energy card or a basic [L] Energy card and attach it to this Pokemon. This power can't be used if this Pokemon is affected by a Special Condition or if you have another this Pokemon in play.", { HP: '90' }), 'Lightning Energy': energy, 'Water Energy': energy,
   'Unown Dee': mon(HASTEN + ' | [C] Scratch: 10 damage.', { HP: '60' }),
@@ -146,7 +147,7 @@ test('Quick Charge does not work while its Pokemon is Asleep', t => {
 })
 
 /** Attaches an Energy card from Ann's hand to Reactor, then answers her power if it is offered. */
-const feel = (g: ReturnType<typeof start>, name: string, use = true) => { g.a.do({ do: 'attach', ids: [g.a.hand().find(h => h.front.name === name)!.id], to: g.card('Reactor')!.id }); if (use && g.q()?.choices.some(c => c.port === 'yes')) g.a.do({ do: 'answer', step: g.q()!.step, port: 'yes' }) }
+const feel = (g: ReturnType<typeof start>, name: string, on: string | boolean = 'Reactor') => { const use = on !== false; const who = typeof on === 'string' ? on : 'Reactor'; g.a.do({ do: 'attach', ids: [g.a.hand().find(h => h.front.name === name)!.id], to: g.card(who)!.id }); if (use && g.q()?.choices.some(c => c.port === 'yes')) g.a.do({ do: 'answer', step: g.q()!.step, port: 'yes' }) }
 
 test('Feel makes the Defending Pokemon Asleep after Grass Energy, and Poisoned after Psychic Energy', t => {
   const g = match(t, CARDS, ['Reactor'], ['Hopper'], NONE, ['Grass Energy']); feel(g, 'Grass Energy')
@@ -163,4 +164,21 @@ test('Feel is not offered for other Energy, is not used when declined, and works
   const twice = match(t, CARDS, ['Reactor'], ['Hopper'], NONE, ['Grass Energy', 'Psychic Energy']); feel(twice, 'Grass Energy')
   feel(twice, 'Psychic Energy')
   assert.equal(twice.card('Hopper', 1)!.counters.blue, undefined, 'not again in the turn')
+})
+
+test('Signal confuses the Defending Pokemon after Grass Energy, and poisons it after Psychic Energy', t => {
+  const g = match(t, CARDS, ['Blossom'], ['Hopper'], NONE, ['Grass Energy']); feel(g, 'Grass Energy', 'Blossom')
+  assert.equal(g.card('Hopper', 1)!.turn, 2, 'Confused')
+  assert.equal(g.card('Hopper', 1)!.counters.blue, undefined, 'not Poisoned by Grass')
+  const p = match(t, CARDS, ['Blossom'], ['Hopper'], NONE, ['Psychic Energy']); feel(p, 'Psychic Energy', 'Blossom')
+  assert.equal(p.card('Hopper', 1)!.counters.blue, 1, 'Poisoned')
+  assert.ok(!p.card('Hopper', 1)!.turn, 'not Confused by Psychic')
+})
+
+test('Signal does nothing for other Energy, and is refused while the Pokemon is affected by a Special Condition', t => {
+  const fire = match(t, CARDS, ['Blossom'], ['Hopper'], NONE, ['Fire Energy']); fire.a.do({ do: 'attach', ids: [fire.a.hand().find(h => h.front.name === 'Fire Energy')!.id], to: fire.card('Blossom')!.id })
+  assert.ok(!fire.q()?.choices.some(c => c.port === 'yes'), 'not offered for Fire')
+  const ill = match(t, CARDS, ['Blossom'], ['Hopper'], NONE, ['Grass Energy']); ill.card('Blossom')!.turn = 3
+  ill.a.do({ do: 'attach', ids: [ill.a.hand().find(h => h.front.name === 'Grass Energy')!.id], to: ill.card('Blossom')!.id })
+  assert.ok(!ill.q()?.choices.some(c => c.port === 'yes'), 'refused while Asleep')
 })
