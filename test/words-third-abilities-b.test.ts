@@ -14,6 +14,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Mossy: able('Reach', "Once during your turn (before your attack), if this Pokemon has no React Energy cards attached to it, you may search your deck for a React Energy card and attach it to this Pokemon. Shuffle your deck afterward. This power can't be used if this Pokemon is affected by a Special Condition."),
   Hollow: able('Hush', "Once during your turn (before your attack), if you have Hollow on your Bench, you may look at the top card of your opponent's deck and put it back on top of his or her deck."),
   Oracle: able('Oracle', 'Once during your turn (before your attack), you may draw a card. Then, discard a card from your hand. If you discard an Energy card, draw 1 more card.'),
+  Gravel: able('Gravity', "If your opponent's Active Pokemon retreats and has 40 or more remaining HP, put 3 damage counters on that Pokemon. You can't use more than 1 Gravity Poke-Body each turn.", 'Poke-Body'),
+  Low: mon(undefined, { HP: '30' }), Mid: mon(undefined, { HP: '40' }), High: mon(undefined, { HP: '60' }), Next: mon(undefined, { HP: '60' }),
   Tangle: able('Mend', 'Whenever you attach a React Energy card from your hand to this Pokemon, remove all damage counters from this Pokemon.', 'Poke-Body'),
 }
 const match = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = [], coins: boolean[] = [true]) => {
@@ -116,3 +118,13 @@ test('using the power draws, discards, and draws again only when an Energy card 
   plain.settle()
   assert.equal(plain.a.hand().length, 1, 'draw 1, discard a card that is not Energy, no more')
 })
+
+for (const [name, counters] of [['Low', 0], ['Mid', 3], ['High', 3]] as const) {
+  test(`a retreating Pokemon with ${name === 'Low' ? 30 : name === 'Mid' ? 40 : 60} HP left takes counters only from 40 HP up`, t => {
+    const g = match(t, ['Gravel'], [name, 'Next'], { b: ['Fire Energy'] })
+    g.pass()
+    g.b.do({ do: 'retreat' }); g.settle()
+    assert.equal(g.harm(name, 1), counters * 10)
+    assert.equal(g.slot('Next', 1), 'active')
+  })
+}
