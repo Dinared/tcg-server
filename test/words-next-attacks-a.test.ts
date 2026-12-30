@@ -8,6 +8,7 @@ const cards = {
   'Water Energy': { Stage: 'Energy' }, 'Fire Energy': { Stage: 'Energy' }, 'Lightning Energy': { Stage: 'Energy' },
   Lodestar: mon('[C] Lodestar: 40+ damage. You may do 40 damage plus 10 more damage for each [L] Energy attached to this Pokemon. If you do, this Pokemon does 10 damage to itself.'),
   'Charm Tool': { Stage: 'Trainer - Pokemon Tool', Text: 'The Pokemon this card is attached to has more HP.' },
+  Booster: { Stage: 'Trainer', Text: 'Attach Booster to your Active Pokemon.' },
   Minus: mon('[C] Minus: 10 damage. Flip a coin. If heads, choose 1 Energy attached to the Defending Pokemon. Your opponent returns that card to his or her hand.'),
   Grab: mon("[C] Grab: Choose a Trainer card attached to 1 of your opponent's Pokemon. Your opponent shuffles that card into his or her deck."),
   Sting: mon('[C] Sting: 20+ damage. Flip a coin. If heads, this attack does 20 damage plus 10 more damage. If tails, this attack does damage and the Defending Pokemon is now Paralyzed.'),
@@ -31,10 +32,13 @@ test('an attack can choose an energy of the Defending Pokemon and return it to i
   assert.equal(g.harm('Plain'), 10)
 })
 
-test('an attack can shuffle a chosen Trainer card of the opponent into its deck', t => {
-  const g = match(t, cards, ['Grab'], ['Plain'], { a: ['Fire Energy'], b: ['Charm Tool'] })
-  g.hit(); if (g.q()) g.pick('Plain')
-  assert.match(g.lines(g.b).join(' '), /moves Charm Tool to the top of their Deck/)
+test('an attack can shuffle any chosen Trainer card of the opponent into its deck, but no Energy', t => {
+  for (const name of ['Charm Tool', 'Booster']) {
+    const g = match(t, cards, ['Grab'], ['Plain'], { a: ['Fire Energy'], b: [name, 'Water Energy'] })
+    g.hit(); while (g.q()) { const q = g.q()!; if (q.cards) g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards.find(c => c.ok)!.id] }); else g.answer(g.a) }
+    assert.match(g.lines(g.b).join(' '), new RegExp(`moves ${name} to the top of their Deck`))
+    assert.deepEqual(g.data.table.filter(c => c.on === g.card('Plain', 1).id).map(c => g.data.prints[c.print].name), ['Water Energy'])
+  }
 })
 
 test('the attack keeps its damage and the coin decides the added damage and the condition', t => {
