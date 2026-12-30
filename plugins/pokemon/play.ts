@@ -2736,8 +2736,10 @@ function joined(card: GameCard, how: 'fed' | 'beaten', first: number, t: PlayTab
   t.say(e.seat, `: ${name} on ${plain(t, host)}`); e.told = true; t.act(card, { kind: 'ability', name, text: texts[i] }, e); e.todo = entries(e.seat, l.steps); return e
 }
 /** What a Stadium does to a Pokémon that was played, evolved or got Energy from a hand. Nobody has to be asked for that. */
-function greet(card: GameCard, how: string, t: PlayTable, by?: GameCard) {
+/** Returns the watching ability that has to ask its player first, if one does; it is carried out once the card has arrived. */
+function greet(card: GameCard, how: string, t: PlayTable, by?: GameCard): Effect | undefined {
   if (how === 'fed' && (by?.id !== card.id || !isEnergyOn(t, card))) return
+  let held: Effect | undefined
   const c = t.host(card)
   if (how === 'bench') for (const { effect: f, why, host, card: own } of lasting(blankOf(card), card, t, ['when benched'])) {
     if (f.rule !== 'when benched' || !f.of.some(k => fitsNow(k, card, t)) || !can(f.steps)) continue
@@ -2755,23 +2757,28 @@ function greet(card: GameCard, how: string, t: PlayTable, by?: GameCard) {
   })
   // Abilities in play that watch another card coming from a hand.
   const once = new Set<string>()
-  for (const from of [...t.seats().flatMap(s => t.mons(s).map(m => m.card)), ...stadium(t)]) {
+  // Before it evolves, the card it evolves from is still in play: it lies under the new one.
+  for (const from of [...t.seats().flatMap(s => t.mons(s).map(m => m.card)), ...stadium(t), ...(how === 'evolve' ? t.attached(c).filter(q => q.under) : [])]) {
     if (from.id === c.id && how !== 'fed') continue
     const lines = text(t, from).lines
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i]
-      if (l.kind !== 'ability' || l.when !== 'watch' || !l.watch || !l.steps || l.watch.how !== how) continue
+      if (l.kind !== 'ability' || l.when !== 'watch' || !l.watch || !l.steps || l.watch.how !== how && !(l.watch.how === 'play' && (how === 'bench' || how === 'evolve'))) continue
       const mine = from.holder === c.holder
       if (l.watch.who === 'you' && !mine || l.watch.who === 'opponent' && mine) continue
       if (l.watch.of && !l.watch.of.some(k => fitsNow(k, c, t))) continue
       if (hushed(from, l.label, l.name, false, t) || l.notSpecial && (l.notSpecial === 'turned' ? TURNED : SPECIAL).some(w => t.has(from, w))) continue
-      if (!can(l.steps, { ability: true }) || l.steps.some(s => !alone(s))) continue
+      if (!can(l.steps, { ability: true }) || l.steps.some(s => !alone(s) && s.do !== 'may')) continue
       const e: Effect = { ...blank(from.holder, from, l.name, 0), by: from.id, that: c.id, ...(how === 'fed' && by ? { fed: by.id } : {}) }
       if (l.needs && !holdsTrue(e, l.needs, t)) continue
       if (l.oncePerName) { const key = `${from.holder} ${l.name}`; if (once.has(key)) continue; once.add(key) }
-      t.say(from.holder, `: ${l.name} of ${plain(t, from)}`); e.told = true; t.act(from, { kind: 'ability', name: l.name, text: text(t, from).texts[i] }, e); e.todo = entries(e.seat, l.steps); run(e, t)
+      t.say(from.holder, `: ${l.name} of ${plain(t, from)}`); e.told = true; t.act(from, { kind: 'ability', name: l.name, text: text(t, from).texts[i] }, e); e.todo = entries(e.seat, l.steps)
+      // Whoever has to be asked is asked once the card is in place: the first such ability goes on from there.
+      if (l.steps.some(s => !alone(s))) { held ??= e; continue }
+      run(e, t)
     }
   }
+  return held
 }
 /** Whether it waits for this. Of one that goes to the Bench, `by` is the card itself or another one. */
 const awaits = (l: Ability, how: string, card: GameCard, by?: GameCard) => how === 'back' ? l.when === (by?.id === card.id ? 'back' : 'foe back') && (by?.id === card.id || by?.holder !== card.holder) : l.when === how || l.when === 'played' && (how === 'bench' || how === 'evolve') || !!l.orBeaten && how === 'beaten'
@@ -2794,8 +2801,9 @@ function noticed(card: GameCard, first: number, t: PlayTable): Effect | null {
 }
 function comes(card: GameCard, how: 'bench' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten' | 'heeded', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Effect | { byHand: string } | null {
   if (how === 'back' && !by) return null // it has gone from play since, so nothing comes back for it
-  greet(card, how, t, by)
+  const held = greet(card, how, t, by)
   if (card.on) return how === 'fed' || how === 'beaten' ? joined(card, how, first, t, by) : null
+  if (held) return held
   const seat = card.holder, name = plain(t, card), host = how === 'fed' && by ? t.host(by) : null, near = host?.id === card.id, p = powers(t, [card]).find(q => awaits(q.line, how, card, by) && (!host || feeds(q.line, card, by!, host, t))), e: Effect = { ...blank(seat, card, name, first), by: card.id, ...(host ? { fed: by!.id, that: host.id } : how === 'back' ? { that: by!.id } : { ...(by ? { attacker: by.id } : {}), ...(victim ? { that: victim.id } : {}) }) }
   let over = false
   if (near && isEnergyOn(t, by!)) for (const { effect: f } of lasting(blankOf(card), card, t, ['bites when fed'])) if (f.rule === 'bites when fed') { if (f.counters) t.hurt(card, f.counters * 10, 'from an attack before'); if (f.special && !immune(blankOf(card), card, f.special, t)) t.afflict(card, f.special); over ||= !!f.ends }
