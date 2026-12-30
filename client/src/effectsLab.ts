@@ -1,4 +1,4 @@
-import { Mesh, MeshBasicMaterial, PCFShadowMap, PlaneGeometry, Quaternion, Texture, Vector3, WebGLRenderer } from 'three'
+import { DoubleSide, MathUtils, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Quaternion, Texture, Vector3, WebGLRenderer } from 'three'
 import { CARD_H, CARD_W, seats as makeSeats } from '../../shared/layout.ts'
 import type { Ours } from '../../shared/ours.ts'
 import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, type BattleKey, type BattleOutcome, type BattlePlace, type Condition } from '../../shared/battle.ts'
@@ -75,7 +75,7 @@ const UP = new Vector3(0, 1, 0)
 let battle = false, bkey: BattleKey = ALL_BATTLE[0], boutcome = 'hit', bfar = false, tl: Timeline | null = null, btime = 0, bdone = -1, muteUntil = 0
 const tex: Texture[] = await Promise.all(fronts.map(f => loadTexture(f.url)))
 const plate = new PlaneGeometry(CARD_W, CARD_H).rotateX(-Math.PI / 2)
-const card3 = (t: Texture) => { const m = new Mesh(plate, new MeshBasicMaterial({ map: t })); m.visible = false; room.scene.add(m); return m }
+const card3 = (t: Texture) => { const m = new Mesh(plate, new MeshBasicMaterial({ map: t, side: DoubleSide })); m.visible = false; room.scene.add(m); return m }
 const statics: Record<'src' | 'tgt' | 'bench', Mesh> = { src: card3(tex[0]), tgt: card3(tex[1]), bench: card3(tex[2]) }
 const moving: Mesh[] = []
 const stage = new Stage(room.scene, effects)
@@ -97,8 +97,14 @@ function battleCast(key: BattleKey, outcome: string, far: boolean) {
   const cast: Cast = { action: { id: 'lab', key, seat: 0, cue: {} as ActionCue, source: src, missed: outcome === 'miss' ? true : undefined, outcomes }, source: at(src), at, calm: options.calm }
   return { cast, poses }
 }
-function openBattle() { battle = true; cards.sync([], { instant: true }); effects.clear(); draw(); startBattle() }
+function openBattle() { battle = true; cards.sync([], { instant: true }); effects.clear(); for (const b of tags.values()) b.hidden = true; draw(); home(); startBattle() }
 function leaveBattle() { battle = false; tl = null; stage.clear(); for (const m of [...Object.values(statics), ...moving]) m.visible = false }
+/** A battle is seen from above the middle, as a seat is too low to show what lands on the far card. Dragging goes around it, the wheel nearer. */
+const above = new PerspectiveCamera(50, 1, 0.1, 130); let turned = 0, high = 0.9, away = 5
+function orbit(yaw: number, pitch: number, distance: number) {
+  turned = yaw; high = MathUtils.clamp(pitch, 0.15, 1.5); away = MathUtils.clamp(distance, 1.5, 10)
+  above.position.set(Math.sin(turned) * Math.cos(high) * away, Math.sin(high) * away, Math.cos(turned) * Math.cos(high) * away); above.lookAt(0, 0, 0)
+}
 /** Starts the action again from its first moment. */
 function startBattle() {
   const { cast, poses } = battleCast(bkey, boutcome, bfar)
@@ -112,8 +118,8 @@ function drawBattle(ms: number, mute: boolean) {
   stage.show(tl, bdone, ms, mute || performance.now() < muteUntil); bdone = ms
   const now = new Set<'src' | 'tgt' | 'bench'>(), out = { p: new Vector3(), q: new Quaternion(), s: 1 }
   tl.motions.forEach((m, i) => {
-    const who = m.id === 'recoil' ? 'tgt' : 'src', on = ms >= m.from && ms <= m.to
-    const mesh = moving[i] ??= card3(tex[who === 'tgt' ? 1 : 0])
+    const who = m.id === 'src' ? 'src' : 'tgt', on = ms >= m.from && ms <= m.to
+    const mesh = moving[i] ??= card3(tex[0]); (mesh.material as MeshBasicMaterial).map = tex[who === 'tgt' ? 1 : 0]
     mesh.visible = on
     if (on) { now.add(who); m.sample(ms, out); mesh.position.copy(out.p); mesh.quaternion.copy(out.q); mesh.scale.setScalar(out.s) }
   })
@@ -172,8 +178,8 @@ function draw() {
 /** Shows a change soon, but not at each step of a slider. */
 let timer = 0; const later = () => { clearTimeout(timer); timer = window.setTimeout(play, 180) }
 function choose(l: string) { chosen = l; draw(); if (only) play() }
-/** From the seat, for a burst a good deal nearer. */
-function home() { camera.reset(); if (kind === 'burn') camera.zoom(only ? -480 : -200) }
+/** From the seat, for a burst a good deal nearer and for a battle from above both cards. */
+function home() { if (battle) return orbit(0, 0.9, 5); camera.reset(); if (kind === 'burn') camera.zoom(only ? -480 : -200) }
 function show(k: Kind) { if (battle) leaveBattle(); kind = k; if (!KEYS[k].includes(chosen)) chosen = KEYS[k][0]; draw(); home(); play() }
 $('burn').onclick = () => show('burn'); $('aura').onclick = () => show('aura'); $('battle').onclick = openBattle; $('all').onclick = () => { only = false; show(kind) }; $('one').onclick = () => { only = true; show(kind) }
 $('reset').onclick = () => { tunes[kind][chosen] = fresh(kind); draw(); play() }; $('again').onclick = play
@@ -188,15 +194,15 @@ slider($('playback'), 'Hour of day', 0, 24, Math.round(hour * 2) / 2, n => { hou
 
 // ---- Looking around, as in the game
 const canvas = $<HTMLCanvasElement>('table')
-canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId); canvas.onpointermove = e => { if (e.buttons) camera.look(e.movementX, e.movementY) }
-canvas.addEventListener('wheel', e => { e.preventDefault(); camera.zoom(e.deltaY) }, { passive: false }); $('home').onclick = home
-const resize = () => { const { clientWidth: w, clientHeight: h } = $('stage'); gl.setSize(w, h, false); camera.cam.aspect = w / h; camera.cam.updateProjectionMatrix(); cards.dirty = true }
+canvas.onpointerdown = e => canvas.setPointerCapture(e.pointerId); canvas.onpointermove = e => { if (!e.buttons) return; if (battle) orbit(turned - e.movementX * 0.006, high + e.movementY * 0.006, away); else camera.look(e.movementX, e.movementY) }
+canvas.addEventListener('wheel', e => { e.preventDefault(); if (battle) orbit(turned, high, away + e.deltaY * 0.004); else camera.zoom(e.deltaY) }, { passive: false }); $('home').onclick = home
+const resize = () => { const { clientWidth: w, clientHeight: h } = $('stage'); gl.setSize(w, h, false); for (const c of [camera.cam, above]) { c.aspect = w / h; c.updateProjectionMatrix() } cards.dirty = true }
 new ResizeObserver(resize).observe($('stage')); resize(); show(kind)
 
 let last = performance.now()
 function frame(t: number) {
   const dt = Math.min(0.05, (t - last) / 1000), slow = dt * pace; last = t; clock += slow
-  if (battle) { camera.update(dt); battleStep(slow); effects.update(slow); room.draw(gl, camera.cam); requestAnimationFrame(frame); return }
+  if (battle) { battleStep(slow); effects.update(slow); room.draw(gl, above); requestAnimationFrame(frame); return }
   camera.update(dt); cards.update(slow)
   if (!lit && clock >= (kind === 'burn' ? LANDS : 0.15)) light()
   effects.update(slow); if ($<HTMLInputElement>('loop').checked && clock > round()) play()
