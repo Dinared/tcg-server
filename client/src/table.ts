@@ -18,6 +18,7 @@ import { Bumps, bumpSound, readyKiss } from './bumps.ts'
 import { cry } from './cry.ts'
 import { FlyCamera, SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
+import { CardSprites } from './cardSprites.ts'
 import { dayAt, hourNow } from './daytime.ts'
 import { Dice } from './dice.ts'
 import { AURAS, Effects } from './effects.ts'
@@ -120,7 +121,12 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   loadSurroundings().then(m => { room.surround(m); redraw() }, e => console.warn('surroundings', e))
   // Outside of the windows it is as late as where you are.
   const daylight = () => { room.time = dayAt(hourNow()); redraw() }; daylight(); setInterval(daylight, 60_000)
-  const holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw, undefined, v => vitalsOf(info.ours, v), info.ours?.vitals?.unit)
+  // A card with a sprite of its own has no art as a hologram; its label stays.
+  const sprites = new CardSprites(room.scene, redraw), holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw, undefined, v => vitalsOf(info.ours, v), info.ours?.vitals?.unit, f => options.sprites && sprites.ready(f))
+  // Off the table, or disconnected, no sprite is kept.
+  let linked = true
+  /** Draws the sprites for the picture that is drawn now. During a shot of an animation only its cards have one; during an ordinary close look none; without a shot all of them. */
+  const drawSprites = () => sprites.update({ cards: linked ? cards.drawn() : [], eye: shot.view.position, only: shot.active && shot.animated ? playback.participants : null, hidden: !linked || !options.sprites || (shot.active && !shot.animated), pointed: cards.dragged.keys().next().value ?? cards.pointed })
   const others = new Background(room.scene, loadMatches)
   const dice = new Dice(room.scene, (r, seat, text) => {
     const p = game.player(seat); log(text, { name: p?.name ?? '', color: p?.color })
@@ -463,10 +469,10 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       // Your hand and the holograms step aside while a close look is on, and are back in the frame it ends.
       if (cards.closeUp !== shot.active) { cards.closeUp = shot.active; holograms.hidden = shot.active; document.body.classList.toggle('shot', shot.active); if (shot.active) showPreview(null); cards.update(0) }
       showPanel()
-      room.draw(gl, shot.view); placeScripts()
+      drawSprites(); room.draw(gl, shot.view); placeScripts()
       awake = flying || posing || moving || shining || rolling || glowing || lifting || shooting || playing
       if (speed) { speed.frames++; speed.work += performance.now() - before }
-    } else if (elsewhere) room.draw(gl, shot.view)
+    } else if (elsewhere) { drawSprites(); room.draw(gl, shot.view) }
     voice.update(camera.cam, (s, to) => figures.mouth(s, to))
     if (t - toldAt > GAZE_MS && faced) tellGaze(t)
     if (speed && t - speed.since > 1000) { $('fps').textContent = `${Math.round(speed.frames * 1000 / (t - speed.since))} fps · ${(speed.work / speed.frames).toFixed(1)} ms per frame · ${gl.info.render.calls} draws · ${cards.cards.size} cards`; Object.assign(speed, { frames: 0, work: 0, since: t }) }
@@ -496,7 +502,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     signal(from: string, data: string) { voice.signal(from, data) },
     speak(seat: number, text: string, lang?: string) { if (!quiet.has(whose(seat))) speech.say(seat, text, lang) },
     /** Connected again. The server forgot where you look and reach, and tells who else does. */
-    again() { told = ''; reached = 'null'; figures.letGo(); shine(); voice.again(); playback.stop() }, gone() { voice.gone(); music.close(); playback.stop() },
+    again() { told = ''; reached = 'null'; linked = true; figures.letGo(); shine(); voice.again(); playback.stop() }, gone() { linked = false; redraw(); voice.gone(); music.close(); playback.stop() },
     roll(seat: number, text: string, r: Parameters<Dice['play']>[0]) { dice.play(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie'); redraw() },
     browse(zone: string, list: Parameters<typeof pileWindow>[2], part: boolean) { const z = game.zone(zone)!, name = zone === HAND ? 'your hand' : z.shared ? `the ${sharedName(z)}` : `your ${z.label}`; pileWindow(game, part ? `The top of ${name}` : name.replace(/^./, c => c.toUpperCase()), list, zone, put, part) },
   }
