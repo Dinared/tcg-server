@@ -4,6 +4,8 @@ import { HOME, toSeat, type Seat } from '../../shared/layout.ts'
 import type { Gaze } from '../../shared/types.ts'
 
 const LOWEST = 0.7, HIGHEST = 7, FARTHEST = 14, STEP = 0.004
+/** Closer than this counts as arrived, so that tiny drifts do not keep the view moving. */
+const SETTLED = 0.002
 
 /** What the table needs from a camera. */
 export interface View {
@@ -11,6 +13,8 @@ export interface View {
   visit(s: Seat): void; reset(): void; look(dx: number, dy: number): void; zoom(amount: number): void; gaze(): Gaze; update(dt: number): boolean
   /** On the way to a mat or back to the start by itself, not by wheel or keys. */
   readonly gliding: boolean
+  /** All the way back in their own seat and at rest, wherever they look: only then the Action Cam may take over. */
+  readonly ready: boolean
   /** Moves the eyes out of somebody's face at once. Unless they glide, they also stop heading there; `n` points away from that face. */
   shove(by: Vector3, n: Vector3): void
   /** Thrown back to the start by a bang. For a moment nothing else moves you, as wheels and keys are often still going. */
@@ -42,6 +46,7 @@ export class SeatCamera implements View {
   private lean = new Vector3(); private leanTo = new Vector3()
   private turnTo: { yaw: number; pitch: number } | null = null
   gliding = false; private dazed = 0
+  get ready() { return !this.gliding && !this.turnTo && !this.dazed && this.lean.length() < SETTLED && this.leanTo.length() < SETTLED }
 
   constructor(home: Seat) {
     this.home = home; this.pitch = this.rest; this.yaw = home.yaw
@@ -101,7 +106,7 @@ export class SeatCamera implements View {
     const t = this.turnTo, off = this.lean.distanceTo(this.leanTo), turn = t ? Math.abs(t.yaw - this.yaw) + Math.abs(t.pitch - this.pitch) : 0
     if (!off && !t) { this.gliding = false; return this.dazed > 0 }
     const k = options.calm ? 1 : 1 - Math.exp(-dt * 10)
-    if (off < 0.002) this.lean.copy(this.leanTo); else this.lean.lerp(this.leanTo, k)
+    if (off < SETTLED) this.lean.copy(this.leanTo); else this.lean.lerp(this.leanTo, k)
     if (!t) this.hold()
     if (t) {
       if (turn < 0.001) { this.yaw = t.yaw; this.pitch = t.pitch; this.turnTo = null } else { this.yaw += (t.yaw - this.yaw) * k; this.pitch += (t.pitch - this.pitch) * k }
@@ -123,7 +128,7 @@ const WAYS: Record<string, [number, number, number]> = {
 /** Somebody who watches: a head without a body that flies wherever it likes. */
 export class FlyCamera implements View {
   readonly cam = new PerspectiveCamera(...LENS)
-  yaw = 0; pitch = 0; fast = false; gliding = false; private dazed = 0
+  yaw = 0; pitch = 0; fast = false; gliding = false; readonly ready = false; private dazed = 0
   private at = new Vector3(); private to = new Vector3(); private turnTo: { yaw: number; pitch: number } | null = null
   private keys = new Set<string>(); private readonly start: number
 

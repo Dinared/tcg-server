@@ -112,6 +112,9 @@ Which kinds keep theirs is `holograms` in each plugin.json; for Pokémon it also
 Below the art, on the right, stand the attack and defense of a creature, or the HP a Pokémon has left. They follow the counters on the card: click your creature for "+1 damage", or your Pokémon for "+10 damage".
 A card with nothing left darkens under a red X and loses its hologram; in Magic, taking it off the table is up to you. Damage in Magic stays until you take it off. Which fields and counters count is `vitals` in each plugin.json.
 
+Whoever sits all the way back in their seat gets the Action Cam: when a card is played, moved or tapped, attacks or uses an ability, the camera goes to it for four seconds, with what is printed for that action beside it.
+A click, the wheel, a key of the table or looking around ends it at once, and that click plays nothing. Leaning in, spectators and "less movement" have no Action Cam. The game goes on meanwhile.
+
 Behind the players other tables stand, where matches that were really played are played again, move by move. Everybody sees the same there, also who comes later, and after about three hours it begins again.
 Nothing there can be clicked. It moves in small steps, or in every frame with very high graphics, and only while something happens in view. Medium graphics have fewer tables and low ones none, and Options can switch them off.
 The twelve matches in `shared/matches` are Pokémon games between two computer players from Kaggle's [Pokémon TCG AI Battle](https://www.kaggle.com/datasets/kaggle/pokemon-tcg-ai-battle-episodes-2026-08-15),

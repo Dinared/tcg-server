@@ -110,10 +110,12 @@ export class Holograms {
   private spare: Hologram['mesh'][] = []
   /** Cards that show theirs only for a moment, and until when. */
   private showing = new Map<string, number>()
-  private time = 0; private on = options.holograms
+  private time = 0; private on = options.holograms; private off = false
   private scene: Scene; private cards: Map<string, Card>; private stay: string[]; private redraw: () => void; private now: () => number; private vitals: (v: CardView) => Vitals | null; private unit: string
   constructor(scene: Scene, cards: Map<string, Card>, stay: string[], redraw: () => void, now = () => performance.now(), vitals: (v: CardView) => Vitals | null = () => null, unit = '') { this.vitals = vitals; this.unit = unit; this.scene = scene; this.cards = cards; this.stay = stay; this.redraw = redraw; this.now = now; this.arts = new Arts(redraw) }
 
+  /** Hides all of them at once, and shows them again, without changing which there are. */
+  set hidden(off: boolean) { this.off = off; for (const h of this.all) { h.mesh.visible = !off; if (h.label) h.label.visible = !off }; this.redraw() }
   /** Call it after the cards have changed. `played` are those that everybody at the table has just seen come. */
   sync(played: string[] = []) {
     for (const id of played) this.showing.set(id, this.now() + SHOWN)
@@ -175,7 +177,7 @@ export class Holograms {
       const goal = h.leaving ? 0 : 1; h.k = options.calm ? goal : h.leaving ? Math.max(0, h.k - dt / 0.4) : Math.min(1, h.k + dt / 0.7)
       if (h.leaving && !h.k) { this.free(h); return false }
       const { material: { uniforms: u }, position: p } = h.mesh, x = eye.x - h.stand.x, z = eye.z - h.stand.z, back = BACK / Math.max(1, Math.hypot(x, z))
-      p.set(h.stand.x - x * back, h.stand.y, h.stand.z - z * back); h.mesh.rotation.y = Math.atan2(x, z)
+      p.set(h.stand.x - x * back, h.stand.y, h.stand.z - z * back); h.mesh.rotation.y = Math.atan2(x, z); h.mesh.visible = !this.off
       const clear = look.some(q => covers(p, h.mesh.scale.x, h.mesh.scale.y, eye, q)) ? FAINT : 1, step = dt * 5
       h.light = options.calm ? clear : clear < h.light ? Math.max(clear, h.light - step) : Math.min(clear, h.light + step)
       if (h.k !== goal || h.light !== clear) moving = true
@@ -185,7 +187,7 @@ export class Holograms {
         // As high as the light below the art, right under its edge, and a little nearer to you.
         const tall = h.mesh.scale.y * (u.foot.value as number) * 0.94, wide = tall * LABEL.w / LABEL.h, side = (h.mesh.scale.x - wide) / 2, far = Math.hypot(x, z) || 1
         h.label.scale.set(wide, tall, 1); h.label.rotation.y = h.mesh.rotation.y; h.label.position.set(p.x + (z * side + x * 0.01) / far, p.y, p.z + (z * 0.01 - x * side) / far)
-        h.label.material.opacity = h.k * (u.light.value as number); if (!h.label.parent) this.scene.add(h.label)
+        h.label.material.opacity = h.k * (u.light.value as number); h.label.visible = !this.off; if (!h.label.parent) this.scene.add(h.label)
       }
       return true
     })

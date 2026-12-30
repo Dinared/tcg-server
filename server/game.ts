@@ -3,7 +3,7 @@ import { COLORS, counterName } from '../shared/commands.ts'
 import { field } from './cardDb.ts'
 import type { Action } from '../shared/lackey/plugininfo.ts'
 import { allOnTable, clockwise, seats as allSeats, tableTop, toTable } from '../shared/layout.ts'
-import type { Arrow, Asked, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
+import type { ActionCue, ActionKind, Arrow, Asked, Command, Point, Proposal, SeenCard, StateMessage, TableCard, TableInfo, TableView } from '../shared/messages.ts'
 import { type Button, homeOf, homePlaces, kindOf, type Ours, slotOf } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
 import { typeOf, typesOf } from './themes.ts'
@@ -59,6 +59,10 @@ export const emptyGame = (): GameData => ({ prints: [], seats: {}, shared: {}, t
 
 /** One condition of a card, kept while it changes its stage. */
 interface HeldCondition { name: string; turn?: number; counter?: string; count?: number; deep?: GameCard['deep']; worse?: number }
+/** A card that an action changed, and the card or printed line that caused it, while one was carried out. */
+export interface Cue { card: GameCard; kind: ActionKind; cause?: { /** The card that did it, while it is known. */ card?: GameCard; name: string; text: string; cost?: string; damage?: string } }
+/** The cards a command names, and how they were before it. */
+interface Before { old: { card: GameCard; was: GameCard }[]; table: Set<GameCard> }
 /** What an action did, before it is told to anyone. */
 export interface Outcome {
   /** `{0}` stands for the name of the player in seat 0. */
@@ -75,6 +79,8 @@ export interface Outcome {
   passing?: { by: number; from: string; cards: GameCard[] }[]
   /** Coins that were flipped by the game: 1 is heads. */
   coins?: { seat: number; text: string; values: number[] }[]
+  /** What the Action Cam may show of it, in order. Never saved. */
+  cues?: Cue[]
 }
 interface Origin { id: string; seat: number; zone: string; index: number; size: number }
 
@@ -322,6 +328,63 @@ export class Game {
   /** The name of a card, for the log. The next line that is written knows which cards it names. */
   private tell(c: GameCard) { const p = this.data.prints[c.print]; this.told.push(p); return p.name }
   private told: Print[] = []
+  /** While a card is put away when its text is done: that is not an action of its own. */
+  private quiet = false
+  /** How deep commands of the game itself are nested. What a player does by hand is at 0, and no card that waits for an answer is the cause of that. */
+  private depth = 0
+  /** What an action did to a card, for the Action Cam. Nothing while an attack or ability that was announced goes on. */
+  private cue(card: GameCard, kind: ActionKind, carried = this.depth > 0): Cue[] {
+    if (this.quiet || carried && this.data.effect?.told) return []
+    const cause = carried ? this.cause() : undefined; return [{ card, kind, ...(cause ? { cause } : {}) }]
+  }
+  /** The card and the printed line that make a movement happen, while a card is carried out. */
+  private cause(): Cue['cause'] {
+    const e = this.data.effect; if (!e) return undefined
+    const card = this.cards().find(q => q.id === e.card)
+    return { ...(card ? { card } : {}), name: e.name, text: e.text }
+  }
+  /** Notes in `o` what happened to a card, if the Action Cam should hear of it. */
+  private note(o: Outcome, card: GameCard, kind: ActionKind) { const cues = this.cue(card, kind, true); if (cues.length) (o.cues ??= []).push(...cues) }
+  /** The cards a command names, as they are before it. */
+  private targets(seat: number, c: Command): GameCard[] {
+    switch (c.do) {
+      case 'pile': case 'attach': return this.mine(seat, c.ids)
+      case 'place': return this.mine(seat, c.moves.map(m => m.id))
+      case 'flip': case 'turn': return this.mine(seat, c.ids, TABLE)
+      case 'evolve': return this.mine(seat, [c.id])
+      case 'devolve': return this.data.table.filter(q => q.id === c.id || q.on === c.id)
+      case 'control': return this.lying(c.ids)
+      case 'all': return this.data.table.filter(q => q.holder === seat)
+      case 'transfer': return this.pile(seatOf(c.from, seat), c.from) ?? []
+      default: return []
+    }
+  }
+  private snapshot(seat: number, c: Command): Before { return { old: this.targets(seat, c).map(card => ({ card, was: { ...card } })), table: new Set(this.data.table) } }
+  /** What a change to a card is for the Action Cam, from how it was, or null if nothing it shows changed. */
+  private kindOf(was: GameCard, c: GameCard): ActionKind | null {
+    if (c.zone !== TABLE) return c.zone !== was.zone && this.inPlay(this.zone(c.zone)) ? 'play' : was.zone === TABLE && this.isPublic(this.zone(c.zone)) ? 'leave' : null
+    if (was.zone !== TABLE) return c.up ? 'play' : null
+    if (c.holder !== was.holder) return 'control'
+    if (c.on !== was.on) return c.on ? 'attach' : 'detach'
+    if (c.up && !was.up) return 'flip'
+    if (c.turn !== was.turn) return was.turn === 0 ? 'tap' : c.turn === 0 ? 'untap' : 'turn'
+    return c.x !== was.x || c.z !== was.z ? 'move' : null
+  }
+  /** Puts in `o` what this command did to the cards it names. They come first, before what they caused. */
+  private changes(o: Outcome, before: Before, c: Command) {
+    const made = c.do === 'clone' ? this.data.table.filter(q => !before.table.has(q)).map(card => ({ card, kind: 'play' as ActionKind | null })) : []
+    const cues = [...made, ...before.old.map(({ card, was }) => ({ card, kind: this.kindOf(was, card) }))].flatMap(q => (q.kind ? this.cue(q.card, q.kind) : []))
+    if (cues.length || o.cues) o.cues = [...cues, ...(o.cues ?? [])]
+  }
+  /** The one thing the Action Cam shows a viewer of an action, if they see it: an attack, then an ability, a play, then the rest, in command order. `text` is what is printed on a card when no cause says more. */
+  cueFor(viewer: number | null, o: Outcome, text: (print: Print) => string): ActionCue | undefined {
+    const rank = (k: ActionKind) => (k === 'attack' ? 0 : k === 'ability' ? 1 : k === 'play' ? 2 : 3), shown = (c: GameCard) => (c.zone === TABLE ? this.sees(viewer, c) : this.isPublic(this.zone(c.zone)))
+    const hit = (o.cues ?? []).map((q, i) => ({ q, i })).sort((a, b) => rank(a.q.kind) - rank(b.q.kind) || a.i - b.i).find(({ q }) => shown(q.card))?.q
+    if (!hit) return undefined
+    const { card, kind, cause } = hit, p = this.data.prints[card.print], from = cause?.card
+    if (!cause || !from || !(from === card || shown(from))) return { id: card.id, kind, name: p.name, text: text(p) }
+    return { id: card.id, kind, name: p.name, title: cause.name, text: cause.text, ...(cause.cost ? { cost: cause.cost } : {}), ...(cause.damage ? { damage: cause.damage } : {}), ...(from !== card ? { source: { id: from.id, name: this.data.prints[from.print].name } } : {}) }
+  }
   private line(text: string, sound?: string): Outcome['log'][number] { const cards = this.told.splice(0); return { text, ...(sound ? { sound } : {}), ...(cards.length ? { cards } : {}) } }
   private sound(cards: GameCard[], otherwise: string) { const p = cards.length === 1 && this.open(cards[0]) ? field(this.data.prints[cards[0].print], 'sound') : ''; return p || otherwise }
   /** Lays cards down, all of them on the table and with room for what is attached to them. */
@@ -381,7 +444,7 @@ export class Game {
     this.put(cards, at); this.data.table.push(...cards); this.told = []
     // They are all the same card, so several have a name too, but not while the others see only backs.
     const what = this.open(cards[0]) ? `${cards.length > 1 ? `${cards.length} × ` : ''}${this.tell(cards[0])}` : many(cards.length)
-    return { log: [this.line(`makes ${what}`, 'spawncard')], moved: [] }
+    return { log: [this.line(`makes ${what}`, 'spawncard')], moved: [], cues: cards.flatMap(card => this.cue(card, 'play')) }
   }
   /** Something for everybody, once all have agreed. */
   carryOut(what: Exclude<Proposal, 'load'>): Outcome {
@@ -401,7 +464,8 @@ export class Game {
 
   /** Does something for a player as if they had asked for it. */
   private also(o: Outcome, seat: number, c: Command) {
-    const r = this.perform(seat, c); o.log.push(...r.log.map(l => ({ seat, ...l }))); o.moved.push(...r.moved); if (r.shuffled) o.shuffled = r.shuffled; if (r.shown) (o.passing ??= []).push({ by: seat, from: r.shown.from || 'the table', cards: r.shown.cards })
+    this.depth++; let r: Outcome; try { r = this.perform(seat, c) } finally { this.depth-- }
+    o.log.push(...r.log.map(l => ({ seat, ...l }))); o.moved.push(...r.moved); if (r.cues) (o.cues ??= []).push(...r.cues); if (r.shuffled) o.shuffled = r.shuffled; if (r.shown) (o.passing ??= []).push({ by: seat, from: r.shown.from || 'the table', cards: r.shown.cards })
   }
 
   // ---- Turns and phases.
@@ -509,6 +573,8 @@ export class Game {
       benchMax: () => bench.max, room,
       anotherTurn: skipBetween => { if (d.turn.seat !== null) d.extraTurn = { seat: d.turn.seat, ...(skipBetween ? { skipBetween: true as const } : {}) } },
       skipDraw: seat => { d.skipDraw = [...new Set([...(d.skipDraw ?? []), seat])] },
+      // The last announcement of a card replaces the one before, such as a copied attack.
+      act: (c, what) => { o.cues = [...(o.cues ?? []).filter(q => q.card !== c || q.kind !== what.kind || q.cause?.card !== c), { card: c, kind: what.kind, cause: { card: c, name: what.name, text: what.text, ...(what.cost ? { cost: what.cost } : {}), ...(what.damage ? { damage: what.damage } : {}) } }] },
       ground: (seat, id) => { const z = this.rules.zones.find(q => this.inPlay(q)); if (z) { desk.discardStadium(); also(seat, { do: 'pile', ids: [id], zone: z.key, at: 'top' }) } },
       endAfterDraw: seat => { d.endAfterDraw = [...new Set([...(d.endAfterDraw ?? []), seat])] },
       lastTurn: seat => (d.noted ?? []).filter(q => q.seat === seat && q.turn === d.last?.[seat]).map(q => q.what),      move: (seat, ids, to, reveal) => also(seat, { do: 'pile', ids, zone: key[to], at: to === 'bottom' ? 'bottom' : 'top', ...(reveal ? { reveal } : {}) }),
@@ -527,7 +593,7 @@ export class Game {
       bench: (seat, ids) => { const p = toTable(SEATS[seat], ...bench.at); also(seat, { do: 'place', moves: ids.map(id => ({ id, ...p })), up: true, home: true }) },
       attach: (seat, ids, to) => also(seat, { do: 'attach', ids, to }), evolve: (seat, id, on) => also(seat, { do: 'evolve', id, on }),
       early: () => d.turn.n <= this.seats.filter(s => !d.seats[s].out).length, fresh: c => c.since === d.turn.n, shrunk: c => c.shrunk === d.turn.n, from: c => names(kindOf(ours, print(c).fields).from), before: name => this.before(name).flatMap(names),
-      swap: (seat, a, b) => { const at = { x: a.x, z: a.z }; Object.assign(a, { x: b.x, z: b.z }); Object.assign(b, at); well(a); this.arrange(a); this.arrange(b); say(seat, `: ${this.names([b])} is now Active instead of ${this.names([a])}`); this.notice() },
+      swap: (seat, a, b) => { const at = { x: a.x, z: a.z }; Object.assign(a, { x: b.x, z: b.z }); Object.assign(b, at); well(a); this.arrange(a); this.arrange(b); say(seat, `: ${this.names([b])} is now Active instead of ${this.names([a])}`); this.note(o, b, 'switch'); this.notice() },
       discardStadium: () => { for (const [, z, l] of this.piles()) if (this.inPlay(z) && l.length) { const [c] = l; also(this.data.seats[c.owner] ? c.owner : this.seats[0], { do: 'pile', ids: l.map(q => q.id), zone: key.discard, at: 'top' }) } },
       heal: (c, n) => { const worth = this.rules.worth[x.damage] ?? 1, old = c.counters[x.damage] ?? 0, now = n === 'all' ? 0 : Math.max(0, old - Math.round(n / worth)); if (now < old) c.healed = d.turn.n; if (now) c.counters[x.damage] = now; else delete c.counters[x.damage]; say(c.holder, `: ${this.names([c])} is healed of ${(old - now) * worth} damage and has ${now * worth} left`) },
       cure: (c, w) => { if (w) { const by = x[w as keyof typeof x]; if (typeof by === 'number') c.turn = 0; else delete c.counters[by]; return say(c.holder, `: ${this.names([c])} is not ${w[0].toUpperCase()}${w.slice(1)} any more`) } say(c.holder, well(c) ? `: ${this.names([c])} recovers from its conditions` : `: ${this.names([c])} has no conditions`) },
@@ -609,7 +675,7 @@ export class Game {
         if (d.marks) d.marks = over(d.marks, m => ({ card: m.card })); if (d.standing) d.standing = over(d.standing, m => ({ seat: m.seat }))
       }, beat: c => this.knockOut(o, c.holder, c),
       carry: (a, b, n) => { const worth = this.rules.worth[x.damage] ?? 1, k = Math.min(a.counters[x.damage] ?? 0, Math.round(n / worth)); if (!k || a === b) return; if (!(a.counters[x.damage] -= k)) delete a.counters[x.damage]; b.counters[x.damage] = Math.min(9999, (b.counters[x.damage] ?? 0) + k); say(a.holder, `: ${k * worth} damage goes from ${this.names([a])} to ${this.names([b])}, which now has ${b.counters[x.damage] * worth}`) },
-      exchange: (c, id) => { const q = [deck, HAND, ...(discard ? [discard] : [])].flatMap(z => piles(c.holder)[z]).find(k => k.id === id); if (!q || q.owner !== c.owner) return; const was = this.names([c]); [c.print, q.print] = [q.print, c.print]; say(c.holder, `: ${this.names([c])} takes the place of ${was}`) },
+      exchange: (c, id) => { const q = [deck, HAND, ...(discard ? [discard] : [])].flatMap(z => piles(c.holder)[z]).find(k => k.id === id); if (!q || q.owner !== c.owner) return; const was = this.names([c]); [c.print, q.print] = [q.print, c.print]; this.note(o, c, 'switch'); say(c.holder, `: ${this.names([c])} takes the place of ${was}`) },
       later: (c, how, by, victim) => { (d.came ??= []).push({ card: c.id, how, by: by.id, ...(victim ? { victim: victim.id } : {}) }) },
       leave: (c, to, alone, replacement) => {
         const { x, z, holder: seat } = c, rest = alone ? d.table.filter(q => this.root(q) === c && q !== c && !q.under).map(q => q.id) : []
@@ -680,11 +746,14 @@ export class Game {
     if (e.stays) return
     const { discard } = this.rules; if (!discard) return
     const cards = [e.card, ...e.also ?? []].flatMap(id => { const c = this.data.table.find(q => q.id === id); return c && c.holder === e.seat ? [c] : [] }); if (!cards.length) return
+    // Putting the card away is not an action of its own.
+    const quiet = this.quiet; this.quiet = true
     for (const c of cards) {
       // It has never been seen on the table when nobody had to be asked.
       if (fresh) (o.passing ??= []).unshift({ by: e.seat, from: 'their hand', cards: [c] })
       const label = this.code!.cards!.away?.(this.data.prints[c.print].fields), star = label && this.rules.zones.find(z => z.label === label); this.also(o, e.seat, { do: 'pile', ids: [c.id], zone: star ? star.key : discard, at: 'top', all: true })
     }
+    this.quiet = quiet
   }
   /** There is no other attack this turn, and it is now in the phase for that, if there is one. */
   private attacked() { (this.data.played ??= {})[ATTACK] = 1; this.data.attacks = (this.data.attacks ?? 0) + 1; delete this.data.again; this.past() }
@@ -986,6 +1055,7 @@ export class Game {
 
   /** Carries out what a player asked for, or throws `Refused` without changing anything. */
   act(seat: number, c: Command): Outcome {
+    const setup = !!this.data.setup; this.quiet = false
     const d = this.data, cmd = d.seats[seat] && this.books.play.rules.length ? this.gather(seat, c) : c, { all, why } = this.against(seat, cmd)
     // An answer is all it takes, so no exception is made for that.
     const busy = this.pending(); if (busy && why.includes(busy)) throw new Refused(busy)
@@ -999,6 +1069,8 @@ export class Game {
     for (const s of all) if (s.fresh) { const i = d.prints.findIndex(p => p.name === s.name && p.fields === s.fields); if (i >= 0) (d.sent ??= []).push(i) }
     if (foil?.how !== 'free' && cmd.do === 'attach' && all.some(s => s.counts.length)) { const on = d.table.find(q => q.id === cmd.to); if (on) (d.went ??= []).push(...all.flatMap(s => s.counts.map(what => ({ on: this.root(on).id, what })))) }
     if (foil?.how !== 'free') for (const k of all.flatMap(s => s.counts)) (d.played ??= {})[k] = (d.played[k] ?? 0) + 1
+    // Setting up is not an action, and neither is starting again.
+    if (setup || d.setup || cmd.do === 'restart') delete o.cues
     return o
   }
   /** Lets the game code say whether what is played comes to nothing. If so it is discarded from the hand, and maybe does not count. */
@@ -1016,6 +1088,7 @@ export class Game {
     for (const { card: c, from } of [...o.moved]) if (from.zone === TABLE && c.zone === discard && returns(this.data.prints[c.print])) this.also(o, c.holder, { do: 'pile', ids: [c.id], zone: HAND, at: 'top' })
   }
   private perform(seat: number, c: Command): Outcome {
+    const before = this.snapshot(seat, c)
     const o: Outcome = { log: [], moved: [] }, s = this.seat(seat), d = this.data, say = (text: string, sound?: string) => { o.log.push(this.line(text, sound)) }; this.told = []
     const label = (key: string) => (key === HAND ? 'their hand' : this.zone(key).shared ? `the ${sharedName(this.zone(key))}` : `their ${this.zone(key).label}`), pileOf = (key: string) => { this.zone(key); return this.pile(seatOf(key, seat), key) }
     /** Every place these cards are in now. Where a card comes from is no secret: `moves` tells it to everybody. */
@@ -1280,6 +1353,7 @@ export class Game {
       case 'hide': s.hidden = !s.hidden; say(s.hidden ? 'hides their cards on the table' : 'shows their cards on the table again', s.hidden ? 'concealingzone' : 'revealingzone'); break
       case 'restart': { const r = this.restart(seat); this.stopSetup(r); r.log.push({ text: 'starts again with the same deck', sound: 'shuffle' }); return r }
     }
+    this.changes(o, before, c)
     for (const { card, from } of o.moved) if (cameIntoPlay(card, from.zone)) card.since = d.turn.n
     this.intoPlay(o, c.do === 'place' && !!c.free); if (c.do === 'place' || c.do === 'evolve') this.arrivals(o, seat, c.do === 'place' ? 'bench' : 'evolve'); if (c.do === 'place' || c.do === 'transfer') this.carryCard(o, seat)
     return o

@@ -36,14 +36,20 @@ export interface Context {
   whisper(seat: number): void
   selected(): void
   redraw(): void
+  /** A close look at a card, which the table must not pick through. A press dismisses it. */
+  shot?: { active: boolean; dismiss(): boolean }
 }
+/** Without a shot there is nothing to dismiss. */
+const NO_SHOT = { active: false, dismiss: () => false }
 /** How high cards float above the place where they would come down. Low, so that from a slanted view they are seen where they will lie. */
 const FLOAT = 0.1
 /** Half a card plus a small gap, so cards two steps apart lie side by side. */
 const GRID_X = CARD_W / 2 + 0.035, GRID_Z = CARD_H / 2 + 0.035
 
 export function connect(o: Context) {
-  const { canvas, camera, cards, game, figures, seats, marks, redraw, browse, put, run } = o
+  const { canvas, camera, cards, game, figures, seats, marks, redraw, browse, put, run } = o, shot = o.shot ?? NO_SHOT
+  /** When a press was used up to dismiss a shot: a double click soon after does nothing. */
+  let usedAt = -Infinity
   const ray = new Raycaster(), mouse = new Vector2(), at = { x: 0, y: 0 }, me = game.me, seat = seats[Math.max(0, me)], { room } = game, { discard } = room
   let press: { button: number; x: number; y: number; card: Card | null; moved: boolean; from: { x: number; z: number } | null; /** Where the card was touched. */ hit: Vector3 | null } | null = null
   let drag: { ids: string[]; /** All can see where they were. */ open: boolean; offsets: Vector3[]; lead: number; /** From the mouse to the middle of the card, when it was picked up at `start`. */ grab: Vector3; start: Vector3; /** Where it would come down now. */ goal: { p: Vector3; pile: string | null } | null } | null = null
@@ -55,7 +61,7 @@ export function connect(o: Context) {
   const fits = (id: string) => { const v = cards.cards.get(id)?.view; return !!v && !v.token && (v.owner === me || v.owner === SHARED) }
   /** Not for the sake of what is attached to a dragged card: your aura on a token goes where the token goes. */
   const takes = () => !drag || drag.ids.some(id => fits(id) && !drag!.ids.includes(cards.cards.get(id)?.view.on ?? ''))
-  const aim = (x: number, y: number) => { at.x = x; at.y = y; ray.setFromCamera(mouse.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera.cam); ray.far = o.reach(ray.ray); handOpen = press?.button !== 2 && takes() && cards.overHand(mouse.x, mouse.y, handOpen && !lifted()) }
+  const aim = (x: number, y: number) => { at.x = x; at.y = y; ray.setFromCamera(mouse.set(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera.cam); ray.far = o.reach(ray.ray); handOpen = !shot.active && press?.button !== 2 && takes() && cards.overHand(mouse.x, mouse.y, handOpen && !lifted()) }
   const ground = (h: number) => ray.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -h), new Vector3())
   const mine = (c: Card) => game.mine(c.view)
   const inHand = (c: Card) => c.view.holder === me && c.view.zone === HAND
@@ -93,7 +99,7 @@ export function connect(o: Context) {
     clearTimeout(hoverTimer)
     const f = c?.view.front ?? null, v = c?.view, limit = room.ours?.limit, on = v && f ? [...cards.cards.values()].filter(q => q.view.on === v.id) : []
     const about = [...(v?.note ? [`Note: ${v.note}`] : []), ...(v && limit && f?.limit && v.zone === TABLE ? [`${limit.label} ${(v.counters[limit.counter] ?? 0) * (room.worth[limit.counter] ?? 1)} of ${f.limit}`] : []), ...(v?.tax && room.ours?.tax ? [`${room.ours.tax.label} ${v.tax}`] : []), ...(on.length ? [`With ${on.map(q => q.view.front?.name ?? 'a face-down card').join(', ')}`] : [])].join('\n')
-    if (f) hoverTimer = window.setTimeout(() => { if (!press) showPreview(f, about, cards.onScreen(c!)) }, 220); else showPreview(null)
+    if (f) hoverTimer = window.setTimeout(() => { if (!press && !shot.active) showPreview(f, about, cards.onScreen(c!)) }, 220); else showPreview(null)
   }
 
   function beginDrag(c: Card) {
@@ -179,13 +185,15 @@ export function connect(o: Context) {
   canvas.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault() })
   canvas.addEventListener('pointerdown', e => {
     if (press) return
+    // Dismissing comes first. A left or middle press that dismisses is used up, so it cannot play a card by accident.
+    if (shot.dismiss() && e.button !== 2) { usedAt = performance.now(); return }
     canvas.setPointerCapture(e.pointerId); aim(e.clientX, e.clientY)
     const card = pick(); press = { button: e.button, x: e.clientX, y: e.clientY, card, moved: false, from: card?.view.zone === TABLE ? { x: card.view.x, z: card.view.z } : flat(), hit: card && ground(card.now.p.y) }
     showPreview(null)
   })
   canvas.addEventListener('pointermove', e => {
     aim(e.clientX, e.clientY); redraw()
-    if (!press) return hover(pick())
+    if (!press) { if (!shot.active) hover(pick()); return }
     if (!press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 5) return
     const first = !press.moved; press.moved = true
     // Who only watches has nothing to drag.
@@ -218,6 +226,7 @@ export function connect(o: Context) {
   canvas.addEventListener('pointercancel', () => { press = null; boxing = drawing = false; marks.sketch(null); hideBox(); if (drag) release(); redraw() })
   canvas.addEventListener('pointerleave', () => { if (!press) { handOpen = false; hover(null); redraw() } })
   canvas.addEventListener('dblclick', e => {
+    if (performance.now() - usedAt < 600) return
     const c = pick(); if (!c || picking || (inHand(c) && (e.shiftKey || e.ctrlKey))) return
     if (spread(c)) { const b = o.buttons(c.view.id)[0]; if (b) return o.press(b, c.view.id) }
     if (c.view.zone !== TABLE && c.view.zone !== HAND && (!mine(c) || c.view.zone !== room.deck)) return browse(c.view.holder, c.view.zone)
@@ -226,7 +235,7 @@ export function connect(o: Context) {
     if (c.view.zone === TABLE) game.turn(targets(c), 'next'); else if (c.view.zone === room.deck) game.draw()
   })
   canvas.addEventListener('wheel', e => {
-    e.preventDefault()
+    e.preventDefault(); shot.dismiss()
     camera.zoom(e.deltaY * (e.deltaMode === 1 ? 33 : 1)); redraw()
   }, { passive: false })
 
@@ -349,12 +358,17 @@ export function connect(o: Context) {
       '+': () => lying(i => game.counter(i, mainColor, 1)), '=': () => lying(i => game.counter(i, mainColor, 1)), '-': () => lying(i => game.counter(i, mainColor, -1)),
     }
     if (drag || e.repeat) return
-    const key = e.key.toLowerCase(), go = Object.hasOwn(keys, key) && (me >= 0 || key === 'home' || key === 'escape') ? keys[key] : null; if (go) { if (key === 'n') e.preventDefault(); go(); redraw() }
+    const key = e.key.toLowerCase()
+    // A key of the table ends a shot. Only Home goes on to what it does; the others are used up.
+    if (Object.hasOwn(keys, key) && shot.dismiss() && key !== 'home') return redraw()
+    const go = Object.hasOwn(keys, key) && (me >= 0 || key === 'home' || key === 'escape') ? keys[key] : null; if (go) { if (key === 'n') e.preventDefault(); go(); redraw() }
   })
 
   return {
     /** Your hand rises when you point at it and tucks away when you look up at the others. */
     raiseGoal: () => (handOpen ? 1 : cards.rest),
+    /** Pressing, dragging, selecting, drawing or picking: the Action Cam waits for it to end. */
+    busy: () => !!press || !!drag || boxing || drawing || !!picking,
     arrived, pickCard,
     /** The place on the table over which you hold cards. Over your hand there is none. */
     held: (): Held | null => (drag?.goal && lifted() && !handOpen ? { p: drag.goal.p, open: drag.open } : null),

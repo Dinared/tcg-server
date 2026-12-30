@@ -6,6 +6,8 @@ import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToCl
 import { lifeStat, lostLife, unnamed, WATCHERS } from '../../shared/messages.ts'
 import type { CardView, Gaze } from '../../shared/types.ts'
 import { HAND, seatOf, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
+import { ActionCam } from './actionCam.ts'
+import { ActionPanel } from './actionPanel.ts'
 import { Background, loadMatches } from './background.ts'
 import { Bumps, bumpSound, readyKiss } from './bumps.ts'
 import { cry } from './cry.ts'
@@ -312,7 +314,11 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     game.info.out.includes(me) ? ['Come back into the game', () => game.send({ do: 'out', on: false })] : ['I am out of the game', () => game.send({ do: 'out', on: true })],
     ...(game.info.arrows.length ? [['Wipe all arrows and marks', () => game.send({ do: 'erase' })] as MenuItem] : []), ['For everybody (all must agree)…', everybody()],
   ]
-  const input = connect({ canvas, camera, cards, game, figures, reach: ray => room.reach(ray), seats, marks, redraw, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, personMenu, whisper, selected: drawScripts })
+  // A close look at what just happened. Only for a seated player, and only while nothing else needs the screen.
+  let asks = false, votes = false
+  const panel = new ActionPanel($('action'), () => !!info.ours?.energyIcons)
+  const shot = new ActionCam({ base: camera.cam, eligible: () => !watching && camera.ready && !options.calm && !document.hidden && !input.busy() && !asks && !votes && !document.querySelector('dialog[open]:not(.passing)') && !!$('menu').hidden, pose: id => { const c = cards.cards.get(id); return c && c.view.faceUp && !!c.view.front && c.view.zone !== HAND ? c.now : null } })
+  const input = connect({ canvas, camera, cards, game, figures, reach: ray => room.reach(ray), seats, marks, redraw, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, personMenu, whisper, selected: drawScripts, shot })
 
   // ---- Buttons.
   const help: [string, string][] = [
@@ -372,6 +378,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
 
   const QUESTIONS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'remove every card from the table for good', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game with the same decks', load: 'go back to the saved game' }
   function vote(m: Extract<ToClient, { t: 'vote' }>) {
+    votes = !!m.what && m.ask; if (votes) shot.dismiss()
     const box = $('vote'); box.hidden = !m.what; if (!m.what) return
     const answer = (yes: boolean) => () => game.send({ do: 'agree', yes }), own = !watching && !m.ask && m.by === game.player(me)?.name
     box.replaceChildren(el('p', { textContent: `${own ? 'You want' : `${m.by} wants`} to ${QUESTIONS[m.what]}${m.name ? ` "${m.name}"` : ''}.` }), ...(m.ask ? [el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Agree', onclick: answer(true) }), el('button', { textContent: 'No', onclick: answer(false) }))]
@@ -380,11 +387,12 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
 
   /** What the server asks for a card or while a game is set up, and whom everybody waits for. */
   function asked({ asked: a }: Extract<ToClient, { t: 'asked' }>) {
+    asks = !!a?.question; if (asks) shot.dismiss()
     const box = $('asked'); box.hidden = !a; setting = !!a; drawTurn(); if (!a) return
     box.replaceChildren(...questionBox(a, watching, !!info.ours?.energyIcons, m => game.send(m)))
   }
 
-  const resize = () => { gl.setSize(innerWidth, innerHeight, false); camera.cam.aspect = innerWidth / innerHeight; camera.cam.updateProjectionMatrix(); redraw() }
+  const resize = () => { gl.setSize(innerWidth, innerHeight, false); camera.cam.aspect = innerWidth / innerHeight; camera.cam.updateProjectionMatrix(); redraw(); panel.show(shot.shown, shot.box(innerWidth, innerHeight)) }
   addEventListener('resize', resize); resize()
 
   /** Tells the others where you look, if that changed. */
@@ -415,18 +423,21 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     music.duck(voice.talking || speech.reading)
     const goal = input.raiseGoal(), lifting = Math.abs(goal - cards.raise) > 0.002
     // Of the other tables only a few steps are drawn each second. Nothing at ours changed then.
-    const elsewhere = others.update(game.clock.now, camera.cam)
-    if (awake || cards.dirty || lifting || speed) {
+    const elsewhere = others.update(game.clock.now, shot.view)
+    if (awake || cards.dirty || lifting || speed || shot.active) {
       const before = performance.now()
       cards.raise = lifting ? cards.raise + (goal - cards.raise) * (1 - Math.exp(-dt * 11)) : goal
       const flying = camera.update(dt), face = faced ? figures.myFace(camera.gaze()) : null; figures.mineAt = face
       if (face) bumps.update(t, face, figures.faces(), camera)
       if (flying) input.follow()
-      const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position, camera.gaze()), moving = cards.update(dt), shining = holograms.update(dt, camera.cam.position, cards.dragged.keys().next().value ?? cards.pointed), rolling = dice.update(dt), glowing = effects.update(dt)
-      room.draw(gl, camera.cam); placeScripts()
-      awake = flying || posing || moving || shining || rolling || glowing || lifting
+      const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position, camera.gaze()), moving = cards.update(dt), shining = holograms.update(dt, camera.cam.position, cards.dragged.keys().next().value ?? cards.pointed), rolling = dice.update(dt), glowing = effects.update(dt), shooting = shot.update(t)
+      // Your hand and the holograms step aside while a close look is on, and are back in the frame it ends.
+      if (cards.closeUp !== shot.active) { cards.closeUp = shot.active; holograms.hidden = shot.active; document.body.classList.toggle('shot', shot.active); if (shot.active) showPreview(null); cards.update(0) }
+      panel.show(shot.shown, shot.box(innerWidth, innerHeight))
+      room.draw(gl, shot.view); placeScripts()
+      awake = flying || posing || moving || shining || rolling || glowing || lifting || shooting
       if (speed) { speed.frames++; speed.work += performance.now() - before }
-    } else if (elsewhere) room.draw(gl, camera.cam)
+    } else if (elsewhere) room.draw(gl, shot.view)
     voice.update(camera.cam, (s, to) => figures.mouth(s, to))
     if (t - toldAt > GAZE_MS && faced) tellGaze(t)
     if (speed && t - speed.since > 1000) { $('fps').textContent = `${Math.round(speed.frames * 1000 / (t - speed.since))} fps · ${(speed.work / speed.frames).toFixed(1)} ms per frame · ${gl.info.render.calls} draws · ${cards.cards.size} cards`; Object.assign(speed, { frames: 0, work: 0, since: t }) }
@@ -434,11 +445,11 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }
   requestAnimationFrame(frame)
   if (watching && game.head !== null) voice.listen()
-  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, holograms, room, others, dice, voice, redraw, put, free, run, input, marks, info } })
+  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, holograms, room, others, dice, voice, redraw, put, free, run, input, marks, info, shot } })
 
   return {
     players() { hum(); void players() },
-    change(c: Change) { hum(); cards.sync(game.views(), c); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); if (c.cries) void cry(game.room!.plugin, c.cries); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
+    change(c: Change) { hum(); cards.sync(game.views(), c); if (c.instant) shot.dismiss(); if (c.cue) shot.offer(c.cue, performance.now()); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); if (c.cries) void cry(game.room!.plugin, c.cries); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
     table() { hum(); drawTurn(); drawStats(); drawMarks(); void players(); redraw() },
     vote, asked, playable: shine,
     saves(l: SavedGame[]) { savesWindow(game, l) },
@@ -454,7 +465,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     signal(from: string, data: string) { voice.signal(from, data) },
     speak(seat: number, text: string, lang?: string) { if (!quiet.has(whose(seat))) speech.say(seat, text, lang) },
     /** Connected again. The server forgot where you look and reach, and tells who else does. */
-    again() { told = ''; reached = 'null'; figures.letGo(); shine(); voice.again() }, gone() { voice.gone(); music.close() },
+    again() { told = ''; reached = 'null'; figures.letGo(); shine(); voice.again(); shot.dismiss() }, gone() { voice.gone(); music.close(); shot.dismiss() },
     roll(seat: number, text: string, r: Parameters<Dice['play']>[0]) { dice.play(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie'); redraw() },
     browse(zone: string, list: Parameters<typeof pileWindow>[2], part: boolean) { const z = game.zone(zone)!, name = zone === HAND ? 'your hand' : z.shared ? `the ${sharedName(z)}` : `your ${z.label}`; pileWindow(game, part ? `The top of ${name}` : name.replace(/^./, c => c.toUpperCase()), list, zone, put, part) },
   }
