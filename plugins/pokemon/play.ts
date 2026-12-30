@@ -1390,6 +1390,9 @@ function react(hurt: GameCard, by: GameCard, t: PlayTable, n = 0, on?: Effect) {
       if (!l.on && !targets(probe, { who: 'this' }, t).some(q => q.id === hurt.id)) continue
       if (l.needs && !holdsTrue(probe, l.needs, t)) continue
       // "You can't put more than 2 damage counters in this way" counts for all cards with it together.
+      // "During your opponent's turn" and "once" for a reaction: only in the turn of the other player, and once in that turn.
+      if (l.turn === 'theirs' && t.whose() === c.holder) continue
+      if (l.use === 'once') { const key = `${c.id} reacts ${r.i}`; if (t.used(key)) continue; t.use(key) }
       if (r.steps.some(s => s.do === 'counters' && s.most !== undefined)) { const key = `${c.holder} ${r.name}`; if (once.has(key)) continue; once.add(key) }
       fire(c, r.name, r.steps, c, true)
     }
