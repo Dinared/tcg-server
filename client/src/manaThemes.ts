@@ -1,4 +1,5 @@
 import { substitute } from './manaInstruments.ts'
+import { ozai } from './ozai.ts'
 import { fireTheme } from './azula.ts'
 import type { Band, Mode, Player, Style, Tone, Track } from './music.ts'
 import { type Drum, KIT, Orchestra, ready } from './orchestra.ts'
@@ -167,6 +168,7 @@ const AND = '+', VERSUS = '>'
 export const THEMES: Record<string, { name: string; mood: string; pace: [number, number, number] }> = {
   ...COLORS,
   azula: { name: 'Fire Lord Azula', mood: 'A coiling flute between the horn calls', pace: [72, 90, 128] },
+  ozai: { name: 'Fire Lord Ozai', mood: 'A royal procession of horns and low brass gives way to a choral oath', pace: [66, 80, 112] },
   'fire-nation': { name: 'Fire Nation', mood: 'Two ranks of war drums trade calls under the horns', pace: [72, 90, 128] },
 }
 const listOf = (id: string) => {
@@ -175,18 +177,18 @@ const listOf = (id: string) => {
 }
 const mixOf = (all: string[], k: 0 | 1 | 2) => (THEMES[all[0]].pace[k] + all.reduce((s, id) => s + THEMES[id].pace[k], 0)) / (all.length + 1)
 export const tuneOf = (id: string) => id.split(VERSUS)[0].split(AND)[0]
-const fire = (id: string) => id === 'azula' || id === 'fire-nation'
+const fire = (id: string) => id === 'ozai' || id === 'azula' || id === 'fire-nation'
 
 function solo(mode: Mode, id: string) {
   if (!fire(id)) return write(mode, [COLORS[id]])
-  return fireTheme(id, mode)
+  return id === 'ozai' ? ozai(mode) : fireTheme(id, mode)
 }
 
 function arrange(mode: Mode, ids: string[]) {
   const [first, second] = ids
   if (!second) return solo(mode, first)
   // Colour scores can fit one another's calls and figures to the lead chords.
-  // The two through-composed scores instead share their actual drum performances.
+  // The through-composed scores instead share their actual drum performances.
   const colorsOnly = ids.every(id => !fire(id))
   const score = colorsOnly ? write(mode, ids.map(id => COLORS[id])) : solo(mode, first)
   const { band } = score

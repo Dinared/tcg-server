@@ -133,6 +133,28 @@ test('Fire Nation keeps the horn calls and replaces the snake with a drum featur
   }
 })
 
+test('Ozai frames the Fire Nation calls with a fanfare and a choral interlude', () => {
+  const ozai = MANA.find('ozai')!, nation = MANA.find('fire-nation')!
+  assert.ok(ozai.bpm < nation.bpm)
+  assert.deepEqual(notes(ozai.idle, 'lead'), notes(ozai.combat, 'lead'))
+  for (const name of castOf(ozai)) assert.ok(index[name], name)
+  for (const mode of modes) {
+    const tones = ozai[mode]
+    assert.deepEqual(notes(tones, 'bass'), notes(nation[mode], 'bass'))
+    const calls = notes(nation[mode], 'lead'), lead = notes(tones, 'lead')
+    assert.ok(lead.length > calls.length)
+    for (const [at, note] of calls) assert.ok(lead.some(([t, n]) => t === at && n === note))
+    let end = 0
+    for (const [part, at, beats, , loud] of tones) {
+      assert.ok(ozai.band![mode][part]?.length && Number.isInteger(at * 8) && at >= 0 && beats > 0 && at + beats <= ozai.len && loud > 0 && loud <= 1)
+      if (part === 'lead') { assert.ok(at >= end); end = at + beats }
+    }
+    const oath = tones.filter(([, at]) => at >= 64 && at < 80)
+    assert.ok(notes(oath, 'voices').length)
+    assert.equal(notes(oath, 'drum', 'timpani', 'lead').length, 0)
+  }
+})
+
 test('every theme has a recorded player in every family and swaps only within families', () => {
   const ids = Object.keys(THEMES)
   const family = (name: string) => Object.keys(families).find(k => (families[k as keyof typeof families] as readonly string[]).includes(name))
