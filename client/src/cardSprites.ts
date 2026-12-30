@@ -1,11 +1,12 @@
-import { BufferGeometry, Float32BufferAttribute, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, Scene, SRGBColorSpace, Texture, Vector3 } from 'three'
+import { BufferGeometry, DataTexture, Float32BufferAttribute, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, Scene, SRGBColorSpace, type Texture, Vector3 } from 'three'
 import { CARD_H, CARD_T, CARD_W } from '../../shared/layout.ts'
 import type { CardFront, CardView, SpritePair, SpriteSide } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
 import type { CardPose } from './actionCam.ts'
+import { decodeGif, type Gif, isGif } from './gif.ts'
 import { covers } from './holograms.ts'
 import { options } from './options.ts'
-import { loadPicture } from './textures.ts'
+import { fetchPicture } from './textures.ts'
 
 /** A card as it is drawn in this picture: also one that an animation moves, or a copy of one that has left the table. */
 export interface DrawnCard { id: string; /** Null for a copy. */ view: CardView | null; front: CardFront | null; faceUp: boolean; pose: CardPose }
@@ -43,6 +44,8 @@ const OPAQUE = 128
 const FAINT = 0.22
 /** How long a fade takes, in seconds. */
 const FADE = 0.25
+/** Figures only change at whole multiples of this, in milliseconds, so that all of them together never draw the table more often. The second is for low graphics. */
+const BEAT = 50, SLOW = 100
 /** Pictures and pairs that nothing uses any more and that are still kept, for cards that come back. */
 const SPARE = 6
 
@@ -116,42 +119,57 @@ export function solidOf(rgba: ArrayLike<number>, width: number, height: number):
   return g
 }
 
-interface Shape { box: Box; width: number; height: number; solid: BufferGeometry }
-/** Reads a loaded picture's pixels. A picture may carry its own `rgba` instead, as in tests. */
-function shapeOf(t: Texture): Shape | null {
-  try {
-    const image = t.image as CanvasImageSource & { width: number; height: number; rgba?: Uint8ClampedArray }, { width, height } = image
-    let rgba = image.rgba
-    if (!rgba) { const c = document.createElement('canvas'); c.width = width; c.height = height; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(image, 0, 0); rgba = g.getImageData(0, 0, width, height).data }
-    const box = opaqueBox(rgba, width, height)
-    return box && { box, width, height, solid: solidOf(rgba, width, height)! }
-  } catch { return null }
+/** One look of a figure, with what the graphics card needs of it, made when it is first shown. Equal pictures of an animation share one. */
+interface Frame { rgba: Uint8ClampedArray; texture: Texture | null; solid: BufferGeometry | null }
+/** A picture that may move: its frames, when each of them ends in milliseconds, and the box around the opaque art of all of them, so that the feet do not wander. */
+interface Film { width: number; height: number; box: Box; frames: Frame[]; ends: number[] }
+function filmOf({ width, height, frames }: Gif): Film | null {
+  const film: Film = { width, height, box: { left: width, top: height, right: 0, bottom: 0 }, frames: [], ends: [] }, { box } = film, known = new Map<Frame, Uint32Array>(); let end = 0
+  for (const { rgba, ms } of frames) {
+    const words = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.length / 4); let same = [...known].find(([, w]) => w.every((v, i) => v === words[i]))?.[0]
+    if (!same) {
+      same = { rgba, texture: null, solid: null }; known.set(same, words); const b = opaqueBox(rgba, width, height)
+      if (b) { box.left = Math.min(box.left, b.left); box.top = Math.min(box.top, b.top); box.right = Math.max(box.right, b.right); box.bottom = Math.max(box.bottom, b.bottom) }
+    }
+    film.frames.push(same); film.ends.push(end += ms)
+  }
+  return box.right > box.left ? film : null
+}
+/** The picture for a frame: sharp pixels when it is enlarged, mipmapped when it is small. */
+function textureOf(rgba: Uint8ClampedArray, width: number, height: number): Texture {
+  const t = new DataTexture(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.length), width, height)
+  t.flipY = true; t.colorSpace = SRGBColorSpace; t.magFilter = NearestFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true
+  return t
+}
+/** Which frame is shown at `now`, and how long until the next one. A picture that does not move never has a next one. */
+export function frameAt(ends: readonly number[], now: number): { index: number; left: number } {
+  if (ends.length < 2) return { index: 0, left: Infinity }
+  const t = now % ends.at(-1)!, index = ends.findIndex(e => e > t); return { index, left: ends[index] - t }
 }
 
-/** Loads a picture for a sprite: sharp pixels when it is enlarged, mipmapped when it is small. */
-async function fetchSprite(url: string): Promise<Texture> {
-  // On a canvas, as pictures that come straight from a file are not turned the right way up for the graphics card.
-  const pic = await loadPicture(url), c = document.createElement('canvas'); c.width = pic.width; c.height = pic.height; c.getContext('2d', { willReadFrequently: true })!.drawImage(pic, 0, 0); pic.close()
-  const t = new Texture(c)
-  t.colorSpace = SRGBColorSpace; t.magFilter = NearestFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true
-  return t
+/** Loads the pictures for a side: all of an animated GIF, and one of anything else. */
+async function fetchSprite(url: string): Promise<Gif> {
+  const res = await fetchPicture(url); if (!res.ok) throw new Error(`${res.status} for a picture`)
+  const blob = await res.blob(), bytes = new Uint8Array(await blob.arrayBuffer()); if (isGif(bytes)) return decodeGif(bytes)
+  const pic = await createImageBitmap(blob), { width, height } = pic, c = document.createElement('canvas'); c.width = width; c.height = height
+  const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(pic, 0, 0); pic.close()
+  return { width, height, frames: [{ rgba: g.getImageData(0, 0, width, height).data as Uint8ClampedArray, ms: 0 }] }
 }
 
 /** One picture of a side. Shared by every sprite that uses its address. */
-interface Pic { url: string; users: number; texture: Texture | null; shape: Shape | null; state: 'loading' | 'ready' | 'failed'; gone: boolean }
+interface Pic { url: string; users: number; film: Film | null; state: 'loading' | 'ready' | 'failed'; gone: boolean }
 /** Keeps each picture once, however many sprites use it. Pictures that nothing uses are kept a few, then disposed. */
 class Pictures {
   private all = new Map<string, Pic>()
-  private changed: () => void; private load: (url: string) => Promise<Texture>
-  constructor(changed: () => void, load: (url: string) => Promise<Texture>) { this.changed = changed; this.load = load }
+  private changed: () => void; private load: (url: string) => Promise<Gif>
+  constructor(changed: () => void, load: (url: string) => Promise<Gif>) { this.changed = changed; this.load = load }
   take(url: string): Pic {
     let p = this.all.get(url)
     if (!p) {
-      const made: Pic = p = { url, users: 0, texture: null, shape: null, state: 'loading', gone: false }
+      const made: Pic = p = { url, users: 0, film: null, state: 'loading', gone: false }
       this.load(url).then(t => {
-        if (made.gone) { t.dispose(); return }
-        const shape = shapeOf(t); made.state = shape ? 'ready' : 'failed'
-        if (shape) { made.texture = t; made.shape = shape } else t.dispose()
+        if (made.gone) return
+        made.film = filmOf(t); made.state = made.film ? 'ready' : 'failed'
         this.changed()
       }, () => { if (!made.gone) { made.state = 'failed'; this.changed() } })
     }
@@ -162,11 +180,11 @@ class Pictures {
     for (const [k, p] of [...this.all].reverse()) if (!p.users && (++spare > SPARE || p.state !== 'ready')) { this.free(p); this.all.delete(k) }
   }
   clear() { for (const p of this.all.values()) this.free(p); this.all.clear() }
-  private free(p: Pic) { p.gone = true; p.texture?.dispose(); p.shape?.solid.dispose(); p.texture = p.shape = null }
+  private free(p: Pic) { p.gone = true; for (const q of p.film?.frames ?? []) { q.texture?.dispose(); q.solid?.dispose() } p.film = null }
 }
 
-/** Where one side of a pair is drawn: its picture, the figure made of it, its size in pixels, the feet as parts of the picture, and the nudge from the sprite. */
-interface Look { texture: Texture; solid: BufferGeometry; w: number; h: number; foot: [number, number]; at: SpriteSide }
+/** Where one side of a pair is drawn: its pictures, their size in pixels, the feet as parts of the picture, and the nudge from the sprite. */
+interface Look { film: Film; w: number; h: number; foot: [number, number]; at: SpriteSide }
 /** A species' two pictures, and how big they are drawn: one scale for both, so that a swap never moves the feet. */
 interface Pair { key: string; sp: SpritePair; users: number; state: 'loading' | 'ready' | 'failed'; pics: [Pic, Pic]; scale: number; looks: Record<Side, Look> | null }
 /** A card's figure: one body in the scene that is reused for any card, and the pair and side it shows. */
@@ -182,8 +200,9 @@ export class CardSprites {
   private spare: Body[] = []
   /** For a body that shows nothing. */
   private none = new BufferGeometry()
+  private timer: ReturnType<typeof setTimeout> | undefined
   private last: number; private gone = false
-  constructor(scene: Scene, redraw: () => void, load: (url: string) => Promise<Texture> = fetchSprite, now: () => number = () => performance.now()) {
+  constructor(scene: Scene, redraw: () => void, load: (url: string) => Promise<Gif> = fetchSprite, now: () => number = () => performance.now()) {
     this.scene = scene; this.redraw = redraw; this.now = now; this.last = now()
     this.pictures = new Pictures(() => { for (const p of this.pairs.values()) this.settle(p); if (!this.gone) this.redraw() }, load)
   }
@@ -194,6 +213,8 @@ export class CardSprites {
     const now = this.now(), dt = Math.min(0.1, Math.max(0, (now - this.last) / 1000)); this.last = now
     const drawn = [...f.cards], want = f.hidden ? [] : eligible(drawn, f.only), at = f.pointed ? drawn.find(d => d.id === f.pointed) : undefined
     const points = at ? [-0.4, 0, 0.4].map(z => new Vector3(0, 0, z * CARD_H).multiplyScalar(at.pose.s).applyQuaternion(at.pose.q).add(at.pose.p)) : []
+    // Everybody keeps still when less should move. Otherwise the table is drawn again when the next figure in the picture changes.
+    const beat = options.quality === 'low' ? SLOW : BEAT, time = options.calm ? 0 : Math.floor(now / beat) * beat; let next = Infinity
     const seen = new Set<string>()
     for (const d of want) {
       const pair = this.pairFor(d.front!.sprite!), pose = d.pose
@@ -208,8 +229,10 @@ export class CardSprites {
       const anchor = anchorOf(pose), W = look.w * pair.scale * pose.s, H = look.h * pair.scale * pose.s
       b.group.visible = true; b.group.position.copy(anchor); b.group.rotation.set(0, turnOf(pose) + (b.side === 'front' ? Math.PI : 0), 0)
       b.mesh.scale.set(W, H, THICK * CARD_H * Math.min(1, pair.sp.height) * pose.s); b.mesh.position.set(W * (0.5 - look.foot[0] + (look.at.x ?? 0)), H * (look.foot[1] - 1 + (look.at.y ?? 0)), 0)
-      b.mesh.geometry = look.solid
-      if (b.mesh.material.map !== look.texture) { b.mesh.material.map = look.texture; b.mesh.material.needsUpdate = true }
+      const { film } = look, { index, left } = frameAt(film.ends, time), frame = film.frames[index]; next = Math.min(next, time + left)
+      b.mesh.geometry = frame.solid ??= solidOf(frame.rgba, film.width, film.height) ?? new BufferGeometry()
+      if (!b.mesh.material.map) b.mesh.material.needsUpdate = true
+      b.mesh.material.map = frame.texture ??= textureOf(frame.rgba, film.width, film.height)
       const covered = !!at && d.id !== f.pointed && points.some(q => covers(anchor, W, H, f.eye, q)), goal = covered ? FAINT : 1
       b.fade = options.calm ? goal : b.fade + MathUtils.clamp(goal - b.fade, -dt / FADE, dt / FADE)
       const m = b.mesh.material, faint = b.fade < 1; m.opacity = b.fade
@@ -217,6 +240,7 @@ export class CardSprites {
     }
     for (const [id, b] of this.live) if (!seen.has(id)) this.retire(id, b)
     this.trim()
+    clearTimeout(this.timer); if (next < Infinity && !options.calm) this.timer = setTimeout(this.redraw, Math.ceil(next / beat) * beat - now)
   }
 
   /** Whether both pictures of this card are here, so that it needs no hologram art. */
@@ -234,7 +258,7 @@ export class CardSprites {
 
   /** Takes everything away, and throws away pictures that are still coming. */
   dispose(): void {
-    this.gone = true
+    this.gone = true; clearTimeout(this.timer)
     for (const b of [...this.live.values(), ...this.spare]) { b.group.removeFromParent(); b.mesh.material.dispose() }
     this.live.clear(); this.spare = []; this.pairs.clear(); this.pictures.clear(); this.none.dispose()
   }
@@ -253,8 +277,8 @@ export class CardSprites {
     const [a, b] = p.pics, h = p.sp.height
     if (a.state === 'failed' || b.state === 'failed' || !(h > 0)) p.state = 'failed'
     else {
-      const fit = (s: Shape) => Math.min(FIT.w * CARD_W / (s.box.right - s.box.left), FIT.h * CARD_H / (s.box.bottom - s.box.top))
-      p.scale = Math.min(fit(a.shape!), fit(b.shape!)) * Math.min(1, h)
+      const fit = (s: Film) => Math.min(FIT.w * CARD_W / (s.box.right - s.box.left), FIT.h * CARD_H / (s.box.bottom - s.box.top))
+      p.scale = Math.min(fit(a.film!), fit(b.film!)) * Math.min(1, h)
       p.looks = { front: lookOf(a, p.sp.front), back: lookOf(b, p.sp.back) }; p.state = 'ready'
     }
     if (!this.gone) this.redraw()
@@ -283,6 +307,6 @@ export class CardSprites {
 
 /** The side's look: its picture, its size and where its feet are, as parts of the picture. */
 function lookOf(p: Pic, at: SpriteSide): Look {
-  const { box, width, height } = p.shape!
-  return { texture: p.texture!, solid: p.shape!.solid, w: width, h: height, foot: [(box.left + box.right) / 2 / width, box.bottom / height], at }
+  const film = p.film!, { box, width, height } = film
+  return { film, w: width, h: height, foot: [(box.left + box.right) / 2 / width, box.bottom / height], at }
 }

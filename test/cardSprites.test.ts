@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { DoubleSide, Group, Mesh, MeshBasicMaterial, Quaternion, Raycaster, Scene, Texture, Vector3 } from 'three'
+import { DoubleSide, Group, Mesh, MeshBasicMaterial, Quaternion, Raycaster, Scene, Vector3 } from 'three'
 import { CARD_H, CARD_T, CARD_W } from '../shared/layout.ts'
 import type { CardFront, CardView, SpritePair } from '../shared/types.ts'
 import { TABLE, HAND } from '../shared/zones.ts'
 import type { CardPose } from '../client/src/actionCam.ts'
-import { anchorOf, CardSprites, type DrawnCard, eligible, opaqueBox, type Side, sideOf, solidOf, turnOf } from '../client/src/cardSprites.ts'
+import { anchorOf, CardSprites, type DrawnCard, eligible, frameAt, opaqueBox, type Side, sideOf, solidOf, turnOf } from '../client/src/cardSprites.ts'
+import type { Gif } from '../client/src/gif.ts'
 import { options } from '../client/src/options.ts'
 
 const Y = new Vector3(0, 1, 0), tick = () => new Promise(r => setImmediate(r))
@@ -25,19 +26,19 @@ function art(w: number, h: number, box: readonly number[]) {
   return rgba
 }
 /** Loads without any network: a picture is its size and its art, and `broken` addresses fail. */
-function pictures(t: TestContext, { broken = new Set<string>(), late = false } = {}) {
-  const loads: string[] = [], made: Texture[] = [], waiting: (() => void)[] = [], gone = { n: 0 }
-  const load = async (url: string) => {
+function pictures(t: TestContext, { broken = new Set<string>(), late = false, frames = [100] } = {}) {
+  const loads: string[] = [], waiting: (() => void)[] = []
+  const load = async (url: string): Promise<Gif> => {
     loads.push(url)
     if (broken.has(url)) throw new Error('no picture')
-    const b = url.startsWith('back') ? BACK : FRONT, tex = new Texture(); tex.image = { width: b.w, height: b.h, rgba: art(b.w, b.h, b.box) }
-    tex.addEventListener('dispose', () => gone.n++); made.push(tex)
+    const b = url.startsWith('back') ? BACK : FRONT, [left, top, right, bottom] = b.box
+    // Later frames are the same art, one row lower at its top.
     if (late) await new Promise<void>(ok => waiting.push(ok))
-    return tex
+    return { width: b.w, height: b.h, frames: frames.map((ms, i) => ({ rgba: art(b.w, b.h, [left, top + i, right, bottom]), ms })) }
   }
-  return { load, loads, made, waiting, gone }
+  return { load, loads, waiting }
 }
-function sprites(t: TestContext, load: (url: string) => Promise<Texture>, now = { t: 0 }) {
+function sprites(t: TestContext, load: (url: string) => Promise<Gif>, now = { t: 0 }) {
   const scene = new Scene(); let redraws = 0
   const s = new CardSprites(scene, () => redraws++, load, () => now.t)
   t.after(() => s.dispose())
@@ -160,11 +161,11 @@ test('a picture that fails leaves the card as it is, with no sprite and no retry
 })
 
 test('a load that ends after the sprites are gone is thrown away', async t => {
-  const p = pictures(t, { late: true }), { s, scene } = sprites(t, p.load), eye = new Vector3(0, 1, 5)
+  const p = pictures(t, { late: true }), r = sprites(t, p.load), { s, scene } = r, eye = new Vector3(0, 1, 5)
   s.update(frame([card('a', pose(0, 0))], eye)); await tick()
-  s.dispose(); assert.equal(scene.children.length, 0)
+  const { redraws } = r; s.dispose(); assert.equal(scene.children.length, 0); const before = redraws()
   for (const ok of p.waiting) ok(); await tick(); await tick()
-  assert.equal(p.gone.n, p.made.length, 'every picture that came is disposed')
+  assert.equal(redraws(), before, 'nobody draws for it')
   assert.equal(s.ready(printed()), false)
 })
 
@@ -204,10 +205,10 @@ test('dispose leaves nothing in the scene and frees every picture', async t => {
   const p = pictures(t), { s, scene } = sprites(t, p.load), eye = new Vector3(0, 1, 5)
   s.update(frame([card('a', pose(0, 0)), card('b', pose(2, 0))], eye)); await tick(); await tick()
   s.update(frame([card('a', pose(0, 0)), card('b', pose(2, 0))], eye))
-  assert.equal(scene.children.length, 2); let solids = 0; meshOf(scene, 'a').geometry.addEventListener('dispose', () => solids++)
+  assert.equal(scene.children.length, 2); let solids = 0, textures = 0; const { geometry, material } = meshOf(scene, 'a'); geometry.addEventListener('dispose', () => solids++); material.map.addEventListener('dispose', () => textures++)
   s.dispose()
   assert.equal(scene.children.length, 0)
-  assert.equal(p.gone.n, p.made.length); assert.equal(solids, 1, 'the figure too')
+  assert.deepEqual([solids, textures], [1, 1])
   s.update(frame([card('a', pose(0, 0))], eye)); assert.equal(scene.children.length, 0, 'nothing after dispose')
 })
 
@@ -243,4 +244,24 @@ test('each opaque pixel becomes a block that is closed on all sides, with its ow
   }
   assert.equal(hit([mid(2), 0.75, 3], [0, 0, -1]), undefined, 'a faint pixel is no block'); assert.equal(hit([mid(1), 0.75, 3], [0, 0, -1]), undefined)
   assert.equal(solidOf(new Uint8ClampedArray(16), 2, 2), null)
+})
+test('an animated picture says which frame is shown, and how long it stays', () => {
+  const ends = [100, 300, 350]
+  for (const [now, index, left] of [[0, 0, 100], [99, 0, 1], [100, 1, 200], [349, 2, 1], [350, 0, 100], [800, 1, 200]]) assert.deepEqual(frameAt(ends, now), { index, left }, `${now}`)
+  assert.deepEqual(frameAt([0], 1234), { index: 0, left: Infinity })
+})
+test('a figure moves with its pictures, asks for a new drawing at each change, and its feet stay', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const p = pictures(t, { frames: [100, 130] }), now = { t: 0 }, { s, scene, redraws } = sprites(t, p.load, now), f = frame([card('a', pose(0, 0))], new Vector3(0, 1, 5))
+  s.update(f); await tick(); await tick(); s.update(f)
+  const m = meshOf(scene, 'a'), first = m.geometry, map = m.material.map, at = m.position.clone(); let asked = redraws()
+  const wait = (ms: number) => { now.t += ms; t.mock.timers.tick(ms) }
+  wait(99); assert.equal(redraws(), asked, 'nothing before the change'); wait(1); assert.equal(redraws(), ++asked, 'the change')
+  s.update(f); assert.notEqual(m.geometry, first); assert.notEqual(m.material.map, map); assert.deepEqual(m.position, at)
+  wait(149); assert.equal(redraws(), asked); wait(1); assert.equal(redraws(), ++asked, 'at the next whole beat after 230')
+  s.update(f); assert.equal(m.geometry, first, 'from the start again, with the same solid')
+  options.calm = true
+  try { wait(100); asked = redraws(); s.update(f); assert.equal(m.geometry, first, 'still when calm'); wait(5000); assert.equal(redraws(), asked) } finally { options.calm = false }
+  s.update({ ...f, hidden: true }); wait(5000); assert.equal(redraws(), asked, 'no drawing for figures that are not there')
+  s.update(f); asked = redraws(); s.dispose(); wait(5000); assert.equal(redraws(), asked)
 })
