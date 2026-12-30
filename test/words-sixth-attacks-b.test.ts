@@ -11,6 +11,7 @@ const CARDS: Record<string, Record<string, string>> = {
   'Metal Energy': energy, 'Fire Energy': energy, 'Water Energy': energy, 'Psychic Energy': energy,
   Gastly: mon('[P] Little Grudge: During your opponent\'s next turn, if this Pokemon is Knocked Out by damage from an attack, discard an Energy attached to the Attacking Pokemon.', { HP: '30' }),
   Basher: mon('[W][C] Bash: 60 damage.'),
+  Dragonair: mon("[C][C] Dragon's Wish: During your next turn, you may attach any number of Energy cards from your hand to your Pokemon."),
   Zapper: mon("[W][C] Dissolve: 60 damage. Discard an Energy attached to the Defending Pokemon at the end of your opponent's next turn."),
   Burrower: mon('[W][C] Burrow Trap: Flip a coin. If tails, this attack does nothing. If heads, prevent all effects of an attack, including damage, done to this Pokemon during your opponent\'s next turn. If this Pokemon is your Active Pokemon at the end of your opponent\'s next turn, put 6 damage counters on 1 of your opponent\'s Benched Pokemon.'),
 }
@@ -77,4 +78,17 @@ test('Little Grudge asks nothing when the attack does not Knock out Gastly', t =
   const left = () => g.data.table.filter(c => c.on === g.card('Basher', 1)!.id).length
   g.hit(); g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); g.answer(g.b, 1)
   assert.ok(!g.q(g.a), 'Bob used No attack, so nothing is asked'); assert.equal(left(), 2)
+})
+
+test('Dragon\'s Wish lets the next turn attach any number of Energy from hand, but not the turn after', t => {
+  const g = start(t, ['Dragonair', 'Plain'], ['Plain'], { a: ['Water Energy', 'Water Energy'] }, ['Water Energy', 'Water Energy', 'Water Energy', 'Water Energy', 'Water Energy'])
+  const on = () => g.data.table.filter(c => c.on === g.card('Dragonair')!.id).length
+  g.hit(); g.b.do({ do: 'turnto', by: 1 })
+  for (let i = 0; i < 3; i++) g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Water Energy')!.id], to: g.card('Dragonair')!.id })
+  assert.equal(on(), 5, 'three more Energy in the next turn, with the two from before')
+  g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'turnto', by: 1 })
+  g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Water Energy')!.id], to: g.card('Dragonair')!.id })
+  assert.equal(on(), 6, 'the turn after, the usual one Energy is still fine')
+  g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Water Energy')!.id], to: g.card('Dragonair')!.id })
+  assert.equal(on(), 6, 'but no second one, as the effect is over')
 })
