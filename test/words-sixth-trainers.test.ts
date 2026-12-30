@@ -15,7 +15,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Gym: { Stage: 'Trainer - Stadium', Text: GYM }, 'Zeno Pal': mon(),
   Plain: mon(), Next: mon(), Ruins: { Stage: 'Trainer - Stadium', Text: RUINS }, Zone: { Stage: 'Trainer - Stadium', Text: ZONE }, Evo: mon(undefined, { Stage: 'Stage 1 - Plain' }),
   Cheer: { Stage: 'Trainer - Supporter', Text: 'Draw 2 cards.' }, Trinket: { Stage: 'Trainer - Item', Text: 'Draw a card.' }, Fresh: { Stage: 'Trainer - Item', Text: 'Draw a card.' },
-  'Fire Energy': { Stage: 'Energy' }, Star: { Stage: 'Trainer - Pokemon Tool', Text: 'At any time between turns, if the Pokemon this card is attached to is Benched and has 2 or more damage counters on it, search your deck for an Evolution card that Pokemon evolves into and put it on top of that Pokemon. (This counts as evolving that Pokemon.) Shuffle your deck afterward. Then, discard this card.' }, Grown: { Stage: 'Stage 1 - Next' },
+  'Fire Energy': { Stage: 'Energy' }, Buck: { Stage: 'Trainer - Supporter', Text: 'Draw 2 cards. As long as this card is next to your Active Pokemon, each of your Active Pokemon\'s attacks does 10 more damage to the Active Pokemon (before applying Weakness and Resistance).' }, Star: { Stage: 'Trainer - Pokemon Tool', Text: 'At any time between turns, if the Pokemon this card is attached to is Benched and has 2 or more damage counters on it, search your deck for an Evolution card that Pokemon evolves into and put it on top of that Pokemon. (This counts as evolving that Pokemon.) Shuffle your deck afterward. Then, discard this card.' }, Grown: { Stage: 'Stage 1 - Next' },
 }
 /** Ann's turn with the Stadium `stadium` in play. `hand` is Ann's hand, `deck` the cards left for her to draw or search. */
 const start = (t: TestContext, hand: string[], deck: string[] = ['Fresh', 'Fresh', 'Fresh'], stadium = 'Ruins', inPlay = ['Plain'], coins = [true], on: { a?: string[] } = {}) => {
@@ -143,4 +143,17 @@ test('between turns a Tool on a Benched Pokemon with 2 damage counters evolves i
   assert.ok(g.data.table.some(c => g.data.prints[c.print].name === 'Grown' && c.holder === 0), 'the Evolution card is put on the Benched Pokemon')
   assert.ok(pile(g.room.game.rules.discard!).includes('Star'), 'the Tool is discarded afterward')
   const less = play(1); assert.ok(less.g.card('Star'), 'with fewer than 2 damage counters nothing happens and the Tool stays')
+})
+
+test('a Supporter draws 2 and adds 10 damage to the Active Pokemon attacks this turn only, before Weakness and Resistance', t => {
+  const plain = (played: boolean) => {
+    const g = duel(t, CARDS, ['Plain'], ['Next'], { a: ['Fire Energy'] }, ['Buck']), { game } = g.room; game.coin = () => true
+    game.add(0, ['Fresh', 'Fresh'].map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), game.rules.deck!, 'x')
+    const hand0 = g.data.seats[0].piles[HAND].length
+    if (played) g.put(g.a, 'Buck', 1.32, -0.72, true)
+    const drew = g.data.seats[0].piles[HAND].length - hand0 + (played ? 1 : 0)
+    g.hit(); return { harm: g.harm('Next'), drew }
+  }
+  const with_ = plain(true); assert.equal(with_.harm, 60, 'the Active Pokemon takes 10 more damage'); assert.equal(with_.drew, 2, 'the Supporter draws 2 cards')
+  assert.equal(plain(false).harm, 50, 'without the Supporter the attack does its printed damage')
 })
