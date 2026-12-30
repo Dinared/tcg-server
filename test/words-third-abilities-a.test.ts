@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { HAND } from '../shared/zones.ts'
 import { test, type TestContext } from 'node:test'
 import { match as duel } from './duel.ts'
 import { readPokemon } from '../plugins/pokemon/text.ts'
@@ -101,4 +102,32 @@ test('a Pokemon Power that discards an Energy from the attacker when a coin is h
     bobAttacks(g)
     assert.equal(g.data.table.filter(c => g.data.prints[c.print].name === 'Fire Energy' && c.on).length, left, `heads ${coin}`)
   }
+})
+
+const give = (g: ReturnType<typeof duel>, names: string[], seat: number) => g.room.game.add(seat, names.map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), HAND, 'x')
+const bobHand = (g: ReturnType<typeof duel>, name: string) => g.b.hand().filter(c => c.front.name === name).length
+
+test('a power that looks at the hand puts a chosen Basic Pokemon onto the Bench and switches it in', t => {
+  const g = duel(t, { ...CARDS, Looker: able('Looker', "Once during your turn (before your attack), if Looker is your Active Pokemon, you may look at your opponent's hand. If your opponent's Bench isn't full, choose 1 Basic Pokemon from your opponent's hand, and put it onto his or her Bench. Then, switch it with the Defending Pokemon. This power can't be used if Looker is affected by a Special Condition.", 'Pokemon Power') }, ['Looker'], ['Burner'], {})
+  give(g, ['Plainer', 'Burner'], 1)
+  useIt(g, 'Looker')
+  const q = g.q(g.a)
+  assert.ok(q?.cards, 'Ann chooses among the Basic Pokemon of the opponent')
+  assert.deepEqual(q!.cards!.filter(c => c.ok).map(c => c.front.name).sort(), ['Burner', 'Plainer'])
+  pick(g, ['Plainer'])
+  assert.equal(bobHand(g, 'Plainer'), 0)
+  assert.equal(g.slot('Plainer', 1), 'active')
+  assert.equal(g.slot('Burner', 1), 'bench')
+})
+
+test('a power that looks at the hand does nothing with no Basic Pokemon there', t => {
+  const g = duel(t, { ...CARDS, Looker: able('Looker', "Once during your turn (before your attack), if Looker is your Active Pokemon, you may look at your opponent's hand. If your opponent's Bench isn't full, choose 1 Basic Pokemon from your opponent's hand, and put it onto his or her Bench. Then, switch it with the Defending Pokemon.", 'Pokemon Power') }, ['Looker'], ['Burner'], {})
+  useIt(g, 'Looker')
+  assert.equal(g.slot('Burner', 1), 'active')
+})
+
+test('the evolve-triggered look-and-switch power reads with the same steps', () => {
+  const [line] = readPokemon({ name: 'Lucky', hp: '120', text: "Poke-Power: Gleam. Once during your turn, when you play Lucky from your hand to evolve 1 of your Pokemon, you may look at your opponent's hand. If your opponent's Bench isn't full, choose 1 Basic Pokemon from your opponent's hand, and put it onto his or her Bench. Then, switch it with the Defending Pokemon." })
+  assert.equal(line.kind, 'ability')
+  assert.equal((line as { when?: string }).when, 'evolve')
 })
