@@ -198,8 +198,8 @@ test('the Energy in the own discard pile is counted for the damage, and then goe
 
 
 test('a Pokemon that needs two named Pokemon in play does nothing without them, and then discards all its Energy', () => {
-  const [line] = readPokemon({ name: 'Mirror', hp: '200', text: "[P][P] Supreme: 200 damage. If you don't have Uxie LV.X and Azelf LV.X in play, this attack does nothing. Discard all Energy attached to Mirror." })
-  assert.deepEqual(stepsOf(line), [{ do: 'if', test: { not: { have: ['Uxie LV.X', 'Azelf LV.X'] } }, steps: [{ do: 'nothing' }] }, { do: 'strip', take: [{ n: 'all', of: [{ is: 'energy' }] }], from: { who: 'this' } }])
+  const [line] = readPokemon({ name: 'Mirror', hp: '200', text: "[P][P] Supreme: 200 damage. If you don't have Mindo LV.X and Willo LV.X in play, this attack does nothing. Discard all Energy attached to Mirror." })
+  assert.deepEqual(stepsOf(line), [{ do: 'if', test: { not: { have: ['Mindo LV.X', 'Willo LV.X'] } }, steps: [{ do: 'nothing' }] }, { do: 'strip', take: [{ n: 'all', of: [{ is: 'energy' }] }], from: { who: 'this' } }])
 })
 
 test('Energy of the discard pile is counted and put back in a fixed order with a type', () => {

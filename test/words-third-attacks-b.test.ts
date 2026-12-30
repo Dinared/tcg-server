@@ -78,8 +78,8 @@ const attachedTo = (g: ReturnType<typeof match>, name: string, seat: number) => 
 }
 
 test('a namesake on each side: every Pokemon with the name may search, and all the Energy goes to the attacker', t => {
-  const sparks = { Mareep: mon('[L] Static: For each Mareep in play, you may search your deck for a [L] Energy card and attach it to this Pokemon. Shuffle your deck afterward.', { Type: 'Lightning' }), 'Lightning Energy': { Stage: 'Energy', Type: 'Lightning' } }
-  const g = match(t, { ...cards, ...sparks }, ['Mareep', 'Mareep'], ['Mareep', 'Plain'], {})
+  const sparks = { Woolly: mon('[L] Static: For each Woolly in play, you may search your deck for a [L] Energy card and attach it to this Pokemon. Shuffle your deck afterward.', { Type: 'Lightning' }), 'Lightning Energy': { Stage: 'Energy', Type: 'Lightning' } }
+  const g = match(t, { ...cards, ...sparks }, ['Woolly', 'Woolly'], ['Woolly', 'Plain'], {})
   for (let i = 0; i < 3; i++) g.room.game.add(0, [{ plugin: 'pokemon', name: 'Lightning Energy', set: '', faces: ['x'], fields: sparks['Lightning Energy'] }], g.room.game.rules.deck!, 'x')
   g.hit()
   for (let i = 0; i < 12 && g.q(); i++) {
@@ -87,8 +87,8 @@ test('a namesake on each side: every Pokemon with the name may search, and all t
     if (q.choices?.some(c => c.port === 'yes')) g.a.do({ do: 'answer', step: q.step, port: 'yes' })
     else g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: q.cards!.filter(c => c.ok && c.front.name === 'Lightning Energy').slice(0, 1).map(c => c.id) })
   }
-  assert.equal(attachedTo(g, 'Mareep', 0), 3, 'each of the three Mareep in play searched, so all three Energy are on the attacker')
-  assert.equal(attachedTo(g, 'Mareep', 1), 0, 'none on the opponent Mareep')
+  assert.equal(attachedTo(g, 'Woolly', 0), 3, 'each of the three Woolly in play searched, so all three Energy are on the attacker')
+  assert.equal(attachedTo(g, 'Woolly', 1), 0, 'none on the opponent Woolly')
 })
 
 const filler = (seat: number, zone: string, n: number, game: ReturnType<typeof match>['room']['game']) => game.add(seat, Array.from({ length: n }, () => ({ plugin: 'pokemon', name: 'Filler', set: '', faces: ['x'], fields: cards.Filler })), zone, 'x')

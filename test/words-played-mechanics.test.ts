@@ -40,7 +40,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Flamer: able('Poke-Body', 'Flare', "Any damage done by attacks to a Burned Pokemon (both yours and your opponent's) is increased by 40 (after applying Weakness and Resistance). No more than 40 damage can be added by all Flare Poke-Bodies."),
   'Rune A': mon('Pokemon Power: Rage. ' + 'Whenever 1 of your Pokemon with Rune in its name uses its Secret Force attack, that attack does 10 more damage for each damage counter on Rune A. If you have more than 1 Rune A in play, use only 1 [Rage] for each attack. | [C] Secret Force: 10 damage.'),
   'Rune B': mon('[C] Secret Force: 10 damage.'),
-  Shadow: able('Poke-Body', 'Gloom', "Each basic [D] Energy card attached to your [D] Pokemon now has the effect If the Pokemon Darkness Energy is attached to attacks, the attack does 10 more damage to the Active Pokemon (before applying Weakness and Resistance). You can't use more than 1 Gloom Poke-Body each turn.", { Type: 'Darkness' }),
+  Shadow: able('Poke-Body', 'Murk', "Each basic [D] Energy card attached to your [D] Pokemon now has the effect If the Pokemon Darkness Energy is attached to attacks, the attack does 10 more damage to the Active Pokemon (before applying Weakness and Resistance). You can't use more than 1 Murk Poke-Body each turn.", { Type: 'Darkness' }),
   Screen: able('Poke-Body', 'Shine', "As long as Partner is in play, any damage done to Screen by attacks from [R] Pokemon and [D] Pokemon is reduced by 30. You can't reduce more than 30 damage even if there is more than 1 Partner in play."), Partner: mon(),
   Blade: mon("[C] Cut: 40 damage. If the damage from this attack reduces your opponent's Active Pokemon's HP to 60 or less, that Pokemon is Knocked Out."), Small: mon(undefined, { HP: '100' }), Taller: mon(undefined, { HP: '110' }),
   Thrower: mon("[C] Throw: 40 damage. If the Defending Pokemon isn't an Evolved Pokemon, that Pokemon is Knocked Out instead of damaged by this attack."), Raised: mon(undefined, { Stage: 'Stage 1 - Plain' }),
@@ -246,7 +246,7 @@ test('one that discards a Tool leaves the Stadium where it is', t => {
 
 test('one of two kinds of Energy is paid: it decides who is hurt, and too little of both does nothing', t => {
   const fire = match(t, ['Finisher'], ['Plain', 'Other'], { a: many('Fire Energy', 2) }); decks(fire); fire.attack(); fire.settle(); assert.deepEqual([fire.left('Plain', 1), fire.left('Other', 1), fire.discard().length], [100, 0, 2])
-  const water = match(t, ['Finisher'], ['Plain', 'Other'], { a: many('Water Energy', 2) }); decks(water); water.attack(); water.say('Choice 2'); water.settle('Other'); assert.deepEqual([water.left('Plain', 1), water.left('Other', 1), water.discard().length], [0, 100, 2])
+  const water = match(t, ['Finisher'], ['Plain', 'Other'], { a: many('Water Energy', 2) }); decks(water); water.attack(); water.say('2 Water'); water.settle('Other'); assert.deepEqual([water.left('Plain', 1), water.left('Other', 1), water.discard().length], [0, 100, 2])
   const none = match(t, ['Finisher'], ['Plain', 'Other'], { a: ['Fire Energy', 'Water Energy'] }); decks(none); none.attack(); none.settle(); assert.deepEqual([none.left('Plain', 1), none.left('Other', 1)], [0, 0])
 })
 test('a Basic from the hand of the other player comes to their Active Spot', t => {

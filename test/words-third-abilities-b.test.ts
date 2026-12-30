@@ -13,7 +13,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Other: mon(), 'Fire Energy': { Stage: 'Energy' }, 'React Energy': { Stage: 'Energy' },
   Mossy: able('Reach', "Once during your turn (before your attack), if this Pokemon has no React Energy cards attached to it, you may search your deck for a React Energy card and attach it to this Pokemon. Shuffle your deck afterward. This power can't be used if this Pokemon is affected by a Special Condition."),
   Hollow: able('Hush', "Once during your turn (before your attack), if you have Hollow on your Bench, you may look at the top card of your opponent's deck and put it back on top of his or her deck."),
-  Oracle: able('Oracle', 'Once during your turn (before your attack), you may draw a card. Then, discard a card from your hand. If you discard an Energy card, draw 1 more card.'),
+  Foreteller: able('Foreteller', 'Once during your turn (before your attack), you may draw a card. Then, discard a card from your hand. If you discard an Energy card, draw 1 more card.'),
   Lure: able('Ring', "Once during your turn (before your attack), if this Pokemon is your Active Pokemon, you may choose 1 of your opponent's Benched Pokemon that has a maximum HP of 100 or more and switch it with 1 of the Defending Pokemon. This power can't be used if this Pokemon is affected by a Special Condition."),
   Big: mon(undefined, { HP: '100' }), Big2: mon(undefined, { HP: '120' }), Small: mon(undefined, { HP: '60' }),
   'Unown Keep': able('Keep', "Your opponent's attacks, Pokemon Powers, and Trainer cards can't discard Energy cards from your Pokemon with Unown in their names. (Any other effects still happen.)", 'Pokemon Power'),
@@ -79,7 +79,7 @@ test('a search power is offered to its player only while no React Energy is atta
 })
 
 test('the whole power is one may: draw, discard, and draw again after an Energy discard', () => {
-  const [line] = readPokemon({ name: 'Oracle', hp: '200', text: CARDS.Oracle.Text.split(' | ')[0] })
+  const [line] = readPokemon({ name: 'Foreteller', hp: '200', text: CARDS.Foreteller.Text.split(' | ')[0] })
   assert.equal(line.kind, 'ability')
   assert.deepEqual(line.steps, [{ do: 'may', steps: [
     { do: 'draw', n: 1 },
@@ -100,25 +100,25 @@ test('a retreat counter needs 40 or more remaining HP, read as more than 30 sinc
 const deck = (g: ReturnType<typeof match>, n: number) => g.room.game.add(0, Array.from({ length: n }, () => ({ plugin: 'pokemon', name: 'Plain', set: '', faces: ['x'], fields: CARDS.Plain })), 'Deck', 'x')
 
 test('declining the power keeps the hand and the deck as they were', t => {
-  const g = match(t, ['Oracle'], ['Plain'], {}, ['Plain'])
+  const g = match(t, ['Foreteller'], ['Plain'], {}, ['Plain'])
   deck(g, 3)
-  g.use('Oracle')
+  g.use('Foreteller')
   g.view(0).do({ do: 'answer', step: g.q()!.step, port: 'no' })
   assert.equal(g.a.hand().length, 1)
 })
 
 test('using the power draws, discards, and draws again only when an Energy card was the discard', t => {
-  const energy = match(t, ['Oracle'], ['Plain'], {}, ['Fire Energy'])
+  const energy = match(t, ['Foreteller'], ['Plain'], {}, ['Fire Energy'])
   deck(energy, 3)
-  energy.use('Oracle')
+  energy.use('Foreteller')
   energy.view(0).do({ do: 'answer', step: energy.q()!.step, port: 'power', value: 0 })
   energy.pick('Fire Energy')
   energy.settle()
   assert.equal(energy.a.hand().length, 2, 'draw 1, discard Energy, draw 1 more')
 
-  const plain = match(t, ['Oracle'], ['Plain'], {}, ['Plain'])
+  const plain = match(t, ['Foreteller'], ['Plain'], {}, ['Plain'])
   deck(plain, 3)
-  plain.use('Oracle')
+  plain.use('Foreteller')
   plain.view(0).do({ do: 'answer', step: plain.q()!.step, port: 'power', value: 0 })
   plain.pick('Plain')
   plain.settle()

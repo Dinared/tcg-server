@@ -56,7 +56,7 @@ test('a stadium that adds damage to the Defending Pokemon-EX reads with that tag
 })
 
 test('an Energy that provides every type once at a time and puts a counter on its Pokemon when attached from the hand', () => {
-  const [line] = readPokemon({ name: 'Prism Energy', hp: '', text: 'Attach Prism Energy to 1 of your Pokemon. While in play, Prism Energy provides every type of Energy but provides only 1 Energy at a time. (Has no effect other than providing Energy.) When you attach this card from your hand to 1 of your Pokemon, put 1 damage counter on that Pokemon. (While not in play, Prism Energy counts as [C] Energy.)' })
+  const [line] = readPokemon({ name: 'Facet Energy', hp: '', text: 'Attach Facet Energy to 1 of your Pokemon. While in play, Facet Energy provides every type of Energy but provides only 1 Energy at a time. (Has no effect other than providing Energy.) When you attach this card from your hand to 1 of your Pokemon, put 1 damage counter on that Pokemon. (While not in play, Facet Energy counts as [C] Energy.)' })
   assert.equal(line.kind, 'several')
   const [, provides, attached] = line.kind === 'several' ? line.parts : []
   assert.deepEqual(provides, { kind: 'provides', units: ['*'] })
