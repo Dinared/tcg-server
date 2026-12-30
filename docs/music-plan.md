@@ -12,6 +12,17 @@ The [clock prototype](../client/src/musicClock.ts) estimates the difference betw
 
 Run the timing, clock and existing player tests together with `node --test test/music*.test.ts test/mana-music.test.ts`.
 
+### Trying the second delivery
+
+In development, open `/mana-music.html?adaptive=1` or add `adaptive=1` to a Pokémon table’s query string. Leave it off for the original arrangements. The pilots are **Blue** in the lab and **Fire** at the table, including mixed teams with those leads.
+
+- **Listen for the second A and the ending.** Start the Blue commander scenario. Enter combat halfway through the opening. After 32 beats of combat or at least half field intensity, the second A can thin out for eight bars. A light A separates sparse ones. The last bars of C alternate between a higher and a lower ending.
+- **Try a callback.** In Idle, send the commander to the command zone and let Red take over. Return the commander and listen for the stronger accompaniment after the handoff. Confirm the winner while Red leads to hear Blue’s opening again. The lab fades to silence. Pokémon returns to the waiting theme.
+- **Replay a decision.** Save during a handoff or partway through a section, change the board, then restore. The lab keeps one save in local browser storage, including the seed, both sides of a transition and the public cue history. Reset with a seed to start over. The same decisions can have slightly different instrument timing and room echo.
+- **At the table**, a public lead returning after a different lead and at least 32 beats away can recall its opening for two bars. Another stage of the same musical family continues the phrase. A new game resets the seed and history. A replacement player starts with no history in that seat.
+
+The development server supplies a match seed and confirmed winner. Cue history at the table starts with what the listener sees and survives a connection retry in the same page. A fresh page cannot reconstruct earlier turns. Full room recovery and clock alignment remain in delivery four.
+
 ## What to keep
 
 [Score and Medley](../client/src/music.ts) already carry the melody through changes of instrumentation, blend calm and combat on the same beat, and let an attack ring out for twelve beats after the attack phase. The current handoff brings in percussion and chords, switches bass, then introduces the new lead. Keep these behaviours as the baseline.

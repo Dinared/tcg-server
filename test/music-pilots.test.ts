@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { MANA } from '../client/src/manaThemes.ts'
+import { NEUTRAL, trackNamed, tuneOf } from '../client/src/themes.ts'
+import { renderMedley } from '../client/src/music.ts'
+import { PokemonMusic } from '../plugins/pokemon/music.ts'
+import { MusicTiming, STEP } from '../shared/music.ts'
+
+const pokemon = { find: trackNamed, tuneOf, waiting: NEUTRAL }
+const board = (theme: string) => ({ theme, seat: 0, attacks: 0, heat: 0.6, fighting: false, low: false })
+
+test('only public lead changes reach the score, with new history per seat and match', () => {
+  const observer = new PokemonMusic()
+  const players = [{ seat: 0, id: 'first' }]
+  const observe = (types: string[], seed = 'a', winner?: number) =>
+    observer.update({ music: { seed, winner }, out: [], types: { 0: types } }, players, tuneOf).map(c => c.kind)
+  assert.deepEqual(observe(['caterpie']), ['reset', 'lead'])
+  assert.deepEqual(observe(['caterpie', 'water']), [])
+  assert.deepEqual(observe(['metapod']), ['evolve'])
+  players[0].id = 'second'
+  assert.deepEqual(observe(['metapod']), ['replace', 'lead'])
+  assert.deepEqual(observe(['fire'], 'a', 0), ['lead', 'winner'])
+  assert.deepEqual(observe(['fire'], 'a', 0), [])
+  assert.deepEqual(observe(['fire'], 'b'), ['reset', 'lead'])
+})
+
+test('a return survives a save, respects combat and yields to the winner’s first theme', () => {
+  const timing = new MusicTiming(pokemon, 'game')
+  const lead = (theme: string, seq: number, fighting = false) => {
+    timing.follow({ ...board(theme), fighting })
+    timing.cue({ game: 'game', seq, seat: 0, kind: 'lead', theme, tune: theme })
+  }
+  const play = (beats: number) => {
+    for (let i = 0; i < beats / STEP; i++) assert.equal(timing.step().now?.callback, undefined)
+  }
+  lead('fire', 1)
+  play(12)
+  lead('water', 2)
+  play(36)
+  lead('fire', 3, true)
+  play(12)
+  timing.follow(board('fire'))
+  const recall = timing.step()
+  assert.equal(recall.now?.callback?.kind, 'return')
+  const original = renderMedley(recall)
+  assert.ok(original.sounds.some(s => s.tone[1] === 0))
+  const restored = new MusicTiming(pokemon)
+  restored.restore(JSON.parse(JSON.stringify(timing.save())))
+  for (let i = 0; i < 16; i++) {
+    const frame = timing.step()
+    assert.deepEqual(restored.step().now?.callback, frame.now?.callback)
+  }
+  lead('water', 4)
+  const win = { game: 'game', seq: 5, seat: 0, kind: 'winner' as const, theme: null, tune: null }
+  timing.cue(win)
+  for (let i = 0; i < 8 / STEP; i++) {
+    const score = timing.step().now!
+    assert.deepEqual([score.theme, score.beat, score.callback?.kind], ['fire', i * STEP, 'winner'])
+  }
+  timing.cue(win)
+  assert.equal(timing.step().now?.theme, NEUTRAL)
+})
+
+test('commander return adds accompaniment without moving the lead or changing tempo', () => {
+  const timing = new MusicTiming(MANA, 'lab')
+  timing.follow(board('blue'))
+  for (let i = 0; i < 8 / STEP; i++) timing.step()
+  const control = new MusicTiming(MANA)
+  control.restore(timing.save())
+  timing.cue({ game: 'lab', seq: 1, seat: 0, kind: 'commander', theme: 'blue', tune: 'blue' })
+  let added = 0
+  for (let i = 0; i < 8 / STEP; i++) {
+    const a = timing.step(), b = control.step()
+    assert.equal(a.now!.beat, b.now!.beat)
+    assert.equal(a.bpm, b.bpm)
+    added += renderMedley(a).sounds.length - renderMedley(b).sounds.length
+  }
+  assert.ok(added > 0)
+})

@@ -170,7 +170,10 @@ export interface RoomInfo extends ZoneSet { id: string; plugin: string; back: st
 export interface Asked { question: { step: number; title: string; text: string; choices: { port: string; value?: number; label: string }[]
   /** What to choose from, and how many. Those that are not `ok` are only there to be seen. */ hint?: string; cards?: { id: string; ok: boolean; front: CardFront; /** The card it is on. */ on?: string }[]; least?: number; most?: number } | null; /** The card it is about, or null while the game is set up. */ card: string | null; waiting: string[] }
 export interface Arrow { seat: number; from: Point; to: Point }
-export interface TableInfo { turn: { n: number; phase: number; seat: number | null; /** What counters do between turns is already done. */ between?: true }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[]; /** Attacks carried out at this table so far, with the one that waits for an answer. */ attacks: number; attacking?: true; /** In games with music for that: the type, or the name if that has its own, of what these seats have in front, then those on the bench, the most common first. Empty with nothing in front, and left out for players who show nothing. */ types?: Record<number, string[]> }
+export interface TableInfo {
+  /** Public match identity for development music. A winner requires an explicit rules announcement. */
+  music?: { seed: string; winner?: number }
+  turn: { n: number; phase: number; seat: number | null; /** What counters do between turns is already done. */ between?: true }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[]; /** Attacks carried out at this table so far, with the one that waits for an answer. */ attacks: number; attacking?: true; /** In games with music for that: the type, or the name if that has its own, of what these seats have in front, then those on the bench, the most common first. Empty with nothing in front, and left out for players who show nothing. */ types?: Record<number, string[]> }
 /** As browsers want it for RTCPeerConnection. */
 export interface VoiceServer { urls: string; username?: string; credential?: string }
 export type ToClient =

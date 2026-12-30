@@ -1,0 +1,78 @@
+const ORDER = ['opening', 'bridge', 'light', 'ending-rise'] as const
+const RETURNS = ['light', 'sparse'] as const
+const ENDINGS = ['ending-rise', 'ending-fall'] as const
+
+type Return = typeof RETURNS[number]
+type Ending = typeof ENDINGS[number]
+type Arrangement = typeof ORDER[number] | Return | Ending
+type Pilot = 'fire' | 'blue'
+
+export interface Variation {
+  tune: Pilot
+  /** Absolute section number within this tune's uninterrupted playback. */
+  section: number
+  arrangement: Arrangement
+  lastEnding?: Ending
+  lastReturn?: Return
+}
+
+interface Section {
+  beats: number
+  /** Chord degrees in the pilot's scale. M denotes a major third. */
+  entry: string
+  exit: string
+  successors: readonly Arrangement[]
+  /** Pitched voices at the center of the arrangement in each mode. */
+  parts: Record<'idle' | 'combat', readonly string[]>
+}
+
+const section = (entry: string, exit: string, successors: readonly Arrangement[], idle: readonly string[], combat: readonly string[]): Section =>
+  ({ beats: 32, entry, exit, successors, parts: { idle, combat } })
+
+export const PILOT_SECTIONS: Record<Pilot, Record<Arrangement, Section>> = {
+  fire: {
+    opening: section('1', '5M', ['bridge'], ['lead2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    bridge: section('6', '5M', RETURNS, ['lead2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    light: section('1', '5M', ENDINGS, ['lead2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    sparse: section('1', '5M', ENDINGS, ['lead2', 'pad', 'bass2'], ['lead', 'bass']),
+    'ending-rise': section('4', '5M', ['opening'], ['lead2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+    'ending-fall': section('4', '5M', ['opening'], ['lead2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+  },
+  blue: {
+    opening: section('1', '5', ['bridge'], ['lead', 'pad', 'figure', 'bass'], ['lead', 'pad', 'figure', 'bass']),
+    bridge: section('3', '5', RETURNS, ['leadB', 'pad', 'figure', 'bass'], ['leadB', 'pad', 'figure', 'bass']),
+    light: section('1', '5', ENDINGS, ['lead', 'pad', 'figure', 'bass'], ['lead', 'pad', 'figure', 'bass']),
+    sparse: section('1', '5', ENDINGS, ['lead', 'pad', 'bass'], ['lead', 'pad', 'bass']),
+    'ending-rise': section('4', '5', ['opening'], ['lead', 'duet', 'pad', 'bass'], ['lead', 'duet', 'pad', 'bass']),
+    'ending-fall': section('4', '5', ['opening'], ['lead', 'duet', 'pad', 'bass'], ['lead', 'duet', 'pad', 'bass']),
+  },
+}
+
+// This arrangement choice uses its own seed and never consumes the game's random stream.
+function pick(seed: string, tune: Pilot, section: number, previous: Variation | undefined) {
+  let hash = 2166136261
+  for (const character of JSON.stringify([seed, tune, section, previous?.lastEnding, previous?.lastReturn])) {
+    hash = Math.imul(hash ^ character.charCodeAt(0), 16777619)
+  }
+  return (hash >>> 0) % 2
+}
+
+/** Choose at entry. At most one previous ending and one previous return are remembered. */
+export function variation(seed: string, tune: string, section: number, previous: Variation | undefined, active: boolean): Variation | undefined {
+  if (tune !== 'fire' && tune !== 'blue') return
+  const history = previous?.tune === tune && previous.section <= section ? previous : undefined
+  if (history?.section === section) return history
+  const slot = section % ORDER.length
+  let arrangement: Arrangement = ORDER[slot]
+  let lastEnding = history?.lastEnding, lastReturn = history?.lastReturn
+  if (slot === 2) {
+    // Sustained action can thin an A, with a full melody over a light A between sparse returns.
+    const sparse = active && (lastReturn === 'light' || lastReturn === undefined && pick(seed, tune, section, history) === 1)
+    arrangement = lastReturn = sparse ? 'sparse' : 'light'
+  }
+  if (slot === 3) {
+    const index = lastEnding === undefined ? pick(seed, tune, section, history) : 1 - ENDINGS.indexOf(lastEnding)
+    arrangement = lastEnding = ENDINGS[index]
+  }
+  return { tune, section, arrangement, lastEnding, lastReturn }
+}

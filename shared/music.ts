@@ -1,5 +1,9 @@
+import { MusicMemory, type MusicMemoryPosition, type MusicCue, type Callback } from './musicMemory.ts'
+import { variation, type Variation } from './musicVariation.ts'
+
 /** The musical inputs visible to everyone at the table. */
 export interface Now {
+  seat?: number | null
   theme: string | null
   /** Attack phase or an attack in progress. */
   fighting: boolean
@@ -29,6 +33,7 @@ export interface TimingStyle<T extends TrackTiming> {
   tuneOf(theme: string): string
   /** A new tune can begin its handoff during combat. */
   atOnce?: true
+  waiting?: string
 }
 
 /** Events arrive in public order. The date is the step before which to apply the input. */
@@ -42,11 +47,19 @@ export const slowest = (bpm: number) => 99 + (bpm - 164) / 4
 /** Combat fades in over four beats and out over eight. Heat changes by at most SHIFT per beat. */
 const RISE = 4, FALL = 8, EARLY = 0.65, SHIFT = 0.04
 const SECTION = 8 * BAR
-const publicInput = ({ theme, fighting, attacks, heat, low }: Now): Now => ({ theme, fighting, attacks, heat, low })
+const publicInput = ({ theme, fighting, attacks, heat, low, seat }: Now): Now => ({ theme, fighting, attacks, heat, low, ...(seat !== undefined && { seat }) })
 const FORM = ['A', 'B', 'A', 'C'] as const
 
 /** The timing state necessary to continue one side of a handoff. */
+interface FormPosition {
+  cycle: number
+  active: number
+  section?: number
+  choice?: Variation
+}
+
 interface ScorePosition {
+  form?: FormPosition
   beat: number
   fighting: boolean
   heat: number
@@ -74,6 +87,12 @@ export interface MusicPosition {
   playing: string | null
   pending: { theme: string | null } | null
   medley: MedleyPosition
+  adaptive?: {
+    seed: string
+    memory: MusicMemoryPosition
+    callback?: Callback & { start: number }
+    ended: boolean
+  }
 }
 
 export interface ScoreFrame<T extends TrackTiming> {
@@ -81,6 +100,8 @@ export interface ScoreFrame<T extends TrackTiming> {
   theme: string | null
   beat: number
   section: number
+  variation?: Variation
+  callback?: Callback & { offset: number }
   phrase: typeof FORM[number] | null
   offset: number
   bpm: number
@@ -138,16 +159,32 @@ export class ScoreTiming<T extends TrackTiming> {
   readonly track: T
   beat: number
 
-  constructor(track: T, beat = 0) { this.track = track; this.beat = beat }
+  private seed?: string
+  private form?: FormPosition
+  get variation() { return this.form?.choice }
+
+  constructor(track: T, beat = 0, seed?: string) {
+    this.track = track
+    this.beat = beat
+    this.seed = seed
+    // The last two bars on entry are a pickup, outside the first full cycle.
+    if (seed !== undefined) this.form = { cycle: beat > 0 ? -1 : 0, active: 0 }
+  }
 
   save(): ScorePosition {
     const { beat, fighting, heat, low, mix, tail, pace, fear } = this
-    return { beat, fighting, heat, low, mix, tail, pace, fear }
+    return { beat, fighting, heat, low, mix, tail, pace, fear, ...(this.form && { form: { ...this.form } }) }
   }
 
   restore(position: ScorePosition) {
     const { beat, fighting, heat, low, mix, tail, pace, fear } = position
+    if (position.form) this.form = { ...position.form }
     Object.assign(this, { beat, fighting, heat, low, mix, tail, pace, fear })
+  }
+
+  seek(beat: number) {
+    this.beat = beat
+    if (this.form && this.form.cycle < 0) this.form.cycle = 0
   }
 
   attack() { this.tail = AFTER }
@@ -165,7 +202,17 @@ export class ScoreTiming<T extends TrackTiming> {
     const [slow, fast] = track.pace ?? [slowest(own), Math.min(own, track.bpm) * FAST]
     const calm = slow + (fast - slow) * this.pace ** EARLY
     const section = Math.floor(beat / SECTION)
-    return { track, theme, beat, section, phrase: FORM[section] ?? null, offset: beat - section * SECTION, bpm: calm + (track.bpm - calm) * mix, mix, fear }
+    const form = this.form
+    if (form) {
+      const index = form.cycle * FORM.length + section
+      if (index >= 0 && index !== form.section) {
+        form.section = index
+        form.choice = variation(this.seed!, track.tune ?? '', index, form.choice, form.active >= SECTION)
+      }
+      form.active = !over || this.heat >= 0.5 ? Math.min(SECTION, form.active + STEP) : 0
+      if (this.beat === 0) form.cycle++
+    }
+    return { track, theme, beat, section, ...(form?.choice && { variation: form.choice }), phrase: FORM[section] ?? null, offset: beat - section * SECTION, bpm: calm + (track.bpm - calm) * mix, mix, fear }
   }
 }
 
@@ -196,6 +243,18 @@ export class MedleyTiming<T extends TrackTiming, S extends ScoreTiming<T> = Scor
     this.now = track && this.score(track, this.same ? beat : track.len - this.length)
     this.nowTheme = theme
     if (this.same) this.now!.restore(this.old!.save())
+  }
+
+  get outgoing() { return this.old?.track }
+
+  /** A confirmed ending starts directly on its opening downbeat. */
+  reprise(track: T, theme: string) {
+    this.now = this.score(track, 0)
+    this.nowTheme = theme
+    this.old = null
+    this.oldTheme = null
+    this.same = false
+    this.progress = 1
   }
 
   save(): MedleyPosition {
@@ -241,14 +300,62 @@ export class MusicTiming<T extends TrackTiming> {
   private pending: { theme: string | null; track: T | null } | null = null
 
   private style: TimingStyle<T>
-  readonly medley = new MedleyTiming<T>((track, beat) => new ScoreTiming(track, beat))
+  private seed?: string
+  private memory?: MusicMemory
+  private callback?: Callback & { start: number }
+  private ended = false
+  readonly medley = new MedleyTiming<T>((track, beat) => new ScoreTiming(track, beat, this.seed))
 
-  constructor(style: TimingStyle<T>) { this.style = style }
+  constructor(style: TimingStyle<T>, seed?: string) {
+    this.style = style
+    this.seed = seed
+    if (seed !== undefined) this.memory = new MusicMemory()
+  }
 
+  cue(event: MusicCue) {
+    if (!this.memory) return
+    if (!this.memory.observe(event, this.at * STEP)) return
+    if (event.kind === 'reset') {
+      this.ended = false
+      this.callback = undefined
+    } else if (this.callback?.seat === event.seat && (event.kind === 'replace' || event.kind === 'lead' && event.tune !== this.callback.tune)) {
+      this.callback = undefined
+    }
+    if (event.kind === 'winner') {
+      this.callback = undefined
+      this.callbacks()
+    }
+  }
+
+  private callbacks() {
+    if (!this.memory) return
+    const beat = this.at * STEP, score = this.medley.now
+    if (this.callback && beat - this.callback.start >= MESH) {
+      if (this.callback.kind === 'winner') this.pending = this.destination(this.style.waiting ?? null)
+      this.callback = undefined
+    }
+    const busy = !!this.callback || this.medley.busy || !!this.pending || !score?.over || score.beat % BAR !== 0
+    // A section starts at the score's downbeat, which can follow a pickup or a handoff.
+    const sectionStart = beat - (score?.beat ?? 0) % SECTION
+    const cue = this.memory.poll(beat, busy, score?.track.tune ?? null, sectionStart, this.input?.seat)
+    if (!cue) return
+    if (cue.kind === 'winner') {
+      const track = cue.theme && this.style.find(cue.theme)
+      if (!track || !cue.theme) return
+      this.ended = true
+      this.playing = cue.theme
+      this.pending = null
+      this.medley.reprise(track, cue.theme)
+    }
+    this.callback = { ...cue, start: beat }
+  }
+
+  get currentCue() { return this.callback?.kind }
   get silent() { return !this.medley.now && !this.medley.busy && !this.pending }
 
   /** Returns whether the requested theme changed. A first observation does not replay previous attacks. */
   follow(input: Now, starting = false) {
+    if (this.ended) return false
     const previous = this.input
     this.input = publicInput(input)
     if (previous && input.attacks > previous.attacks) this.medley.now?.attack()
@@ -263,16 +370,24 @@ export class MusicTiming<T extends TrackTiming> {
 
   /** While playing, await the end of a handoff, the attack tail, and local readiness. At startup the first handoff can be staged before loading. */
   turn(ready?: (track: T | null) => boolean) {
+    this.callbacks()
     const { pending, medley } = this
     if (!pending) return
     if (ready && (medley.busy || (medley.now && !medley.now.over && !medley.goesOn(pending.track) && !this.style.atOnce) || !ready(pending.track))) return
     this.pending = null
     this.playing = pending.theme
     medley.cross(pending.track, pending.theme)
-    this.tell()
+    if (!this.ended) this.tell()
   }
 
-  advance() { return { at: this.at++, ...this.medley.advance() } }
+  advance() {
+    const frame = this.medley.advance(), cue = this.callback
+    if (cue && frame.now && cue.tune === frame.now.track.tune &&
+        (cue.kind === 'winner' || this.medley.now?.over && (this.input?.seat === undefined || this.input.seat === cue.seat))) {
+      frame.now.callback = { ...cue, offset: this.at * STEP - cue.start }
+    }
+    return { at: this.at++, ...frame }
+  }
 
   /** Apply the inputs dated for this step in their given order, then plan with all tracks ready. */
   step(events: readonly MusicEvent[] = []) {
@@ -283,12 +398,19 @@ export class MusicTiming<T extends TrackTiming> {
 
   save(): MusicPosition {
     const { at, input, playing, pending, medley } = this
-    return { version: 1, at, input: input && publicInput(input), playing, pending: pending && { theme: pending.theme }, medley: medley.save() }
+    const adaptive = this.memory && { seed: this.seed!, memory: this.memory.save(), callback: this.callback, ended: this.ended }
+    return { ...(adaptive && { adaptive }), version: 1, at, input: input && publicInput(input), playing, pending: pending && { theme: pending.theme }, medley: medley.save() }
   }
 
   restore(position: MusicPosition) {
     if (position.version !== 1) throw new Error(`Unsupported music position version: ${position.version}`)
     const { at, input, playing, pending } = position
+    const { adaptive } = position
+    this.seed = adaptive?.seed
+    this.memory = adaptive && new MusicMemory()
+    if (adaptive) this.memory!.restore(adaptive.memory)
+    this.callback = adaptive?.callback
+    this.ended = adaptive?.ended ?? false
     const destination = pending && this.destination(pending.theme)
     this.medley.restore(position.medley, theme => this.style.find(theme))
     Object.assign(this, { at, input: input && publicInput(input), playing, pending: destination })
