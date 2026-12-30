@@ -432,8 +432,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   /** What the server asks for a card or while a game is set up, and whom everybody waits for. */
   function asked({ asked: a }: Extract<ToClient, { t: 'asked' }>) {
     asks = !!a?.question; if (asks) { playback.release(); around = null; drawAround() }
-    const box = $('asked'); box.hidden = !a; setting = !!a; drawTurn(); if (!a) return
-    box.replaceChildren(...questionBox(a, watching, !!info.ours?.energyIcons, m => game.send(m)))
+    const box = $('asked'), byHand = $('byhand'); box.hidden = !a; byHand.hidden = !a || !!a.card || watching; setting = !!a; drawTurn(); if (!a) return
+    byHand.onclick = () => game.send({ do: 'byhand' })
+    const parts = questionBox(a, watching, !!info.ours?.energyIcons, m => game.send(m)); box.replaceChildren(...parts); box.hidden = !parts.length
   }
 
   // An animated shot on a narrow window puts its panel along the bottom, so that the points keep the top.
