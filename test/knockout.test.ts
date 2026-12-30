@@ -37,7 +37,13 @@ test('Checkup stops for a Pokémon that falls to Poison, and the next turn begin
 })
 test('the last prize or the last Pokémon ends it', t => {
   const g = match(t, ['Big', 'Fish'], 2); g.hurt('Big', 20); g.answer(g.b); assert.equal(g.prizes(), 0); assert.ok(g.lines(g.a).includes('Ann has taken the last Prize card and wins'))
+  assert.equal(g.room.game.info().music?.winner, 0)
   const h = match(t, ['Bug']); h.hurt('Bug', 6); h.answer(h.b); assert.ok(h.lines(h.a).includes('Bob has no Pokémon left in play, so Ann wins'))
+  const music = h.room.game.info().music!
+  assert.equal(music.winner, 0)
+  h.room.game.carryOut('new-game')
+  assert.notEqual(h.room.game.info().music?.seed, music.seed)
+  assert.equal(h.room.game.info().music?.winner, undefined)
 })
 test('"by hand" leaves everything where it is', t => {
   const g = match(t, ['Bug', 'Fish', 'Wasp']); g.hurt('Bug', 6); g.a.do({ do: 'byhand' }); assert.equal(g.last(g.b), null); assert.deepEqual(g.gone(), []); g.a.do({ do: 'turnto', by: 1 }); assert.equal(g.data.turn.n, 2)
