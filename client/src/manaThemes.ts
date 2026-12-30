@@ -196,6 +196,13 @@ function arrange(mode: Mode, ids: string[]) {
     const donor = solo(mode, second)
     band.drum = donor.band.drum
     const keep = score.tones.filter(([part]) => part !== 'drum')
+    // Azula brings her own line even when another theme supplies the drums.
+    if (first !== 'azula' && ids.includes('azula')) {
+      const azula = second === 'azula' ? donor : solo(mode, 'azula')
+      band.coil = azula.band.coil
+      band.shake = azula.band.shake
+      keep.push(...azula.tones.filter(([part]) => part === 'coil' || part === 'shake'))
+    }
     score.tones = keep.concat(donor.tones.filter(([part]) => part === 'drum')).sort((a, b) => a[1] - b[1])
     if (fire(first)) {
       band.leadB = band.lead

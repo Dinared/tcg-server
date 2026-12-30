@@ -159,13 +159,17 @@ function extra(mode: Mode, { runs, layers }: Sounds): Tone[] {
 
 /** The same track with these instruments. The horn calls stay, so one can turn into the other on the beat. */
 export function dress(track: Track, sounds: Sounds): Track {
+  // A guest brings only the coiling line. The other theme keeps its own
+  // calls and backing, and Azula may be present on just one side of a fight.
+  const chosen = track.tune === 'azula' ? sounds : { ...NOW, snake: sounds.snake }
   const made = (mode: Mode) => {
     const fight = mode === 'combat', band: Band = { ...track.band![mode] }
-    motif(band, sounds, fight)
-    if (sounds.runs !== 'none') band.run = [{ of: sounds.runs, loud: fight ? 0.34 : 0.26, pan: -0.3, hall: 0.26, fall: 0.25 }]
-    for (const l of sounds.layers) Object.assign(band, PLAYERS[l](fight))
-    const all = [...track[mode], ...extra(mode, sounds)]
-    return { band, tones: (sounds.snake === 'erhu' ? solo(all) : all).sort((a, b) => a[1] - b[1]) }
+    if (!band.coil) return { band, tones: track[mode] }
+    motif(band, chosen, fight)
+    if (chosen.runs !== 'none') band.run = [{ of: chosen.runs, loud: fight ? 0.34 : 0.26, pan: -0.3, hall: 0.26, fall: 0.25 }]
+    for (const l of chosen.layers) Object.assign(band, PLAYERS[l](fight))
+    const all = [...track[mode], ...extra(mode, chosen)]
+    return { band, tones: (chosen.snake === 'erhu' ? solo(all) : all).sort((a, b) => a[1] - b[1]) }
   }
   const idle = made('idle'), combat = made('combat')
   return { ...track, band: { idle: idle.band, combat: combat.band }, idle: idle.tones, combat: combat.tones }

@@ -135,7 +135,7 @@ It is calm at first and gets faster with every Energy and evolution on the field
 One theme flows into the next: both are heard for about two bars. Music has its own volume in Options, where 0 turns it off, and gets quieter while somebody else speaks or a message is read aloud.
 These themes were written for this project, in `client/src/themes.ts`.
 
-Magic has music too, but the game does not play it yet. To listen to it, run `npx vite` and open `/mana-music.html` at the address it shows. There is a theme for each color of mana and one for colorless, each calm and for combat, in `client/src/manaThemes.ts`. With Fire Lord Azula as the first theme you can choose her instruments while it plays, from `client/src/azulaSounds.ts`.
+Magic has music too, but the game does not play it yet. To listen to it, run `npx vite` and open `/mana-music.html` at the address it shows. There is a theme for each color of mana and one for colorless, each calm and for combat, in `client/src/manaThemes.ts`. Fire Lord Azula brings her coiling line wherever she appears in a mix. Choose its instrument while it plays, or pick Azula first to adjust her full ensemble from `client/src/azulaSounds.ts`.
 Choose several colors to mix them: the first gives the melody, and the others bring their own instruments, drums, accompaniment and a second melody into it.
 
 New visual effects are tried out on a page of their own first: run `npx vite` and open `/effects.html`. It shows several looks for the Burn marker, and a green aura for playable cards of each type, with sliders. The game does not use the ones for the Burn marker yet. They are in `client/src/effects.ts`.

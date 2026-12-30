@@ -97,6 +97,27 @@ test('other instruments for Azula keep her melody, and the first version is as i
   }
 })
 
+test('Azula brings one coiling line in any slot, only in the modes she joins', () => {
+  const azula = MANA.find('azula')!, erhu = dress(azula, fullAzula)
+  const bows = ['bow', 'climb', 'sink', 'flick']
+  for (const id of ['azula+ozai', 'ozai+azula', 'fire-nation+ozai+azula', 'blue+white+red+azula', 'ozai>ozai+azula', 'red+azula>red+blue']) {
+    const base = MANA.find(id)!, mixed = dress(base, fullAzula)
+    const [idle, combat = idle] = id.split('>')
+    for (const mode of modes) {
+      const present = (mode === 'idle' ? idle : combat).split('+').includes('azula')
+      assert.deepEqual(notes(base[mode], 'coil', 'shake'), present ? notes(azula[mode], 'coil', 'shake') : [], id)
+      assert.deepEqual(notes(mixed[mode], ...bows), present ? notes(erhu[mode], ...bows) : [], id)
+      assert.deepEqual(notes(mixed[mode], 'coil', 'shake'), [])
+      assert.deepEqual(notes(mixed[mode], 'lead', 'leadB'), notes(base[mode], 'lead', 'leadB'))
+      if (!present) assert.deepEqual(mixed[mode], base[mode])
+      if (base.tune !== 'azula') {
+        assert.deepEqual(mixed.band![mode].lead, base.band![mode].lead)
+        assert.equal(notes(mixed[mode], 'run', 'chug', 'kit', 'spiccato').length, 0)
+      }
+    }
+  }
+})
+
 test('Azula’s bass and kick share the pulse and leave the middle section open', () => {
   const { combat } = dress(MANA.find('azula')!, fullAzula)
   const kicks = notes(combat, 'kit').filter(([, n]) => KIT[n] === 'rockKick').map(([at]) => at)
@@ -171,7 +192,8 @@ test('every theme has a recorded player in every family and swaps only within fa
         assert.deepEqual(notes(mixed[mode], 'lead', 'leadB'), notes(solo[mode], 'lead', 'leadB'))
         assert.deepEqual(notes(mixed[mode], 'drum'), notes(MANA.find(other)![mode], 'drum'))
         for (const [part, players] of Object.entries(mixed.band![mode])) {
-          const before = solo.band![mode][part] ?? solo.band![mode].lead
+          const source = part === 'coil' || part === 'shake' ? MANA.find('azula')! : solo
+          const before = source.band![mode][part] ?? source.band![mode].lead
           assert.deepEqual(players.map(p => family(p.of)), before.map(p => family(p.of)), id + '+' + other + ' ' + part)
         }
       }
