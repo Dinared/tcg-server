@@ -1,4 +1,4 @@
-import { BufferGeometry, DataTexture, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, Scene, SRGBColorSpace, type Texture, Vector3 } from 'three'
+import { BufferGeometry, Color, DataTexture, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, Scene, SRGBColorSpace, type Texture, Vector3 } from 'three'
 import { CARD_H, CARD_T, CARD_W } from '../../shared/layout.ts'
 import type { CardFront, CardView, SpritePair, SpriteSide } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
@@ -6,7 +6,7 @@ import type { CardPose } from './actionCam.ts'
 import { decodeGif, type Gif, isGif } from './gif.ts'
 import { covers } from './holograms.ts'
 import { options } from './options.ts'
-import { OPAQUE, skinOf, solidOf } from './solid.ts'
+import { GLARE, OPAQUE, skinOf, solidOf } from './solid.ts'
 import { fetchPicture } from './textures.ts'
 
 /** A card as it is drawn in this picture: also one that an animation moves, or a copy of one that has left the table. */
@@ -255,7 +255,7 @@ export class CardSprites {
   }
   private body(id: string): Body {
     const b = this.spare.pop() ?? (() => {
-      const mesh = new Mesh(this.none, new MeshBasicMaterial({ vertexColors: true }))
+      const mesh = new Mesh(this.none, new MeshBasicMaterial({ vertexColors: true, color: new Color().setScalar(GLARE) }))
       mesh.castShadow = true; mesh.raycast = () => {}
       const group = new Group(); group.add(mesh)
       return { id, group, mesh, pair: null, side: null, fade: 1 }
