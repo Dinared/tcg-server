@@ -153,6 +153,10 @@ export class CardTable {
   /** True while the mouse holds the dragged cards. */
   holding = false
   dirty = true
+  /** While true, your own hand is not drawn: a close look at the table needs the room. */
+  private shut = false
+  get closeUp() { return this.shut }
+  set closeUp(on: boolean) { if (on !== this.shut) { this.shut = on; this.dirty = true } }
   /** Where other players just moved a card of theirs. Empty when they moved many at once. */
   touched: { seat: number; p: Vector3 }[] = []
   /** 1 when your hand is fully raised, 0 when it is tucked away. */
@@ -445,10 +449,10 @@ export class CardTable {
       const k = c.mesh ? 1 : 0
       // A token with a shape of its own has no card around it.
       const cut = !!c.front?.cut && c.view.faceUp && c.t >= 1; if (c.mesh) c.mesh.castShadow = cut
-      if (cut) { /* only its picture */ } else if (inHand) this.held[k].setMatrixAt(nh[k]++, m); else this.table[k].setMatrixAt(nt[k]++, m)
-      if (c.mesh) { c.mesh.matrix.copy(m); c.mesh.material = inHand ? c.front!.unlit : c.front!.lit; onTop(c.mesh, inHand) }
-      if (this.selected.has(c.view.id) || (this.focus === c.view.id && c.view.zone !== HAND)) this.glow[+inHand].setMatrixAt(ng[+inHand]++, m.compose(c.now.p, c.now.q, scale.set(1.07, 0.6, 1.05).multiplyScalar(c.now.s)))
-      if (c.back) c.back.mesh.matrix.compose(c.now.p, c.now.q, scale.set(1, 1.15, 1)).multiply(UNDER)
+      if (cut) { /* only its picture */ } else if (inHand) { if (!this.shut) this.held[k].setMatrixAt(nh[k]++, m) } else this.table[k].setMatrixAt(nt[k]++, m)
+      if (c.mesh) { c.mesh.matrix.copy(m); c.mesh.material = inHand ? c.front!.unlit : c.front!.lit; onTop(c.mesh, inHand); c.mesh.visible = !(inHand && this.shut) }
+      if ((this.selected.has(c.view.id) || (this.focus === c.view.id && c.view.zone !== HAND)) && !(inHand && this.shut)) this.glow[+inHand].setMatrixAt(ng[+inHand]++, m.compose(c.now.p, c.now.q, scale.set(1.07, 0.6, 1.05).multiplyScalar(c.now.s)))
+      if (c.back) { c.back.mesh.matrix.compose(c.now.p, c.now.q, scale.set(1, 1.15, 1)).multiply(UNDER); c.back.mesh.visible = !(inHand && this.shut) }
       if (c.extras) {
         if (c.drop < 1) { c.drop = Math.min(1, c.drop + dt / 0.55); moving = true }
         const t = c.drop, bounce = t < 0.5 ? 1 - (t / 0.5) ** 2 : 0.18 * Math.sin((t - 0.5) / 0.5 * Math.PI), yaw = this.seats[c.view.holder].yaw - c.view.turn * Math.PI / 2
