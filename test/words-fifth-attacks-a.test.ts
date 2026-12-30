@@ -40,3 +40,12 @@ test('a coin that comes up heads returns the Defending Pokemon to the hand, if t
   const alone = start(t, ['Repel'], ['Plain'], FIRE, [true]); alone.hit(); assert.equal(alone.b.hand().length, 0, 'no Benched Pokemon: nothing happens')
 })
 
+test('a coin discards 2 or 4 Energy from the attacker, and when there are not enough the attack does nothing', t => {
+  const fire = (n: number) => Array(n).fill('Fire Energy')
+  /** Ann attacks, then chooses which Energy to discard when there are cards to choose from. */
+  const burn = (g: G, n: number) => { g.hit(); const q = g.q(); if (q?.cards) g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: q.cards.slice(0, n).map(c => c.id) }) }
+  const heads = start(t, ['Blaze'], ['Plain'], { a: fire(4) }, [true]); burn(heads, 2); assert.equal(energyOn(heads, 'Blaze'), 2, 'two discarded on heads'); assert.equal(harm(heads), 120)
+  const tails = start(t, ['Blaze'], ['Plain'], { a: fire(4) }, [false]); burn(tails, 4); assert.equal(energyOn(tails, 'Blaze'), 0, 'four discarded on tails')
+  const short = start(t, ['Blaze'], ['Plain'], { a: fire(3) }, [false]); short.hit(); assert.equal(energyOn(short, 'Blaze'), 3, 'not 4: nothing is discarded'); assert.equal(harm(short), 0, 'and nothing happens')
+  const one = start(t, ['Blaze'], ['Plain'], { a: fire(1) }, [true]); one.hit(); assert.equal(energyOn(one, 'Blaze'), 1, 'not 2: nothing'); assert.equal(harm(one), 0)
+})
