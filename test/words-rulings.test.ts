@@ -36,9 +36,32 @@ test('only a Supporter with the word in its name lets the power be used', t => {
   }
 })
 
+test('the Prize cards are shuffled also when nothing is taken from them', t => {
+  for (const takes of [true, false]) {
+    const g = match(t, ['Plain'], ['Plain'], { hand: ['Old Ball'], prizes: ['Sprite', 'Gem', 'Gem'], deck: ['Gem'] }); let mixed = 0; const { game } = g, desk = (game as unknown as { desk(o: unknown): { shufflePrizes(s: number): void } }).desk.bind(game)
+    ;(game as unknown as { desk(o: unknown): unknown }).desk = o => { const d = desk(o), was = d.shufflePrizes; d.shufflePrizes = s => { mixed++; was(s) }; return d }
+    g.play('Old Ball'); g.settle(() => (takes ? undefined : 'no')); assert.equal(mixed, 1); assert.equal(g.pile('hand').includes('Sprite'), takes); assert.equal(g.pile('Discard').includes('Old Ball'), !takes)
+  }
+})
+
+test('a Stadium attaches a Tool to the Pokemon it has just put onto the Bench', t => {
+  const hall = (coins: boolean[]) => { const g = match(t, ['Plain'], ['Plain'], { hand: ['Hall'], deck: ['Sprite', 'Charm', 'Gem'], coins }); g.lay('Hall'); const id = Object.values(g.data.shared).flat()[0].id; g.a.do({ do: 'ability', id }); const q = g.q(g.a), c = q?.choices.find(c => c.port === 'power'); if (c) g.a.do({ do: 'answer', step: q!.step, port: 'power', value: c.value }); g.settle(); return g }
+  const g = hall([true]); assert.deepEqual(g.on('Sprite'), ['Charm']); assert.deepEqual(g.on('Plain'), [])
+  const h = hall([false]); assert.equal(h.card('Sprite'), undefined); assert.deepEqual(h.on('Plain'), []); assert.equal(h.flips(), 1)
+})
+
 test('a Poke-Power used as its Pokemon comes into play counts as used, and one that is declined does not', t => {
   for (const uses of [true, false]) {
     const g = match(t, ['Plain'], ['Biter'], { hand: ['Greeter'], deck: ['Gem', 'Gem'] }); g.bench('Greeter'); g.settle(() => (uses ? undefined : 'no'))
     assert.equal(g.pile('hand').includes('Gem'), uses); assert.equal(g.harm('Greeter', 0), uses ? 20 : 0)
   }
+})
+
+test('only Energy of the type both have is discarded', t => {
+  const g = match(t, ['Sync'], ['Plain'], { a: ['Fire Energy'], b: ['Water Energy', 'Fire Energy'] }); g.attack('Sync'); g.settle(); assert.deepEqual(g.on('Plain', 1), ['Water Energy'])
+  const h = match(t, ['Sync'], ['Plain'], { a: ['Fire Energy'], b: ['Water Energy'] }); h.attack('Sync'); h.settle(); assert.deepEqual(h.on('Plain', 1), ['Water Energy'])
+})
+
+test('a name without a sea means the Pokemon of both seas', t => {
+  const g = match(t, ['Caller'], ['Plain'], { a: ['Fire Energy'], deck: ['Slug East Sea', 'Slug West Sea', 'Slug Cave', 'Gem'] }); g.attack('Call'); assert.deepEqual(g.q(g.a)!.cards!.filter(c => c.ok).map(c => c.front.name).sort(), ['Slug East Sea', 'Slug West Sea'])
 })

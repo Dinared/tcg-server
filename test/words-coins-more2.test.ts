@@ -55,10 +55,11 @@ function match(t: TestContext, anns: string[], bobs: string[], opts: { on?: { a?
 
 test('the new coin wordings are read whole', () => {
   for (const text of [
-    '[C] Zap: 20x damage. Flip a coins. This attack does 20 damage times the number of heads. If you get 2 or more heads, this Pokemon is now Confused (after doing damage).',
     '[C] Zap: 10+ damage. Flip 2 coins. If all of them are heads, this attack does 10 damage plus 50 more damage. If not, this attack does 10 damage plus 20 more damage for each heads.',
     '[C] Zap: 10 damage. Flip a coin. If heads, this attack does 10 damage plus 10 more damage. If tails, this attack does 10 damage and this Pokemon does 10 damage to itself.',
   ]) assert.equal(readPokemon({ name: 'Testmon', text, hp: '200' })[0].kind, 'attack', text)
+  // Nobody can tell how many coins this misprint means, and 1 is surely wrong.
+  assert.equal(readPokemon({ name: 'Testmon', text: '[C] Zap: 20x damage. Flip a coins. This attack does 20 damage times the number of heads. If you get 2 or more heads, this Pokemon is now Confused (after doing damage).', hp: '200' })[0].kind, 'manual')
 })
 
 test('coins are counted from named Pokémon on your Bench and in play, never from the opponent', t => {
