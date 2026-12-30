@@ -39,6 +39,8 @@ const BAND = 0.03
 const FAINT = 0.22
 /** How long a fade takes, in seconds. */
 const FADE = 0.25
+/** How many times longer each frame of an animation is shown than its file says. At the speed in the files, figures fidget. */
+const PACE = 3
 /** Figures only change at whole multiples of this, in milliseconds, so that all of them together never draw the table more often. The second is for low graphics. */
 const BEAT = 50, SLOW = 100
 /** Pictures and pairs that nothing uses any more and that are still kept, for cards that come back. */
@@ -94,7 +96,7 @@ function filmOf({ width, height, frames }: Gif): Film | null {
       same = { rgba, texture: null, solid: null }; known.set(same, words); const b = opaqueBox(rgba, width, height)
       if (b) { box.left = Math.min(box.left, b.left); box.top = Math.min(box.top, b.top); box.right = Math.max(box.right, b.right); box.bottom = Math.max(box.bottom, b.bottom) }
     }
-    film.frames.push(same); film.ends.push(end += ms)
+    film.frames.push(same); film.ends.push(end += ms * PACE)
   }
   return box.right > box.left ? film : null
 }

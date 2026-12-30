@@ -241,9 +241,9 @@ test('a figure moves with its pictures, asks for a new drawing at each change, a
   s.update(f); await tick(); await tick(); s.update(f)
   const m = meshOf(scene, 'a'), first = m.geometry, map = m.material.map, at = m.position.clone(); let asked = redraws()
   const wait = (ms: number) => { now.t += ms; t.mock.timers.tick(ms) }
-  wait(99); assert.equal(redraws(), asked, 'nothing before the change'); wait(1); assert.equal(redraws(), ++asked, 'the change')
+  wait(299); assert.equal(redraws(), asked, 'nothing before the change'); wait(1); assert.equal(redraws(), ++asked, 'three times as long as the file says')
   s.update(f); assert.notEqual(m.geometry, first); assert.notEqual(m.material.map, map); assert.deepEqual(m.position, at)
-  wait(149); assert.equal(redraws(), asked); wait(1); assert.equal(redraws(), ++asked, 'at the next whole beat after 230')
+  wait(399); assert.equal(redraws(), asked); wait(1); assert.equal(redraws(), ++asked, 'at the next whole beat after 690')
   s.update(f); assert.equal(m.geometry, first, 'from the start again, with the same solid')
   options.calm = true
   try { wait(100); asked = redraws(); s.update(f); assert.equal(m.geometry, first, 'still when calm'); wait(5000); assert.equal(redraws(), asked) } finally { options.calm = false }
