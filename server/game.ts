@@ -1125,9 +1125,9 @@ export class Game {
     o.actions = [{ id: randomUUID(), key: battleKey(print, ADAPTIVE)!, seat, cue: { id: next.id, kind: 'ability', name: d.prints[next.print].name, title: ADAPTIVE, text }, source: snapOf(next), outcomes: [] }, ...o.actions ?? []]
   }
   /** The actions of a command that one viewer may see, in order. Whatever is private to others is left out, with what it did. */
-  actionsFor(viewer: number | null, o: Outcome, front: (p: Print) => CardFront): BattleAction[] {
+  actionsFor(viewer: number | null, o: Outcome, front: (p: Print, inPlay: boolean) => CardFront): BattleAction[] {
     const seen = (s: CardSnap) => s.zone !== TABLE || (s.up && (!this.data.seats[s.holder]?.hidden || viewer === s.holder))
-    const card = (s: CardSnap): BattlePlace => (s.zone === TABLE ? { at: 'card', id: s.id, seat: s.holder, x: s.x, z: s.z, turn: s.turn, front: front(this.data.prints[s.print]) } : { at: 'zone', seat: s.holder, zone: s.zone })
+    const card = (s: CardSnap): BattlePlace => (s.zone === TABLE ? { at: 'card', id: s.id, seat: s.holder, x: s.x, z: s.z, turn: s.turn, front: front(this.data.prints[s.print], true) } : { at: 'zone', seat: s.holder, zone: s.zone })
     const pile = (p: PileSnap): BattlePlace => ({ at: 'zone', seat: p.seat, zone: p.zone })
     return (o.actions ?? []).flatMap((a): BattleAction[] => {
       if (!seen(a.source)) return []
@@ -1136,7 +1136,7 @@ export class Game {
           case 'hit': return seen(q.target) ? [{ what: 'hit', target: card(q.target), damage: q.damage, ...(q.prevented ? { prevented: true as const } : {}) }] : []
           case 'condition': return seen(q.target) ? [{ what: 'condition', target: card(q.target), which: q.which }] : []
           case 'switch': return seen(q.from) && seen(q.to) ? [{ what: 'switch', from: card(q.from), to: card(q.to) }] : []
-          case 'cards': return [{ what: 'cards', from: pile(q.from), to: pile(q.to), n: q.n, ...(q.prints ? { fronts: q.prints.map(p => front(this.data.prints[p])) } : {}) }]
+          case 'cards': return [{ what: 'cards', from: pile(q.from), to: pile(q.to), n: q.n, ...(q.prints ? { fronts: q.prints.map(p => front(this.data.prints[p], false)) } : {}) }]
         }
       })
       return [{ id: a.id, key: a.key, seat: a.seat, cue: a.cue, source: card(a.source), ...(a.missed ? { missed: true as const } : {}), outcomes }]

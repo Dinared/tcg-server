@@ -2,22 +2,13 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path'
 import type { Downloads } from '../../server/downloads.ts'
 import type { Voices } from '../../server/sources.ts'
+import { speciesOf } from './species.ts'
 
 const FROM = 'https://raw.githubusercontent.com/PokeAPI', LIST = `${FROM}/pokeapi/master/data/v2/csv/pokemon_species.csv`
 /** Up to here the recordings of the old games are there. */
 const OLD = 649, AGAIN = 10 * 60_000
 
-/** As the list writes names: small letters, and hyphens for all that is no letter. */
-const slug = (s: string) => s.replace(/♀| female\b/gi, '-f').replace(/♂| male\b/gi, '-m').normalize('NFD').replace(/[\u0300-\u036f'’.:]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-/** Which Pokémon are on a card, by their number: words around its name do not count, and "A & B" are two. */
-export function speciesOf(name: string, all: Map<string, number>): number[] {
-  return [...new Set(name.replace(/ \([^()]*\)$/, '').split(' & ').flatMap(part => {
-    const words = slug(part).split('-')
-    // The longest name counts, as one can begin like another.
-    for (let n = Math.min(4, words.length); n > 0; n--) for (let i = 0; i + n <= words.length; i++) { const id = all.get(words.slice(i, i + n).join('-')); if (id) return [id] }
-    return []
-  }))]
-}
+export { speciesOf } from './species.ts'
 
 /** The cries of Pokémon from PokéAPI, each downloaded once when it is first heard. The recordings belong to Nintendo, so they are kept with the data and not in the repository. */
 export class Cries implements Voices {
