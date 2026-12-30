@@ -2,7 +2,7 @@ import { PCFShadowMap, Quaternion, Vector3, WebGLRenderer } from 'three'
 import { action, parseLine, type Context as Lines, type Local } from '../../shared/commands.ts'
 import { CARD_H, CARD_T, CARD_W, HOME, seats as makeSeats, toSeat, toTable, type Seat } from '../../shared/layout.ts'
 import type { BattleAction, BattlePlace } from '../../shared/battle.ts'
-import { type Button, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, PLAIN, pileButtons, press, vitalsOf } from '../../shared/ours.ts'
+import { type Button, asideOf, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, PLAIN, pileButtons, press, vitalsOf } from '../../shared/ours.ts'
 import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToClient, ToServer } from '../../shared/messages.ts'
 import { lifeStat, lostLife, unnamed, WATCHERS } from '../../shared/messages.ts'
 import type { CardView, Gaze } from '../../shared/types.ts'
@@ -129,7 +129,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   // Outside of the windows it is as late as where you are.
   const daylight = () => { room.time = dayAt(hourNow()); redraw() }; daylight(); setInterval(daylight, 60_000)
   // A card with a sprite of its own has no art as a hologram, and its numbers are on a piece of paper.
-  const sprites = new CardSprites(room.scene, redraw), holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw, undefined, v => vitalsOf(info.ours, v), info.ours?.vitals?.unit, f => options.sprites && sprites.ready(f), { home: watching ? null : seats[me].yaw, of: holder => seats[holder]?.yaw })
+  const sprites = new CardSprites(room.scene, redraw), holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw, undefined, v => vitalsOf(info.ours, v), info.ours?.vitals?.unit, f => options.sprites && sprites.ready(f), { home: watching ? null : seats[me].yaw, of: holder => seats[holder]?.yaw }, (v, own) => asideOf(info.ours, seats[v.holder], v, own))
   // Off the table, or disconnected, no sprite is kept.
   let linked = true
   /** Draws the sprites for the picture that is drawn now. During a shot of an animation only its cards have one; during an ordinary close look none; without a shot all of them. */

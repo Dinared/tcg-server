@@ -142,6 +142,19 @@ export function scrapAt(state: boolean, across: boolean, n: number, all: number,
 }
 /** How long the sides of a scrap are, and how many different ones there are. */
 export const SCRAP = 0.23
+/** How much larger papers are that stand further away from the reader, so that they can still be read. */
+export const AFAR = 1.25
+/**
+ * Where the papers of the reader's own Active card stand, beside it (see `asideOf`). `gap` is from the card to a paper, `away` is how far from the middle of the card, away from the reader, they stand, `pitch` is the step from one scrap to the next, and `room` is how far those may reach in all.
+ * Far from the reader, a line from the eye to these papers passes over the figures of the Bench, which stand between the reader and the card, so at the usual size of a figure they do not hide them.
+ */
+export const ASIDE = { gap: 0.06, away: CARD_H / 2 + 0.2, pitch: 0.33, room: 1.5 }
+/** How far a card reaches sideways from its middle, as it lies: after a quarter turn that is half its long side. */
+export const sideOf = (turn: number) => (turn % 2 ? CARD_H : CARD_W) / 2
+/** Where the sheet with the HP stands for such a card: on the left of the reader. Positive `aside` is to the reader's right, positive `away` is away from the reader. */
+export const asideNote = (side: number): { aside: number; away: number } => ({ aside: -(side + ASIDE.gap + WIDE * AFAR / 2), away: ASIDE.away })
+/** Where scrap `n` of `all` stands for such a card: in a row on the right of the reader. Only when there are more than six they cover a part of each other. */
+export const asideScrap = (n: number, all: number, side: number): { aside: number; away: number; lift: number } => ({ aside: side + ASIDE.gap + SCRAP * AFAR / 2 + n * Math.min(ASIDE.pitch, ASIDE.room / Math.max(1, all - 1)), away: ASIDE.away, lift: Math.PI / 2 - LEAN })
 const KINDS = 24, BITS = 18, INKS = { h: 192, w: 192 }
 const scraps = new Map<number, BufferGeometry>(), drawn = new Map<string, MeshLambertMaterial>()
 /** A scrap that lies flat, with its foot at the origin. To be read upright it needs a quarter turn, like the round top of a cylinder. */

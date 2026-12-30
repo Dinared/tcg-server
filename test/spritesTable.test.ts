@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Box3, PerspectiveCamera, Quaternion, Scene, Texture, Vector3 } from 'three'
+import { Box3, Mesh, MeshLambertMaterial, PerspectiveCamera, Quaternion, Scene, Texture, Vector3 } from 'three'
 import type { Card } from '../client/src/cards.ts'
-import { Holograms } from '../client/src/holograms.ts'
+import { anchorOf, FIT, towards } from '../client/src/cardSprites.ts'
+import { SeatCamera } from '../client/src/camera.ts'
+import { covers, Holograms } from '../client/src/holograms.ts'
 import { options } from '../client/src/options.ts'
+import { NOTE } from '../client/src/paper.ts'
 import { CARD_H, CARD_T, CARD_W, seats, toTable } from '../shared/layout.ts'
-import type { Ours } from '../shared/ours.ts'
+import { asideOf, type Ours } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
 import { HAND, TABLE } from '../shared/zones.ts'
 
@@ -168,4 +171,63 @@ test('a card that was just discarded is still listed as the one that lay on the 
   t.pretend('a', at, front); const [d, ...more] = [...t.drawn()]
   assert.equal(more.length, 0); assert.equal(d.view, null); assert.equal(d.front, front); same(d.pose.p, at.p)
   t.pretend('a', null); assert.equal(drawnOf(t).get('a')!.view!.zone, 'Deck')
+})
+
+// ---- Your own Active: its papers stand beside it, not on it, and the figures of your Bench do not hide them.
+const pokemonSlots = { ...ours, slots: [{ key: 'active', label: 'Active', at: [0, -0.72], max: 1, position: true, papers: 'aside' }, { key: 'bench', label: 'Bench', at: [-1.32, 0.58], step: [0.66, 0], max: 5 }] } as unknown as Ours
+/** The height a sprite without a picture of its own stands at, as a part of the full size: the default of the Pokémon plugin. */
+const TYPICAL = 0.6
+/** Where the papers of your own Active are, from your seat, and whether one of the figures of your Bench (five, at the places of the slots, all facing you) covers its middle. `size` is how large each figure is, as a part of its full size; `turn` how the Active lies. */
+function papersFrom(size: number, turn: number) {
+  const mine = SEAT[0], camera = new SeatCamera(mine); for (let i = 0; i < 400; i++) camera.update(1 / 60)
+  const eye = camera.cam.position.clone(), at = toTable(mine, 0, -0.72), pose = { p: new Vector3(at.x, CARD_T, at.z), q: new Quaternion(), s: 1 }
+  const wide = size * FIT.w * CARD_W, tall = size * FIT.h * CARD_H, figures = [0, 1, 2, 3, 4].map(i => { const b = toTable(mine, -1.32 + 0.66 * i, 0.58); return anchorOf({ p: new Vector3(b.x, CARD_T, b.z), q: new Quaternion(), s: 1 }, mine.yaw) })
+  const v = view('a', { x: at.x, z: at.z, holder: 0, turn, counters: { white: 6, blue: 1, red: 1 } }), now = { p: pose.p, q: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 0), s: 1 }
+  const scene = new Scene(), cards = new Map<string, Card>([['a', { view: v, t: 1, now, front: { picture: { image: { width: 600, height: 840 } } as Texture, users: 1 } } as unknown as Card]])
+  const hologram = new Holograms(scene, cards, ['creature'], () => {}, () => 0, () => beside, '', () => true, { home: 0, of: () => 0 }, (w, own) => asideOf(pokemonSlots, SEAT[w.holder], w, own))
+  const before = { ...options }; Object.assign(options, { calm: true, holograms: true, quality: 'high' }); hologram.sync(); for (let i = 0; i < 20; i++) hologram.update(0.05, eye); Object.assign(options, before)
+  const sheet = scene.children.find(m => m instanceof Mesh && m.material instanceof MeshLambertMaterial) as Mesh
+  const counter = new CardTable(new Scene(), SEAT, 0, new PerspectiveCamera(), new Texture(), 100, { zones, worth: {}, cardActions: [], ours: pokemonSlots }, () => ({ p: new Vector3(), q: new Quaternion() }))
+  counter.paperOf = () => 0; counter.sync([v], { instant: true }); counter.update(1); counter.update(1)
+  const g = counter.cards.get('a')!.extras!; g.updateMatrixWorld(true)
+  const papers = [{ name: 'the HP sheet', box: new Box3().setFromObject(sheet) }, ...g.children.filter(c => c.userData.scrap).map((c, i) => ({ name: `scrap ${i}`, box: new Box3().setFromObject(c) }))]
+  return { eye, papers, figures, wide, tall, card: at, turn }
+}
+/** Whether a paper, seen from above, shares a point with the card that lies at `card`, turned `turn` quarters. */
+function onCard(box: Box3, card: { x: number; z: number }, turn: number) {
+  const half = turn % 2 ? { x: CARD_H / 2, z: CARD_W / 2 } : { x: CARD_W / 2, z: CARD_H / 2 }
+  return box.min.x < card.x + half.x && box.max.x > card.x - half.x && box.min.z < card.z + half.z && box.max.z > card.z - half.z
+}
+const flat = (b: Box3) => new Box3(new Vector3(b.min.x, 0, b.min.z), new Vector3(b.max.x, 0, b.max.z))
+test('the papers of your own Active lie beside it, on the card\'s sides and not on it, and do not touch each other', () => {
+  for (const turn of [0, 1, 2, 3]) {
+    const { papers, card } = papersFrom(TYPICAL, turn), why = `turned ${turn}`, [sheet, ...scraps] = papers
+    assert.equal(papers.length, 5, `the sheet, two chips of damage, Poison and Burn: ${why}`)
+    for (const p of papers) assert.ok(!onCard(p.box, card, turn), `${p.name} is off the card, ${why}`)
+    assert.ok(sheet.box.max.x < card.x, `the HP sheet is on the left of the reader: ${why}`)
+    for (const s of scraps) assert.ok(s.box.min.x > card.x, `${s.name} is on the right of the reader: ${why}`)
+    for (let i = 0; i < papers.length; i++) for (let j = i + 1; j < papers.length; j++) assert.ok(!flat(papers[i].box).intersectsBox(flat(papers[j].box)), `${papers[i].name} and ${papers[j].name} do not overlap: ${why}`)
+  }
+})
+test('from your seat, a figure of your Bench at its typical size hides none of the papers of your own Active', () => {
+  for (const turn of [0, 1, 2, 3]) {
+    const { papers, eye, figures, wide, tall } = papersFrom(TYPICAL, turn)
+    for (const p of papers) { const mid = p.box.getCenter(new Vector3()); assert.ok(!figures.some(f => covers(f, wide, tall, eye, mid)), `${p.name} is seen over the Bench, turned ${turn}`) }
+  }
+})
+test('your Bench, the Active of your opponents and plugins without the flag stay where they stood', () => {
+  /** Where the sheet of a card in `slot` of `holder` stands, and where it stood before papers beside an Active. */
+  const sheet = (holder: number, slot: 'active' | 'bench', o: Ours, reader: number) => {
+    const at = toTable(SEAT[holder], 0, slot === 'active' ? -0.72 : 0.58), v = view('a', { x: at.x, z: at.z, holder }), pose = { p: new Vector3(at.x, CARD_T, at.z), q: new Quaternion(), s: 1 }
+    const scene = new Scene(), cards = new Map<string, Card>([['a', { view: v, t: 1, now: pose, front: { picture: { image: { width: 600, height: 840 } } as Texture, users: 1 } } as unknown as Card]])
+    const h = new Holograms(scene, cards, ['creature'], () => {}, () => 0, () => beside, '', () => true, { home: reader, of: hd => SEAT[hd].yaw }, (w, own) => asideOf(o, SEAT[w.holder], w, own))
+    const before = { ...options }; Object.assign(options, { calm: true, holograms: true, quality: 'high' }); h.sync(); h.update(0.05, new Vector3(0, 2, 5)); Object.assign(options, before)
+    const paper = scene.children.find(m => m instanceof Mesh && m.material instanceof MeshLambertMaterial) as Mesh, across = Math.cos(SEAT[holder].yaw - reader) < 0
+    return { at: paper.position.clone(), was: towards(pose, reader + Math.PI, across ? NOTE.theirs : NOTE.own) }
+  }
+  assert.ok(sheet(0, 'bench', pokemonSlots, 0).at.distanceTo(sheet(0, 'bench', pokemonSlots, 0).was) < 1e-9, 'your Bench stays in front of its card')
+  assert.ok(sheet(1, 'active', pokemonSlots, 0).at.distanceTo(sheet(1, 'active', pokemonSlots, 0).was) < 1e-9, 'the Active of an opponent stays')
+  assert.ok(sheet(0, 'active', ours, 0).at.distanceTo(sheet(0, 'active', ours, 0).was) < 1e-9, 'plugins without the flag keep their places')
+  const own = sheet(0, 'active', pokemonSlots, 0); assert.ok(own.at.distanceTo(own.was) > 0.2, 'your own Active is beside it')
+  const watched = sheet(1, 'active', pokemonSlots, Math.PI); assert.ok(watched.at.distanceTo(watched.was) > 0.2, 'who watches from behind a player sees the papers of that player beside the Active')
 })

@@ -10,6 +10,8 @@ export interface Slot { key: string; label: string; at: [number, number]; /** Fr
   row?: true
   /** A position that matters in the game, not only a row for a kind of card: buttons also use it while the player hides their cards. */
   position?: true
+  /** The papers of the card in this slot, when it is the reader's own, stand to the sides of it instead of on it or in front, so that figures in front of it do not hide them. Only for one card, not a row. */
+  papers?: 'aside'
   /** Equal cards of these kinds or tags lie on each other, each one a bit further. */
   stack?: { of: string[]; by: [number, number]; max: number } }
 export interface Grid { columns: number; rows: number; step: [number, number] }
@@ -151,6 +153,10 @@ export function checkTax(o: Ours) {
   const t = o.tax; if (t === undefined) return
   if (!t || typeof t.label !== 'string' || !t.label || typeof t.zone !== 'string' || !Object.hasOwn(o.zones, t.zone) || !Number.isInteger(t.by) || t.by < 1 || t.by > 9999) throw new Error('"tax" needs a label, one of the zones, and a whole number from 1')
 }
+/** Throws when a slot with `papers` is not one card in a place of its own. */
+export function checkPapers(o: Ours) {
+  for (const s of o.slots) { if (s.papers === undefined) continue; if (s.papers !== 'aside' || s.row || s.max !== 1) throw new Error(`slot "${s.key}" with "papers" must be "aside", one card and no row`) }
+}
 /** Throws when `phases`, `setup`, `limits` or `texts` is not what the game can work with. */
 export function checkCourse(o: Ours) {
   const slot = (s: string | undefined) => { if (s !== undefined && !o.slots.some(q => q.key === s)) throw new Error(`there is no slot "${s}"`) }, count = (n: unknown) => Number.isInteger(n) && (n as number) > 0
@@ -240,6 +246,12 @@ const local = (f: Pick<Field, 'seat'>, v: { x: number; z: number }) => toSeat(f.
 export const hosts = (f: Mat) => f.views.filter(v => v.zone === TABLE && v.holder === f.me && !v.on)
 export const places = (s: Slot) => Array.from({ length: s.max }, (_, i) => ({ x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0) }))
 const covers = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(a.x - b.x) < CARD_W * 0.8 && Math.abs(a.z - b.z) < CARD_H * 0.6
+/** Whether the papers of this card stand beside it, to its sides: it lies in a slot that says so, and it is on the reader's side (`own`, the same as not across the table). `seat` is the seat of its player. */
+export function asideOf(o: Ours | null | undefined, seat: Seat, v: Pick<CardView, 'zone' | 'holder' | 'x' | 'z'>, own: boolean): boolean {
+  if (!o?.slots || !own) return false
+  const key = slotOf({ ours: o, me: v.holder, seat }, v)
+  return !!o.slots.find(s => s.key === key)?.papers
+}
 /** The slot a card lies in: the nearest one it covers. */
 export function slotOf(f: Pick<Field, 'ours' | 'me' | 'seat'>, v: Pick<CardView, 'zone' | 'holder' | 'x' | 'z'>): string | null {
   if (v.zone !== TABLE || v.holder !== f.me) return null
