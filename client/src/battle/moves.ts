@@ -103,8 +103,8 @@ export function corners(pose: CardPose): Vector3[] {
   const ex = new Vector3(1, 0, 0).applyQuaternion(pose.q), ez = new Vector3(0, 0, 1).applyQuaternion(pose.q), hw = CARD_W / 2 * pose.s, hh = CARD_H / 2 * pose.s
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => new Vector3(pose.p.x + ex.x * hw * a + ez.x * hh * b, pose.p.y, pose.p.z + ex.z * hw * a + ez.z * hh * b))
 }
-/** The picture of a creature that stands on a card, in card sizes: its foot this far towards the printed top, up to `high` tall, and `half` wide to each side. */
-export const FIGURE = { foot: 0.4, high: 0.55, half: 0.4 }
+/** The picture of a creature that stands on a card, in card sizes: its foot this far towards the printed top, up to `high` tall, and `half` wide to each side. Downloaded ones fit; one that the owner made taller may leave the picture for a moment. */
+export const FIGURE = { foot: 0.4, high: 0.7, half: 0.5 }
 /** The corners of the figure that stands on a card at `pose`, upright in the world. Square around the foot, so that it is whole from any side. */
 export function figure(pose: CardPose): Vector3[] {
   const top = new Vector3(0, 0, -1).applyQuaternion(pose.q); top.y = 0

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { DoubleSide, Group, Mesh, MeshBasicMaterial, Quaternion, Raycaster, Scene, Vector3 } from 'three'
+import { Group, Mesh, Quaternion, Scene, Vector3 } from 'three'
 import { CARD_H, CARD_T, CARD_W } from '../shared/layout.ts'
 import type { CardFront, CardView, SpritePair } from '../shared/types.ts'
 import { TABLE, HAND } from '../shared/zones.ts'
 import type { CardPose } from '../client/src/actionCam.ts'
-import { anchorOf, CardSprites, type DrawnCard, eligible, frameAt, opaqueBox, type Side, sideOf, solidOf, turnOf } from '../client/src/cardSprites.ts'
+import { anchorOf, CardSprites, type DrawnCard, eligible, frameAt, opaqueBox, type Side, sideOf, turnOf } from '../client/src/cardSprites.ts'
 import type { Gif } from '../client/src/gif.ts'
 import { options } from '../client/src/options.ts'
 
@@ -229,21 +229,6 @@ test('a figure is as thick as the smaller of its card and its species make it', 
   const [a, b, c] = ['a', 'b', 'c'].map(id => meshOf(scene, id).scale)
   assert.ok(a.z > 0 && Math.abs(b.z / a.z - 0.5) < 1e-9 && Math.abs(c.z / a.z - 2) < 1e-9)
   for (const q of [b, c]) assert.ok(Math.abs(q.z / q.y - a.z / a.y) < 1e-9, 'the same shape')
-})
-test('each opaque pixel becomes a block that is closed on all sides, with its own colour', () => {
-  // An L with a hole's corner: three pixels of a 3 by 2 picture, and one that is too faint.
-  const rgba = new Uint8ClampedArray(24); for (const [x, y, a] of [[0, 0, 255], [0, 1, 255], [1, 1, 255], [2, 0, 90]]) rgba[(y * 3 + x) * 4 + 3] = a
-  const g = solidOf(rgba, 3, 2)!, mesh = new Mesh(g, new MeshBasicMaterial({ side: DoubleSide })), ray = new Raycaster()
-  const hit = (from: number[], to: number[]) => { ray.set(new Vector3(...from), new Vector3(...to)); return ray.intersectObject(mesh)[0] }
-  g.computeBoundingBox(); assert.ok(Math.abs(g.boundingBox!.min.z + 0.5) < 1e-6 && Math.abs(g.boundingBox!.max.z - 0.5) < 1e-6, '1 thick')
-  const mid = (x: number) => (x + 0.5) / 3 - 0.5
-  for (const [x, y, z, dx, dy, dz, u, v] of [[mid(0), 0.75, 3, 0, 0, -1, 0, 0], [mid(1), 0.25, -3, 0, 0, 1, 1, 1], [mid(1), 3, 0, 0, -1, 0, 1, 1], [mid(0), -3, 0, 0, 1, 0, 0, 1], [3, 0.75, 0, -1, 0, 0, 0, 0], [3, 0.25, 0, -1, 0, 0, 1, 1], [-3, 0.75, 0, 1, 0, 0, 0, 0]]) {
-    const h = hit([x, y, z], [dx, dy, dz]), at = `from ${dx}, ${dy}, ${dz}`; assert.ok(h, at)
-    assert.ok(h.face!.normal.dot(new Vector3(dx, dy, dz)) < -0.99, `${at}: its outside is seen`)
-    assert.deepEqual([Math.floor(h.uv!.x * 3), Math.floor((1 - h.uv!.y) * 2)], [u, v], `${at}: the colour of that pixel`)
-  }
-  assert.equal(hit([mid(2), 0.75, 3], [0, 0, -1]), undefined, 'a faint pixel is no block'); assert.equal(hit([mid(1), 0.75, 3], [0, 0, -1]), undefined)
-  assert.equal(solidOf(new Uint8ClampedArray(16), 2, 2), null)
 })
 test('an animated picture says which frame is shown, and how long it stays', () => {
   const ends = [100, 300, 350]

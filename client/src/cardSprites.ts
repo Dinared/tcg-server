@@ -1,4 +1,4 @@
-import { BufferGeometry, DataTexture, Float32BufferAttribute, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, Scene, SRGBColorSpace, type Texture, Vector3 } from 'three'
+import { BufferGeometry, DataTexture, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, Scene, SRGBColorSpace, type Texture, Vector3 } from 'three'
 import { CARD_H, CARD_T, CARD_W } from '../../shared/layout.ts'
 import type { CardFront, CardView, SpritePair, SpriteSide } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
@@ -6,6 +6,7 @@ import type { CardPose } from './actionCam.ts'
 import { decodeGif, type Gif, isGif } from './gif.ts'
 import { covers } from './holograms.ts'
 import { options } from './options.ts'
+import { OPAQUE, skinOf, solidOf } from './solid.ts'
 import { fetchPicture } from './textures.ts'
 
 /** A card as it is drawn in this picture: also one that an animation moves, or a copy of one that has left the table. */
@@ -30,16 +31,10 @@ export interface Box { left: number; top: number; right: number; bottom: number 
 
 /** How far the feet are from the middle of the card towards its printed top, as part of its height. */
 const REACH = 0.4
-/** The opaque art of a sprite fits within this part of the card's width and height, at full height. */
-const FIT = { w: 0.8, h: 0.55 }
-/** How thick a figure is, as part of the height of a card. One that is drawn smaller is thinner too. */
-const THICK = 0.07
-/** How bright the parts of a figure are. It has its own light, so that it can be read at any hour, and only this shows its shape. */
-const SHADE = { face: 1, top: 1.12, side: 0.74, under: 0.5 }
+/** The opaque art of a sprite fits within this many widths and heights of the card, at full height. */
+const FIT = { w: 1.6, h: 1.1 }
 /** The eye must be this far on the other side of a figure before that side's picture is shown, so that it does not flicker when seen from the edge. */
 const BAND = 0.03
-/** Pixels whose opacity (0 to 255) is at least this are opaque art. */
-const OPAQUE = 128
 /** How much is left of a sprite in front of the card you point at. */
 const FAINT = 0.22
 /** How long a fade takes, in seconds. */
@@ -87,38 +82,6 @@ export function opaqueBox(rgba: ArrayLike<number>, width: number, height: number
   return right < 0 ? null : { left, top, right, bottom }
 }
 
-/**
- * A solid figure from a picture: each opaque pixel is a block, with its own colour on all sides. The picture is 1 wide and 1 high with the middle of its bottom at the origin, and the
- * figure is 1 thick around it; it looks towards +z. Null when nothing is opaque. Faces between blocks are left out, and blocks in a row share theirs.
- */
-export function solidOf(rgba: ArrayLike<number>, width: number, height: number): BufferGeometry | null {
-  const at: number[] = [], uv: number[] = [], tint: number[] = [], index: number[] = [], on = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && rgba[(y * width + x) * 4 + 3] >= OPAQUE
-  // Corners go against the clock, seen from outside: x and y in pixels, z, and where the colour is.
-  const face = (shade: number, ...corners: [x: number, y: number, z: number, u: number, v: number][]) => {
-    const n = at.length / 3; index.push(n, n + 1, n + 2, n, n + 2, n + 3)
-    for (const [x, y, z, u, v] of corners) { at.push(x / width - 0.5, 1 - y / height, z); uv.push(u / width, 1 - v / height); tint.push(shade, shade, shade) }
-  }
-  /** Calls `add` for each unbroken run along a line. */
-  const runs = (length: number, is: (i: number) => boolean, add: (from: number, to: number) => void) => { for (let i = 0, from = -1; i <= length; i++) { const yes = i < length && is(i); if (yes && from < 0) from = i; if (!yes && from >= 0) { add(from, i); from = -1 } } }
-  const f = 0.5, b = -0.5
-  for (let y = 0; y < height; y++) {
-    // Rows reach over each other a little, or the table would shine through between them.
-    const t = y - 0.02, l = y + 1.02, m = y + 0.5
-    runs(width, x => on(x, y), (p, q) => { face(SHADE.face, [p, l, f, p, l], [q, l, f, q, l], [q, t, f, q, t], [p, t, f, p, t]); face(SHADE.face, [q, l, b, q, l], [p, l, b, p, l], [p, t, b, p, t], [q, t, b, q, t]) })
-    runs(width, x => on(x, y) && !on(x, y - 1), (p, q) => face(SHADE.top, [p, y, f, p, m], [q, y, f, q, m], [q, y, b, q, m], [p, y, b, p, m]))
-    runs(width, x => on(x, y) && !on(x, y + 1), (p, q) => face(SHADE.under, [p, y + 1, b, p, m], [q, y + 1, b, q, m], [q, y + 1, f, q, m], [p, y + 1, f, p, m]))
-  }
-  for (let x = 0; x < width; x++) {
-    const m = x + 0.5
-    runs(height, y => on(x, y) && !on(x - 1, y), (p, q) => face(SHADE.side, [x, q, b, m, q], [x, q, f, m, q], [x, p, f, m, p], [x, p, b, m, p]))
-    runs(height, y => on(x, y) && !on(x + 1, y), (p, q) => face(SHADE.side, [x + 1, q, f, m, q], [x + 1, q, b, m, q], [x + 1, p, b, m, p], [x + 1, p, f, m, p]))
-  }
-  if (!index.length) return null
-  const g = new BufferGeometry(); g.setIndex(index)
-  for (const [name, list, size] of [['position', at, 3], ['uv', uv, 2], ['color', tint, 3]] as const) g.setAttribute(name, new Float32BufferAttribute(list, size))
-  return g
-}
-
 /** One look of a figure, with what the graphics card needs of it, made when it is first shown. Equal pictures of an animation share one. */
 interface Frame { rgba: Uint8ClampedArray; texture: Texture | null; solid: BufferGeometry | null }
 /** A picture that may move: its frames, when each of them ends in milliseconds, and the box around the opaque art of all of them, so that the feet do not wander. */
@@ -137,7 +100,7 @@ function filmOf({ width, height, frames }: Gif): Film | null {
 }
 /** The picture for a frame: sharp pixels when it is enlarged, mipmapped when it is small. */
 function textureOf(rgba: Uint8ClampedArray, width: number, height: number): Texture {
-  const t = new DataTexture(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.length), width, height)
+  const t = new DataTexture(skinOf(rgba, width, height), width, height)
   t.flipY = true; t.colorSpace = SRGBColorSpace; t.magFilter = NearestFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true
   return t
 }
@@ -228,9 +191,9 @@ export class CardSprites {
       // Its own picture looks along the card, and the front is that of the figure turned around.
       const anchor = anchorOf(pose), W = look.w * pair.scale * pose.s, H = look.h * pair.scale * pose.s
       b.group.visible = true; b.group.position.copy(anchor); b.group.rotation.set(0, turnOf(pose) + (b.side === 'front' ? Math.PI : 0), 0)
-      b.mesh.scale.set(W, H, THICK * CARD_H * Math.min(1, pair.sp.height) * pose.s); b.mesh.position.set(W * (0.5 - look.foot[0] + (look.at.x ?? 0)), H * (look.foot[1] - 1 + (look.at.y ?? 0)), 0)
+      b.mesh.scale.set(W, H, W); b.mesh.position.set(W * (0.5 - look.foot[0] + (look.at.x ?? 0)), H * (look.foot[1] - 1 + (look.at.y ?? 0)), 0)
       const { film } = look, { index, left } = frameAt(film.ends, time), frame = film.frames[index]; next = Math.min(next, time + left)
-      b.mesh.geometry = frame.solid ??= solidOf(frame.rgba, film.width, film.height) ?? new BufferGeometry()
+      b.mesh.geometry = frame.solid ??= solidOf(frame.rgba, film.width, film.height, (film.box.right - film.box.left) / 2) ?? new BufferGeometry()
       if (!b.mesh.material.map) b.mesh.material.needsUpdate = true
       b.mesh.material.map = frame.texture ??= textureOf(frame.rgba, film.width, film.height)
       const covered = !!at && d.id !== f.pointed && points.some(q => covers(anchor, W, H, f.eye, q)), goal = covered ? FAINT : 1

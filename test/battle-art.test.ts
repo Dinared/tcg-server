@@ -287,12 +287,12 @@ test('the bounds of Ram hold the whole figure of every card at each sampled time
     for (const pose of stands) for (const corner of figure(pose)) assert.ok(tl.bounds.some(b => near(b, corner)), `${yaw} ${turn}: ${corner.toArray()} is outside the bounds`)
   }
 })
-test('the figure stands towards the printed top, 40% of the card in, and is 55% of its height and 80% of its width', () => {
+test('the figure stands towards the printed top, 40% of the card in, and is 70% of its height and as wide as the card', () => {
   // Corners of the bottom (0 to 3) and the top (4 to 7), from the printed bottom: the foot is the middle of the bottom.
   const foot = (pose: CardPose) => { const pts = figure(pose); return new Vector3((pts[0].x + pts[4].x) / 2, pts[0].y, (pts[0].z + pts[4].z) / 2) }
   const up = new Vector3(0, 0, -0.4 * CARD_H), pts = figure({ p: new Vector3(), q: new Quaternion(), s: 1 })
   assert.ok(near(foot({ p: new Vector3(), q: new Quaternion(), s: 1 }), up), 'the foot is 40% of the height towards -z, the printed top')
-  assert.ok(Math.abs(pts[1].y - 0.55 * CARD_H) < 1e-12 && Math.abs(pts[2].x - pts[0].x - 0.8 * CARD_W) < 1e-12)
+  assert.ok(Math.abs(pts[1].y - 0.7 * CARD_H) < 1e-12 && Math.abs(pts[2].x - pts[0].x - CARD_W) < 1e-12)
   const turned = new Quaternion().setFromAxisAngle(UP, Math.PI / 2), at = new Vector3(1, 0, 2)
   assert.ok(near(foot({ p: at, q: turned, s: 1 }), at.clone().add(up.clone().applyQuaternion(turned))), 'turned with the card')
 })
