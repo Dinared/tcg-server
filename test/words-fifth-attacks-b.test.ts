@@ -14,6 +14,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Caller: mon("[C] Dear Call: Choose 1 of your opponent's Pokemon. Search your deck for a Pokemon that is the same type as the Pokemon you chose, show it to your opponent, and put it into your hand. Shuffle your deck afterward."),
   Wet: mon(undefined, { Type: 'Water' }),
   Gale: mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck.", { Stage: 'Basic' }), 'Gale Two': mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck.", { Stage: 'Stage 1 - Gale' }),
+  Duster: mon('[C] Dust Sweep: 100 damage. Discard all cards from both Active Pokemon.'), 'Duster Two': mon('[C] Dust Sweep: 100 damage. Discard all cards from both Active Pokemon.', { Stage: 'Stage 1 - Duster' }),
   Winder: mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck."),
   'Fire Energy': energy, 'Water Energy': energy, 'Grass Energy': energy,
 }
@@ -98,4 +99,13 @@ test('Dear Call takes from the deck a Pokemon of the type of the Pokemon chosen 
   g.pick('Wet')
   assert.deepEqual(named(g, pile(g, 0, 'hand')), ['Wet'], 'the Water Pokemon came to the hand')
   assert.deepEqual(named(g, pile(g, 0, 'Deck')), ['Plain'], 'the other one stays in the deck')
+})
+
+test('discard all cards from both Active Pokemon: attached Energy and Tools go, the Pokemon and its evolution stay', t => {
+  const g = start(t, ['Duster'], ['Plain'], { a: ['Fire Energy'], b: ['Fire Energy'] }); g.hit()
+  assert.equal(g.harm('Plain'), 100); assert.deepEqual(named(g, pile(g, 0, 'Discard')), ['Fire Energy'], 'the Energy of Duster is discarded'); assert.deepEqual(named(g, pile(g, 1, 'Discard')), ['Fire Energy'], 'and that of Plain')
+  assert.ok(g.card('Duster', 0), 'the Pokemon stays in play'); assert.ok(g.card('Plain', 1), 'and the Defending Pokemon too')
+  const h = start(t, ['Duster'], ['Plain'], { a: ['Fire Energy'], b: ['Fire Energy'] }, [true], ['Duster Two'])
+  h.a.do({ do: 'evolve', id: h.a.hand().find(c => c.front.name === 'Duster Two')!.id, on: h.card('Duster', 0)!.id })
+  h.hit(); assert.ok(h.card('Duster', 0) && h.card('Duster Two', 0), 'the stage it evolved from stays under it, which is part of the Pokemon')
 })
