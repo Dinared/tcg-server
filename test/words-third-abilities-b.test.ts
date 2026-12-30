@@ -13,6 +13,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Other: mon(), 'Fire Energy': { Stage: 'Energy' }, 'React Energy': { Stage: 'Energy' },
   Mossy: able('Reach', "Once during your turn (before your attack), if this Pokemon has no React Energy cards attached to it, you may search your deck for a React Energy card and attach it to this Pokemon. Shuffle your deck afterward. This power can't be used if this Pokemon is affected by a Special Condition."),
   Hollow: able('Hush', "Once during your turn (before your attack), if you have Hollow on your Bench, you may look at the top card of your opponent's deck and put it back on top of his or her deck."),
+  Oracle: able('Oracle', 'Once during your turn (before your attack), you may draw a card. Then, discard a card from your hand. If you discard an Energy card, draw 1 more card.'),
   Tangle: able('Mend', 'Whenever you attach a React Energy card from your hand to this Pokemon, remove all damage counters from this Pokemon.', 'Poke-Body'),
 }
 const match = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = [], coins: boolean[] = [true]) => {
@@ -67,4 +68,14 @@ test('a search power is offered to its player only while no React Energy is atta
   const h = match(t, ['Mossy'], ['Plain'], { a: ['React Energy'] })
   h.use('Mossy')
   assert.ok(!h.q(), 'nothing is offered while React Energy is attached')
+})
+
+test('a draw that may be skipped is followed by a discard that cannot, and an Energy discard draws again', () => {
+  const [line] = readPokemon({ name: 'Oracle', hp: '200', text: CARDS.Oracle.Text.split(' | ')[0] })
+  assert.equal(line.kind, 'ability')
+  assert.deepEqual(line.steps, [
+    { do: 'may', steps: [{ do: 'draw', n: 1 }] },
+    { do: 'discard', take: [{ n: 1, of: [{ is: 'card' }] }], from: { zone: 'hand', who: 'you' } },
+    { do: 'if', test: { threw: [{ is: 'energy' }] }, steps: [{ do: 'draw', n: 1 }] },
+  ])
 })
