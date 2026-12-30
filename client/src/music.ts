@@ -2,14 +2,16 @@ import { type Field, slotOf, vitalsOf } from '../../shared/ours.ts'
 import type { Ours } from '../../shared/ours.ts'
 import type { CardView } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
+import { BAR, FULL, MedleyTiming, MusicTiming, ScoreTiming, STEP, handoffGain, modeGain, type MedleyFrame, type Mode, type Now, type ScoreFrame, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
 import { options } from './options.ts'
 import { trackNamed, tuneOf } from './themes.ts'
 
+export { AFTER, FAST, FULL, MESH, slowest, type Mode, type Now } from '../../shared/music.ts'
+
 /** What plays, the beat it begins at, how many beats it lasts, the note as MIDI counts them, and how loud it is, 0 to 1. */
 export type Tone = [part: string, at: number, beats: number, note: number, loud: number]
-export type Mode = 'idle' | 'combat'
 /** Both versions have the same bars, so one can go on where the other was. */
-export interface Track { /** In beats. */ len: number; /** Of the fight. */ bpm: number; /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Tracks with the same one have the same melody, or stages of it over the same chords. */ tune?: string; /** Speed and sound of the calm version, where they are not those of the fight. */ calm?: Pick<Track, 'bpm' | 'warm' | 'duty'>; /** Beats a minute of the calm version with nothing on the field and with all that counts, where they do not follow from the fight. */ pace?: [number, number]; /** Who plays which part, for music with real instruments. */ band?: Record<Mode, Band>; idle: Tone[]; combat: Tone[] }
+export interface Track extends TrackTiming { /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Speed and sound of the calm version, where they are not those of the fight. */ calm?: Pick<Track, 'bpm' | 'warm' | 'duty'>; pace?: [number, number]; /** Who plays which part, for music with real instruments. */ band?: Record<Mode, Band>; idle: Tone[]; combat: Tone[] }
 
 /** An instrument in a part, by the name of its recording. */
 export interface Player { of: string; /** Steps up or down. */ up?: number; loud: number; /** -1, left, to 1. */ pan?: number; /** How much of it goes into the hall, 0 to 1. */ hall?: number; /** Seconds to swell and to die away. */ rise?: number; fall?: number; /** Part of the length of a note it is held. */ hold?: number; /** Highest frequency that comes through. */ dull?: number; /** Begins so many steps away from the note, and is there after so many seconds or at its end. */ slide?: readonly [steps: number, seconds: number]; /** How far a held note rocks, in hundredths of a step. */ sway?: number }
@@ -17,27 +19,10 @@ export type Band = Record<string, Player[]>
 /** What plays the tones of a track. */
 export interface Instruments { play(m: Mode, tone: Tone, t: number, second: number): void; hush(): void; leave(): void }
 /** The music of a game: its themes, and what they are played with. */
-export interface Style { find(theme: string): Track | null; tuneOf(theme: string): string; instruments(c: BaseAudioContext, out: AudioNode, track: Track): Instruments; /** Whether everything for a track is loaded. Begins to load it otherwise. */ ready?(c: BaseAudioContext, track: Track): boolean; /** Another theme does not wait until the fight is over. */ atOnce?: true }
+export interface Style extends TimingStyle<Track> { instruments(c: BaseAudioContext, out: AudioNode, track: Track): Instruments; /** Whether everything for a track is loaded. Begins to load it otherwise. */ ready?(c: BaseAudioContext, track: Track): boolean }
 
-const BAR = 4
-/** Beats that are planned at once. */
-const STEP = 0.125
 /** Music is planned this many seconds ahead, so that a busy page does not make it stumble: more where the page is often busy. */
 const AHEAD = [0.2, 1]
-/** Beats from the calm version to the fight and back, both heard at once meanwhile. */
-const RISE = 4, FALL = 8
-/** Beats that one theme takes to turn into another. */
-export const MESH = 8
-/** Beats of the fight after an attack. An attack ends the turn, so without them it would hardly be heard. */
-export const AFTER = 12
-/** So many cards on the field that count make the calm version as fast as it gets, which is this part of the speed of the fight. */
-export const FULL = 14, FAST = 0.96
-/** Beats a minute of the calm version with nothing on the field: about 99, a little more or less with the speed of the fight. */
-export const slowest = (bpm: number) => 99 + (bpm - 164) / 4
-/** Below 1 the first cards count for more than the later ones. */
-const EARLY = 0.65
-/** How much of the way from slow to fast it can go in one beat. */
-const SHIFT = 0.04
 /** An Active Pokémon with this part of its HP or less is close to being beaten. */
 const WEAK = 1 / 3
 const LEVEL: Record<Mode, number> = { idle: 0.8, combat: 0.95 }
@@ -61,56 +46,46 @@ export function alarm(t: Track, mode: Mode, bar: number): Tone[] {
 }
 
 export interface Sound { mode: Mode; tone: Tone }
-/** Melody, drums, bass and the rest change places one after the other. */
-const GROUP: Record<string, 'tune' | 'drums' | 'bass'> = { lead: 'tune', lead2: 'tune', extra: 'tune', leadB: 'tune', duet: 'tune', motif: 'tune', alarm: 'tune', bass: 'bass', bass2: 'bass', k: 'drums', t: 'drums', s: 'drums', r: 'drums', h: 'drums', o: 'drums', c: 'drums', drum: 'drums', timpani: 'drums' }
-const toward = (from: number, to: number, by: number) => from + Math.max(-by, Math.min(by, to - from)), part = (from: number, to: number, x: number) => Math.max(0, Math.min(1, (x - from) / (to - from)))
 const softer = (list: Sound[], by: (part: string) => number) => list.flatMap(({ mode, tone }): Sound[] => { const k = by(tone[0]); return k > 0.03 ? [{ mode, tone: [tone[0], tone[1], tone[2], tone[3], tone[4] * k] }] : [] })
 
+function renderScore(frame: ScoreFrame<Track>): Sound[] {
+  const { track, beat, fear, mix } = frame, bar = Math.floor(beat / BAR) * BAR
+  const due = (mode: Mode, more: Tone[]) => [...track[mode], ...more].filter(e => e[1] >= beat - 1e-6 && e[1] < beat + STEP - 1e-6).map((tone): Sound => ({ mode, tone }))
+  return (['idle', 'combat'] as const).flatMap(mode => {
+    if (mode === 'idle' ? mix === 1 : mix === 0) return []
+    return softer(due(mode, fear ? alarm(track, mode, bar) : []), part => modeGain(frame, mode, part))
+  })
+}
+
+/** Render the two sides planned by the shared timeline with their local notes. */
+export function renderMedley(frame: MedleyFrame<Track>): { sounds: (Sound & { track: Track })[]; second: number } {
+  const sounds = (['old', 'now'] as const).flatMap(side => {
+    const score = frame[side]
+    if (!score) return []
+    const notes = renderScore(score)
+    return (frame.progress < 1 ? softer(notes, part => handoffGain(frame, side, part)) : notes).map(sound => ({ ...sound, track: score.track }))
+  })
+  return { sounds, second: frame.second }
+}
+
 /** One theme as it is played: how much of the fight is in it, how fast it is, and with what. */
-export class Score {
-  beat: number; fighting = false; heat = 0; low = false
-  /** From 0, calm, to 1, the fight. */
-  mix = 0
-  private left = 0; private now: number | null = null; private fear = 0; readonly track: Track
-  constructor(track: Track, beat = 0) { this.track = track; this.beat = beat }
+export class Score extends ScoreTiming<Track> {
   /** Goes on in the same place with other instruments. */
-  with(track: Track) { const s = new Score(track, this.beat); s.fighting = this.fighting; s.heat = this.heat; s.low = this.low; s.mix = this.mix; s.left = this.left; s.now = this.now; s.fear = this.fear; return s }
-  attack() { this.left = AFTER }
-  /** Nothing of a fight is left to play. */
-  get over() { return !this.fighting && this.left <= 0 }
+  with(track: Track) { const score = new Score(track); score.restore(this.save()); return score }
+
   /** What sounds in the next step, and how many beats a minute it has. */
   step(): { sounds: Sound[]; bpm: number } {
-    const { track: t, beat } = this
-    this.mix = toward(this.mix, this.over ? 0 : 1, STEP / (this.over ? FALL : RISE)); if (!this.fighting) this.left = Math.max(0, this.left - STEP)
-    this.fear = toward(this.fear, this.low ? 1 : 0, STEP / RISE); this.now = this.now === null ? this.heat : toward(this.now, this.heat, SHIFT * STEP)
-    const { mix, fear } = this, bar = Math.floor(beat / BAR) * BAR, due = (mode: Mode, more: Tone[]) => [...t[mode], ...more].filter(e => e[1] >= beat - 1e-6 && e[1] < beat + STEP - 1e-6).map((tone): Sound => ({ mode, tone }))
-    // Both have the same melody, which adds up; everything else would sink in the middle if it did not stay a little louder.
-    const share = (k: number) => (p: string) => (p === 'alarm' ? fear : 1) * (GROUP[p] === 'tune' ? k : Math.sin(k * Math.PI / 2))
-    const sounds = (['idle', 'combat'] as const).flatMap(m => { const k = m === 'idle' ? 1 - mix : mix; return k ? softer(due(m, fear ? alarm(t, m, bar) : []), share(k)) : [] })
-    this.beat = beat + STEP >= t.len - 1e-6 ? 0 : beat + STEP
-    // However slow the fight is, the calm version stays below it.
-    const own = t.calm?.bpm ?? t.bpm, [slow, fast] = t.pace ?? [slowest(own), Math.min(own, t.bpm) * FAST], calm = slow + (fast - slow) * this.now ** EARLY; return { sounds, bpm: calm + (t.bpm - calm) * mix }
+    const frame = this.advance()
+    return { sounds: renderScore(frame), bpm: frame.bpm }
   }
 }
 
-/** Turns one theme into another. Both run on the same beat meanwhile: first come the drums and chords of the new one, then its bass, and last its melody. */
-export class Medley {
-  now: Score | null = null; private old: Score | null = null; private at = 1; private long = MESH; private same = false; private bpm = 0
-  get busy() { return this.at < 1 }
-  /** Whether this has the melody that plays already. */
-  goesOn(track: Track | null) { return !!track?.tune && track.tune === this.now?.track.tune }
-  /** Null fades out. The new one comes in with its last two bars, which lead into its beginning, unless only the instruments change: then the melody goes on. */
-  cross(track: Track | null) {
-    const beat = this.now?.beat ?? 0; this.old = this.now; this.long = MESH - beat % BAR; this.at = 0; this.same = this.goesOn(track); this.now = track && (this.same ? this.old!.with(track) : new Score(track, track.len - this.long))
-  }
+/** Turns one theme into another while both run on the same beat. */
+export class Medley extends MedleyTiming<Track, Score> {
+  constructor() { super((track, beat) => new Score(track, beat)) }
+
   /** What to play next, from which of the two, and how many seconds a beat lasts. */
-  step(): { sounds: (Sound & { track: Track })[]; second: number } {
-    const p = this.at, { now, old } = this, a = p < 1 ? old?.step() : undefined, b = now?.step(); this.at = Math.min(1, p + STEP / this.long)
-    const come = (g: string) => (GROUP[g] === 'tune' ? (this.same ? p : part(0.45, 1, p)) : GROUP[g] === 'drums' ? part(0, 0.6, p) : GROUP[g] === 'bass' ? (p < 0.5 ? 0 : 1) : Math.sin(p * Math.PI / 2)), go = (g: string) => (GROUP[g] === 'tune' ? 1 - (this.same ? p : part(0.25, 0.8, p)) : GROUP[g] === 'drums' ? 1 - part(0.1, 0.7, p) : GROUP[g] === 'bass' ? (p < 0.5 ? 1 : 0) : Math.cos(p * Math.PI / 2))
-    const sounds = [...(a ? softer(a.sounds, go).map(s => ({ ...s, track: old!.track })) : []), ...(b ? (p < 1 ? softer(b.sounds, come) : b.sounds).map(s => ({ ...s, track: now!.track })) : [])]
-    this.bpm = a && b ? a.bpm + (b.bpm - a.bpm) * p : b?.bpm ?? a?.bpm ?? this.bpm; if (this.at >= 1) this.old = null
-    return { sounds, second: 60 / (this.bpm || 100) }
-  }
+  step() { return renderMedley(this.advance()) }
 }
 
 interface Voice { /** A pulse wave that is high for this part of the time. */ duty?: number; loud: number; rise?: number; fall?: number; /** What is left of the loudness at the end. */ sag?: number; cut?: number; echo?: boolean; vibrato?: number; pan?: number }
@@ -178,9 +153,6 @@ export class Synth implements Instruments {
   }
 }
 
-/** What the table tells: whose theme it is, or null for silence, and what goes on. */
-export interface Now { theme: string | null; /** It is the phase for attacks, or one is being carried out. */ fighting: boolean; /** Attacks so far. */ attacks: number; heat: number; low: boolean }
-
 const tracks = new Map<string, Track | null>()
 function find(theme: string): Track | null { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }
 /** The music of Pokémon. */
@@ -188,41 +160,29 @@ const HANDHELD: Style = { find, tuneOf, instruments: (c, out, track) => new Synt
 
 /** Plays the theme of whoever has the turn: calmer most of the time, and in full in a fight. */
 export class Music {
-  private ctx: AudioContext | null = null; private out: GainNode | null = null; private synths = new Map<Track, Instruments>(); private medley = new Medley()
-  private at = 0; private ahead = AHEAD[0]; private woke = 0; private timer = 0; private now: Now | null = null; private playing: string | null = null; private next: { theme: string | null; track: Track | null } | null = null; private under = false; private closed = false
+  private ctx: AudioContext | null = null; private out: GainNode | null = null; private synths = new Map<Track, Instruments>(); private timing: MusicTiming<Track>
+  private at = 0; private ahead = AHEAD[0]; private woke = 0; private timer = 0; private under = false; private closed = false
   private wake = () => this.go()
   private style: Style
   /** Where in which track it is, or null while nothing plays. */
-  get place() { const s = this.medley.now; return s && this.timer ? { track: s.track, beat: s.beat, mix: s.mix } : null }
+  get place() { const s = this.timing.medley.now; return s && this.timer ? { track: s.track, beat: s.beat, mix: s.mix } : null }
   constructor(style: Style = HANDHELD) {
-    this.style = style
+    this.style = style; this.timing = new MusicTiming(style)
     // Browsers stay silent until the first click on a page.
     for (const e of ['pointerdown', 'keydown']) addEventListener(e, this.wake); document.addEventListener('visibilitychange', this.wake)
   }
   follow(now: Now) {
-    // Going back a step takes attacks away, and whoever comes later has not heard the earlier ones.
-    const struck = this.now !== null && now.attacks > this.now.attacks, asked = this.now?.theme; this.now = now
-    if (struck) this.medley.now?.attack()
-    if (now.theme !== asked) this.ask(now.theme)
-    this.tell()
-  }
-  /** An attack passes the turn on at once. Its music is that of whoever attacked, so the next one waits. */
-  private tell() { const { now } = this, s = this.medley.now; if (!s || !now) return; const mine = now.theme !== null && this.playing !== null && this.style.tuneOf(now.theme) === this.style.tuneOf(this.playing); s.fighting = mine && now.fighting; s.low = mine && now.low; s.heat = now.heat }
-  private ask(theme: string | null) { this.next = theme === this.playing ? null : { theme, track: theme === null ? null : this.style.find(theme) }; if (!this.timer) this.turn(); this.go() }
-  /** Begins to turn into what is next, unless there is a fight to finish or it is still turning into something. */
-  private turn() {
-    const n = this.next, { medley: m } = this; if (!n || this.timer && (m.busy || m.now && !m.now.over && !m.goesOn(n.track) && !this.style.atOnce || !this.loaded(n.track))) return
-    this.next = null; this.playing = n.theme; m.cross(n.track); this.tell()
+    if (this.timing.follow(now, !this.timer)) this.go()
   }
   private loaded(track: Track | null | undefined) { return !track || !this.ctx || (this.style.ready?.(this.ctx, track) ?? true) }
   private loud() { return options.music * (this.under ? UNDER : 1) }
   /** Goes on from another beat of the track. */
-  seek(beat: number) { const s = this.medley.now; if (!s) return; s.beat = beat; for (const y of this.synths.values()) y.hush() }
+  seek(beat: number) { const s = this.timing.medley.now; if (!s) return; s.beat = beat; for (const y of this.synths.values()) y.hush() }
   /** After a change of the volume. At 0 nothing is played at all. */
   volume() { if (this.ctx) this.out!.gain.setTargetAtTime(this.loud(), this.ctx.currentTime, 0.05); this.go() }
   /** Makes way for somebody who speaks. */
   duck(on: boolean) { if (on === this.under) return; this.under = on; if (this.ctx) this.out!.gain.setTargetAtTime(this.loud(), this.ctx.currentTime, on ? 0.08 : 0.6) }
-  private get silent() { return !this.medley.now && !this.medley.busy && !this.next }
+  private get silent() { return this.timing.silent }
   private go() {
     if (this.silent || !options.music || document.hidden || this.closed) return this.stop()
     if (this.timer || navigator.userActivation && !navigator.userActivation.hasBeenActive) return
@@ -236,13 +196,13 @@ export class Music {
     // After a pause, such as a computer that slept, it goes on from now and does not catch up.
     if (this.at < c.currentTime) this.at = c.currentTime + 0.05
     while (this.at < c.currentTime + this.ahead) {
-      this.turn(); if (this.silent) return this.stop()
-      if (!this.loaded(this.medley.now?.track)) { this.at = c.currentTime + 0.1; return }
-      const { sounds, second } = this.medley.step(), inside = (at: number) => { const k = at % STEP; return k > STEP - 1e-6 ? 0 : k }
+      this.timing.turn(track => this.loaded(track)); if (this.silent) return this.stop()
+      if (!this.loaded(this.timing.medley.now?.track)) { this.at = c.currentTime + 0.1; return }
+      const { sounds, second } = renderMedley(this.timing.advance()), inside = (at: number) => { const k = at % STEP; return k > STEP - 1e-6 ? 0 : k }
       for (const { track, mode, tone } of sounds) { let y = this.synths.get(track); if (!y) this.synths.set(track, y = this.style.instruments(c, this.out!, track)); y.play(mode, tone, this.at + inside(tone[1]) * second, second) }
       this.at += STEP * second
     }
-    if (!this.medley.busy) for (const [t, y] of this.synths) if (t !== this.medley.now?.track) { y.leave(); this.synths.delete(t) }
+    if (!this.timing.medley.busy) for (const [t, y] of this.synths) if (t !== this.timing.medley.now?.track) { y.leave(); this.synths.delete(t) }
   }
   /** It goes on later from the same place. */
   private stop() { if (!this.timer) return; clearInterval(this.timer); this.timer = 0; if (!this.silent) for (const y of this.synths.values()) y.hush() }

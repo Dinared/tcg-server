@@ -2,7 +2,15 @@
 
 A player who brings back an old lead should hear a familiar phrase. A player who spends ten minutes thinking should hear the arrangement develop. A spectator who joins during a fight should arrive on the same beat as the players.
 
-This is a proposed implementation plan. Pokémon already plays at the table through [table.ts](../client/src/table.ts). Magic uses the same player in [the music lab](../client/src/manaLab.ts). Exercise both styles throughout the work. Connecting Magic to live game events is a separate milestone.
+Pokémon already plays at the table through [table.ts](../client/src/table.ts). Magic uses the same player in [the music lab](../client/src/manaLab.ts). Exercise both styles throughout the work. Connecting Magic to live game events is a separate milestone.
+
+## Implementation status
+
+The first delivery keeps the fixed A–B–A–C form. [Shared timing](../shared/music.ts) advances in eighths of a beat. An event at step 80 takes effect after ten elapsed beats. The step count keeps increasing when a theme loops or changes. [Regression fixtures](../test/music-timeline.test.ts) compare both styles with the original player.
+
+The [clock prototype](../client/src/musicClock.ts) estimates the difference between server and listener clocks from recent round trips. The [simulation](../test/music-clock.test.ts) measures scheduled downbeats. Live rooms still use local playback. Room messages, persistence and corrections after sleep belong to the fourth delivery.
+
+Run the timing, clock and existing player tests together with `node --test test/music*.test.ts test/mana-music.test.ts`.
 
 ## What to keep
 
