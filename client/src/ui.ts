@@ -105,13 +105,25 @@ addEventListener('pointerdown', e => { if (!menu.contains(e.target as Node)) clo
 
 const preview = $('preview')
 let shown: CardFront | null = null, told = '', aside = false
+/** The card whose picture stays up while a menu is open for it: its front, and where its disc lies on the screen. */
+let pinned: { front: CardFront; card: Box | null } | null = null
+const sameBox = (a: Box | null, b: Box | null) => a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom)
+/** Shows the picture of a card for as long as its menu is open, wherever the pointer is. `null` unpins it and hides the preview. A call that changes nothing does no work. */
+export function pinPreview(f: CardFront | null, card: Box | null = null) {
+  if (!f) { if (pinned) { pinned = null; present(null) } return }
+  if (pinned?.front === f) { if (!sameBox(pinned.card, card)) { pinned.card = card; placePreview(card) } return }
+  pinned = { front: f, card }; present(f, '', card)
+}
+/** Callers that hover or pick other cards change nothing while a card is pinned. */
+export function showPreview(f: CardFront | null, more = '', card: Box | null = null) { if (!pinned) present(f, more, card) }
 /** `card` is where the card lies on the screen, which the preview then keeps clear of. */
-export function showPreview(f: CardFront | null, more = '', card: Box | null = null) {
+function present(f: CardFront | null, more = '', card: Box | null = null) {
   if (f === shown && more === told) { if (f) placePreview(card); return }
-  shown = f; told = more; preview.hidden = !f
+  const had = shown?.url; shown = f; told = more; preview.hidden = !f
   if (!f) { aside = false; return }
-  const img = preview.querySelector('img')!; img.hidden = true
-  if (f.url) fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false; fitPreview() } }, () => {})
+  // A card that changed, such as by damage, comes as a new object with the same picture, which then stays.
+  const img = preview.querySelector('img')!, wanted = () => shown?.url === f.url; if (!f.url || f.url !== had) img.hidden = true
+  if (f.url && f.url !== had) fetchPicture(f.url, wanted).then(r => { if (wanted() && r.ok) { img.src = f.url; img.hidden = false; fitPreview() } }, () => {})
   preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.replaceChildren(...(more ? [more + '\n'] : []), ...energyText(f.text, f.energyIcons))
   preview.querySelector('.explained')!.textContent = (f.explained ?? []).join('\n'); placePreview(card)
 }
