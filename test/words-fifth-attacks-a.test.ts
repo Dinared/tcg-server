@@ -34,3 +34,9 @@ test('Ice Bind paralyzes only when the opponent does not discard from the hand',
   assert.ok(!paralyzed(pays), 'discarded, so not paralyzed')
 })
 
+test('a coin that comes up heads returns the Defending Pokemon to the hand, if there is a Benched one', t => {
+  const heads = start(t, ['Repel'], ['Plain', 'Spare'], FIRE, [true]); heads.hit(); assert.equal(heads.b.hand().length, 1, 'Plain went back to Bob\'s hand')
+  const tails = start(t, ['Repel'], ['Plain', 'Spare'], FIRE, [false]); tails.hit(); assert.equal(tails.b.hand().length, 0, 'tails: Plain stays in play')
+  const alone = start(t, ['Repel'], ['Plain'], FIRE, [true]); alone.hit(); assert.equal(alone.b.hand().length, 0, 'no Benched Pokemon: nothing happens')
+})
+
