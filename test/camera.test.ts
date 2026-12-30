@@ -109,3 +109,24 @@ test('the preview stays on the left when it covers nothing, or when there is no 
   assert.equal(previewPlace({ ...o, card }).aside, true)
   assert.equal(previewPlace({ ...o, card, chat: { left: 100, top: 12, right: 1268, bottom: 700 } }).aside, false, 'the chat is all over the window')
 })
+
+test('a seat is ready only when it is at rest in the seat, wherever it looks', () => {
+  for (const mine of seats(6)) {
+    const c = new SeatCamera(mine)
+    assert.equal(c.ready, true)
+    for (const [dx, dy] of [[900, 600], [-900, -600], [900, -600], [-900, 600]]) { c.look(dx, dy); assert.equal(c.ready, true, 'looking is at rest') }
+    c.zoom(-100); assert.equal(c.ready, false, 'zooming in is not at rest')
+    settle(c); assert.equal(c.ready, false, 'zoomed in is not at rest')
+    c.zoom(100); assert.equal(c.ready, false, 'zooming back out is not at rest')
+    settle(c); assert.equal(c.ready, true, 'back in the seat')
+    c.visit(seats(6)[(mine.index + 1) % 6]); c.update(1 / 60); assert.equal(c.ready, false, 'visiting is not at rest')
+    settle(c); assert.equal(c.ready, false, 'still visiting is not at rest')
+    c.reset(); c.update(1 / 60); assert.equal(c.ready, false, 'gliding home is not at rest')
+    settle(c); assert.equal(c.ready, true, 'home again')
+    c.bounce(); assert.equal(c.ready, false, 'dazed by a bump')
+    for (let i = 0; i < 30; i++) c.update(1 / 60)
+    assert.equal(c.ready, false, 'still dazed')
+    settle(c); assert.equal(c.ready, true, 'settled after the bump')
+  }
+  assert.equal(new FlyCamera().ready, false)
+})
