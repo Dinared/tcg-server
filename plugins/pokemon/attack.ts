@@ -67,6 +67,8 @@ const against = (says: string, of: string[]) => { const m = /^([A-Za-z/]+) ?([xÃ
 export interface Hit { by: Card; to: Card; n: number; /** Weakness and Resistance only count there. */ active: boolean; ignore: readonly string[]; /** What else changes it: for the one who attacks, and for the one that is hit. */ mine: { effect: Lasting; why: string }[]; theirs: { effect: Lasting; why: string }[] }
 /** How much it is was counted before. */
 const sure = (n: Amount) => (typeof n === 'number' ? n : 0)
+/** Half of the damage, rounded to the nearest 10. */
+export const halve = (n: number, up?: boolean) => (up ? Math.ceil(n / 20) : Math.floor(n / 20)) * 10
 /** Works out the damage in the order of the rules, and says how. */
 export function damage(h: Hit): { n: number; how: string[] } {
   const how: string[] = []; let { n } = h; if (n <= 0) return { n: 0, how }
@@ -91,7 +93,7 @@ export function damage(h: Hit): { n: number; how: string[] } {
   if (n) for (const { effect: e, why } of h.mine) if (e.rule === 'deals more' && e.late) change(sure(e.n), why); else if (e.rule === 'deals less' && e.late) change(-sure(e.n), why)
   if (h.active && n) for (const { effect: e, why } of h.mine) if (e.rule === 'adds damage') change(sure(e.n), why)
   for (const { effect: e, why } of theirs) if (e.rule === 'takes less' && !e.early && (n || sure(e.n) > 0) && inRange(e)) reduces(e, why)
-  if (n && theirs.some(q => q.effect.rule === 'halved')) { n = Math.floor(n / 20) * 10; how.push('half of it') }
+  for (const { effect: e } of theirs) if (n && e.rule === 'halved') { n = halve(n, e.up); how.push('half of it'); break }
   const stops = theirs.find(q => q.effect.rule === 'prevent' && q.effect.what !== 'effects' && n <= (q.effect.most ?? n) && n >= (q.effect.least ?? n) && (!q.effect.exact || q.effect.exact.includes(n))); if (stops && n) { n = 0; how.push(`prevented by ${stops.why}`) }
   return { n, how }
 }
