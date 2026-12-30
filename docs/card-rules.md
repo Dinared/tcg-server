@@ -5,11 +5,11 @@ Made by `node tools/cardrules.ts` on 2026-12-30. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 20,694 of 21,284 | 97% |
-| Whole cards with regulation mark G or later | 5,049 of 5,072 | 99% |
-| Attacks | 28,984 of 29,262 | 99% |
-| Abilities, Poké-Powers and Poké-Bodies | 4,134 of 4,336 | 95% |
-| Everything else, such as Trainers | 3,098 of 3,237 | 95% |
+| **Whole cards** | 20,731 of 21,284 | 97% |
+| Whole cards with regulation mark G or later | 5,056 of 5,072 | 99% |
+| Attacks | 28,999 of 29,262 | 99% |
+| Abilities, Poké-Powers and Poké-Bodies | 4,146 of 4,338 | 95% |
+| Everything else, such as Trainers | 3,109 of 3,235 | 96% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
 
@@ -23,18 +23,12 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | Lines | Stopped at | Example |
 |---|---|---|
 | 6 | which way this card faces before you play | BKT_145 |
-| 3 | . | DRM_003 |
-| 3 | cards. If it's an Energy card, attach it | LOT_052 |
-| 3 | damage to any N Benched Pokemon instead. (Don't | SW_036 |
 | 3 | discard this Pokemon with the effect of Roxie, | CEC_076 |
 | 3 | Energy cards attached to it aren't affected by | N3_017 |
 | 3 | face down in front of you and tell | G1_097 |
-| 3 | face down in front of you. Your opponent | G2_111 |
 | 3 | M Alakazam-EX from your hand to evolve this | FCO_025 |
 | 3 | this Pokemon and attach this Pokemon to N | MT_065 |
 | 3 | your opponent has in play. If tails, discard | NP_027 |
-| 2 | (the end) | SK_129 |
-| 2 | Active Pokemon has Weakness to [T] type, this | MD_004 |
 | 2 | Active Pokemon, if any, attacks, you may use | DR_007 |
 | 2 | at least N damage counters on the Pokemon | N1_093 |
 | 2 | attacks this Pokemon during your next turn, any | JU_042 |
@@ -49,7 +43,6 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 2 | hand, and put it onto their Bench. Then, | DP_007 |
 | 2 | If your opponent doesn't have any Benched Pokemon | RS_018 |
 | 2 | in your hand, you may search your deck | SK_047 |
-| 2 | it to N of your other Pokemon. If | BS_021 |
 | 2 | marker on N of your opponent's Pokemon. Any | DF_093 |
 | 2 | n't anywhere under this Pokemon, discard N Energy | MT_012 |
 | 2 | now has the effect If the Pokemon Darkness | GE_104 |
@@ -62,3 +55,10 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 2 | treat it as if it were the same | FO_003 |
 | 2 | tries to attack, your opponent discards N card | PL_124 |
 | 2 | Ultra Beast Pokemon that have any basic [T] | UNB_179 |
+| 2 | use the effect of that card as the | SF_048 |
+| 2 | use the VSTAR Power on this card. Star | SIT_156 |
+| 2 | uses its Hidden Power attack, that attack does | N2_014 |
+| 2 | you have no cards in your hand. | SV_146 |
+| 2 | you play a Pokemon that has the Spore | UNM_014 |
+| 2 | your deck for a basic Energy card and | CES_141 |
+| 2 | your opponent if they accepts your challenge. If | RO_074 |
