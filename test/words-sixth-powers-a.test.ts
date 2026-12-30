@@ -9,6 +9,8 @@ const POLLEN = 'Pokemon Power: Allergic Pollen. As long as Mothwing is in play, 
 const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Recaller: mon('[C] Recall: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), Mothwing: mon(POLLEN + ' | [C] Dust: 10 damage.'),
   Glider: mon('[C] Glide: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), 'Fire Energy': energy,
+  Lumber: mon("Poke-Power: Gusto. Once during your turn (before your attack), if Lumber is your Active Pokemon, you may flip a coin. If heads, Lumber's Lazy Blow attack's base damage is 130 during this turn. If tails, Lumber can't attack or retreat during this turn. (If Lumber is no longer your Active Pokemon, this effect ends.) | [C] Lazy Blow: 20 damage."),
+  Wall: mon(undefined, { HP: '200' }), Hopper: mon('[C] Hop: 10 damage.'),
 }
 const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
 const start = (t: TestContext, anns: string[], bobs: string[], on = FIRE as { a?: string[]; b?: string[] }) => match(t, CARDS, anns, bobs, on)
@@ -39,3 +41,24 @@ test('Allergic Pollen works from the Bench, and stops while its Pokemon is Aslee
   assert.equal(inDiscard(ill, 0, 'Plain'), false, 'not while Asleep'); assert.equal(ill.a.hand().some(h => h.front.name === 'Plain'), true)
 })
 
+const gusto = (g: ReturnType<typeof start>, on: boolean) => { g.a.do({ do: 'ability', id: g.card('Lumber')!.id }); const c = g.q()?.choices.find(c => c.port === 'power'); if (c && on) say(g, c.port, c.value) }
+const say = (g: ReturnType<typeof start>, port: string, value?: number) => g.a.do({ do: 'answer', step: g.q()!.step, port, ...(value === undefined ? {} : { value }) })
+
+test('Gusto makes the attack 130 when the coin is heads, and nothing changes when it is declined', t => {
+  const heads = start(t, ['Lumber'], ['Wall']); heads.room.game.coin = () => true; gusto(heads, true); heads.hit()
+  assert.equal(heads.harm('Wall'), 130, 'the base damage is 130 instead of 20')
+  const declined = start(t, ['Lumber'], ['Wall']); declined.room.game.coin = () => true; declined.hit(); assert.equal(declined.harm('Wall'), 20, 'the power was not used')
+})
+
+test('with tails Lumber can neither attack nor retreat this turn', t => {
+  const g = start(t, ['Lumber', 'Hopper'], ['Wall']); g.room.game.coin = () => false; gusto(g, true)
+  g.a.do({ do: 'attack' }); assert.equal(g.q(), undefined, 'no attack is offered'); assert.match(g.notices(g.a).at(-1)!, /can't attack this turn/)
+  assert.equal(g.harm('Wall'), 0); g.away(); assert.equal(g.slot('Lumber'), 'active', 'no retreat either')
+})
+
+test('Gusto is used once in a turn and only from the Active Spot', t => {
+  const bench = start(t, ['Hopper', 'Lumber'], ['Wall']); bench.room.game.coin = () => true; bench.a.do({ do: 'ability', id: bench.card('Lumber')!.id })
+  assert.equal(bench.q(), undefined, 'a Benched Lumber cannot use it')
+  const g = start(t, ['Lumber'], ['Wall']); g.room.game.coin = () => true; gusto(g, true)
+  g.a.do({ do: 'ability', id: g.card('Lumber')!.id }); assert.ok(!g.q()?.choices.some(c => c.port === 'power'), 'not a second time'); assert.match(g.notices(g.a).at(-1)!, /has been used this turn/)
+})
