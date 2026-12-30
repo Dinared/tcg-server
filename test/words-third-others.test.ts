@@ -17,3 +17,7 @@ test('a Pokemon Tool in the form of an attached card that keeps Energy on a Poke
   assert.deepEqual(line.parts[1], { kind: 'always', effect: { rule: 'cards stay', on: { who: 'attached' }, of: [{ is: 'energy' }], leave: true, attack: true, from: [{ is: 'trainer' }], foe: true } })
 })
 
+test('a stadium that makes Weakness ignored reads as hits through, for one kind on another with a name', () => {
+  const [line] = readPokemon({ name: 'Gate', hp: '', text: 'Ignore Weakness when a [W] Pokemon does damage to a Pokemon with Quill in its name.' })
+  assert.deepEqual(line, { kind: 'always', effect: { rule: 'hits through', on: { side: 'both', type: 'W' }, what: ['weakness'], to: { side: 'both', titled: 'Quill' } } })
+})
