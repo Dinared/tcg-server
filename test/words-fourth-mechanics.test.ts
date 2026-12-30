@@ -189,3 +189,19 @@ test('healing by the own type reaches both sides, and leaves other types out', t
   for (const c of hurt) c.counters.white = 3
   g.hit(); assert.deepEqual([g.harm('Kind', 0), g.harm('Weakling', 0), g.harm('Rock', 0), g.harm('Plain')], [10, 10, 30, 10])
 })
+
+test('each player may win by a Stadium when their opponent has enough Pokemon in the Lost Zone', t => {
+  CARDS.Void = { Stage: 'Trainer - Stadium', Text: "Once during each player's turn, if that player's opponent has 6 or more Pokemon in the Lost Zone, the player may choose to win the game." }
+  const won = (turn: number, lost: [number, number], agree = true, card = 'Plain') => {
+    const g = start(t, ['Plain'], ['Plain'], {}, [], ['Void']), { zones } = g.room.game.rules, me = turn ? g.b : g.a
+    if (!zones.some(z => z.label === 'Lost Zone')) zones.push({ ...zones.find(z => z.key === g.room.game.rules.discard)!, key: 'Lost Zone', label: 'Lost Zone' })
+    for (const seat of [0, 1]) g.data.seats[seat].piles['Lost Zone'] = []
+    for (const seat of [0, 1]) if (lost[seat]) add(g, seat, 'Lost Zone', Array(lost[seat]).fill(card))
+    g.lay('Void'); if (turn) g.a.do({ do: 'turnto', by: 1 }); g.lines(g.a); const id = Object.values(g.data.shared).flat().find(c => g.data.prints[c.print].name === 'Void')!.id
+    me.do({ do: 'ability', id })
+    for (let i = 0; i < 3 && g.q(me); i++) { const q = g.q(me)!, c = q.choices.find(c => c.port === (agree ? 'yes' : 'no')) ?? q.choices[0]; me.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) }
+    return g.lines(g.a).find(l => /wins the game/.test(String(l)))
+  }
+  assert.match(String(won(0, [0, 6])), /Ann/); assert.match(String(won(1, [6, 0])), /Bob/)
+  assert.equal(won(0, [6, 5]), undefined, 'the own cards do not count'); assert.equal(won(0, [0, 6], false), undefined, 'only if they want'); assert.equal(won(0, [0, 6], true, 'Helper'), undefined, 'only Pokemon count')
+})
