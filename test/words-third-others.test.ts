@@ -10,6 +10,27 @@ const cards = {
   'Dealer Roe': { Stage: 'Trainer - Supporter', Text: 'Each player either draws or discard cards until they have 5 cards in their hand. (Your opponent does this first.)' },
 }
 
+test('each player with more than 5 cards discards down to 5, and each with fewer draws up to 5', t => {
+  const g = match(t, cards, ['Plain'], ['Plain'], {}, ['Dealer Roe', ...Array<string>(6).fill('Filler')])
+  g.room.game.add(1, Array.from({ length: 10 }, () => ({ plugin: 'pokemon', name: 'Filler', set: '', faces: ['x'], fields: cards.Filler })), 'Deck', 'x')
+  g.room.game.add(1, Array.from({ length: 2 }, () => ({ plugin: 'pokemon', name: 'Filler', set: '', faces: ['x'], fields: cards.Filler })), HAND, 'x')
+  g.put(g.a, 'Dealer Roe', 1.32, -0.72, true)
+  const q = g.q()
+  assert.ok(q?.cards, 'Ann chooses the card to discard')
+  g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards.find(c => c.ok)!.id] })
+  assert.equal(g.a.hand().length, 5)
+  assert.equal(g.b.hand().length, 5)
+})
+
+test('the draw-or-discard wording reads as a draw up to and a discard down to, the opponent first', () => {
+  const [line] = readPokemon({ name: 'Dealer Roe', hp: '', text: cards['Dealer Roe'].Text })
+  assert.equal(line.kind, 'play')
+  assert.deepEqual(line.steps, [
+    { do: 'by', who: 'opponent', steps: [{ do: 'draw up to', n: 5 }, { do: 'discard down', to: 5 }] },
+    { do: 'draw up to', n: 5 }, { do: 'discard down', to: 5 },
+  ])
+})
+
 test('a Pokemon Tool in the form of an attached card that keeps Energy on a Pokemon with a name reads as cards that stay', () => {
   const [line] = readPokemon({ name: 'Protector', hp: '', text: "Attach Protector to 1 of your Pokemon with Ruby in its name. Energy cards attached to that Pokemon can't be removed by your opponent's attacks or Trainer cards. (This doesn't stop the rest of the attack or Trainer card from working normally.)" })
   assert.equal(line.kind, 'several')
