@@ -7,8 +7,9 @@ const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) =>
 const energy = { Stage: 'Energy' }
 const POLLEN = 'Pokemon Power: Allergic Pollen. As long as Mothwing is in play, cards in any player\'s discard piles are not affected by attacks or Pokemon Powers. This power stops working if Mothwing becomes Asleep, Confused, or Paralyzed.'
 const HASTEN = "Pokemon Power: Hasten. Once during your turn (before your attack), you may flip a coin. If heads, prevent all effects of attacks, including damage, done to any of your Pokemon with Unown in its name during your opponent's next turn. If you have more than 1 Unown Dee in play, use only 1 [Hasten] each turn. This power can be used even if Unown Dee is Asleep, Confused, or Paralyzed."
+const BALLOON = "Poke-Power: Balloon Sting. Once during your opponent's turn, if this Pokemon is in the Active Spot and is damaged by an attack (even if this Pokemon is Knocked Out), you may flip a coin. If heads, the Attacking Pokemon is now Poisoned. Put 2 damage counters instead of 1 on that Pokemon between turns. This power can't be used if this Pokemon is Asleep, Confused, or Paralyzed."
 const CARDS: Record<string, Record<string, string>> = {
-  Puffer: mon("Poke-Power: Balloon Sting. Once during your opponent's turn, if this Pokemon is in the Active Spot and is damaged by an attack (even if this Pokemon is Knocked Out), you may flip a coin. If heads, the Attacking Pokemon is now Poisoned. Put 2 damage counters instead of 1 on that Pokemon between turns. This power can't be used if this Pokemon is Asleep, Confused, or Paralyzed. | [C] Pop: 10 damage.", { HP: '60' }),
+  Puffer: mon(BALLOON + ' | [C] Pop: 10 damage.', { HP: '60' }),
   Hopper: mon('[C] Hop: 10 damage.'),
   Plain: mon(), Recaller: mon('[C] Recall: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), Mothwing: mon(POLLEN + ' | [C] Dust: 10 damage.'),
   Glider: mon('[C] Glide: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), 'Fire Energy': energy,
