@@ -643,7 +643,8 @@ export class Game {
   }
   /** Begins with the next one of them, once nothing else is carried out. */
   private welcome(o: Outcome) {
-    const d = this.data; while (!d.effect && d.came?.length) {
+    const d = this.data; if (!d.effect && !d.setup && d.turn.seat !== null && this.rules.ours?.texts) this.code?.cards?.falls?.(this.desk(o))
+    while (!d.effect && d.came?.length) {
       const { card, how, by, victim } = d.came.shift()!, c = d.table.find(q => q.id === card && !q.under && (!q.on || how === 'fed' || how === 'beaten') && this.open(q)); if (!c || c.holder !== d.turn.seat && how !== 'fed' && how !== 'beaten' && how !== 'back' || !this.mons(c.holder).some(m => m.card === this.root(c))) continue
       const e = this.code!.cards!.arrives!(c, how, randomInt(1e6), this.desk(o), d.table.find(q => q.id === by), d.table.find(q => q.id === victim)); if (!e) continue
       if ('byHand' in e) (o.notes ??= []).push(`Do what ${e.byHand} says by hand`); else { d.effect = e; this.goOnWith(o) }

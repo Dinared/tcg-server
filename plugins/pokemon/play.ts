@@ -1142,8 +1142,15 @@ function beatenAbilities(to: GameCard, by: GameCard, active: boolean, t: PlayTab
   if (by.holder === to.holder) return
   const lines = (c: GameCard) => text(t, c).lines
   const own = lines(to).some(l => l.kind === 'ability' && l.when === 'beaten' && (!l.full || !had) && (!l.ko || koMatches(l.ko, to, to.holder, t))) || active && lines(to).some(l => l.kind === 'ability' && l.orBeaten)
-  if (own) t.later(to, 'beaten', by, to)
+  if (own) { t.use(`${to.id} falls`); t.later(to, 'beaten', by, to) }
   for (const m of t.mons(to.holder)) if (m.card.id !== to.id && lines(m.card).some(l => l.kind === 'ability' && l.when === 'beaten' && (!l.full || !had) && l.ko && koMatches(l.ko, to, m.card.holder, t))) t.later(m.card, 'beaten', by, to)
+}
+/** Those that do something however they are Knocked Out: Poison, damage counters and an attack of their own count as well. */
+export function falls(t: PlayTable) {
+  for (const s of t.seats()) for (const { card: c, damage } of t.mons(s)) {
+    const cap = capacity(c, t); if (!cap || damage < cap || c.spared === damage || t.used(`${c.id} falls`)) continue
+    if (text(t, c).lines.some(l => l.kind === 'ability' && l.when === 'beaten' && l.any)) { t.use(`${c.id} falls`); t.later(c, 'beaten', c, c) }
+  }
 }
 /** Damage from this attack to one card. */
 function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness and Resistance count on the Bench too. */ apply = false): number {
