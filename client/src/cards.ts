@@ -6,11 +6,12 @@ import { type Box, CARD_H, CARD_T, CARD_W, handOnScreen, pileAt, type Seat, toTa
 import type { RoomInfo } from '../../shared/messages.ts'
 import { change, type Ours, places, vitalsOf } from '../../shared/ours.ts'
 import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
-import type { CardView } from '../../shared/types.ts'
+import type { CardFront, CardView } from '../../shared/types.ts'
 import { counterDie } from './dice.ts'
 import { fan, tilt } from './figures.ts'
 import { onTop } from './onTop.ts'
 import { options } from './options.ts'
+import type { CardPose } from './actionCam.ts'
 import { FrontCache, paint, sharp, type Front } from './textures.ts'
 
 const Y = new Vector3(0, 1, 0), TUMBLE = new Vector3(1, 0.3, 0.6).normalize()
@@ -53,6 +54,8 @@ function cardGeometry(part: 'body' | 'open' | 'front'): BufferGeometry {
 }
 
 interface Pose { p: Vector3; q: Quaternion; s: number }
+/** A card drawn at another pose, with a copy of its front when no live card of it is left. */
+interface Over { p: Vector3; q: Quaternion; s: number; front: Front | null; mesh: Mesh | null }
 /** `view` poses are relative to the camera: your own hand. */
 type Space = 'world' | 'view'
 const pose = (): Pose => ({ p: new Vector3(), q: new Quaternion(), s: 1 })
@@ -174,6 +177,8 @@ export class CardTable {
   /** Bodies with a black front, and bodies that carry a picture; on the table and in your hand. */
   private table: InstancedMesh[]; private held: InstancedMesh[]; private glow: InstancedMesh[]
   private counts = new Map<string, number>()
+  /** Cards drawn elsewhere for a moment, by id. */
+  private over = new Map<string, Over>()
 
   constructor(scene: Scene, seats: Seat[], me: number, cam: PerspectiveCamera, back: Texture, capacity: number, info: Pick<RoomInfo, 'zones' | 'worth' | 'cardActions' | 'ours'>, hold: (seat: number) => Pick<Pose, 'p' | 'q'>) {
     this.hold = hold; this.zones = new Map(info.zones.map(z => [z.key, z])); this.worth = info.worth; this.ours = info.ours
@@ -424,9 +429,14 @@ export class CardTable {
 
   /** Advances the animations and writes all positions. Returns true while anything still moves. */
   update(dt: number): boolean {
-    const nt = [0, 0], nh = [0, 0], ng = [0, 0]
+    const moving = this.step(dt)
+    this.write()
+    return moving
+  }
+  /** Advances the animations of the cards. Their positions are written by `write`. */
+  private step(dt: number): boolean {
     let moving = false
-    const goal = pose(), m = new Matrix4(), scale = new Vector3()
+    const goal = pose()
     for (const c of this.cards.values()) {
       const space = this.target(c, goal), float = this.dragged.has(c.view.id), inHand = space === 'view'
       if (c.held && !inHand) this.surface(c); c.held = inHand
@@ -445,25 +455,73 @@ export class CardTable {
         if (space === 'view') this.toWorld(c.now)
         if (c.front && !c.view.front) this.dropFront(c)
       }
-      m.compose(c.now.p, c.now.q, scale.setScalar(c.now.s))
+      if (c.extras && c.drop < 1) { c.drop = Math.min(1, c.drop + dt / 0.55); moving = true }
+    }
+    return moving
+  }
+  /** Writes every position: where a card is, or where playback shows it. What playback shows is only drawn, never stored. */
+  write() {
+    const nt = [0, 0], nh = [0, 0], ng = [0, 0]
+    const m = new Matrix4(), scale = new Vector3(), off = new Vector3(), pos = new Vector3()
+    for (const c of this.cards.values()) {
+      const id = c.view.id, inHand = c.held, own = this.over.get(id)
+      // A card that lies on a card drawn elsewhere takes its place along, by the same offset.
+      const host = c.view.on ? this.over.get(c.view.on) : undefined, hostNow = c.view.on ? this.cards.get(c.view.on) : undefined
+      off.set(0, 0, 0); if (!own && host && hostNow) off.subVectors(host.p, hostNow.now.p)
+      const p = own ? own.p : c.now.p, q = own ? own.q : c.now.q, s = own ? own.s : c.now.s
+      pos.copy(p).add(off)
+      m.compose(pos, q, scale.setScalar(s))
       const k = c.mesh ? 1 : 0
       // A token with a shape of its own has no card around it.
       const cut = !!c.front?.cut && c.view.faceUp && c.t >= 1; if (c.mesh) c.mesh.castShadow = cut
       if (cut) { /* only its picture */ } else if (inHand) { if (!this.shut) this.held[k].setMatrixAt(nh[k]++, m) } else this.table[k].setMatrixAt(nt[k]++, m)
       if (c.mesh) { c.mesh.matrix.copy(m); c.mesh.material = inHand ? c.front!.unlit : c.front!.lit; onTop(c.mesh, inHand); c.mesh.visible = !(inHand && this.shut) }
-      if ((this.selected.has(c.view.id) || (this.focus === c.view.id && c.view.zone !== HAND)) && !(inHand && this.shut)) this.glow[+inHand].setMatrixAt(ng[+inHand]++, m.compose(c.now.p, c.now.q, scale.set(1.07, 0.6, 1.05).multiplyScalar(c.now.s)))
-      if (c.back) { c.back.mesh.matrix.compose(c.now.p, c.now.q, scale.set(1, 1.15, 1)).multiply(UNDER); c.back.mesh.visible = !(inHand && this.shut) }
+      if ((this.selected.has(id) || (this.focus === id && c.view.zone !== HAND)) && !(inHand && this.shut)) this.glow[+inHand].setMatrixAt(ng[+inHand]++, m.compose(pos, q, scale.set(1.07, 0.6, 1.05).multiplyScalar(s)))
+      if (c.back) { c.back.mesh.matrix.compose(pos, q, scale.set(1, 1.15, 1)).multiply(UNDER); c.back.mesh.visible = !(inHand && this.shut) }
       if (c.extras) {
-        if (c.drop < 1) { c.drop = Math.min(1, c.drop + dt / 0.55); moving = true }
         const t = c.drop, bounce = t < 0.5 ? 1 - (t / 0.5) ** 2 : 0.18 * Math.sin((t - 0.5) / 0.5 * Math.PI), yaw = this.seats[c.view.holder].yaw - c.view.turn * Math.PI / 2
-        c.extras.position.copy(c.now.p); c.extras.rotation.y = yaw
+        c.extras.position.copy(pos); c.extras.rotation.y = yaw
         for (const e of c.extras.children) { if (e.userData.upright) e.rotation.y = this.myYaw + Math.PI / 2 - yaw; if (e.userData.fresh) e.position.y = e.userData.h as number + bounce * (e.userData.rest ? 0.35 : 0.9); if (e.userData.rest) e.children[0].quaternion.setFromAxisAngle(TUMBLE, (1 - t) ** 2 * 11).multiply(e.userData.rest as Quaternion) }
       }
     }
+    // Copies of cards that are not on the table: drawn with their front, unless a live card of that id is back.
+    for (const [id, o] of this.over) {
+      const ghost = !!o.front && !this.cards.has(id)
+      if (o.mesh) o.mesh.visible = ghost
+      if (!ghost) continue
+      m.compose(o.p, o.q, scale.setScalar(o.s)); this.table[1].setMatrixAt(nt[1]++, m)
+      o.mesh!.matrix.copy(m)
+    }
     for (const [mesh, n] of [[this.table[0], nt[0]], [this.table[1], nt[1]], [this.held[0], nh[0]], [this.held[1], nh[1]], [this.glow[0], ng[0]], [this.glow[1], ng[1]]] as const) { mesh.count = n; mesh.instanceMatrix.needsUpdate = true }
     this.dirty = false
-    return moving
   }
+
+  /**
+   * Draws a card at this pose instead of where it is, for a moment. Only drawing changes: `now`, picking, stacking and attachments stay as they are, and `pretend(id, null)` gives back exactly what was there.
+   * Without a live card of this id, a copy with `front` is drawn in its place.
+   */
+  pretend(id: string, pose: CardPose | null, front?: CardFront) {
+    const o = this.over.get(id)
+    if (!pose) { if (o) this.unpretend(id, o); return }
+    const entry = o ?? { p: new Vector3(), q: new Quaternion(), s: 1, front: null, mesh: null }
+    if (!o) this.over.set(id, entry)
+    entry.p.copy(pose.p); entry.q.copy(pose.q); entry.s = pose.s
+    if (!entry.front && front && !this.cards.has(id)) {
+      entry.front = this.cache.take(front); entry.mesh = new Mesh(this.frontGeometry, entry.front.lit)
+      entry.mesh.matrixAutoUpdate = false; entry.mesh.receiveShadow = true; this.scene.add(entry.mesh)
+    }
+    this.dirty = true
+  }
+  private unpretend(id: string, o: Over) {
+    if (o.front) o.front.users--
+    o.mesh?.removeFromParent(); this.over.delete(id); this.dirty = true
+  }
+  /** Gives back every card that was drawn elsewhere. */
+  clearPretend() { for (const [id, o] of [...this.over]) this.unpretend(id, o) }
+  /** Whether some card is drawn somewhere else for the moment. */
+  get pretending() { return this.over.size > 0 }
+  /** Whether a zone of this table exists. */
+  hasZone(zone: string) { return this.zones.has(zone) }
 
   /** The nearest card under the mouse. Your hand is in front of all others. */
   pick(ray: Ray, skip?: (c: Card) => boolean): Card | null {

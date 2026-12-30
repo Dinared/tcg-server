@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MathUtils, Quaternion, Vector3 } from 'three'
-import { ActionCam, HOLD_MS, TRAVEL_MS, type CardPose } from '../client/src/actionCam.ts'
+import { ActionCam, HOLD_MS, TRAVEL_MS, type CardPose, type Span } from '../client/src/actionCam.ts'
 import { SeatCamera } from '../client/src/camera.ts'
-import { CARD_H, CARD_T, seats } from '../shared/layout.ts'
+import { CARD_H, CARD_T, seats, toTable } from '../shared/layout.ts'
 import type { ActionCue } from '../shared/messages.ts'
 
 const UP = new Vector3(0, 1, 0), H = 900
@@ -174,4 +174,80 @@ test('a long pause does not stretch the hold', () => {
 test('nothing is framed without a shot', () => {
   const r = rig()
   assert.equal(r.cam.box(1600, H), null); assert.equal(r.cam.shown, null); assert.equal(r.cam.view, r.seat.cam)
+})
+
+/** A shot of an animation that frames these points, with the source on the bottom side. */
+const spanOf = (points: Vector3[], bottom?: Vector3, length = 1000): Span => ({ cue: cue('span'), points, bottom, length })
+/** A seat at rest, with a shot camera of its own and no cards of the table. */
+function seated(k: number) {
+  const mine = seats(4)[k], seat = new SeatCamera(mine)
+  settle(seat)
+  return { seat, mine, cam: new ActionCam({ base: seat.cam, eligible: () => seat.ready, pose: () => null }) }
+}
+/** Both ends of a shot, on the seat's own mat: the source near the seat and the target farther away. */
+function ends(mine: ReturnType<typeof seats>[number]) {
+  const a = toTable(mine, 0, 0.8), b = toTable(mine, 0, -0.8)
+  const source = new Vector3(a.x, CARD_T, a.z), target = new Vector3(b.x, CARD_T, b.z)
+  return { source, target, points: [source, target, new Vector3(a.x, CARD_T, a.z).lerp(target, 0.5)] }
+}
+/** The points lie inside the given edges of the window, in pixels. */
+function inside(box: { left: number; right: number; top: number; bottom: number }, W: number, H: number, edge: { left: number; right: number; bottom: number; top: number }, note: string) {
+  assert.ok(Number.isFinite(box.left + box.right + box.top + box.bottom), `${note}: finite`)
+  const ndc = { left: box.left / W * 2 - 1, right: box.right / W * 2 - 1, top: 1 - box.top / H * 2, bottom: 1 - box.bottom / H * 2 }
+  assert.ok(ndc.left >= edge.left - 1e-6 && ndc.right <= edge.right + 1e-6, `${note}: across ${ndc.left} to ${ndc.right}`)
+  assert.ok(ndc.bottom >= edge.bottom - 1e-6 && ndc.top <= edge.top + 1e-6, `${note}: up ${ndc.bottom} to ${ndc.top}`)
+}
+
+test('an animated shot puts the source below the target from either seat, with every point inside the picture', () => {
+  for (const k of [0, 2]) {
+    const r = seated(k), { source, target, points } = ends(r.mine)
+    assert.equal(r.cam.show(spanOf(points, source.clone().sub(target)), 0), true)
+    r.cam.update(0); r.cam.update(TRAVEL_MS)
+    assert.equal(r.cam.phase, 'holding')
+    const s = source.clone().project(r.cam.view), t = target.clone().project(r.cam.view)
+    assert.ok(s.y < t.y, `seat ${k}: the source is lower on the screen (${s.y} below ${t.y})`)
+    const W = 1600, H = 900, box = r.cam.box(W, H)!
+    assert.ok(box, 'the points are framed')
+    inside(box, W, H, { left: 0, right: 0.9, bottom: -0.84, top: 0.84 }, `seat ${k}`)
+  }
+})
+
+test('a narrow window keeps the points above the panel, with the full width', () => {
+  const r = seated(0), { source, target, points } = ends(r.mine)
+  r.seat.cam.aspect = 0.5; r.seat.cam.updateProjectionMatrix()
+  r.cam.show(spanOf(points, source.clone().sub(target)), 0); r.cam.update(0); r.cam.update(TRAVEL_MS)
+  const W = 450, H = 900, box = r.cam.box(W, H)!
+  inside(box, W, H, { left: -0.9, right: 0.9, bottom: -0.45, top: 0.84 }, 'narrow')
+})
+
+test('points far apart still frame without any NaN', () => {
+  const r = seated(0), far = new Vector3(40, CARD_T, -30)
+  const near = ends(r.mine).source
+  r.cam.show(spanOf([near, far], near.clone().sub(far)), 0); r.cam.update(0); r.cam.update(TRAVEL_MS)
+  const box = r.cam.box(1600, 900)!
+  for (const v of Object.values(box)) assert.ok(Number.isFinite(v), 'every edge is a number')
+  assert.ok(Number.isFinite(r.cam.view.position.x) && Number.isFinite(r.cam.view.quaternion.x), 'the camera is finite')
+})
+
+test('an animated shot refits on resize, and the entry is over when the camera says', () => {
+  const r = seated(0), { source, target, points } = ends(r.mine)
+  r.cam.show(spanOf(points, source.clone().sub(target), 1200), 1000)
+  r.cam.update(1000)
+  assert.equal(r.cam.entersAt, 1000 + TRAVEL_MS)
+  r.cam.update(1000 + TRAVEL_MS); assert.equal(r.cam.entersAt, 1000 + TRAVEL_MS)
+  let t = 1000 + TRAVEL_MS
+  for (const aspect of [16 / 9, 4 / 3, 9 / 16]) {
+    r.seat.cam.aspect = aspect; r.seat.cam.updateProjectionMatrix(); r.cam.update(t += 100)
+    const H = 900, W = Math.round(H * aspect), box = r.cam.box(W, H)!
+    assert.ok(box.left >= W * (aspect < 1 ? 0.05 : 0.5) - 1e-6 && box.right <= W * 0.95 + 1e-6, `across at ${aspect}`)
+  }
+  // A long animation keeps the picture up for its own length, not the hold alone.
+  r.cam.update(1000 + TRAVEL_MS + 1200 - 1); assert.equal(r.cam.phase, 'holding')
+  r.cam.update(1000 + TRAVEL_MS + 1200); assert.equal(r.cam.phase, 'holding', 'the hold of 4000 ms runs from the entry')
+  r.cam.update(1000 + TRAVEL_MS + HOLD_MS); assert.equal(r.cam.phase, 'returning')
+})
+
+test('a shot without points is refused, and the camera is left as it was', () => {
+  const r = seated(0)
+  assert.equal(r.cam.show(spanOf([]), 0), false); assert.equal(r.cam.active, false); assert.equal(r.cam.entersAt, null)
 })
