@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, DataTexture, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, Scene, SRGBColorSpace, type Texture, Vector3 } from 'three'
+import { BufferGeometry, DataTexture, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, Scene, SRGBColorSpace, type Texture, Vector3 } from 'three'
 import { CARD_H, CARD_T, CARD_W } from '../../shared/layout.ts'
 import type { CardFront, CardView, SpritePair, SpriteSide } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
@@ -6,7 +6,7 @@ import type { CardPose } from './actionCam.ts'
 import { decodeGif, type Gif, isGif } from './gif.ts'
 import { covers } from './holograms.ts'
 import { options } from './options.ts'
-import { GLARE, OPAQUE, skinOf, solidOf } from './solid.ts'
+import { OPAQUE, skinOf, solidOf } from './solid.ts'
 import { fetchPicture } from './textures.ts'
 
 /** A card as it is drawn in this picture: also one that an animation moves, or a copy of one that has left the table. */
@@ -200,8 +200,7 @@ export class CardSprites {
       b.mesh.material.map = frame.texture ??= textureOf(frame.rgba, film.width, film.height)
       const covered = !!at && d.id !== f.pointed && points.some(q => covers(anchor, W, H, f.eye, q)), goal = covered ? FAINT : 1
       b.fade = options.calm ? goal : b.fade + MathUtils.clamp(goal - b.fade, -dt / FADE, dt / FADE)
-      const m = b.mesh.material, faint = b.fade < 1; m.opacity = b.fade
-      if (m.transparent !== faint) { m.transparent = faint; m.needsUpdate = true }
+      b.mesh.material.opacity = b.fade
     }
     for (const [id, b] of this.live) if (!seen.has(id)) this.retire(id, b)
     this.trim()
@@ -255,7 +254,8 @@ export class CardSprites {
   }
   private body(id: string): Body {
     const b = this.spare.pop() ?? (() => {
-      const mesh = new Mesh(this.none, new MeshBasicMaterial({ vertexColors: true, color: new Color().setScalar(GLARE) }))
+      // Called transparent also when it is not, as only solid things get darker corners, and those would draw a line along each step.
+      const mesh = new Mesh(this.none, new MeshBasicMaterial({ vertexColors: true, transparent: true }))
       mesh.castShadow = true; mesh.raycast = () => {}
       const group = new Group(); group.add(mesh)
       return { id, group, mesh, pair: null, side: null, fade: 1 }

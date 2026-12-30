@@ -40,10 +40,14 @@ test('a line of one pixel is one cube thick, and large pictures do not need more
   assert.ok(most(v => v.x < 0) > 4); assert.ok(Math.abs(most(v => v.x > 6) - 0.5) < 0.01)
   const big = points(solidOf(art(800, 800, (x, y) => Math.hypot(x - 400, y - 400) < 300), 800, 800, 300)!); assert.ok(Math.abs(Math.max(...big.map(v => v.x)) - 0.375) < 0.01, 'and keep their size'); assert.ok(big.length < 120000, `${big.length}`)
 })
-test('the sides get darker all the way to the rim', () => {
-  const all = faces(solidOf(disc, 40, 40, 15)!, 40), mean = (l: typeof all) => l.reduce((n, f) => n + f.light, 0) / l.length, ring = (a: number, b: number) => mean(all.filter(f => f.out.z === 1 && Math.hypot(f.mid.x, f.mid.y - 20) >= a && Math.hypot(f.mid.x, f.mid.y - 20) < b))
-  const steps = [ring(0, 3), ring(6, 8), ring(10, 12), ring(13, 15.5), mean(all.filter(f => f.out.x === 1 && f.mid.x > 13.9 && Math.abs(f.mid.z) < 0.5))]
-  assert.ok(steps[0] > 0.8 && steps.every((v, i) => !i || v < steps[i - 1]) && steps[4] < 0.15, steps.join())
+test('the front and back show the plain picture, with no rings, and only the sides get darker, most in their middle', () => {
+  const all = faces(solidOf(disc, 40, 40, 15)!, 40), rim = all.filter(f => f.out.x === 1 && f.mid.x > 13.9 && Math.abs(f.mid.y - 20) < 3), at = (z: number) => rim.filter(f => Math.abs(Math.abs(f.mid.z) - z) < 0.1).map(f => f.light), top = Math.max(...rim.map(f => f.mid.z))
+  assert.ok(all.filter(f => f.out.z).every(f => f.light === 1)); assert.ok(all.filter(f => !f.out.z && Math.hypot(f.mid.x, f.mid.y - 20) < 10).every(f => f.light === 1), 'nor on the steps')
+  assert.ok(top >= 2); assert.ok(Math.max(...at(0)) < 0.1); assert.ok(Math.max(...at(0)) < Math.min(...at(1)))
+})
+test('each face in front has the colour of its own pixel', () => {
+  const g = solidOf(disc, 40, 40, 15)!, uv = g.getAttribute('uv')
+  faces(g, 40).forEach((f, i) => { if (f.out.z) assert.ok(Math.abs(uv.getX(i * 4) * 40 - 20 - f.mid.x) < 0.01 && Math.abs(uv.getY(i * 4) * 40 - f.mid.y) < 0.01) })
 })
 test('a picture with nothing opaque has no figure', () => assert.equal(solidOf(new Uint8ClampedArray(400), 10, 10, 5), null))
 test('the colours reach a little over the outline, and nothing is see-through', () => {

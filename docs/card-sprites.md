@@ -33,7 +33,7 @@ Use original test art for the prototype and project-supplied, authorized sprite 
 
 ## 3. Choose the view each frame
 
-Each picture becomes a solid figure (`client/src/solid.ts`): its outline is blown up like a skin held at the rim, so that every limb is round, and that shape is built of equal cubes, one for each pixel and more in front and behind where it is thick. A cube has the colour of its pixel. The outline along wide parts is softened, as it would become stripes on the sides, and cubes get darker towards the rim. The figure stands upright, faces the printed top and turns only with its card, never with the camera.
+Each picture becomes a solid figure (`client/src/solid.ts`): its outline is blown up like a skin held at the rim, so that every limb is round, and that shape is built of equal cubes, one for each pixel and more in front and behind where it is thick. The front and back show the plain colours of the picture, without any shading, as that would draw rings over the design. The sides take their colours from a little further in than the outline, and get darker towards their middle. The figure stands upright, faces the printed top and turns only with its card, never with the camera.
 
 The front and the back picture have different outlines, so they are two figures in the same place, and only the one whose picture you can see is drawn. Take the camera actually drawing the table, `shot.view`, and the dot product of the direction toward the printed top and the direction from the anchor to the camera.
 

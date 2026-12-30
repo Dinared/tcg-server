@@ -192,9 +192,9 @@ test('a card that is turned face down has no sprite, and one that lies upside do
 test('a sprite in front of the pointed card fades, and not when calm', async t => {
   const p = pictures(t), now = { t: 0 }, { s, scene } = sprites(t, p.load, now), eye = new Vector3(0, 0.6, 5)
   const near = card('near', pose(0, 2)), behind = card('behind', pose(0, 0, 0, 0), {}, null)
-  s.update(frame([near, behind], eye)); await tick(); await tick(); s.update(frame([near, behind], eye)); assert.equal(meshOf(scene, 'near').material.transparent, false, 'solid')
+  s.update(frame([near, behind], eye)); await tick(); await tick(); s.update(frame([near, behind], eye)); assert.equal(meshOf(scene, 'near').material.opacity, 1)
   for (let i = 0; i < 40; i++) { now.t += 50; s.update(frame([near, behind], eye, { pointed: 'behind' })) }
-  assert.ok(Math.abs(meshOf(scene, 'near').material.opacity - 0.22) < 1e-6, 'faint'); assert.equal(meshOf(scene, 'near').material.transparent, true)
+  assert.ok(Math.abs(meshOf(scene, 'near').material.opacity - 0.22) < 1e-6, 'faint')
   assert.equal(groupOf(scene, 'near')!.visible, true, 'still there')
   assert.equal(meshOf(scene, 'near').raycast(null as never, []), undefined, 'cannot be picked')
   options.calm = true
