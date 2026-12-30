@@ -3390,13 +3390,14 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
   }))
 }
 /** An attack as printed. `line` is what its text was read as. */
-export interface Attack { name: string; cost: string[]; damage?: { n: number; op?: '+' | 'x' | '-' }; text: string; line: Line }
+export interface Attack { name: string; cost: string[]; /** Printed separately from the Energy required to use the attack. */ costMarks?: string; damage?: { n: number; op?: '+' | 'x' | '-' }; text: string; line: Line }
 /** The attacks of a card, also those whose text is not understood. */
 export function readAttacks(card: { name: string; text: string; hp?: string }): Attack[] {
   const lines = card.text.split(' | ').map(l => l.trim()).filter(Boolean).map(l => technical(whole(l)))
   return readPokemon(card).flatMap((line, i) => {
     const m = HEAD.exec(lines[i]); if (!m) return []
-    return [{ name: m[2], cost: [...m[1].matchAll(/\[(\w)\]/g)].map(q => q[1]), ...(m[3] ? { damage: { n: Number(m[3]), ...(m[4] ? { op: m[4] as '+' } : {}) } } : {}), text: m[5], line }]
+    const costMarks = m[1].match(/\[[+-]\]/g)?.join('')
+    return [{ name: m[2], ...(costMarks ? { costMarks } : {}), cost: [...m[1].matchAll(/\[(\w)\]/g)].map(q => q[1]), ...(m[3] ? { damage: { n: Number(m[3]), ...(m[4] ? { op: m[4] as '+' } : {}) } } : {}), text: m[5], line }]
   })
 }
 /** For the tests: mistakes in the wordings themselves. */

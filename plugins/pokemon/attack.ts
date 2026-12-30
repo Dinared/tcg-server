@@ -101,4 +101,8 @@ export const weakTo = (h: Pick<Hit, 'to' | 'theirs'>, by: Card) => !h.theirs.som
 /** Texts that seem to change what attacks do. What is not read there is for the players to look at. */
 export const mayMatter = (line: string) => /\bdamage\b/i.test(line) && /\battacks?\b|Weakness|Resistance/i.test(line) && !/damage counters? (on|from)|is Knocked Out/i.test(line)
 /** "[R][C] Name 30+", as it is shown to choose from. */
-export const label = (a: Pick<Attack, 'name' | 'cost' | 'damage'>) => `${a.name}${a.cost.length ? ` ${a.cost.map(c => `[${c}]`).join('')}` : ''}${a.damage ? ` ${a.damage.n}${a.damage.op === 'x' ? '×' : a.damage.op === '-' ? '−' : a.damage.op ?? ''}` : ''}`
+export function label(a: Pick<Attack, 'name' | 'cost' | 'costMarks' | 'damage'>) {
+  const cost = a.cost.map(c => `[${c}]`).join('')
+  const printed = cost ? cost + (a.costMarks ?? '').replace('[-]', '') : a.costMarks
+  return `${a.name}${printed ? ` ${printed}` : ''}${a.damage ? ` ${a.damage.n}${a.damage.op === 'x' ? '×' : a.damage.op === '-' ? '−' : a.damage.op ?? ''}` : ''}`
+}
