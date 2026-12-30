@@ -8,6 +8,8 @@ const PLUMP = 0.75
 const ROUND = 0.62
 /** How bright the parts of a figure are that look to the viewer, up, to the side and down. It has its own light, so that it can be read at any hour, and only this shows its shape. */
 const SHADE = { face: 1, top: 1.12, side: 0.74, under: 0.5 }
+/** How much light is left at the rim. It fades on the way there, the steeper the more, as the pixels are stretched over the sides and should not be noticed. */
+const DIM = 0.06
 /** Where the outline runs between a pixel of the art and an empty one, once both are softened. Low enough that lines of one pixel stay. */
 const RIM = 0.3
 /** Large pictures are cut into about this many cells along their longer side; small ones have one for each pixel. */
@@ -35,7 +37,7 @@ export function solidOf(rgba: ArrayLike<number>, width: number, height: number, 
     let n = made.get(key); if (n !== undefined) return n
     made.set(key, n = at.length / 3); const u = (x - 1.5) * step / width, v = 1 - (y - 1.5) * step / height, size = nx * nx + ny * ny + nz * nz || 1
     at.push(u - 0.5, v, z * step / width); uv.push(u, v)
-    const shade = (nz * nz * SHADE.face + ny * ny * (ny < 0 ? SHADE.top : SHADE.under) + nx * nx * SHADE.side) / size; tint.push(shade, shade, shade); return n
+    const shade = (nz * nz * SHADE.face + ny * ny * (ny < 0 ? SHADE.top : SHADE.under) + nx * nx * SHADE.side) / size * (DIM + (1 - DIM) * (nz * nz / size) ** 1.25); tint.push(shade, shade, shade); return n
   }
   const spot = (i: number, side: number) => corner(`${i} ${side}`, i % W, Math.floor(i / W), side * deep[i], (deep[i - 1] - deep[i + 1]) / 2, (deep[i - W] - deep[i + W]) / 2, 1)
   /** Where the outline crosses from `i` to `j`. Both sides meet there. */

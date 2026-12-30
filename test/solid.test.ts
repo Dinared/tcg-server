@@ -24,6 +24,11 @@ test('it is thickest in the middle, runs out into a thin rim, and is the same on
   const front = p.filter(v => v.z > 0), back = p.filter(v => v.z < 0), deep = (a: number, b: number) => { const l = front.filter(v => out(v) * 40 >= a && out(v) * 40 < b).map(v => v.z); return l.reduce((x, y) => x + y) / l.length }
   assert.equal(front.length, back.length); assert.ok(deep(0, 3) > deep(6, 8) && deep(6, 8) > deep(11, 13) && deep(11, 13) > deep(14, 15.5)); assert.ok(deep(0, 3) * 40 > 5 && deep(0, 3) * 40 < 15)
 })
+test('the sides get darker all the way to the rim', () => {
+  const g = solidOf(disc, 40, 40, 15)!, light = g.getAttribute('color'), all = points(g).map((v, i) => ({ out: Math.hypot(v.x, v.y - 0.5) * 40, light: light.getX(i) }))
+  const mean = (a: number, b: number) => { const l = all.filter(v => v.out >= a && v.out < b); return l.reduce((n, v) => n + v.light, 0) / l.length }, steps = [mean(0, 3), mean(6, 8), mean(10, 12), mean(13, 14), mean(14.4, 16)]
+  assert.ok(steps[0] > 0.9 && steps.every((v, i) => !i || v < steps[i - 1]) && steps[4] < steps[0] / 3, steps.join())
+})
 test('a thin limb is thin all around, and large pictures do not need more corners', () => {
   const both = art(60, 40, (x, y) => (x < 24 && y > 4 && y < 35 && x > 3) || (x > 40 && x < 44 && y > 4 && y < 35)), p = points(solidOf(both, 60, 40, 20)!), most = (f: (v: Vector3) => boolean) => Math.max(...p.filter(f).map(v => v.z))
   assert.ok(most(v => v.x > 0.1) < most(v => v.x < 0) / 2)
