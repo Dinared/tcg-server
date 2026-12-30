@@ -4,9 +4,9 @@ import type { Downloads } from '../../server/downloads.ts'
 import type { Sprites, SpriteFile, SpriteOf } from '../../server/sources.ts'
 import { SPECIES, slug, speciesOf } from './species.ts'
 
-/** Where the sprites of the species come from when they are not supplied in the folder yet. */
-const FROM = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon'
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), WEBP = Buffer.from('RIFF'), FILE = /^[\w-][\w.-]*\.(png|webp)$/, NUMBER = /^[1-9]\d{0,4}$/
+/** Where the sprites of the species come from when they are not supplied in the folder yet: moving pictures of every species, from both sides and in one style. */
+const FROM = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-v/black-white/animated'
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), WEBP = Buffer.from('RIFF'), GIF = /^GIF8[79]a/, FILE = /^[\w-][\w.-]*\.(png|webp|gif)$/, NUMBER = /^[1-9]\d{0,4}$/
 /** Words of a card whose Pokémon looks different from what its species number shows, and " & " for two of them. */
 const OTHER = / & |^(?:Alolan|Galarian|Hisuian|Paldean|Mega|M|Primal) | VMAX\b/
 /** How tall a downloaded sprite stands when no manifest entry gives a height. */
@@ -19,21 +19,24 @@ interface Entry { species: number; name: string; height: number; front: Side; ba
 function head(path: string): Buffer | null {
   try { const fd = openSync(path, 'r'); try { const b = Buffer.alloc(12), n = readSync(fd, b, 0, 12, 0); return b.subarray(0, n) } finally { closeSync(fd) } } catch { return null }
 }
-/** Whether bytes are a PNG or WebP picture. */
-function picture(bytes: Uint8Array): boolean {
-  const b = Buffer.from(bytes)
-  return b.length >= PNG.length && b.subarray(0, PNG.length).equals(PNG) || b.length >= 12 && b.subarray(0, 4).equals(WEBP) && b.toString('latin1', 8, 12) === 'WEBP'
+type Kind = 'png' | 'webp' | 'gif'
+const TITLES: Record<Kind, string> = { png: 'PNG', webp: 'WebP', gif: 'GIF' }
+/** What picture these bytes begin, or null if none that is known. */
+function kindOf(b: Buffer): Kind | null {
+  if (b.length >= PNG.length && b.subarray(0, PNG.length).equals(PNG)) return 'png'
+  if (b.length >= 12 && b.subarray(0, 4).equals(WEBP) && b.toString('latin1', 8, 12) === 'WEBP') return 'webp'
+  return GIF.test(b.toString('latin1', 0, 6)) ? 'gif' : null
 }
 /** One side of an entry, or why it is wrong. */
 function side(dir: string, v: unknown, what: string): Side | string {
   if (!v || typeof v !== 'object') return `${what} is missing`
   const { file, x = 0, y = 0 } = v as Record<string, unknown>
-  if (typeof file !== 'string' || !FILE.test(file)) return `${what} needs a plain file name ending in .png or .webp`
+  if (typeof file !== 'string' || !FILE.test(file)) return `${what} needs a plain file name ending in .png, .webp or .gif`
   if (![x, y].every(n => typeof n === 'number' && n >= -0.5 && n <= 0.5)) return `${what} offsets must be numbers from -0.5 to 0.5`
   const at = join(dir, file), h = head(at)
   if (!h) return `${what} file ${file} is missing`
-  const ok = file.endsWith('.png') ? h.subarray(0, 8).equals(PNG) : h.length >= 12 && h.toString('latin1', 0, 4) === 'RIFF' && h.toString('latin1', 8, 12) === 'WEBP'
-  return ok ? { path: at, x: x as number, y: y as number } : `${what} file ${file} is not a ${file.endsWith('.png') ? 'PNG' : 'WebP'} picture`
+  const kind = FILE.exec(file)![1] as Kind
+  return kindOf(h) === kind ? { path: at, x: x as number, y: y as number } : `${what} file ${file} is not a ${TITLES[kind]} picture`
 }
 /** One entry of the manifest, or why it is wrong. The name must be the one the number has, if it has one of its own. */
 function entry(dir: string, key: string, v: unknown): Entry | string {
@@ -51,7 +54,7 @@ function entry(dir: string, key: string, v: unknown): Entry | string {
   return { species, name: slug(name), height, front: f, back: b }
 }
 
-/** The sprites of one game: entries in `manifest.json` if the owner supplies them, and otherwise pictures downloaded from PokeAPI when first needed. */
+/** The sprites of one game: entries in `manifest.json` if the owner supplies them, and otherwise animated pictures downloaded from PokeAPI when first needed. */
 export class SpriteFiles implements Sprites {
   private dir: string; private at: string; private downloads: Pick<Downloads, 'file'> | null
   private seen: number | undefined; private entries = new Map<number, Entry>(); private names = new Map<string, number>()
@@ -92,8 +95,8 @@ export class SpriteFiles implements Sprites {
   }
   /** A side that is downloaded into the sprite folder on first use. */
   private auto(species: number, which: 'front' | 'back'): SpriteFile {
-    const path = join(this.dir, `${species}-${which}.png`)
-    this.sources.set(path, `${FROM}/${which === 'back' ? 'back/' : ''}${species}.png`)
+    const path = join(this.dir, `${species}-${which}.gif`)
+    this.sources.set(path, `${FROM}/${which === 'back' ? 'back/' : ''}${species}.gif`)
     let changed = 0; try { changed = statSync(path).mtimeMs } catch { /* Not here yet. */ }
     return { path, x: 0, y: 0, changed }
   }
@@ -112,7 +115,7 @@ export class SpriteFiles implements Sprites {
   }
   private async fetch(path: string, url: string) {
     const bytes = await this.downloads!.file(url, MOST)
-    if (!picture(bytes)) throw new Error('not a PNG or WebP picture')
+    if (kindOf(Buffer.from(bytes)) !== 'gif') throw new Error('not a GIF picture')
     mkdirSync(this.dir, { recursive: true })
     const part = `${path}.part`
     try { writeFileSync(part, bytes); renameSync(part, path) } catch (e) { rmSync(part, { force: true }); throw e }
