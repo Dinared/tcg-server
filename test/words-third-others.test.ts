@@ -42,3 +42,9 @@ test('a stadium that makes Weakness ignored reads as hits through, for one kind 
   const [line] = readPokemon({ name: 'Gate', hp: '', text: 'Ignore Weakness when a [W] Pokemon does damage to a Pokemon with Quill in its name.' })
   assert.deepEqual(line, { kind: 'always', effect: { rule: 'hits through', on: { side: 'both', type: 'W' }, what: ['weakness'], to: { side: 'both', titled: 'Quill' } } })
 })
+
+test('a stadium that adds damage to the Defending Pokemon-EX reads with that tag as the target', () => {
+  const [line] = readPokemon({ name: 'Arena', hp: '', text: "The attacks of each [F] Pokemon in play (both yours and your opponent's) do 20 more damage to the Defending Pokemon-EX (before applying Weakness and Resistance)." })
+  assert.deepEqual(line, { kind: 'always', effect: { rule: 'deals more', on: { side: 'both', type: 'F' }, n: 20, to: { side: 'opponent', at: 'active', tag: 'EX' } } })
+})
+
