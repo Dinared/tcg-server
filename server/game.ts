@@ -90,7 +90,7 @@ export interface Outcome {
 export const snapOf = (c: GameCard): CardSnap => ({ id: c.id, print: c.print, holder: c.holder, zone: c.zone, x: c.x, z: c.z, turn: c.turn, up: c.up })
 interface Origin { id: string; seat: number; zone: string; index: number; size: number }
 
-/** Lets a Pokémon evolve at once. Nobody uses it, so it is told with the evolution. */
+/** Lets a card evolve at once. Nobody uses it, so it is told with the evolution. */
 const ADAPTIVE = 'Adaptive Evolution'
 const MOST_CARDS = 5000, SEATS = allSeats(10), PEEKS = 0.21
 const many = (n: number) => (n === 1 ? 'a card' : `${n} cards`)
