@@ -408,7 +408,8 @@ export class Game {
     }
     this.books.phase.run(s, this.trace, () => `${name || 'the turn'} of seat ${seat + 1}`)
     if (s.untap) this.also(o, seat, { do: 'all', turn: 0 })
-    if (s.between && !this.data.turn.between) {
+    const pause = s.between && !this.data.turn.between
+    if (pause) {
       if (!this.runEnding(o)) { this.data.endWait = { at: 'phase', phase, ending, seat }; return true }
       if (this.skipBetween()) this.data.turn.between = true; else this.between(o)
     }
@@ -420,6 +421,7 @@ export class Game {
       if (recovers) { if (r.counter) { delete c.counters[r.counter]; if (c.worse) delete c.worse[r.counter] } else { c.turn = 0; delete c.deep } }
       o.log.push({ ...this.line(`: ${this.names([c])} is ${recovers ? 'no longer' : 'still'} ${r.why}`), seat: c.holder })
     }
+    if (pause && !this.skipBetween()) this.remained(o)
     if (s.between && this.halt(o, name)) return true
     // Nobody without a deck has to be told that it is empty.
     if (s.draw && st.list.length) { if (st.piles[this.rules.deck].length) { this.drawingStart = true; try { this.also(o, seat, { do: 'draw', n: s.draw }) } finally { this.drawingStart = false } } else { o.log.push({ seat, text: 'has no cards left to draw' }); s.goesOn = false } }
@@ -450,7 +452,7 @@ export class Game {
     if (turn.seat !== null) {
       if (!turn.between) {
         if (!this.runEnding(o)) { this.data.endWait = { at: 'next', seat }; return }
-        if (this.skipBetween()) turn.between = true; else this.between(o)
+        if (this.skipBetween()) turn.between = true; else { this.between(o); this.remained(o) }
       }
       if (this.halt(o, 'The next turn')) return
       ;(this.data.last ??= {})[turn.seat] = turn.n
@@ -834,6 +836,7 @@ export class Game {
     }
     if (ours.texts) this.code?.cards?.between?.(this.desk(o))
   }
+  private remained(o: Outcome) { if (this.rules.ours?.texts) this.code?.cards?.remained?.(this.desk(o)) }
   /** What follows when a card comes onto the table, whichever way it went: a button, by hand or from the pile. */
   private intoPlay(o: Outcome, free: boolean) {
     const { intoPlay } = this.books; if (!intoPlay.rules.length) return
