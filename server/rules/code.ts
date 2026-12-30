@@ -56,7 +56,9 @@ export interface GameCode {
     /** Which of its conditions stay when it evolves or devolves, by their names in `texts`. None stay when unset. */
     keeps?(c: GameCard, change: 'evolve' | 'devolve', t: PlayTable): string[]
     /** Where a beaten card in play and what is attached to it go, if not to the discard pile. Unset means the discard pile. */
-    departs?(c: GameCard, by: GameCard | null, t: PlayTable): { card?: 'discard' | 'lost'; attached?: 'discard' | 'lost' } | null
+    departs?(c: GameCard, by: GameCard | null, t: PlayTable): { card?: 'discard' | 'lost' | 'deck'; attached?: 'discard' | 'lost' | 'deck'; /** Nobody takes a prize for it. */ free?: true } | null
+    /** Who chooses what comes to the front for a player whose card there was beaten, if not that player. Asked only while there is a choice. */
+    heirsBy?(seat: number, t: PlayTable): number | null
     /** What was said to happen at the end of a turn, before anything between turns. Returns what waits for the players, if anything. */
     ending?(t: PlayTable): Carried | void
     /** What cards in play do between turns by themselves. */
