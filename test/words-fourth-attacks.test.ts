@@ -29,7 +29,7 @@ const cards = {
   Baleful: mon("[C] Baleful Wind: Choose a card from your opponent's hand without looking and discard it. If you discarded a Trainer, Supporter, or Stadium card, choose 1 more card from your opponent's hand without looking and discard it."),
   Lonely: mon('[P][C] Loneliness: 30+ damage. You may show your hand to your opponent. If you do and if you don\'t have any Pokemon in your hand, this attack does 30 damage plus 30 more damage.'),
   Eggo: mon('[F][F][C][C] Super Eggsplosion: 50x damage. Discard as many Energy cards as you like attached to your Pokemon. For each Energy card you discarded, flip a coin. This attack does 50 damage times the number of heads.'),
-  Banette: mon('[P] Darkness Switch: Discard an Energy card attached to Banette, and then switch all damage counters on Banette with those on the Defending Pokemon. (If an effect of this attack is prevented, this attack does nothing.)'),
+  Grudgekin: mon('[P] Darkness Switch: Discard an Energy card attached to Grudgekin, and then switch all damage counters on Grudgekin with those on the Defending Pokemon. (If an effect of this attack is prevented, this attack does nothing.)'),
   Hand: mon("[C] Hand: If any of your opponent's Active Pokemon are Evolved Pokemon, search your deck for any 1 card and put it into your hand. Shuffle your deck afterward."),
 }
 
@@ -215,20 +215,20 @@ test('Loneliness adds 30 only after showing a hand with no Pokemon in it', t => 
 })
 
 test('Darkness Switch discards an Energy and swaps the damage counters of both Pokemon', t => {
-  const g = match(t, cards, ['Banette'], ['Plain'], { a: ['Psychic Energy', 'Fire Energy'] })
+  const g = match(t, cards, ['Grudgekin'], ['Plain'], { a: ['Psychic Energy', 'Fire Energy'] })
   g.card('Plain', 1).counters.white = 3
   start(g)
   g.pick('Psychic Energy')
-  assert.equal(g.harm('Banette', 0), 30, 'the counters move to the attacker')
+  assert.equal(g.harm('Grudgekin', 0), 30, 'the counters move to the attacker')
   assert.equal(g.harm('Plain'), 0, 'the defender loses them')
 })
 
 test('Darkness Switch moves the attacker counters to an undamaged Defending Pokemon', t => {
-  const g = match(t, cards, ['Banette'], ['Plain'], { a: ['Psychic Energy', 'Fire Energy'] })
-  g.card('Banette', 0).counters.white = 2
+  const g = match(t, cards, ['Grudgekin'], ['Plain'], { a: ['Psychic Energy', 'Fire Energy'] })
+  g.card('Grudgekin', 0).counters.white = 2
   start(g)
   g.pick('Psychic Energy')
-  assert.equal(g.harm('Banette', 0), 0, 'the attacker is left with none')
+  assert.equal(g.harm('Grudgekin', 0), 0, 'the attacker is left with none')
   assert.equal(g.harm('Plain'), 20, 'the defender takes them')
 })
 
