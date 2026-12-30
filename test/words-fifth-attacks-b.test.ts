@@ -9,6 +9,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Typhoon: mon("[C] Gust: 20x damage. Does 20 damage times the number of Energy cards in your opponent's discard pile. Then, put those Energy cards on top of your opponent's deck. Your opponent shuffles their deck afterward."),
   Mothy: mon('[G] Get Help: 30x damage. Does 30 damage times the number of different types of Gloam on your Bench.'),
   'Gloam (Grass)': mon(undefined, { Type: 'Grass' }), 'Gloam (Fire)': mon(undefined, { Type: 'Fire' }),
+  Winder: mon("[C] Strong Winds: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck."),
   'Fire Energy': energy, 'Water Energy': energy, 'Grass Energy': energy,
 }
 const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
@@ -46,4 +47,13 @@ test('the types of the named Pokemon on your Bench, each kind counted once, mult
   assert.equal(h.harm('Plain'), 30, 'one type, thirty')
   const k = start(t, ['Mothy', 'Plain'], ['Plain'], { a: ['Grass Energy'], b: ['Fire Energy'] }); k.hit()
   assert.equal(k.harm('Plain'), 0, 'nothing on the Bench, nothing to count')
+})
+
+test('shuffle all attached cards of each player Pokemon into that player deck, Active or on the Bench', t => {
+  const g = start(t, ['Winder', 'Mate'], ['Plain', 'Mate'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  const mine = deck(g, 0), theirs = deck(g, 1) + pile(g, 1, 'hand').length; g.hit()
+  assert.equal(g.harm('Plain'), 10)
+  assert.ok(g.card('Winder', 0) && g.card('Plain', 1), 'the Pokemon themselves stay in play')
+  assert.equal(deck(g, 0), mine + 1, 'the Energy of the attacker went into its deck')
+  assert.equal(deck(g, 1) + pile(g, 1, 'hand').length, theirs + 1, 'and the Energy of the Defending Pokemon, which Bob may then draw')
 })
