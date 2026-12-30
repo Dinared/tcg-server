@@ -1,4 +1,4 @@
-import type { ActionCue, Command, Cry, LogLine, PlayerInfo, UnnamedInfo, WatcherInfo, RoomInfo, SavedGame, SeenCard, TableInfo, TableView, ToClient, ToServer } from '../../shared/messages.ts'
+import type { ActionCue, CardActionAvailability, Command, Cry, LogLine, PlayerInfo, UnnamedInfo, WatcherInfo, RoomInfo, SavedGame, SeenCard, TableInfo, TableView, ToClient, ToServer } from '../../shared/messages.ts'
 import { applyState } from '../../shared/messages.ts'
 import type { CardFront, FoundCard, CardView, Gaze, RollResult } from '../../shared/types.ts'
 import type { BattleAction } from '../../shared/battle.ts'
@@ -53,6 +53,8 @@ export class RemoteGame {
   private tokensFor: ((l: FoundCard[]) => void)[] = []
   /** The cards that you can do something with now, and the type of each. */
   playable: Record<string, string> = {}
+  /** What you can do with each of those cards. */
+  options: Record<string, CardActionAvailability> = {}
   readonly clock = new ServerClock()
   private view: TableView = { zones: {}, table: [] }
   /** The animated actions this session has been told of. */
@@ -79,7 +81,7 @@ export class RemoteGame {
   private receive(m: ToClient) {
     switch (m.t) {
       case 'welcome':
-        this.seen.clear(); this.tries = 0; this.clock.hear(m.now); this.room = m.room; this.fresh = true; this.playable = {}
+        this.seen.clear(); this.tries = 0; this.clock.hear(m.now); this.room = m.room; this.fresh = true; this.playable = {}; this.options = {}
         this.head = m.head; this.key = m.key
         if (m.key) localStorage.setItem((m.you === null ? watchKey : seatKey)(this.id), m.key)
         // A seat we lost while away: start over instead of showing someone else's table.
@@ -101,7 +103,7 @@ export class RemoteGame {
       case 'whisper': return this.on.whisper(m)
       case 'vote': return this.on.vote(m)
       case 'asked': return this.on.asked(m)
-      case 'playable': this.playable = m.cards; return this.on.playable()
+      case 'playable': this.playable = m.cards; this.options = m.options; return this.on.playable()
       case 'tokens': return void this.tokensFor.splice(0).forEach(f => f(m.cards))
       case 'saves': return this.on.saves(m.saves)
       case 'password': return this.on.password(m.text)

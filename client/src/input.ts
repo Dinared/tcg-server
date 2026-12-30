@@ -6,6 +6,7 @@ import type { Point } from '../../shared/messages.ts'
 import type { CardView } from '../../shared/types.ts'
 import { HAND, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
 import type { View } from './camera.ts'
+import { cardMenu as radialMenu, type CardMenuAction, type RadialCardMenu } from './cardActions.ts'
 import type { Card, CardTable } from './cards.ts'
 import type { Figures } from './figures.ts'
 import type { RemoteGame } from './game.ts'
@@ -34,7 +35,8 @@ export interface Context {
   /** What can be done about somebody, a player or not. */
   personMenu(seat: number): MenuItem[]
   whisper(seat: number): void
-  selected(): void
+  /** The selection changed. `open` is the one card whose menu should open; without it, that menu closes. */
+  selected(open?: string): void
   redraw(): void
   /** A close look at a card, which the table must not pick through. A press dismisses it. */
   shot?: { active: boolean; dismiss(): boolean }
@@ -45,6 +47,12 @@ const NO_SHOT = { active: false, dismiss: () => false }
 const FLOAT = 0.1
 /** Half a card plus a small gap, so cards two steps apart lie side by side. */
 const GRID_X = CARD_W / 2 + 0.035, GRID_Z = CARD_H / 2 + 0.035
+
+/** An entry of an ordinary menu, for the one around a card. */
+function entry(item: MenuItem, id: string): CardMenuAction {
+  if (!Array.isArray(item)) return { id, ...item }
+  const [label, run, key] = item; return { id, label, ...(key ? { key } : {}), ...(Array.isArray(run) ? { items: run.map((q, i) => entry(q, `${id}:${i}`)) } : { run }) }
+}
 
 export function connect(o: Context) {
   const { canvas, camera, cards, game, figures, seats, marks, redraw, browse, put, run } = o, shot = o.shot ?? NO_SHOT
@@ -107,7 +115,7 @@ export function connect(o: Context) {
     let ids = (v.zone === TABLE || v.zone === HAND) && cards.selected.has(v.id) ? [...cards.selected] : [v.id]
     focus(null)
     if (v.zone !== TABLE && v.zone !== HAND && !spread(c)) ids = [game.top(v.zone) ?? v.id]
-    if (!cards.selected.has(ids[0])) { cards.selected.clear(); o.selected() }
+    if (!cards.selected.has(ids[0])) cards.selected.clear(); o.selected()
     // Keep their stacking order, and their distances to the card being held. Attached cards come along.
     const all = [...cards.cards.values()].filter(q => ids.includes(q.view.id) || (q.view.on && ids.includes(q.view.on))); if (!all.length) return
     // Hand cards go in the order they were selected: others must not learn how they lay in the hand.
@@ -183,14 +191,15 @@ export function connect(o: Context) {
   canvas.addEventListener('contextmenu', e => e.preventDefault())
   // Otherwise the middle button scrolls the page.
   canvas.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault() })
-  canvas.addEventListener('pointerdown', e => {
+  const pressed = (e: PointerEvent) => {
     if (press) return
     // Dismissing comes first. A left or middle press that dismisses is used up, so it cannot play a card by accident.
     if (shot.dismiss() && e.button !== 2) { usedAt = performance.now(); return }
     canvas.setPointerCapture(e.pointerId); aim(e.clientX, e.clientY)
     const card = pick(); press = { button: e.button, x: e.clientX, y: e.clientY, card, moved: false, from: card?.view.zone === TABLE ? { x: card.view.x, z: card.view.z } : flat(), hit: card && ground(card.now.p.y) }
     showPreview(null)
-  })
+  }
+  canvas.addEventListener('pointerdown', pressed)
   canvas.addEventListener('pointermove', e => {
     aim(e.clientX, e.clientY); redraw()
     if (!press) { if (!shot.active) hover(pick()); return }
@@ -217,7 +226,7 @@ export function connect(o: Context) {
     aim(e.clientX, e.clientY)
     const p = press; press = null
     if (drawing) { drawing = false; marks.sketch(null); const from = point(p.card, p.from), to = point(pick(), flat()); if (from && to) game.send({ do: 'arrow', from, to }) } else if (drag) drop()
-    else if (boxing) { boxing = false; hideBox(); o.selected() }
+    else if (boxing) { boxing = false; hideBox(); const [one] = cards.selected; o.selected(cards.selected.size === 1 ? one : undefined) }
     else if (!p.moved && p.button === 2) menuFor(p.card)
     else if (!p.moved && p.button === 1 && me >= 0) ring(p.card)
     else if (!p.moved && p.button === 0) click(p.card, e.shiftKey || e.ctrlKey)
@@ -228,6 +237,8 @@ export function connect(o: Context) {
   canvas.addEventListener('dblclick', e => {
     if (performance.now() - usedAt < 600) return
     const c = pick(); if (!c || picking || (inHand(c) && (e.shiftKey || e.ctrlKey))) return
+    // Its second click opened the menu again.
+    o.selected()
     if (spread(c)) { const b = o.buttons(c.view.id)[0]; if (b) return o.press(b, c.view.id) }
     if (c.view.zone !== TABLE && c.view.zone !== HAND && (!mine(c) || c.view.zone !== room.deck)) return browse(c.view.holder, c.view.zone)
     if (!mine(c)) return
@@ -241,14 +252,14 @@ export function connect(o: Context) {
 
   const ring = (c: Card | null) => { const p = point(c, flat()); if (p) game.send({ do: 'arrow', from: p, to: p }) }
   /** The next click on a card of the table answers a question. */
-  const pickCard = (text: string, then: (id: string) => void) => { picking = then; hint(text) }
+  const pickCard = (text: string, then: (id: string) => void) => { picking = then; hint(text); o.selected() }
   const attachTo = (ids: string[]) => pickCard('Click the card it should be attached to. Escape stops.', to => game.send({ do: 'attach', ids, to }))
   const stopPicking = () => { picking = null; hint(null) }
   function click(c: Card | null, add: boolean) {
     if (picking) { const then = picking; stopPicking(); if (c?.view.zone === TABLE) then(c.view.id); return }
     const face = behind(c), held = !!c && inHand(c), old = cards.focus && cards.cards.get(cards.focus)
     const of = c && !face ? pileOf(c) : null
-    if (of) focus(game.top(of) ?? null, of); else focus(c && !face && !(add && held) && room.ours && (inHand(c) || spread(c)) ? c.view.id : null)
+    if (of) focus(game.top(of) ?? null, of); else focus(c && !face && !(add && held) && (inHand(c) || spread(c)) ? c.view.id : null)
     if (face) { cards.selected.clear(); o.selected(); return camera.visit(seats[face.seat]) }
     if (!add) cards.selected.clear()
     if (c && mine(c) && (c.view.zone === TABLE || (held && add))) {
@@ -257,12 +268,15 @@ export function connect(o: Context) {
       if (held && old && old !== c && inHand(old) && !cards.selected.size) cards.selected.add(old.view.id)
       if (add && cards.selected.has(c.view.id)) cards.selected.delete(c.view.id); else cards.selected.add(c.view.id)
     }
-    o.selected()
+    o.selected(!add && c && single(c) ? c.view.id : undefined)
   }
+  /** Has a menu around it when it is the only one that is chosen. */
+  const single = (c: Card) => mine(c) && (c.view.zone === TABLE || c.view.zone === HAND)
+  const deselect = () => { cards.selected.clear(); focus(null); o.selected() }
 
   const context = (ids: string[]) => ({ room, ids, me, spots: o.free })
   const doTo = (kind: string, ids: string[]) => o.steps(cardAction({ kind, label: kind, button: false }, context(ids)))
-  const note = (ids: string[]) => ask('Note on the card', cards.cards.get(ids[0])?.view.note ?? '', text => game.send({ do: 'note', ids, text }), { maxLength: 120, placeholder: 'Leave empty to remove it' })
+  const note = (ids: string[]) => (o.selected(), ask('Note on the card', cards.cards.get(ids[0])?.view.note ?? '', text => game.send({ do: 'note', ids, text }), { maxLength: 120, placeholder: 'Leave empty to remove it' }))
   const others = () => game.players.filter(p => p.seat !== me)
   /** The colour that + and - work with: the first one the plugin has. */
   const mainColor = room.cardActions.find(a => a.kind === 'ADDCOUNTER')?.color ?? 'white'
@@ -287,16 +301,16 @@ export function connect(o: Context) {
     if (!c) { const p = flat(), pile = p && cards.pileAt(p); return pile ? pileMenu(pile) : show('Table', [...o.tableMenu(), ...(p ? [['Mark this place', () => ring(null)] as MenuItem] : []), ['Back to my mat', () => camera.reset(), 'Home']]) }
     if (c.view.zone !== TABLE && c.view.zone !== HAND) return pileMenu(c.view.zone)
     const ids = targets(c)
+    if (ids.length === 1) { const held = inHand(c); cards.selected.clear(); if (!held) cards.selected.add(c.view.id); focus(held ? c.view.id : null); return o.selected(c.view.id) }
     if (c.view.zone === HAND) {
-      const one = ids.length === 1
-      return show(one ? c.view.front?.name ?? 'Card' : `${ids.length} cards`, [
-        ...(one ? o.buttons(ids[0]) : []).map((b): MenuItem => [b.label, () => o.press(b, ids[0])]),
-        ...(room.ours ? [] : [['Play', () => play(o.free(ids.length).map((p, i) => ({ id: ids[i], ...p })), true)] as MenuItem]), [room.ours ? `Face down on ${one ? 'a free place' : 'free places'}` : 'Play face down', () => put(ids, false)], ...moveTo(ids, HAND), [one ? 'Show this card to…' : 'Show these cards to…', showTo(to => game.send({ do: 'show', ids, to }))],
-        ['Whole hand…', [...wholeHand(), ['Show it to…', showTo(to => game.send({ do: 'show', zone: HAND, to }))], ['Shuffle it', () => game.shuffle(HAND)], ...(discard ? [[`Random card to ${game.zone(discard)!.label}`, () => game.send({ do: 'transfer', from: HAND, to: discard, pick: 'random', at: 'top', up: true })] as MenuItem] : []), ['Random card to the table', () => game.send({ do: 'transfer', from: HAND, to: TABLE, pick: 'random', at: 'top', up: true, spots: o.free(1) })]]],
+      return show(`${ids.length} cards`, [
+        ...(room.ours ? [] : [['Play', () => play(o.free(ids.length).map((p, i) => ({ id: ids[i], ...p })), true)] as MenuItem]), [room.ours ? 'Face down on free places' : 'Play face down', () => put(ids, false)], ...moveTo(ids, HAND), ['Show these cards to…', showTo(to => game.send({ do: 'show', ids, to }))],
+        ['Whole hand…', handMenu()],
       ])
     }
-    show(ids.length > 1 ? `${ids.length} cards` : c.view.front?.name ?? 'Face-down card', cardMenu(c.view, ids))
+    show(`${ids.length} cards`, cardMenu(c.view, ids))
   }
+  const handMenu = (): MenuItem[] => [...wholeHand(), ['Show it to…', showTo(to => game.send({ do: 'show', zone: HAND, to }))], ['Shuffle it', () => game.shuffle(HAND)], ...(discard ? [[`Random card to ${game.zone(discard)!.label}`, () => game.send({ do: 'transfer', from: HAND, to: discard, pick: 'random', at: 'top', up: true })] as MenuItem] : []), ['Random card to the table', () => game.send({ do: 'transfer', from: HAND, to: TABLE, pick: 'random', at: 'top', up: true, spots: o.free(1) })]]
   const wholeHand = (): MenuItem[] => {
     const go = (to: string, at: 'top' | 'bottom' | 'shuffle') => () => game.send({ do: 'hand', to, at }), deck = game.zone(room.deck)!.label
     return [...(discard ? [[`Move it to ${game.zone(discard)!.label}`, go(discard, 'top')] as MenuItem] : []), [`Shuffle it into ${deck}`, go(room.deck, 'shuffle')], [`Put it on the bottom of ${deck}`, go(room.deck, 'bottom')]]
@@ -311,6 +325,19 @@ export function connect(o: Context) {
     })
     return items.length > 6 ? [...items.slice(0, 4), ['To another zone…', items.slice(4)]] : items
   }
+  /** The menu around a single card, or null when it has none any more. */
+  function menuOf(id: string): RadialCardMenu | null {
+    const c = cards.cards.get(id); if (!c || !single(c) || me < 0) return null
+    const ids = [id], menu = radialMenu({
+      view: c.view, me, room, others: others(), buttons: o.buttons(id), available: game.options[id],
+      do: {
+        press: b => o.press(b, id), send: m => game.send(m), run: line => run(line, ids), act: (kind, color) => o.steps(cardAction({ kind, label: kind, button: false, ...(color ? { color } : {}) }, context(ids))),
+        note: () => note(ids), attach: () => attachTo(ids), toPile: (zone, end) => game.toPile(ids, zone, end), faceDown: () => put(ids, false), faceUp: () => play(o.free(1).map(p => ({ id, ...p })), true), setCounter: color => setCounter(ids, color, c.view.counters[color] ?? 0),
+      },
+    })
+    return c.view.zone === HAND ? { ...menu, more: [...menu.more, entry(['Whole hand…', handMenu()], 'hand')] } : menu
+  }
+  const setCounter = (ids: string[], color: string, now: number) => ask(`Number of ${color} counters`, String(now), t => { if (/^\d+$/.test(t)) game.send({ do: 'counter', ids, color, set: Math.min(9999, Number(t)) }) }, { inputMode: 'numeric' })
   function cardMenu(v: CardView, ids: string[]): MenuItem[] {
     const scripts = ids.length === 1 ? parseScripts(v.front?.script) : [], acts = room.cardActions, seen = new Set<string>(), items: MenuItem[] = scripts.map((s): MenuItem => [s.label, () => run(s.line, ids)])
     const row = (color: string, label: string): MenuItem => ({ label, minus: () => game.counter(ids, color, -1), plus: () => game.counter(ids, color, 1) })
@@ -328,7 +355,7 @@ export function connect(o: Context) {
     if (!seen.has('MAKERIGHT90DEGREES')) items.push(['Tap / untap', () => game.turn(ids, 'next'), 'T'])
     if (!v.front && room.peek) items.push(['Look at it (others are told)', () => game.peek(v.id)])
     add('EDITNOTE', 'Write a note', () => note(ids), 'N'); add('MAKERIGHT0DEGREES', 'Upright'); add('MAKERIGHT180DEGREES', 'Upside down'); add('MAKERIGHT270DEGREES', 'Turned to the left'); add('HOVER', 'Hover / lie down'); add('TOGGLETURNALLIMMUNITY', 'Stays as it is when all turn (on/off)'); add('CLONE', 'Make a copy'); add('CLEARCARD', 'Clear counters and note')
-    more.push(['Counters in other colours…', COLORS.filter(c => !seen.has(`ADDCOUNTER${c}`)).map(c => row(c, c.replace(/^./, q => q.toUpperCase())))], ['Set counters to…', COLORS.map((c): MenuItem => [c.replace(/^./, q => q.toUpperCase()), () => ask(`Number of ${c} counters`, String(v.counters[c] ?? 0), t => { if (/^\d+$/.test(t)) game.send({ do: 'counter', ids, color: c, set: Math.min(9999, Number(t)) }) }, { inputMode: 'numeric' })])],
+    more.push(['Counters in other colours…', COLORS.filter(c => !seen.has(`ADDCOUNTER${c}`)).map(c => row(c, c.replace(/^./, q => q.toUpperCase())))], ['Set counters to…', COLORS.map((c): MenuItem => [c.replace(/^./, q => q.toUpperCase()), () => setCounter(ids, c, v.counters[c] ?? 0)])],
       ['Show to…', showTo(to => game.send({ do: 'show', ids, to }))], ['Point at it', () => game.send({ do: 'arrow', from: { id: v.id }, to: { id: v.id } })])
     items.push(['Attach to a card…', () => attachTo(ids), 'A'], ...(v.on ? [['Take it off', () => game.send({ do: 'attach', ids, to: null })] as MenuItem] : []), ...moveTo(ids, TABLE), ['More…', more])
     return items
@@ -353,7 +380,7 @@ export function connect(o: Context) {
     const ids = targets(underMouse()), on = (f: (i: string[]) => void) => { if (ids.length) f(ids) }, lying = (f: (i: string[]) => void) => on(i => { if (cards.cards.get(i[0])?.view.zone === TABLE) f(i) })
     const keys: Record<string, () => void> = {
       d: () => game.draw(), s: () => game.shuffle(), u: () => game.untapAll(), 6: () => game.roll(6), 2: () => game.roll(20), c: () => game.roll(2),
-      home: () => camera.reset(), escape: () => { cards.selected.clear(); focus(null); o.selected(); stopPicking(); closeMenu(); showPreview(null) },
+      home: () => camera.reset(), escape: () => { deselect(); stopPicking(); closeMenu(); showPreview(null) },
       f: () => on(i => game.flip(i)), t: () => on(i => game.turn(i, 'next')), x: () => on(i => { if (discard) game.toPile(i, discard) }), h: () => on(i => game.toPile(i, HAND)), n: () => lying(note), a: () => on(attachTo),
       '+': () => lying(i => game.counter(i, mainColor, 1)), '=': () => lying(i => game.counter(i, mainColor, 1)), '-': () => lying(i => game.counter(i, mainColor, -1)),
     }
@@ -369,7 +396,9 @@ export function connect(o: Context) {
     raiseGoal: () => (handOpen ? 1 : cards.rest),
     /** Pressing, dragging, selecting, drawing or picking: the Action Cam waits for it to end. */
     busy: () => !!press || !!drag || boxing || drawing || !!picking,
-    arrived, pickCard,
+    arrived, pickCard, menuOf, deselect,
+    /** Goes on with a press that began on the menu in front of this card, to drag it. */
+    grab(e: PointerEvent, id: string) { aim(e.clientX, e.clientY); if (pick()?.view.id === id) pressed(e) },
     /** The place on the table over which you hold cards. Over your hand there is none. */
     held: (): Held | null => (drag?.goal && lifted() && !handOpen ? { p: drag.goal.p, open: drag.open } : null),
     follow: () => { aim(at.x, at.y); if (drag) moveDrag() },

@@ -89,7 +89,7 @@ export interface Ours {
   zones: Record<string, { at: [number, number]; grid?: Grid; /** Everybody may see these cards, whatever Lackey's plugin says. */ open?: true }>
   shared: { label: string; at: [number, number] }[]
   slots: Slot[]
-  counters: Record<string, { worth?: number; /** Physical counters, from large to small, in single counters. */ chips?: number[]; marker?: 'poison' | 'burn'; /** Shown as a die of this colour: ground and ink. */ die?: [string, string]; /** What it is called, when Lackey's plugin only names the colour. */ name?: string; /** Middle of the counters on the card, 0 to 1. */ at?: [number, number]; /** What a face-up card in this slot gets when the next turn begins. */ between?: Between }>
+  counters: Record<string, { worth?: number; /** Damage taken: shown as a line of minus and plus in the card menu. */ damage?: true; /** Physical counters, from large to small, in single counters. */ chips?: number[]; marker?: 'poison' | 'burn'; /** Shown as a die of this colour: ground and ink. */ die?: [string, string]; /** What it is called, when Lackey's plugin only names the colour. */ name?: string; /** Middle of the counters on the card, 0 to 1. */ at?: [number, number]; /** What a face-up card in this slot gets when the next turn begins. */ between?: Between }>
   /** Counters that go away, together with the turn of the card, when it leaves its slot or evolves. */
   conditions: string[]
   /** The first one whose patterns all fit. `from` finds what a card evolves from. */
@@ -200,6 +200,11 @@ export function vitalsOf(o: Ours | null | undefined, v: CardView): Vitals | null
   // "*" and the like stay as they are, with the change behind them: nobody can tell when such a card is beaten.
   const sum = (text: string, n: number) => (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(text) ? String(Number(text) + n) : `${text}${n ? (n > 0 ? '+' : '−') + Math.abs(n) : ''}`), health = sum(printed.health, by[1])
   return { power: printed.power === undefined ? null : sum(printed.power, by[0]), health, hurt: by[1] < 0, beaten: Number(health) <= 0 }
+}
+/** The counter that is damage: the one the texts name, else the one the limit counts, else one the plugin marks as damage. Null for games without damage. */
+export function damageCounter(o: Ours | null | undefined): string | undefined {
+  if (!o) return undefined
+  return o.texts?.damage ?? o.limit?.counter ?? Object.keys(o.counters).find(c => o.counters[c].damage)
 }
 /** Where the art is on a card of a game that cuts it out, if it has any. */
 export const windowOf = (h: HologramRules, set: string, fields: Record<string, string>): ArtWindow | undefined => h.windows?.find(w => Object.entries(w.when).every(([f, p]) => new RegExp(p, 'i').test((f === 'Set' ? set : fields[f]) ?? '')))?.at

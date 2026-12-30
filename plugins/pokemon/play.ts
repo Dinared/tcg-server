@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { field } from '../../server/cardDb.ts'
 import type { GameCard } from '../../server/game.ts'
-import type { Carried, PlayQuestion, PlayTable } from '../../server/rules/code.ts'
+import type { Carried, CardOption, PlayQuestion, PlayTable } from '../../server/rules/code.ts'
 import { countUnits, damage, halve, extras, fitsUnit, label, mayMatter, pays, provides, resistanceText, spare, TYPES, weakTo, weaknessText } from './attack.ts'
 import { type Amount, type Attack, BASICS, cardName, linesIn, type Count, type Kind, type Lasting, type Line, type Mon, type Pick, type Place, put, readAttacks, readPokemon, type Special, type Step, type Test, type Who } from './text.ts'
 
@@ -14,7 +14,7 @@ interface Entry { /** Who does it. */ as: number; step: Todo; /** Pokémon that 
 /** What was moved or paid while it is carried out. */
 export interface Effect { /** How many cards were just moved. */ put?: number; /** What can be paid on top was paid. */ paid?: boolean; /** What was just put onto the Bench. */ benched?: string; /** The cards just put onto the Bench, for what follows. */ justBenched?: string[]; /** The card was played from the hand of its player, not with an effect. */ fromHand?: boolean }
 /** Saved with the table while a card is being carried out. */
-export interface Effect extends Carried { todo: Entry[]; heads: number; coins: number; did: boolean; looked: string[]; /** From a Pokémon Power, not a Poke-Body. */ pokePower?: true; /** The Pokémon just chosen for this effect, for "another" after it. */ chosen?: string; /** The results of single coin flips, in order, for a later sentence about one of them. */ tosses?: boolean[]; /** The card that just evolved. */ evolved?: string; /** A card revealed from a hand, for what follows. */ picked?: string; /** Whether a guess about a Prize card was right. */ guessed?: boolean; /** How many cards were discarded for it. */ gone?: number; /** The Pokémon that does it. */ by?: string; /** What something was attached to last. */ that?: string; /** How many cards of the last take were attached to each Pokémon. */ got?: Record<string, number>; /** How often an attack was used as this one. */ copies?: number; /** What was switched to the Bench last. */ moved?: string; /** Cards from a deck that were discarded for it. */ milled?: string[]; /** Prize cards just turned face up for it. */ turned?: string[]; /** How much was chosen for it just now. */ spent?: number; /** What the Energy that was discarded for it last could provide. */ burnt?: string[]; /** Cards that were discarded for it. */ thrown?: string[]; /** Opposing cards that this attack has brought to no HP left, for what follows. */ ko?: string[]; /** Types already chosen for "different types" picks of this effect. */ apart?: string[]; /** Whose attack did damage, for what follows from that. */ attacker?: string; /** The card that was attached, for what follows from that. */ fed?: string; /** It is an ability of a Pokémon. */ power?: true; /** Only for abilities to choose from: those of one card, or of all of them. */ only?: string; free?: boolean; /** Only for an attack. */ hit?: { to: string | null; cost: string[]; name: string; n: number; ignore: string[]; done: number; /** The one it hit had no damage before. */ clean?: boolean; /** It is a GX attack. */ gx?: boolean; /** What the attacker's Energy provided when it began. */ units?: string[]; /** The print of the attacker, to read it after it has left play. */ print?: number }; /** How it was before the first coin of an attack that can still be flipped again. */ rewind?: Effect; /** Damage just done by an attack to this card, for a reaction. */ took?: number; /** Weakness and Resistance to leave out of damage it does for a reaction. */ ignores?: ('weakness' | 'resistance' | 'effects')[]; /** Heads results of guarding a card during an attack, once each. */ shields?: Record<string, boolean> }export interface Effect { /** Cards that were shown for it and stayed where they were. */ displayed?: string[] }
+export interface Effect extends Carried { todo: Entry[]; heads: number; coins: number; did: boolean; looked: string[]; /** From a Pokémon Power, not a Poke-Body. */ pokePower?: true; /** The Pokémon just chosen for this effect, for "another" after it. */ chosen?: string; /** The results of single coin flips, in order, for a later sentence about one of them. */ tosses?: boolean[]; /** The card that just evolved. */ evolved?: string; /** A card revealed from a hand, for what follows. */ picked?: string; /** Whether a guess about a Prize card was right. */ guessed?: boolean; /** How many cards were discarded for it. */ gone?: number; /** The Pokémon that does it. */ by?: string; /** What something was attached to last. */ that?: string; /** How many cards of the last take were attached to each Pokémon. */ got?: Record<string, number>; /** How often an attack was used as this one. */ copies?: number; /** What was switched to the Bench last. */ moved?: string; /** Cards from a deck that were discarded for it. */ milled?: string[]; /** Prize cards just turned face up for it. */ turned?: string[]; /** How much was chosen for it just now. */ spent?: number; /** What the Energy that was discarded for it last could provide. */ burnt?: string[]; /** Cards that were discarded for it. */ thrown?: string[]; /** Opposing cards that this attack has brought to no HP left, for what follows. */ ko?: string[]; /** Types already chosen for "different types" picks of this effect. */ apart?: string[]; /** Whose attack did damage, for what follows from that. */ attacker?: string; /** The card that was attached, for what follows from that. */ fed?: string; /** It is an ability of a Pokémon. */ power?: true; /** Only for abilities to choose from: those of one card, or of all of them. */ only?: string; free?: boolean; /** Only for an attack: when one was chosen by its card, only the attacks of that card count. */ ofCard?: string; /** Only for an attack. */ hit?: { to: string | null; cost: string[]; name: string; n: number; ignore: string[]; done: number; /** The one it hit had no damage before. */ clean?: boolean; /** It is a GX attack. */ gx?: boolean; /** What the attacker's Energy provided when it began. */ units?: string[]; /** The print of the attacker, to read it after it has left play. */ print?: number }; /** How it was before the first coin of an attack that can still be flipped again. */ rewind?: Effect; /** Damage just done by an attack to this card, for a reaction. */ took?: number; /** Weakness and Resistance to leave out of damage it does for a reaction. */ ignores?: ('weakness' | 'resistance' | 'effects')[]; /** Heads results of guarding a card during an attack, once each. */ shields?: Record<string, boolean> }export interface Effect { /** Cards that were shown for it and stayed where they were. */ displayed?: string[] }
 // ---- Which cards are meant.
 const IS: Record<Kind['is'], (stage: string, hp: string) => boolean> = {
   card: () => true, energy: s => /^Energy/.test(s), pokemon: (s, hp) => !!hp && !/^(Trainer|Supporter|Item|Stadium|Energy)/.test(s), trainer: s => /^(Trainer|Supporter|Item|Stadium)/.test(s),
@@ -2405,7 +2405,7 @@ const spentOn = (c: GameCard, attack: string) => `spent ${c.id} ${attack}`
 function attacks(e: Effect, t: PlayTable): Mine[] {
   const [c] = targets(e, { who: 'this' }, t); if (!c) return []
   const rest = t.mons(e.seat).filter(m => m.slot !== 'active').flatMap(m => attacksOf({ ...e, by: m.card.id }, m.card, t).filter(a => a.line.kind === 'attack' && a.line.bench).map(a => ({ ...a, by: m.card.id })))
-  return [...attacksOf(e, c, t).filter(a => e.free || !dazed(c, t) || anyway(c, 'attack', t) || !t.has(c, 'paralyzed') && a.line.kind === 'attack' && a.line.dozing), ...rest]
+  return [...attacksOf(e, c, t).filter(a => e.free || !dazed(c, t) || anyway(c, 'attack', t) || !t.has(c, 'paralyzed') && a.line.kind === 'attack' && a.line.dozing), ...rest].filter(a => !e.ofCard || ((a as Mine).by ?? c.id) === e.ofCard)
 }
 /** An attack, and whose it is if it is used from the Bench. */
 type Mine = Attack & { by?: string }
@@ -2491,20 +2491,43 @@ function begins(e: Effect, a: Attack, t: PlayTable) {
 }
 const FIRST = /if you go first, you can use this attack|can use this attack during your first turn/i
 /** Begins an attack with the Active Pokémon, or says why there is none. Which one is asked first. */
-export function attack(seat: number, first: number, free: boolean, t: PlayTable): Effect | string {
+/** `id` is the card whose attacks are wanted: only those count, and the answer says so if it has none now. */
+export function attack(seat: number, first: number, free: boolean, t: PlayTable, id?: string): Effect | string {
   const by = t.mons(seat).find(m => m.slot === 'active')?.card, others = t.seats().filter(s => s !== seat); if (!by) return 'You have no Active Pokémon'
   if (others.length !== 1) return 'Attacks are only worked out between two players'
   const to = t.mons(others[0]).find(m => m.slot === 'active')?.card; if (!to) return 'Your opponent has no Active Pokémon'
-  const name = plain(t, by), e: Effect = { seat, card: by.id, name, text: '', step: first, heads: 0, coins: 0, did: false, looked: [], todo: [{ as: seat, step: { do: 'attack' } }], stays: true, by: by.id, free, hit: { to: to.id, cost: [], name: '', n: 0, ignore: [], done: 0 } }
+  const name = plain(t, by), e: Effect = { seat, card: by.id, name, text: '', step: first, heads: 0, coins: 0, did: false, looked: [], todo: [{ as: seat, step: { do: 'attack' } }], stays: true, by: by.id, free, ...(id ? { ofCard: id } : {}), hit: { to: to.id, cost: [], name: '', n: 0, ignore: [], done: 0 } }
   if (attacks(e, t).length) return e
+  if (id) { const card = t.all().find(c => c.id === id); return `${card ? plain(t, card) : 'That card'} has no attack it can use now` }
   if (!printed(by, t).length) return `${name} has no attack`
   const w = !free && !anyway(by, 'attack', t) && dazed(by, t); if (w) return `${name} is ${w[0].toUpperCase()}${w.slice(1)} and can't attack`
   return t.opening() ? 'Whoever begins cannot attack in the first turn' : lasting(e, by, t).some(q => q.effect.rule === 'no attack' && !q.effect.only) ? `${name} can't attack this turn` : `${name} has no attack it can use now with the Energy it has`
 }
 /** The Pokémon that can do something in the attack phase: the Active one with an attack it can use, those that can attack from the Bench, and those with an ability that is used instead of an attack. */
 export function attackers(seat: number, t: PlayTable): string[] {
-  const e = attack(seat, 0, false, t), instead = t.mons(seat).map(m => m.card).filter(c => ready({ ...blank(seat, c, '', 0), only: c.id }, t).some(p => p.line.insteadOfAttack)).map(c => c.id)
-  return [...new Set([...(typeof e === 'string' ? [] : attacks(e, t).map(a => a.by ?? e.card)), ...instead])]
+  return [...new Set([...attackOptions(seat, t).map(o => o.id), ...abilityOptions(seat, t).filter(o => o.instead).map(o => o.id)])]
+}
+/** What the attack phase lets a player do with attacks: one option per attack that can be used now, in the order `attacks` gives them. */
+export function attackOptions(seat: number, t: PlayTable): CardOption[] {
+  const e = attack(seat, 0, false, t); if (typeof e === 'string') return []
+  return keyed(e, attacks(e, t)).map(({ id, key, a }) => { const cost = a.cost.map(x => `[${x}]`).join('') + (a.costMarks ?? ''), damage = a.damage && `${a.damage.n}${a.damage.op ?? ''}`; return { id, key, label: a.name, ...(cost ? { cost } : {}), ...(damage ? { damage } : {}) } })
+}
+/** What the abilities of a player's cards are, one option per ability that can be used now, in the order `ready` gives them for each card. */
+export function abilityOptions(seat: number, t: PlayTable): CardOption[] {
+  return [...t.mons(seat).map(m => m.card), ...stadium(t), ...apart(seat, t)].flatMap(c => ready({ ...blank(seat, c, '', 0), only: c.id }, t).map(p => ({ id: c.id, key: `${p.i}`, label: p.line.name, ...(p.text ? { text: p.text } : {}), ...(p.line.insteadOfAttack ? { instead: true as const } : {}) })))
+}
+/** The attacks of an effect with a key unique on their card: the name, and `#n` for the n-th attack of that name on the same card. */
+function keyed(e: Effect, list: Mine[]): { id: string; key: string; a: Mine }[] {
+  const seen = new Map<string, number>()
+  return list.map(a => { const id = a.by ?? e.card, n = (seen.get(`${id} ${a.name}`) ?? 0) + 1; seen.set(`${id} ${a.name}`, n); return { id, key: n > 1 ? `${a.name}#${n}` : a.name, a } })
+}
+/** The place in the question of the attack with that key, or null if it is not there now. */
+export function attackAt(e: Carried, key: string, t: PlayTable): number | null {
+  const i = keyed(e as Effect, attacks(e as Effect, t)).findIndex(o => o.key === key); return i < 0 ? null : i
+}
+/** The place in the question of the ability with that key, or null if it is not there now. */
+export function abilityAt(e: Carried, key: string, t: PlayTable): number | null {
+  const i = ready(e as Effect, t).findIndex(p => `${p.i}` === key); return i < 0 ? null : i
 }
 /** The cost and damage that are printed for an attack, as the Action Cam shows them. `c` is the card it is printed on, if it is known. */
 function printedCost(t: PlayTable, a: Attack, c?: GameCard): { cost?: string; damage?: string } {

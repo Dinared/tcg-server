@@ -3,6 +3,9 @@ import { ownCode } from '../ownCode.ts'
 import type { Choice, Gate, GateState } from './gate.ts'
 import type { ActionDraft } from '../battle.ts'
 
+/** One thing a card can do now by the rules of its plugin. `id` is the card, `key` tells the options of one card apart. */
+export interface CardOption { id: string; key: string; label: string; cost?: string; damage?: string; text?: string; /** Used instead of an attack. */ instead?: true }
+
 /**
  * What the server asks the code of one game, which lies beside its plugin.json as rules.ts. The server itself knows no game: neither its words nor its cards.
  */
@@ -24,10 +27,18 @@ export interface GameCode {
     answer(e: Carried, seat: number, a: { port: string; value?: number; ids?: string[] }, t: PlayTable): true | /** Why it does not do. */ string | null
     /** Whose deck has to be shuffled when it is stopped half way. */
     shuffles(e: Carried): number[]
-    /** Begins an attack with whatever card can do that, or says why there is none. `free` goes against the limits. */
-    attack?(seat: number, first: number, free: boolean, t: PlayTable): Carried | string
+    /** Begins an attack with whatever card can do that, or says why there is none. `free` goes against the limits. With `id` only the attacks of that card count. */
+    attack?(seat: number, first: number, free: boolean, t: PlayTable, id?: string): Carried | string
     /** The cards in play that have an attack they can use now, or something that is used instead of one, by their ids. */
     attackers?(seat: number, t: PlayTable): string[]
+    /** What attacks the cards of a player can use now, in the order `attack` asks them. */
+    attackOptions?(seat: number, t: PlayTable): CardOption[]
+    /** What abilities the cards of a player can use now, and which of them are used instead of an attack. */
+    abilityOptions?(seat: number, t: PlayTable): CardOption[]
+    /** The place in the question of an attack begun by `attack` that has this key, or null if there is none. */
+    attackAt?(e: Carried, key: string, t: PlayTable): number | null
+    /** The same for an ability begun by `ability`. */
+    abilityAt?(e: Carried, key: string, t: PlayTable): number | null
     /** Begins with what a card in play lets its player do, or with a question if there is more than one or no `id`. */
     ability?(seat: number, id: string | null, first: number, free: boolean, t: PlayTable): Carried | string
     /** Takes the card in the place in front back, for what that costs, or says why it cannot. */

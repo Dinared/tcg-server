@@ -25,7 +25,7 @@
     "green": { "name": "+1/+1 counters", "die": ["#2c8a3f", "#ffffff"], "at": [0.8, 0.66] },
     "blue": { "name": "Loyalty", "die": ["#2b5fb8", "#ffffff"], "at": [0.8, 0.86] },
     "red": { "name": "−1/−1 counters", "die": ["#b3352a", "#ffffff"], "at": [0.5, 0.66] },
-    "orange": { "name": "Damage", "die": ["#e07b1a", "#ffffff"], "at": [0.5, 0.86] }
+    "orange": { "name": "Damage", "damage": true, "die": ["#e07b1a", "#ffffff"], "at": [0.5, 0.86] }
   },
   "conditions": [],
   "tags": { "token": ["Type", "\\bToken\\b"], "legendary": ["Type", "Legendary"] },
