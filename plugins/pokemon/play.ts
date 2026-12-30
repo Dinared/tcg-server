@@ -1287,7 +1287,7 @@ function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness a
     if (won.size) r = worked(theirs.flatMap(q => (won.has(q) ? [{ ...q, effect: won.get(q)! }] : chancy(q.effect) ? [] : [q])))
     if (r.n) {
       e.shields ??= {}; let blocked = ''
-      for (const q of theirs) if (q.effect.rule === 'prevent on heads') { const key = shieldKey(to, q); if (!(key in e.shields)) e.shields[key] = toss(t, to.holder, 1, q.why).heads > 0; if (e.shields[key] && !blocked) blocked = q.why }
+      for (const q of theirs) if (q.effect.rule === 'prevent on heads') { const key = shieldKey(to, q); if (!(key in e.shields)) e.shields[key] = q.effect.tails ? toss(t, e.seat, 1, q.why).heads === 0 : toss(t, to.holder, 1, q.why).heads > 0; if (e.shields[key] && !blocked) blocked = q.why }
       if (blocked) { r.n = 0; r.how.push(`prevented by ${blocked}`) }
       e.shields[`seen|${to.id}`] = true
     }
