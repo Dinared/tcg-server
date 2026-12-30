@@ -9,6 +9,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Frost: mon('[W][W][C] Ice Bind: 70 damage. If your opponent doesn\'t discard a card from his or her hand, the Defending Pokemon is now Paralyzed.'),
   Repel: mon("[C][C] Repulsion: Flip a coin. If heads, your opponent returns the Defending Pokemon and all cards attached to it to his or her hand. (If your opponent doesn't have any Benched Pokemon or other Active Pokemon, this attack does nothing.)"),
   Blaze: mon("[R][R][R][C] Burn: 120 damage. Flip a coin. If heads, discard 2 Energy cards attached to Blaze. If tails, discard 4 Energy cards attached to Blaze. (If you can't, this attack does nothing.)", { HP: '200' }),
+  Pair: mon("[C] Spark: 120 damage. Flip a coin. If heads, discard 2 Energy cards attached to Pair. If tails, discard 4 Energy cards attached to Pair. (If you can't, this attack does nothing.)", { HP: '200' }),
+  'Twin Energy': { Stage: 'Energy - Special', Text: 'Twin Energy provides [C][C] Energy.' },
   'Fire Energy': energy, 'Water Energy': energy, Spare: mon(),
 }
 /** Ann attacks Bob. `coins` is how the next coins fall. */
@@ -48,4 +50,9 @@ test('a coin discards 2 or 4 Energy from the attacker, and when there are not en
   const tails = start(t, ['Blaze'], ['Plain'], { a: fire(4) }, [false]); burn(tails, 4); assert.equal(energyOn(tails, 'Blaze'), 0, 'four discarded on tails')
   const short = start(t, ['Blaze'], ['Plain'], { a: fire(3) }, [false]); short.hit(); assert.equal(energyOn(short, 'Blaze'), 3, 'not 4: nothing is discarded'); assert.equal(harm(short), 0, 'and nothing happens')
   const one = start(t, ['Blaze'], ['Plain'], { a: fire(1) }, [true]); one.hit(); assert.equal(energyOn(one, 'Blaze'), 1, 'not 2: nothing'); assert.equal(harm(one), 0)
+})
+
+test('the count for Blast Burn is of Energy cards, so one card that provides 2 is not 2 cards', t => {
+  const g = start(t, ['Pair'], ['Plain'], { a: ['Twin Energy'] }, [true]); g.hit()
+  assert.equal(energyOn(g, 'Pair'), 1, 'one card, so not enough to discard 2: the card stays'); assert.equal(harm(g), 0, 'and the attack does nothing')
 })
