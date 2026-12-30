@@ -4,7 +4,8 @@ import { PerspectiveCamera, Quaternion, Scene, Texture, Vector3 } from 'three'
 import type { Card } from '../client/src/cards.ts'
 import { Holograms } from '../client/src/holograms.ts'
 import { options } from '../client/src/options.ts'
-import { CARD_T, seats, toTable } from '../shared/layout.ts'
+import { CARD_H, CARD_T, CARD_W, seats, toTable } from '../shared/layout.ts'
+import type { Ours } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
 import { HAND, TABLE } from '../shared/zones.ts'
 
@@ -81,6 +82,30 @@ test('each card is listed once, however many copies and poses it has', () => {
   const ids = [...t.drawn()].map(d => d.id); assert.deepEqual(ids.sort(), ['a', 'b', 'gone']); assert.equal(new Set(ids).size, ids.length)
 })
 
+// ---- Counters: scraps of paper that lie where the reader sees them.
+const ours = { counters: { white: { worth: 10, chips: [10, 5, 1], at: [0.5, 0.66] }, blue: { marker: 'poison' }, red: { marker: 'burn' } } } as unknown as Ours
+/** The scraps on a card with 60 damage, Poison and Burn, from the middle of the card: damage first. */
+function lying(holder: number, turn: number, reader: number | null) {
+  const t = new CardTable(new Scene(), SEAT, 0, new PerspectiveCamera(), new Texture(), 100, { zones, worth: {}, cardActions: [], ours }, () => ({ p: new Vector3(), q: new Quaternion() })), at = toTable(SEAT[holder], 0, 0.2)
+  t.paperOf = () => reader; t.sync([view('a', { x: at.x, z: at.z, holder, turn, counters: { white: 6, blue: 1, red: 1 } })], { instant: true }); t.update(1); t.update(1)
+  const g = t.cards.get('a')!.extras!; g.updateMatrixWorld(true); const all = g.children.map(c => ({ at: c.getWorldPosition(new Vector3()).sub(g.position), top: new Vector3(1, 0, 0).applyQuaternion(c.getWorldQuaternion(new Quaternion())), size: c.scale.x })); return { damage: all.slice(0, 2), states: all.slice(2) }
+}
+test('on a card without a figure the scraps lie flat at their own places', () => {
+  const { damage, states } = lying(0, 0, null); assert.equal(damage.length, 2); assert.equal(states.length, 2)
+  assert.ok(damage.every(d => Math.abs(d.at.z - 0.16 * CARD_H) < 0.02)); same(new Vector3(states[0].at.x, 0, states[0].at.z), new Vector3((0.18 - 0.5) * CARD_W, 0, (0.36 - 0.5) * CARD_H))
+  for (const s of [...damage, ...states]) assert.ok(s.top.z < -0.999, 'the top of what is written points away from you')
+})
+test('beside a paper with the HP, states lie behind the damage on your side and stand beside the paper across the table', () => {
+  for (const reader of [0, Math.PI]) for (const holder of [0, 1]) for (const turn of [0, 1, 2, 3]) {
+    const { damage, states } = lying(holder, turn, reader), k = Math.cos(reader), across = SEAT[holder].yaw !== reader, why = `reader ${reader}, card of ${holder}, turn ${turn}`
+    // Towards the reader is positive.
+    const near = (s: { at: Vector3 }) => s.at.z * k, half = (turn % 2 ? CARD_W : CARD_H) / 2
+    for (const d of damage) { assert.ok(across ? near(d) < -0.1 : Math.abs(near(d)) < 0.03, why); assert.ok(d.top.z * k < -0.999, why) }
+    for (const s of states) assert.ok(across ? near(s) > half && s.top.y > 0.5 : near(s) < -0.2 && Math.abs(s.top.y) < 1e-6, why)
+    assert.ok(Math.abs(states[0].at.x - states[1].at.x) > (across ? 0.6 : 0.2), why)
+  }
+})
+
 // ---- Holograms: the art makes way for a sprite, the label stays.
 const eye = new Vector3(0, 2, 5)
 const beside = { power: null, health: '40', hurt: false, beaten: false }
@@ -103,6 +128,7 @@ test('without a ready sprite a hologram has its art and its label, as before', t
 type Note = { visible: boolean; position: Vector3; rotation: { y: number } }
 test('a ready sprite takes the art away, and the numbers move to a paper at the bottom of the card', t => {
   const r = holo(f => f?.name === 'Elf'); t.after(r.restore); r.run(1); const { art, label } = r.pieces(), note = r.scene.children[2] as unknown as Note
+  assert.equal(r.h.noted('elf'), true); assert.equal(r.h.noted('else'), false)
   assert.equal(r.scene.children.length, 3); assert.ok(art.material.uniforms.power.value < 1e-9, 'no art'); assert.equal((label as unknown as Note).visible, false)
   // The printed top is at -z, where the figure stands.
   assert.equal(note.visible, true); assert.ok(note.position.z > 0.35 && note.position.z < 0.45, `${note.position.z}`); assert.ok(Math.abs(note.rotation.y) < 0.1, 'it looks to the reader')

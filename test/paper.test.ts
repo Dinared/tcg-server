@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
 import { CARD_H, CARD_W } from '../shared/layout.ts'
-import { paper } from '../client/src/paper.ts'
+import { paper, SCRAP, scrap } from '../client/src/paper.ts'
+
+// Nothing is drawn here: canvases are stubs.
+const brush: unknown = new Proxy(() => {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 1 : brush), apply: () => brush, set: () => true })
+Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => brush }) } })
 
 const IDS = Array.from({ length: 40 }, (_, i) => `card-${i}`)
 const points = (id: string) => { const a = paper(id).geometry.getAttribute('position'); return Array.from({ length: a.count }, (_, i) => new Vector3().fromBufferAttribute(a, i)) }
@@ -26,5 +30,16 @@ test('whatever its cuts, a paper stands on the card and has room for the writing
     const at = points(id), xs = at.map(p => p.x), ys = at.map(p => p.y); assert.ok(at.every(p => p.toArray().every(Number.isFinite)))
     assert.ok(Math.abs(Math.min(...ys)) < 1e-6); assert.ok(Math.max(...ys) < CARD_H * 0.25)
     assert.ok(Math.min(...xs) < -CARD_W * 0.26 && Math.max(...xs) > CARD_W * 0.26 && Math.max(...xs.map(Math.abs)) < CARD_W * 0.33)
+  }
+})
+test('scraps are thin, lie flat and come in many shapes, but a counter keeps its own', () => {
+  const all = IDS.map(id => scrap(id, { draw: 'poison' }, '#7a2f92', '#000')); assert.ok(new Set(all.map(m => m.geometry)).size > 12); assert.equal(new Set(all.map(m => m.material)).size, 1, 'they share what is drawn')
+  assert.equal(scrap('a', { text: '10' }, '#fff', '#000').geometry, scrap('a', { text: '20' }, '#fff', '#000').geometry); assert.notEqual(scrap('a', { text: '10' }, '#fff', '#000').material, scrap('a', { text: '20' }, '#fff', '#000').material)
+  for (const { geometry: g } of all) {
+    g.computeBoundingBox(); const { min, max } = g.boundingBox!; assert.ok(Math.abs(min.y) < 1e-6 && max.y < SCRAP * 0.25, `${max.y}`)
+    for (const side of [max.x - min.x, max.z - min.z]) assert.ok(side > SCRAP * 0.75 && side < SCRAP * 1.25, `${side}`)
+    const at = g.getAttribute('position'), index = g.getIndex()!.array, v = (i: number) => new Vector3().fromBufferAttribute(at, index[i]); let volume = 0
+    for (let i = 0; i < index.length; i += 3) volume += v(i).dot(v(i + 1).cross(v(i + 2))) / 6
+    assert.ok(volume > 0, 'it faces outwards')
   }
 })

@@ -6,7 +6,7 @@ import type { CardFront, CardView } from '../../shared/types.ts'
 import { towards } from './cardSprites.ts'
 import type { Card } from './cards.ts'
 import { detailed, options } from './options.ts'
-import { discard, type Paper, paper, write as scribble } from './paper.ts'
+import { discard, NOTE, type Paper, paper, write as scribble } from './paper.ts'
 import { type Front, loadTexture, paint } from './textures.ts'
 
 /** How long cards show their art when they are played, unless their kind keeps it. */
@@ -21,8 +21,6 @@ const KEPT = 1.5, BRIEF = 2
 const SOLID = 0.94
 /** It stands on the far half of the card, so that less of the card is behind it. */
 const BACK = 0.18
-/** Where the paper with the numbers of a card with a figure stands, as part of the way from its middle to the edge at the reader: on the card, or in front of the figure when that is there too. */
-const NOTE = { own: 0.92, theirs: 1.35 }
 /** How much larger the papers across the table are, to be read from there. */
 const AFAR = 1.25
 /** How much is left of a hologram that is in front of the card you point at. */
@@ -224,6 +222,8 @@ export class Holograms {
     })
     return moving
   }
+  /** Whether the numbers of a card are on a paper, as it has a figure. */
+  noted(id: string) { return this.all.some(h => h.id === id && h.bare && !!h.paper && !h.leaving) }
   /** The cards whose art can be seen now. */
   get seen() { return this.all.filter(h => h.mesh.parent && !h.leaving).map(h => h.id) }
   get pictures() { return this.arts.size }

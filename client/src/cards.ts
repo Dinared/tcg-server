@@ -1,6 +1,6 @@
 import {
-  BufferGeometry, Color, CylinderGeometry, DynamicDrawUsage, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh,
-  MeshBasicMaterial, MeshLambertMaterial, Plane, PlaneGeometry, Quaternion, Vector3, type Material, type PerspectiveCamera, type Ray, type Scene, type Texture,
+  BufferGeometry, Color, DynamicDrawUsage, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh,
+  MeshBasicMaterial, MeshLambertMaterial, Plane, PlaneGeometry, Quaternion, Vector3, type Material, type Object3D, type PerspectiveCamera, type Ray, type Scene, type Texture,
 } from 'three'
 import { type Box, CARD_H, CARD_T, CARD_W, handOnScreen, pileAt, type Seat, toTable } from '../../shared/layout.ts'
 import type { RoomInfo } from '../../shared/messages.ts'
@@ -9,6 +9,7 @@ import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
 import type { CardFront, CardView } from '../../shared/types.ts'
 import type { DrawnCard } from './cardSprites.ts'
 import { counterDie } from './dice.ts'
+import { type Drawing, SCRAP, scrap, scrapAt } from './paper.ts'
 import { fan, tilt } from './figures.ts'
 import { onTop } from './onTop.ts'
 import { options } from './options.ts'
@@ -84,48 +85,14 @@ export class Card {
   get moving() { return this.t < 1 || this.drop < 1 }
 }
 
-const discGeometry = new CylinderGeometry(0.095, 0.095, 0.035, 36), lockGeometry = new CylinderGeometry(0.055, 0.055, 0.02, 24), noteGeometry = new PlaneGeometry(0.58, 0.145).rotateX(-Math.PI / 2)
+const noteGeometry = new PlaneGeometry(0.58, 0.145).rotateX(-Math.PI / 2)
+/** How high papers lie on a card. */
+const FLAT = CARD_T / 2 + 0.001
 const PAINT: Record<string, string> = { white: '#f3f1ea', red: '#dc3b2b', orange: '#ee8522', yellow: '#f2cf3a', green: '#37a04a', blue: '#2f74d0', indigo: '#4a45b8', violet: '#a35bd6', purple: '#7a2f92', black: '#26272d' }
-const discs = new Map<string, Material[]>()
-function disc(color: string, text: string): Material[] {
-  const key = `${color} ${text}`; let m = discs.get(key)
-  if (!m) {
-    const dark = ['white', 'yellow', 'orange'].includes(color), ink = dark ? '#23262e' : '#fff', side = new MeshLambertMaterial({ color: new Color(PAINT[color]).multiplyScalar(0.8) })
-    discs.set(key, m = [side, new MeshLambertMaterial({ map: paint(128, 128, g => {
-      g.fillStyle = PAINT[color]; g.fillRect(0, 0, 128, 128); g.strokeStyle = ink; g.lineWidth = 6; g.beginPath(); g.arc(64, 64, 54, 0, 7); g.stroke()
-      g.fillStyle = ink; g.font = `bold ${text.length > 3 ? 34 : text.length > 2 ? 44 : 56}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 68)
-    }) }), side])
-  }
-  return m
-}
-/** Physical damage counters, by what they are worth. */
-const CHIPS: [color: string, size: number][] = [['yellow', 0.8], ['orange', 0.95], ['red', 1.1]]
-const markers = new Map<string, Material[]>()
-/** Poison and burn markers. */
-function marker(kind: 'poison' | 'burn', n: number): Material[] {
-  const key = `${kind} ${n}`; let m = markers.get(key)
-  if (!m) {
-    const side = new MeshLambertMaterial({ color: kind === 'poison' ? '#5d2380' : '#a3300f' })
-    markers.set(key, m = [side, new MeshLambertMaterial({ map: paint(128, 128, g => {
-      g.fillStyle = kind === 'poison' ? '#8d3fbd' : '#e2571b'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.arc(64, 64, 55, 0, 7); g.stroke(); g.fillStyle = '#fff'
-      if (kind === 'poison') {
-        g.beginPath(); g.arc(64, 54, 27, 0, 7); g.fill(); g.fillRect(48, 70, 32, 25); g.fillStyle = '#5d2380'
-        for (const x of [53, 75]) { g.beginPath(); g.arc(x, 56, 7.5, 0, 7); g.fill() }
-        for (const x of [55, 63, 71]) g.fillRect(x, 82, 3, 13)
-      } else {
-        g.beginPath(); g.moveTo(66, 18); g.bezierCurveTo(72, 42, 98, 50, 94, 78); g.bezierCurveTo(91, 104, 38, 104, 35, 78); g.bezierCurveTo(33, 62, 45, 58, 47, 42); g.bezierCurveTo(58, 48, 66, 36, 66, 18); g.fill()
-        g.fillStyle = '#ffc42e'; g.beginPath(); g.moveTo(66, 56); g.bezierCurveTo(70, 68, 80, 72, 78, 83); g.bezierCurveTo(74, 97, 53, 96, 51, 83); g.bezierCurveTo(50, 73, 63, 70, 66, 56); g.fill()
-      }
-      if (n > 1) { g.fillStyle = '#23262e'; g.font = 'bold 40px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(n), 64, 104) }
-    }) }), side])
-  }
-  return m
-}
-/** A padlock, for cards that stay as they are when all turn. */
-let lock: Material[] | null = null
-const lockDisc = () => lock ??= [new MeshLambertMaterial({ color: '#444' }), new MeshLambertMaterial({ map: paint(64, 64, g => {
-  g.fillStyle = '#2b2d35'; g.fillRect(0, 0, 64, 64); g.fillStyle = g.strokeStyle = '#ffd36b'; g.fillRect(18, 30, 28, 20); g.lineWidth = 5; g.beginPath(); g.arc(32, 30, 9, Math.PI, 0); g.stroke()
-}) }), new MeshLambertMaterial({ color: '#444' })]
+/** A piece of paper with what a counter says on it, in its colour. White counters are written in black. */
+const slip = (id: string, color: string, what: { text?: string; draw?: Drawing }) => scrap(id, what, PAINT[color], color === 'white' ? '#1d1c22' : `#${new Color(PAINT[color]).multiplyScalar(['yellow', 'orange'].includes(color) ? 0.35 : 0.6).getHexString()}`)
+/** Damage counters, by what they are worth. Each paper in a pile lies this much higher and further aside than the one below it, so that they can be counted. */
+const CHIPS: [color: string, size: number][] = [['yellow', 0.85], ['orange', 0.95], ['red', 1.1]], PILE = { up: 0.013, aside: 0.034 }
 /** Lies over a card that is beaten: it darkens, with a red X from corner to corner. */
 const beatenGeometry = new PlaneGeometry(CARD_W, CARD_H).rotateX(-Math.PI / 2)
 let beaten: Material | null = null
@@ -167,6 +134,8 @@ export class CardTable {
   touched: { seat: number; p: Vector3 }[] = []
   /** 1 when your hand is fully raised, 0 when it is tucked away. */
   raise = 0.5
+  /** The yaw of whoever reads the paper with the HP of a card, or null when it has none. */
+  paperOf: (id: string) => number | null = () => null
   private scene: Scene
   private seats: Seat[]
   private me: number
@@ -292,17 +261,18 @@ export class CardTable {
     if (c.extras) { c.extras.removeFromParent(); for (const m of c.extras.children as Mesh[]) if (m.geometry === noteGeometry) { (m.material as MeshLambertMaterial).map?.dispose(); (m.material as MeshLambertMaterial).dispose() } c.extras = null }
     c.shown = now; this.dropBack(c); if (!now) return
     const g = new Group(), add = (m: Mesh | Group, x: number, y: number, h: number, upright: boolean) => { m.position.set((x - 0.5) * CARD_W, h, (y - 0.5) * CARD_H); m.userData.upright = upright; m.userData.h = h; m.castShadow = m.receiveShadow = true; g.add(m) }
-    let row = 0
+    let row = 0, states = 0
     for (const [color, n] of Object.entries(v.counters)) {
       const own = this.ours?.counters[color], was = before[0][color] ?? 0
       if (own?.chips) {
         // One stack for each worth. Chips that were not there before drop onto their stack.
         const all = change(n, own.chips).reverse(), old = new Map(change(was, own.chips).map(q => [q.chip, q.n])), at = own.at ?? this.spots[color] ?? [0.5, 0.5]
         all.forEach(({ chip, n: k }, i) => {
-          const [paint, size] = CHIPS[Math.min(CHIPS.length - 1, own.chips!.length - 1 - own.chips!.indexOf(chip))], h = 0.035 * size
+          const pile = (i - (all.length - 1) / 2) * 0.36
+          const [paint, size] = CHIPS[Math.min(CHIPS.length - 1, own.chips!.length - 1 - own.chips!.indexOf(chip))]
           for (let j = 0; j < k; j++) {
-            const m = new Mesh(discGeometry, disc(paint, String(chip * (own.worth ?? 1)))); m.scale.setScalar(size)
-            add(m, at[0] + (i - (all.length - 1) / 2) * 0.32 + wobble(j + chip) * 0.012, at[1] + wobble(j * 3 + chip) * 0.01, CARD_T / 2 + h * (j + 0.5), true)
+            const m = slip(`${v.id} ${chip} ${j}`, paint, { text: String(chip * (own.worth ?? 1)) }); m.scale.setScalar(size)
+            const off = (j - (k - 1) / 2) * PILE.aside; add(m, at[0] + pile + off / CARD_W, at[1] + off / CARD_H, FLAT + PILE.up * j, true); m.userData.scrap = { aside: pile * CARD_W + off, away: -off }
             if (n > was && j >= (old.get(chip) ?? 0)) { m.userData.fresh = true; c.drop = 0 }
           }
         })
@@ -314,14 +284,15 @@ export class CardTable {
         if (n !== was) { die.userData.fresh = true; die.userData.rest = mesh.quaternion.clone(); c.drop = 0 }
         continue
       }
-      const at = own?.at ?? this.spots[color] ?? [0.18 + (row % 4) * 0.21, 0.36 + Math.floor(row++ / 4) * 0.22], m = new Mesh(discGeometry, own?.marker ? marker(own.marker, n) : disc(color, String(n * (this.worth[color] ?? 1))))
-      add(m, at[0], at[1], CARD_T / 2 + 0.0175, true); m.userData.fresh = n > was; if (m.userData.fresh) c.drop = 0
+      const at = own?.at ?? this.spots[color] ?? [0.18 + (row % 4) * 0.21, 0.36 + Math.floor(row++ / 4) * 0.22], m = own?.marker ? slip(`${v.id} ${color}`, own.marker === 'poison' ? 'purple' : 'red', { draw: own.marker, ...(n > 1 ? { text: String(n) } : {}) }) : slip(`${v.id} ${color}`, color, { text: String(n * (this.worth[color] ?? 1)) })
+      add(m, at[0], at[1], FLAT, true); m.userData.scrap = { state: states++ }; m.userData.fresh = n > was; if (m.userData.fresh) c.drop = 0
     }
     if (dead) { const m = new Mesh(beatenGeometry, beatenCover()); add(m, 0.5, 0.5, CARD_T / 2 + 0.002, false); m.castShadow = m.receiveShadow = false }
     // Cards beside each other there show little more than their left edge, so each has it a bit lower than the one before.
-    if (tax) add(new Mesh(discGeometry, disc('orange', `+${tax}`)), 0.16, 0.13 + (v.index % 3) * 0.25, CARD_T / 2 + 0.0175, true)
+    if (tax) add(slip(`${v.id} tax`, 'orange', { text: `+${tax}` }), 0.16, 0.13 + (v.index % 3) * 0.25, FLAT, true)
     if (v.note) add(notePaper(v.note), 0.5, 0.9, CARD_T / 2 + 0.003, false)
-    if (v.still) add(new Mesh(lockGeometry, lockDisc()), 0.9, 0.08, CARD_T / 2 + 0.01, true)
+    if (v.still) { const m = slip(`${v.id} lock`, 'white', { draw: 'lock' }); m.scale.setScalar(0.7); add(m, 0.88, 0.09, FLAT, true) }
+    for (const m of g.children) { m.userData.home = m.position.clone(); m.userData.states = states }
     if (g.children.length) { c.extras = g; this.scene.add(g) }
     if (v.back) { const front = this.cache.take({ url: v.back, name: '', text: '' }), mesh = new Mesh(this.frontGeometry, front.lit); mesh.matrixAutoUpdate = false; mesh.receiveShadow = true; this.scene.add(mesh); c.back = { front, mesh } }
   }
@@ -374,6 +345,12 @@ export class CardTable {
     return 'world'
   }
 
+  /** Puts what lies on a card at its own place there, or, when a paper and a figure stand on the card, where the reader sees it. */
+  private layScrap(e: Object3D, reader: number | null, across: boolean, half: number, yaw: number) {
+    e.position.copy(e.userData.home as Vector3); e.rotation.z = 0; const s = e.userData.scrap as { state?: number; aside?: number; away?: number } | undefined; if (!s || reader === null) return
+    const at = scrapAt(s.state !== undefined, across, s.state ?? 0, e.userData.states as number, half), aside = at.aside + (s.aside ?? 0), away = at.away + (s.away ?? 0), turn = reader - yaw, cos = Math.cos(turn), sin = Math.sin(turn)
+    e.position.set(aside * cos - away * sin, e.position.y + Math.sin(at.lift) * SCRAP / 2, -aside * sin - away * cos); e.rotation.order = 'YXZ'; e.rotation.z = at.lift
+  }
   private get myYaw() { return this.seats[this.me]?.yaw ?? 0 }
   /** Where a pile lies. Shared ones lie beside the mats. */
   spot(holder: number, zone: string): { x: number; z: number } { const z = this.zones.get(zone)!; return holder === SHARED ? { x: this.edge + z.x, z: z.z } : toTable(this.seats[holder], z.x, z.z) }
@@ -505,7 +482,9 @@ export class CardTable {
       if (c.extras) {
         const t = c.drop, bounce = t < 0.5 ? 1 - (t / 0.5) ** 2 : 0.18 * Math.sin((t - 0.5) / 0.5 * Math.PI), yaw = this.seats[c.view.holder].yaw - c.view.turn * Math.PI / 2
         c.extras.position.copy(pos); c.extras.rotation.y = yaw
-        for (const e of c.extras.children) { if (e.userData.upright) e.rotation.y = this.myYaw + Math.PI / 2 - yaw; if (e.userData.fresh) e.position.y = e.userData.h as number + bounce * (e.userData.rest ? 0.35 : 0.9); if (e.userData.rest) e.children[0].quaternion.setFromAxisAngle(TUMBLE, (1 - t) ** 2 * 11).multiply(e.userData.rest as Quaternion) }
+        const reader = c.view.zone === TABLE ? this.paperOf(id) : null, across = reader !== null && Math.cos(this.seats[c.view.holder].yaw - reader) < 0, half = (c.view.turn % 2 ? CARD_W : CARD_H) / 2
+        for (const e of c.extras.children) this.layScrap(e, reader, across, half, yaw)
+        for (const e of c.extras.children) { if (e.userData.upright) e.rotation.y = (reader ?? this.myYaw) + Math.PI / 2 - yaw; if (e.userData.fresh) e.position.y += bounce * (e.userData.rest ? 0.35 : 0.9); if (e.userData.rest) e.children[0].quaternion.setFromAxisAngle(TUMBLE, (1 - t) ** 2 * 11).multiply(e.userData.rest as Quaternion) }
       }
     }
     // Copies of cards that are not on the table: drawn with their front, unless a live card of that id is back.
