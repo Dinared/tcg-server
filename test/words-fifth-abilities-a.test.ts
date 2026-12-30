@@ -14,6 +14,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Gloomer: mon("[W][W][W] Crush: 50 damage. | Pokemon Power: Frighten. As long as this Pokemon is your Active Pokemon, all of your opponent's Baby Pokemon Powers stop working and your opponent's Baby Pokemon can't attack. This power stops working while this Pokemon is Asleep, Confused, or Paralyzed.", 'Water'),
   Tadpup: mon('Pokemon Power: Nap Draw. Once during your turn (before your attack), you may draw a card. | [C] Hit: 10 damage.', 'Fire', { Stage: 'Baby', HP: '60' }),
   Scrapper: mon('[C] Hit: 10 damage.', 'Fire'),
+  Wingy: mon('[C] Hit: 20 damage. | Pokemon Power: Ancient Gust. Once during your turn (before your attack), if this Pokemon is your Active Pokemon, you may ignore all Poke-Bodies until the end of your turn. This power can\'t be used if this Pokemon is affected by a Special Condition.', 'Fire'),
+  Stopper: mon('[C] Tap: 10 damage. | Poke-Body: Iron Gate. Prevent all damage done to this Pokemon by attacks.', 'Water'),
 }
 
 /** Ann's Active uses the Vine Lash attack, which needs two [G] Energy. */
@@ -76,4 +78,25 @@ test('Frighten: the Baby power of the opponent stops working, a Baby on the Benc
   }
   assert.equal(power(['Gloomer', 'Ally']), 0, 'the Gloomer is Active, so the Baby power does nothing')
   assert.equal(power(['Scrapper', 'Gloomer']), 1, 'without an Active Gloomer the Baby draws a card')
+})
+
+/** Ann's Wingy uses its power (or not) and then attacks Bob's Stopper, whose Poke-Body prevents all damage from attacks. */
+function gust(t: TestContext, use: boolean, turn = 0) {
+  const g = match(t, CARDS, ['Wingy', 'Ally'], ['Stopper'], { a: ['Fire Energy'] })
+  if (turn) g.card('Wingy')!.turn = turn
+  if (use) { g.a.do({ do: 'ability', id: g.card('Wingy').id }); for (let i = 0; i < 4 && g.q(); i++) { const q = g.q()!; g.a.do({ do: 'answer', step: q.step, port: q.choices[0].port, value: q.choices[0].value }) } }
+  g.a.do({ do: 'attack' }); if (g.q()) g.answer(g.a)
+  return g
+}
+
+test('Ancient Gust: once used, the Poke-Body of the Defending Pokémon is ignored and the attack hits', t => {
+  assert.equal(gust(t, true).harm('Stopper', 1), 20)
+})
+
+test('without the power the Poke-Body prevents the damage', t => {
+  assert.equal(gust(t, false).harm('Stopper', 1), 0)
+})
+
+test('Ancient Gust cannot be used while its Pokémon is Asleep', t => {
+  assert.equal(gust(t, true, 3).harm('Stopper', 1), 0, 'the power does nothing, so the Poke-Body still prevents the damage')
 })
