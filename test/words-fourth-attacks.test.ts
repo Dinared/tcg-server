@@ -28,6 +28,8 @@ const cards = {
   Drum: mon("[R][R][C] Flame Drum: 80 damage. If Cub isn't anywhere under this Pokemon, discard 2 Energy cards from your hand. (If you can't discard 2 Energy cards from your hand, this attack does nothing.)"),
   Baleful: mon("[C] Baleful Wind: Choose a card from your opponent's hand without looking and discard it. If you discarded a Trainer, Supporter, or Stadium card, choose 1 more card from your opponent's hand without looking and discard it."),
   Lonely: mon('[P][C] Loneliness: 30+ damage. You may show your hand to your opponent. If you do and if you don\'t have any Pokemon in your hand, this attack does 30 damage plus 30 more damage.'),
+  Eggo: mon('[F][F][C][C] Super Eggsplosion: 50x damage. Discard as many Energy cards as you like attached to your Pokemon. For each Energy card you discarded, flip a coin. This attack does 50 damage times the number of heads.'),
+  Banette: mon('[P] Darkness Switch: Discard an Energy card attached to Banette, and then switch all damage counters on Banette with those on the Defending Pokemon. (If an effect of this attack is prevented, this attack does nothing.)'),
   Hand: mon("[C] Hand: If any of your opponent's Active Pokemon are Evolved Pokemon, search your deck for any 1 card and put it into your hand. Shuffle your deck afterward."),
 }
 
@@ -209,5 +211,34 @@ test('Loneliness adds 30 only after showing a hand with no Pokemon in it', t => 
     start(g)
     const q = g.q(); if (q?.choices?.some((c: { port: string }) => c.port === 'yes')) g.a.do({ do: 'answer', step: q.step, port: 'yes' })
     assert.equal(g.harm('Plain'), expect, `pokemon in hand ${pokemonInHand}`)
+  }
+})
+
+test('Darkness Switch discards an Energy and swaps the damage counters of both Pokemon', t => {
+  const g = match(t, cards, ['Banette'], ['Plain'], { a: ['Psychic Energy', 'Fire Energy'] })
+  g.card('Plain', 1).counters.white = 3
+  start(g)
+  g.pick('Psychic Energy')
+  assert.equal(g.harm('Banette', 0), 30, 'the counters move to the attacker')
+  assert.equal(g.harm('Plain'), 0, 'the defender loses them')
+})
+
+test('Darkness Switch moves the attacker counters to an undamaged Defending Pokemon', t => {
+  const g = match(t, cards, ['Banette'], ['Plain'], { a: ['Psychic Energy', 'Fire Energy'] })
+  g.card('Banette', 0).counters.white = 2
+  start(g)
+  g.pick('Psychic Energy')
+  assert.equal(g.harm('Banette', 0), 0, 'the attacker is left with none')
+  assert.equal(g.harm('Plain'), 20, 'the defender takes them')
+})
+
+test('Super Eggsplosion flips a coin for each Energy discarded and does 50 for each heads', t => {
+  for (const [picked, heads, expect, left] of [[2, true, 100, 2], [2, false, 0, 2], [0, true, 0, 4]] as const) {
+    const g = match(t, cards, ['Eggo'], ['Plain'], { a: ['Fire Energy', 'Fire Energy', 'Fire Energy', 'Fire Energy'] })
+    g.room.game.coin = () => heads
+    start(g)
+    g.pick(...Array.from({ length: picked }, () => 'Fire Energy'))
+    assert.equal(g.harm('Plain'), expect, `discarded ${picked} heads ${heads}`)
+    assert.equal(g.data.table.filter(c => g.data.prints[c.print].name === 'Fire Energy' && c.holder === 0).length, left)
   }
 })
