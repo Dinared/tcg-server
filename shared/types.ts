@@ -25,7 +25,11 @@ export interface CardView {
   back: string | null
 }
 /** `url` answers 202 while the picture is still on its way. */
-export interface CardFront { energyIcons?: true; url: string; name: string; text: string; /** What the keywords in the text mean, one line for each. */ explained?: string[]; /** Lackey's script: buttons on the card. */ script?: string; sound?: string; /** For our plugins: what kind of card it is, what it evolves from, and how much damage it takes. */ kind?: string; from?: string; extraHosts?: string[]; limit?: number; tags?: string[]; /** For cards that can be beaten: their attack, if the game has it, and their defense or HP, as printed. */ vitals?: { power?: string; health: string }; /** Only for cards in play: their art, for the hologram. */ art?: CardArt }
+export interface CardFront { energyIcons?: true; url: string; name: string; text: string; /** What the keywords in the text mean, one line for each. */ explained?: string[]; /** Lackey's script: buttons on the card. */ script?: string; sound?: string; /** For our plugins: what kind of card it is, what it evolves from, and how much damage it takes. */ kind?: string; from?: string; extraHosts?: string[]; limit?: number; tags?: string[]; /** For cards that can be beaten: their attack, if the game has it, and their defense or HP, as printed. */ vitals?: { power?: string; health: string }; /** Only for cards in play: their art, for the hologram. */ art?: CardArt; /** Only for cards in play: two pictures of what is on them, to stand over the card. */ sprite?: SpritePair }
+/** One side of a sprite. `x` and `y` move the picture, as parts of its width and height, where its feet are not in the middle of its bottom edge. */
+export interface SpriteSide { url: string; x?: number; y?: number }
+/** The front and the back of one species. `height` is how tall it stands, 0 to 1 of the most there is room for. */
+export interface SpritePair { species: number; height: number; front: SpriteSide; back: SpriteSide }
 /** A picture of its own, or a part of the picture of the card: left, top, right and bottom, 0 to 1. */
 export type CardArt = { url: string } | { at: [number, number, number, number] }
 
