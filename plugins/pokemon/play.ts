@@ -690,7 +690,7 @@ function holdsTrue(e: Effect, c: Test, t: PlayTable): boolean {
     if ('resists' in c) { const r = resistanceText(t.print(q), lasting(blankOf(q), q, t, ['resistance is']).map(x => x.effect)); return c.resists === 'any' ? /\d/.test(r) : r.includes(TYPES[c.resists]) }
     if ('life' in c) { const [o] = targets(e, c.than, t); if (!o) return false; const [a, b] = [remains(q, t), remains(o, t)]; return c.life === 'less' ? a < b : c.life === 'more' ? a > b : a === b }
     if ('fare' in c) { const n = fare(blankOf(q), t); return c.least ? n >= c.fare : n === c.fare }
-    if ('was' in c) return c.was === 'moved up' ? t.rose(q) : c.was === 'healed' ? t.healed(q) : c.active ? pastHits(t, opponents(e, t)[0], lineage(t, q)).some(n => n.active && n.n > 0) : t.hitBefore(q) > 0
+    if ('was' in c) return c.was === 'moved up' ? (c.last ? t.roseLast(q) : t.rose(q)) : c.was === 'healed' ? t.healed(q) : c.active ? pastHits(t, opponents(e, t)[0], lineage(t, q)).some(n => n.active && n.n > 0) : t.hitBefore(q) > 0
     if ('under' in c) return t.attached(q).some(k => k.under && sameName(plain(t, k), c.under)); if ('fresh' in c) return t.fresh(q); if ('fuelled' in c) return stuck(t, q, { n: 1, of: [c.fuelled] }).length > 0
     if ('skilled' in c) return text(t, q).lines.some(l => l.kind === 'ability' && l.name === c.skilled && !hushed(q, l.label, l.name, false, t))
     if ('colours' in c) return new Set(t.attached(q).filter(k => !k.under && fits({ is: 'energy', basic: true }, t.print(k))).map(k => given(t, k).units.join())).size >= c.colours

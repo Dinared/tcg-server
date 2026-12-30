@@ -11,6 +11,7 @@ const CARDS: Record<string, Record<string, string>> = {
   'Metal Energy': energy, 'Fire Energy': energy, 'Water Energy': energy, 'Psychic Energy': energy,
   Gastly: mon('[P] Little Grudge: During your opponent\'s next turn, if this Pokemon is Knocked Out by damage from an attack, discard an Energy attached to the Attacking Pokemon.', { HP: '30' }),
   Basher: mon('[W][C] Bash: 60 damage.'),
+  Gumshoos: mon('[C][C] Stakeout Headbutt: 30+ damage. If your opponent\'s Active Pokemon moved from the Bench to the Active Spot during your opponent\'s last turn, this attack does 120 more damage.'),
   Dragonair: mon("[C][C] Dragon's Wish: During your next turn, you may attach any number of Energy cards from your hand to your Pokemon."),
   Zapper: mon("[W][C] Dissolve: 60 damage. Discard an Energy attached to the Defending Pokemon at the end of your opponent's next turn."),
   Burrower: mon('[W][C] Burrow Trap: Flip a coin. If tails, this attack does nothing. If heads, prevent all effects of an attack, including damage, done to this Pokemon during your opponent\'s next turn. If this Pokemon is your Active Pokemon at the end of your opponent\'s next turn, put 6 damage counters on 1 of your opponent\'s Benched Pokemon.'),
@@ -91,4 +92,12 @@ test('Dragon\'s Wish lets the next turn attach any number of Energy from hand, b
   assert.equal(on(), 6, 'the turn after, the usual one Energy is still fine')
   g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Water Energy')!.id], to: g.card('Dragonair')!.id })
   assert.equal(on(), 6, 'but no second one, as the effect is over')
+})
+
+test('Stakeout Headbutt adds 120 when the opponent\'s Active Pokemon came up from the Bench during their last turn', t => {
+  const g = start(t, ['Gumshoos', 'Plain'], ['Plain', 'Weakling'], { a: ['Water Energy', 'Water Energy'], b: ['Water Energy'] })
+  g.a.do({ do: 'turnto', by: 1 })
+  g.b.do({ do: 'retreat' }); g.answer(g.b); g.b.do({ do: 'turnto', by: 1 })
+  assert.equal(g.card('Weakling', 1)!.rose, 4, 'Weakling came up in Bob\'s turn, the one before this')
+  g.hit(); assert.equal(g.harm('Weakling'), 150, '30 plus 120')
 })
