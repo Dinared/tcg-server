@@ -1,5 +1,7 @@
 # TCG table: implementation plan
 
+[Music over a whole match](docs/music-plan.md) covers musical memory, variation, harmonic transitions and synchronization between players.
+
 A browser-based 3D card table for 2 to 10 players, hosted by one Node server. It installs any LackeyCCG plugin
 from its `updatelist.txt`. Our own plugins sit on top of Lackey's and add placement buttons, playmat layouts and
 game-specific animations. It is a table, not a rules engine: players decide everything, and the app helps with placement and routine work.
