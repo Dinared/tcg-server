@@ -7,12 +7,13 @@ const energy = { Stage: 'Energy' }
 const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Mate: mon(), Filler: mon(),
   Typhoon: mon("[C] Gust: 20x damage. Does 20 damage times the number of Energy cards in your opponent's discard pile. Then, put those Energy cards on top of your opponent's deck. Your opponent shuffles their deck afterward."),
-  Mothy: mon('[G] Get Help: 30x damage. Does 30 damage times the number of different types of Gloam on your Bench.'),
-  'Gloam (Grass)': mon(undefined, { Type: 'Grass' }), 'Gloam (Fire)': mon(undefined, { Type: 'Fire' }),
-  Starmy: mon('[W] Cosmic Cyclone: 20x damage. Choose as many [W] Energy attached to your Pokemon as you like. This attack does 20 damage times the number of Energy you chose. Shuffle those cards back into your deck.'),
-  Caller: mon("[C] Love Call: Choose 1 of your opponent's Pokemon. Search your deck for a Pokemon that is the same type as the Pokemon you chose, show it to your opponent, and put it into your hand. Shuffle your deck afterward."),
+  Mothy: mon('[G] Aid: 30x damage. Does 30 damage times the number of different types of Gloam on your Bench.'),
+  'Gloam Leaf Coat': mon(undefined, { Type: 'Grass' }), 'Gloam Sand Coat': mon(undefined, { Type: 'Fire' }), Gloamy: mon(undefined, { Type: 'Water' }),
+  'Gloam Dye Coat': mon('Poke-Body: Dye. This Pokemon is now a [W] Pokemon.', { Type: 'Grass' }),
+  Starmy: mon('[W] Drench: 20x damage. Choose as many [W] Energy attached to your Pokemon as you like. This attack does 20 damage times the number of Energy you chose. Shuffle those cards back into your deck.'),
+  Caller: mon("[C] Dear Call: Choose 1 of your opponent's Pokemon. Search your deck for a Pokemon that is the same type as the Pokemon you chose, show it to your opponent, and put it into your hand. Shuffle your deck afterward."),
   Wet: mon(undefined, { Type: 'Water' }),
-  Winder: mon("[C] Strong Winds: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck."),
+  Winder: mon("[C] Gale Sweep: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck."),
   'Fire Energy': energy, 'Water Energy': energy, 'Grass Energy': energy,
 }
 const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
@@ -42,13 +43,17 @@ test('with no Energy card in the opponent discard pile the attack does nothing a
   assert.equal(g.harm('Plain'), 0); assert.equal(bobsEnergy(g), 0); assert.deepEqual(named(g, pile(g, 1, 'Discard')), ['Plain'])
 })
 
-test('the types of the named Pokemon on your Bench, each kind counted once, multiply the damage', t => {
-  const g = start(t, ['Mothy', 'Gloam (Grass)', 'Gloam (Fire)', 'Gloam (Grass)', 'Plain'], ['Plain'], { a: ['Grass Energy'], b: ['Fire Energy'] }); g.hit()
+test('the types of the named Pokemon on your Bench count once each, by the whole name of the form', t => {
+  const g = start(t, ['Mothy', 'Gloam Leaf Coat', 'Gloam Sand Coat', 'Gloam Leaf Coat', 'Plain'], ['Plain'], { a: ['Grass Energy'], b: ['Fire Energy'] }); g.hit()
   assert.equal(g.harm('Plain'), 60, 'two different types, thirty each')
-  const h = start(t, ['Mothy', 'Gloam (Grass)', 'Gloam (Grass)', 'Plain'], ['Plain'], { a: ['Grass Energy'], b: ['Fire Energy'] }); h.hit()
+  const h = start(t, ['Mothy', 'Gloam Leaf Coat', 'Gloam Leaf Coat', 'Plain'], ['Plain'], { a: ['Grass Energy'], b: ['Fire Energy'] }); h.hit()
   assert.equal(h.harm('Plain'), 30, 'one type, thirty')
-  const k = start(t, ['Mothy', 'Plain'], ['Plain'], { a: ['Grass Energy'], b: ['Fire Energy'] }); k.hit()
-  assert.equal(k.harm('Plain'), 0, 'nothing on the Bench, nothing to count')
+  const k = start(t, ['Mothy', 'Gloamy', 'Plain'], ['Plain'], { a: ['Grass Energy'], b: ['Fire Energy'] }); k.hit()
+  assert.equal(k.harm('Plain'), 0, 'a name only begun by Gloam is not Gloam, and nothing is counted')
+})
+test('the type that a Pokemon has now counts, after its type was changed', t => {
+  const g = start(t, ['Mothy', 'Gloam Leaf Coat', 'Gloam Dye Coat', 'Plain'], ['Plain'], { a: ['Grass Energy'], b: ['Fire Energy'] }); g.hit()
+  assert.equal(g.harm('Plain'), 60, 'Grass and the Water it was changed to')
 })
 
 test('shuffle all attached cards of each player Pokemon into that player deck, Active or on the Bench', t => {
@@ -59,7 +64,6 @@ test('shuffle all attached cards of each player Pokemon into that player deck, A
   assert.equal(deck(g, 0), mine + 1, 'the Energy of the attacker went into its deck')
   assert.equal(deck(g, 1) + pile(g, 1, 'hand').length, theirs + 1, 'and the Energy of the Defending Pokemon, which Bob may then draw')
 })
-
 /** Ann's attacker uses its attack and the choice of Energy is made by the second step. */
 const chosen = (g: G) => { g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); g.answer(g.a); return g.q() }
 test('the Energy chosen for the attack is the damage and goes back into the deck', t => {
@@ -73,7 +77,7 @@ test('the Energy chosen for the attack is the damage and goes back into the deck
   assert.equal(k.harm('Plain'), 0, 'none chosen, nothing'); assert.equal(deck(k, 0), 0, 'and no Energy moves')
 })
 
-test('Love Call takes from the deck a Pokemon of the type of the Pokemon chosen from the opponent', t => {
+test('Dear Call takes from the deck a Pokemon of the type of the Pokemon chosen from the opponent', t => {
   const g = start(t, ['Caller'], ['Plain', 'Wet'], { a: ['Fire Energy'], b: ['Fire Energy'] }); add(g, 0, 'Deck', ['Plain', 'Wet'])
   g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); g.answer(g.a)
   g.pick('Wet'); const deckChoice = g.q()!

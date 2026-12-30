@@ -24,6 +24,8 @@ const IS: Record<Kind['is'], (stage: string, hp: string) => boolean> = {
 const STAGES = { basic: /^(Basic|Baby)/, stage1: /^Stage 1/, stage2: /^Stage 2/, evolution: /\S - \S/ }
 const RULE_BOX = /\((ex|EX|GX|V|Radiant|Prism Star)\)|^(VMAX|VSTAR|V-UNION|Mega|Break|Legend)/
 /** Whether a name in a text is this card, also when the text says it as a plural. */
+/** The name, with its form words after it: `Gloam Leaf Coat` is Gloam, but `Gloamy` is not. */
+const formOf = (name: string, base: string): boolean => { const n = name.replace(/ \([^()]*\)$/, ''); return n === base || n.startsWith(`${base} `) }
 const sameName = (a: string, b: string): boolean => {
   const plainName = (s: string) => cardName(s).replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim()
   const x = plainName(a), y = plainName(b)
@@ -44,6 +46,7 @@ export function fits(k: Partial<Kind>, p: { name: string; fields: Record<string,
   if (k.ill || k.ills || k.marked || k.fuelMost !== undefined || k.fuelCards !== undefined || k.evolvedFrom && !new RegExp(`- ${k.evolvedFrom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(s) || k.evolvedFromLike && !s.includes(k.evolvedFromLike) || k.labels && !k.labels.some(w => new RegExp(`(^|\\| )${w}: `).test(field(p, 'text'))) || k.skill && !new RegExp(`(?:^|\\| )[^:|]+: ${k.skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[.|])`, 'i').test(field(p, 'text'))) return false
   if (k.fed || k.fuel || k.damaged || k.whole || k.but?.some(q => fits(q, p))) return false
   if (k.named && !sameName(p.name, k.named)) return false
+  if (k.forms && !formOf(p.name, k.forms)) return false
   if (k.knows && !new RegExp(`(^|\\| )(\\[.\\])+ ?${k.knows.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ?:`).test(field(p, 'text'))) return false
   if (k.any && !k.any.some(q => fits(q, p)) || k.owned !== undefined && k.owned !== /\w's /.test(p.name) || k.charged) return false
   if (k.whose && !p.name.startsWith(`${k.whose} `)) return false
