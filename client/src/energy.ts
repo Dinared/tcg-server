@@ -18,7 +18,7 @@ export function energyParts(text: string, enabled = false): (string | Energy)[] 
   if (!enabled) return [text]
   const parts: (string | Energy)[] = []
   let end = 0
-  for (const m of text.matchAll(/\[[A-Z]\]|\{[A-Z]\}/g)) {
+  for (const m of text.matchAll(/(?<!\bUnown[ \t]+)\[[A-Z]\]|\{[A-Z]\}/g)) {
     const icon = types[m[0][1]]
     if (!icon) continue
     if (m.index > end) parts.push(text.slice(end, m.index))
@@ -27,6 +27,22 @@ export function energyParts(text: string, enabled = false): (string | Energy)[] 
   }
   if (end < text.length) parts.push(text.slice(end))
   return parts
+}
+
+/** Resolve names such as Unown [D] before wrapping the canvas text into words. */
+export function* energyWords(text: string, enabled = false) {
+  let word: (string | Energy)[] = []
+  for (const part of energyParts(text, enabled)) {
+    if (typeof part !== 'string') { word.push(part); continue }
+    for (const piece of part.split(/([ \n])/)) {
+      if (piece === ' ' || piece === '\n') {
+        if (word.length) yield word
+        word = []
+        if (piece === '\n') yield '\n'
+      } else if (piece) word.push(piece)
+    }
+  }
+  if (word.length) yield word
 }
 
 export function drawEnergy(g: CanvasRenderingContext2D, icon: Energy, x: number, y: number, size: number) {

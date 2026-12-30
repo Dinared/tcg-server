@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { energyParts } from '../client/src/energy.ts'
+import { energyParts, energyWords } from '../client/src/energy.ts'
 import { TYPES } from '../plugins/pokemon/attack.ts'
 import { Fronts } from '../server/fronts.ts'
 import { readOurs } from '../server/ours.ts'
@@ -32,4 +32,12 @@ test('card fronts opt in through the Pokémon plugin and retain the original tex
   assert.equal(pokemon.text, card.fields.Text)
   assert.equal(pokemon.energyIcons, true)
   assert.equal(fronts.front({ ...card, plugin: 'magic' }, 0).energyIcons, undefined)
+})
+
+test('Unown letters stay in names while nearby attack costs still render', () => {
+  const names = 'Unown [I], Unown [N], Unown [D] and Unown [O]'
+  const text = names + '\n[N][D] Hit'
+  const [dragon, dark] = energyParts('[N][D]', true)
+  assert.deepEqual(energyParts(text, true), [names + '\n', dragon, dark, ' Hit'])
+  assert.deepEqual([...energyWords(text, true)], [...names.split(' ').map(word => [word]), '\n', [dragon, dark], ['Hit']])
 })
