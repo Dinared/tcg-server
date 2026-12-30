@@ -9,8 +9,10 @@ const CARDS: Record<string, Record<string, string>> = {
   Typhoon: mon("[C] Gust: 20x damage. Does 20 damage times the number of Energy cards in your opponent's discard pile. Then, put those Energy cards on top of your opponent's deck. Your opponent shuffles their deck afterward."),
   Mothy: mon('[G] Get Help: 30x damage. Does 30 damage times the number of different types of Gloam on your Bench.'),
   'Gloam (Grass)': mon(undefined, { Type: 'Grass' }), 'Gloam (Fire)': mon(undefined, { Type: 'Fire' }),
-  Winder: mon("[C] Strong Winds: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck."),
   Starmy: mon('[W] Cosmic Cyclone: 20x damage. Choose as many [W] Energy attached to your Pokemon as you like. This attack does 20 damage times the number of Energy you chose. Shuffle those cards back into your deck.'),
+  Caller: mon("[C] Love Call: Choose 1 of your opponent's Pokemon. Search your deck for a Pokemon that is the same type as the Pokemon you chose, show it to your opponent, and put it into your hand. Shuffle your deck afterward."),
+  Wet: mon(undefined, { Type: 'Water' }),
+  Winder: mon("[C] Strong Winds: 10 damage. Shuffle all cards attached to each player's Pokemon into that player's deck."),
   'Fire Energy': energy, 'Water Energy': energy, 'Grass Energy': energy,
 }
 const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
@@ -26,7 +28,6 @@ const named = (g: G, cards: { print: number }[]) => cards.map(c => g.data.prints
 const add = (g: G, seat: number, zone: string, names: string[]) => g.room.game.add(seat, names.map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), zone, 'x')
 /** Energy cards that Bob has in his deck or hand, after his draw that follows Ann's attack. */
 const bobsEnergy = (g: G) => [...named(g, pile(g, 1, 'Deck')), ...named(g, pile(g, 1, 'hand'))].filter(n => n === 'Fire Energy').length
-
 
 test('Energy cards in the opponent discard pile count for damage, then go to their deck, which they shuffle', t => {
   const g = start(t, ['Typhoon'], ['Plain']); add(g, 1, 'Discard', ['Fire Energy', 'Fire Energy', 'Plain'])
@@ -70,4 +71,14 @@ test('the Energy chosen for the attack is the damage and goes back into the deck
   const k = start(t, ['Starmy'], ['Plain'], { a: ['Water Energy', 'Water Energy'], b: ['Fire Energy'] }); const q2 = chosen(k)!
   k.a.do({ do: 'answer', step: q2.step, port: 'pick', ids: [] })
   assert.equal(k.harm('Plain'), 0, 'none chosen, nothing'); assert.equal(deck(k, 0), 0, 'and no Energy moves')
+})
+
+test('Love Call takes from the deck a Pokemon of the type of the Pokemon chosen from the opponent', t => {
+  const g = start(t, ['Caller'], ['Plain', 'Wet'], { a: ['Fire Energy'], b: ['Fire Energy'] }); add(g, 0, 'Deck', ['Plain', 'Wet'])
+  g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); g.answer(g.a)
+  g.pick('Wet'); const deckChoice = g.q()!
+  assert.equal(deckChoice.cards!.filter(c => c.ok).length, 1, 'only the Water Pokemon of the deck can be taken')
+  g.pick('Wet')
+  assert.deepEqual(named(g, pile(g, 0, 'hand')), ['Wet'], 'the Water Pokemon came to the hand')
+  assert.deepEqual(named(g, pile(g, 0, 'Deck')), ['Plain'], 'the other one stays in the deck')
 })
