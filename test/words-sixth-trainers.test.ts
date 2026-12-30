@@ -9,14 +9,14 @@ const ZONE = "Once during each player's turn (before he or she attacks), if that
 const GYM = "Once during each player's turn (before attacking), that player may flip a coin. If heads, that player may shuffle 1 of his or her Pokemon in play with Zeno in its name and any cards attached to it into his or her deck."
 const PSY = "Flip a coin. If heads, choose a Trainer card in your opponent's discard pile that isn't put in play (like PlusPower or Mysterious Fossil). You may use that card as if it were in your hand, if you do everything required in order to play that card (like discarding cards). The card stays in your opponent's discard pile."
 const NARROW = 'No player may have more than 4 Pokemon on his or her Bench. When this card is played, if a player has 5 Pokemon on his or her Bench, that player chooses 1 of them and returns it and all cards attached to it to his or her hand. (If both players have to return a Pokemon, your opponent returns a Pokemon first.)'
-const APRICORN = "Once during each player's turn (before attacking), if that player's Bench isn't full, that player flips a coin. If heads, that player shows his or her opponent a basic Energy card from his or her hand. Then, that player searches his or her deck for a Basic Pokemon card of the same type (color) as the revealed Energy card and puts it onto his or her Bench."
+const GROVE = "Once during each player's turn (before attacking), if that player's Bench isn't full, that player flips a coin. If heads, that player shows his or her opponent a basic Energy card from his or her hand. Then, that player searches his or her deck for a Basic Pokemon card of the same type (color) as the revealed Energy card and puts it onto his or her Bench. The player shuffles his or her deck afterward."
 const GATE = 'A player must discard 2 cards from his or her hand in order to play a Purge Card or Big Purge card.'
 const CARDS: Record<string, Record<string, string>> = {
   Gate: { Stage: 'Trainer - Stadium', Text: GATE }, Psy: { Stage: 'Trainer - Item', Text: PSY }, Cheer2: { Stage: 'Trainer - Supporter', Text: 'Draw 2 cards.' }, Narrow: { Stage: 'Trainer - Stadium', Text: NARROW }, 'Purge Card': { Stage: 'Trainer - Item', Text: 'Draw a card.' }, 'Big Purge': { Stage: 'Trainer - Item', Text: 'Draw a card.' },
   Gym: { Stage: 'Trainer - Stadium', Text: GYM }, 'Zeno Pal': mon(),
   Plain: mon(), Next: mon(), Ruins: { Stage: 'Trainer - Stadium', Text: RUINS }, Zone: { Stage: 'Trainer - Stadium', Text: ZONE }, Evo: mon(undefined, { Stage: 'Stage 1 - Plain' }),
   Cheer: { Stage: 'Trainer - Supporter', Text: 'Draw 2 cards.' }, Trinket: { Stage: 'Trainer - Item', Text: 'Draw a card.' }, Fresh: { Stage: 'Trainer - Item', Text: 'Draw a card.' },
-  'Fire Energy': { Stage: 'Energy' }, Digger: { Stage: 'Trainer - Item', Text: 'Flip a coin. If tails, do 10 damage to your Active Pokemon. If heads, your opponent flips a coin. If tails, your opponent does 10 damage to his or her Active Pokemon. If heads, you flip a coin. Keep doing this until a player gets tails.' }, Azure: mon('[C] Type Match: Choose a basic Energy card in your hand and show it to your opponent. Then, search your deck for a Basic Pokemon or Evolution card of that Energy type, show it to your opponent, and put it into your hand. Shuffle your deck afterward.'), Apricorn: { Stage: 'Trainer - Stadium', Text: APRICORN }, 'Water Basic': { Stage: 'Energy - Basic', Type: 'Water' }, Wet: mon(undefined, { Type: 'Water' }), Blaze: mon(), Buck: { Stage: 'Trainer - Supporter', Text: 'Draw 2 cards. As long as this card is next to your Active Pokemon, each of your Active Pokemon\'s attacks does 10 more damage to the Active Pokemon (before applying Weakness and Resistance).' }, Star: { Stage: 'Trainer - Pokemon Tool', Text: 'At any time between turns, if the Pokemon this card is attached to is Benched and has 2 or more damage counters on it, search your deck for an Evolution card that Pokemon evolves into and put it on top of that Pokemon. (This counts as evolving that Pokemon.) Shuffle your deck afterward. Then, discard this card.' }, Grown: { Stage: 'Stage 1 - Next' },
+  'Fire Energy': { Stage: 'Energy' }, Dicey: { Stage: 'Trainer - Item', Text: 'Flip a coin. If tails, do 10 damage to your Active Pokemon. If heads, your opponent flips a coin. If tails, your opponent does 10 damage to his or her Active Pokemon. If heads, you flip a coin. Keep doing this until a player gets tails.' }, Huer: mon('[C] Hue Pair: Choose a basic Energy card in your hand and show it to your opponent. Then, search your deck for a Basic Pokemon or Evolution card of that Energy type, show it to your opponent, and put it into your hand. Shuffle your deck afterward.'), Grove: { Stage: 'Trainer - Stadium', Text: GROVE }, 'Water Energy': { Stage: 'Energy' }, Wet: mon(undefined, { Type: 'Water' }), Blaze: mon(), Buck: { Stage: 'Trainer - Supporter', Text: 'Draw 2 cards. As long as this card is next to your Active Pokemon, each of your Active Pokemon\'s attacks does 10 more damage to the Active Pokemon (before applying Weakness and Resistance).' }, Star: { Stage: 'Trainer - Pokemon Tool', Text: 'At any time between turns, if the Pokemon this card is attached to is Benched and has 2 or more damage counters on it, search your deck for an Evolution card that Pokemon evolves into and put it on top of that Pokemon. (This counts as evolving that Pokemon.) Shuffle your deck afterward. Then, discard this card.' }, Grown: { Stage: 'Stage 1 - Next' },
 }
 /** Ann's turn with the Stadium `stadium` in play. `hand` is Ann's hand, `deck` the cards left for her to draw or search. */
 const start = (t: TestContext, hand: string[], deck: string[] = ['Fresh', 'Fresh', 'Fresh'], stadium = 'Ruins', inPlay = ['Plain'], coins = [true], on: { a?: string[] } = {}) => {
@@ -132,6 +132,13 @@ test('heads lets the player use an Item of the opponent discard pile, which stay
   const no = play(true, false); assert.equal(no.drew, 0, 'the player may decline')
 })
 
+test('the Tool is discarded between turns even if no Evolution card is found', t => {
+  const g = duel(t, CARDS, ['Plain', 'Next'], ['Next'], {}, ['Star']), { game } = g.room; game.add(0, [{ plugin: 'pokemon', name: 'Fresh', set: '', faces: ['x'], fields: CARDS.Fresh }], game.rules.deck!, 'x')
+  g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Star')!.id], to: g.card('Next').id }); g.card('Next').counters.white = 2; g.a.do({ do: 'turnto', by: 1 })
+  if (g.q(g.a)) g.a.do({ do: 'answer', step: g.q(g.a)!.step, port: 'pick', ids: [] })
+  assert.ok(!g.q(g.a)); assert.ok(g.data.seats[0].piles[game.rules.discard!].some(c => g.data.prints[c.print].name === 'Star'))
+})
+
 test('between turns a Tool on a Benched Pokemon with 2 damage counters evolves it from the deck, then is discarded', t => {
   const play = (counters: number) => {
     const g = duel(t, CARDS, ['Plain', 'Next'], ['Next'], {}, ['Star']), { game } = g.room; game.coin = () => true
@@ -160,13 +167,13 @@ test('a Supporter draws 2 and adds 10 damage to the Active Pokemon attacks this 
 })
 
 test('each turn a coin heads shows a basic Energy from the hand and puts a Basic Pokemon of its type from the deck on the Bench', t => {
-  const heads = (coin: boolean) => { const g = start(t, ['Water Basic'], ['Blaze', 'Wet'], 'Apricorn', ['Plain'], [coin]); use(g, 'Apricorn', true, [['Wet']]); return g }
-  const won = heads(true); assert.ok(won.data.table.some(c => won.data.prints[c.print].name === 'Wet' && c.holder === 0 && c.zone === 'table'), 'the Water Basic Pokemon is put on the Bench'); assert.deepEqual(deck(won), ['Blaze'], 'the Pokemon of the other type stays in the deck')
+  const heads = (coin: boolean) => { const g = start(t, ['Water Energy'], ['Blaze', 'Wet'], 'Grove', ['Plain'], [coin]); use(g, 'Grove', true, [['Wet']]); return g }
+  const won = heads(true); assert.ok(won.data.table.some(c => won.data.prints[c.print].name === 'Wet' && c.holder === 0 && c.zone === 'table'), 'the Water Pokemon is put on the Bench'); assert.deepEqual(deck(won), ['Blaze'], 'the Pokemon of the other type stays in the deck')
   const lost = heads(false); assert.deepEqual(deck(lost), ['Blaze', 'Wet'], 'tails: nothing is searched')
 })
 
 test('an attack shows a basic Energy from the hand, then takes a Basic Pokemon of its type from the deck into the hand', t => {
-  const g = duel(t, CARDS, ['Azure'], ['Next'], { a: ['Fire Energy'] }, ['Water Basic']), { game } = g.room; game.coin = () => true
+  const g = duel(t, CARDS, ['Huer'], ['Next'], { a: ['Fire Energy'] }, ['Water Energy']), { game } = g.room; game.coin = () => true
   game.add(0, ['Blaze', 'Wet'].map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), game.rules.deck!, 'x')
   const names = new Set<string>(); g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' })
   for (let i = 0; i < 4 && g.q(g.a); i++) { const q = g.q(g.a)!; if (q.cards) { for (const c of q.cards.filter(c => c.ok)) names.add(c.front.name); const c = q.cards.find(c => c.ok && c.front.name === 'Wet') ?? q.cards.find(c => c.ok)!; g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [c.id] }) } else g.answer(g.a) }
@@ -174,10 +181,10 @@ test('an attack shows a basic Energy from the hand, then takes a Basic Pokemon o
   assert.ok(g.data.seats[0].piles[HAND].some(c => g.data.prints[c.print].name === 'Wet'), 'the Basic Pokemon of that type is put into the hand')
 })
 
-test('Digger flips in turn, starting with the player, until a player gets tails, and the Active Pokemon of that player takes 10 damage', t => {
+test('Dicey flips in turn, starting with the player, until a player gets tails, and the Active Pokemon of that player takes 10 damage', t => {
   const dig = (seq: boolean[]) => {
-    const g = duel(t, CARDS, ['Plain'], ['Next'], {}, ['Digger']), { game } = g.room; let n = 0; game.coin = () => seq[Math.min(n++, seq.length - 1)]
-    g.put(g.a, 'Digger', 1.32, -0.72, true); return { mine: g.harm('Plain', 0), theirs: g.harm('Next', 1) }
+    const g = duel(t, CARDS, ['Plain'], ['Next'], {}, ['Dicey']), { game } = g.room; let n = 0; game.coin = () => seq[Math.min(n++, seq.length - 1)]
+    g.put(g.a, 'Dicey', 1.32, -0.72, true); return { mine: g.harm('Plain', 0), theirs: g.harm('Next', 1) }
   }
   assert.deepEqual(dig([false]), { mine: 10, theirs: 0 }, 'tails at once: the player does 10 damage to their own Active Pokemon')
   assert.deepEqual(dig([true, true, false]), { mine: 10, theirs: 0 }, 'heads, heads, then tails by the player: their own Active Pokemon')
