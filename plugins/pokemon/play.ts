@@ -1299,6 +1299,8 @@ function offered(e: Effect, q: Entry, s: Extract<Todo, { do: 'sifted' }>, t: Pla
   return { seat, all, ok, most, least: q.free || p.upTo || p.n === 'any' ? 0 : most }
 }
 /** Pokémon that can go when so many may stay on the Bench, and how many have to. */
+const benchChoices = (e: Effect, s: Step & { do: 'keep benched' }, t: PlayTable) =>
+  targets(e, { side: s.shuffleRest ?? 'you', at: 'bench' }, t)
 function crowd(e: Effect, seat: number, left: number, t: PlayTable) { const bench = t.mons(seat).filter(m => m.slot !== 'active').map(m => m.card), all = bench.filter(c => !safe(e, c, t)); return { all, n: Math.min(all.length, bench.length - left) } }
 /** Shows cards to everybody by their names, as their text says. */
 const reveals = (seat: number, l: GameCard[], t: PlayTable) => t.say(seat, l.length ? `reveals ${l.map(c => plain(t, c)).join(', ')} from the top of their deck` : 'has no cards in their deck')
@@ -1403,7 +1405,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     case 'mill': { if (!s.upTo) return null; const seat = s.who === 'you' ? q.as : opponents(e, t)[0], most = Math.min(number(e, s.n, t, seat), t.pile(seat, 'deck').length); return most > 0 ? { seat: q.as, text: 'How many cards?', choices: Array.from({ length: most + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) } : null }
     case 'exchange': case 'stack': { const zone = 'from' in s && s.from || 'deck'; return from(s.take[0], { zone, who: 'you' }, `from your ${zone === 'discard' ? 'discard pile' : zone}`) }
     case 'use supporter': { const all = helpers(e, s, t); return all.length <= 1 ? null : choose(q.as, 'Choose the Supporter card.', all.map(card => ({ card, ok: true })), 1, 1) }
-    case 'keep benched': { const all = t.mons(e.seat).filter(m => m.slot !== 'active').map(m => m.card); return all.length <= s.n ? null : choose(q.as, `Choose ${s.n} Pokémon that stay on your Bench.`, all.map(card => ({ card, ok: true })), s.n, s.n) }
+    case 'keep benched': { const all = benchChoices(e, s, t); return all.length <= s.n ? null : choose(q.as, `Choose ${s.n} Pokémon that stay on ${s.shuffleRest ? "your opponent's" : 'your'} Bench.`, all.map(card => ({ card, ok: true })), s.n, s.n) }
     case 'copy types': return s.of ? on(s.of) : null
     case 'energy type': {
       if (!q.ids) { const all = targets(e, s.from, t).flatMap(c => stuck(t, c, s.take)); return all.length ? choose(q.as, 'Choose the Energy card.', all.map(card => ({ card, ok: true, on: placed(t, t.host(card)) })), 1, 1) : null }
@@ -1768,7 +1770,14 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'top to bottom': { const c = t.pile(theirs, 'deck').at(-1); did(!!c); if (c) t.move(theirs, [c.id], 'bottom'); break }
     case 'sink': { const [c] = targets(e, { who: 'this' }, t); did(!!c); if (c) { const { holder } = c; t.leave(c, 'deck', true); const top = t.pile(holder, 'deck').at(-1); if (top) t.move(holder, [top.id], 'bottom') } break }
     case 'trade prize': did(t.tradePrize(theirs, s.at)); break
-    case 'keep benched': { const out = chosen ? t.mons(e.seat).filter(m => m.slot !== 'active' && !chosen.includes(m.card.id)).map(m => m.card) : []; did(out.length > 0); for (const c of out) t.leave(c, 'discard'); break }
+    case 'keep benched': {
+      const out = chosen ? benchChoices(e, s, t).filter(c => !chosen.includes(c.id)) : []
+      did(out.length > 0)
+      if (s.shuffleRest && out.length) {
+        e.todo.unshift({ as, ids: out.map(c => c.id), step: { do: 'pick up', take: { side: s.shuffleRest, at: 'bench', pick: 'all' }, to: { zone: 'deck', who: s.shuffleRest } } })
+      } else for (const c of out) t.leave(c, 'discard')
+      break
+    }
     case 'use supporter': {
       const all = helpers(e, s, t), c = chosen ? all.find(k => k.id === chosen[0]) : all[0]; did(!!c); if (!c) { t.say(as, `: there is no Supporter card for ${e.name}`); break }
       const p = t.print(c), name = plain(t, c), play = playable(textOf(p).lines); if (s.from === 'your hand') t.move(as, [c.id], 'discard'); t.say(as, `: ${e.name} does what ${name} says`); e.text = field(p, 'text').split(' | ')[0]
@@ -2301,7 +2310,7 @@ function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
     case 'exchange': return !!s.from && !options(e, q, s.take[0], { zone: s.from, who: 'you' }, t).ok.length
     case 'plant': return s.who === 'opponent' && s.from === 'discard' && !seeds(e, s, t).most
     case 'use supporter': return s.from !== 'their hand' && !helpers(e, s, t).length
-    case 'keep benched': return t.mons(e.seat).filter(m => m.slot !== 'active').length <= s.n
+    case 'keep benched': return benchChoices(e, s, t).length <= s.n
     case 'copy types': return !s.of || !targets(e, s.of, t).length
     case 'energy type': return !targets(e, s.from, t).some(c => stuck(t, c, s.take).length)
     case 'trade prize': { const who = s.who === 'you' ? e.seat : opponents(e, t)[0]; return !t.lying(who, PRIZES).some(c => !c.up) || !t.pile(who, 'deck').length }

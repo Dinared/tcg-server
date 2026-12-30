@@ -5,16 +5,16 @@ Made by `node tools/cardrules.ts` on 2026-12-30. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 20,690 of 21,284 | 97% |
-| Whole cards with regulation mark G or later | 5,045 of 5,072 | 99% |
-| Attacks | 28,982 of 29,262 | 99% |
+| **Whole cards** | 20,692 of 21,284 | 97% |
+| Whole cards with regulation mark G or later | 5,047 of 5,072 | 99% |
+| Attacks | 28,984 of 29,262 | 99% |
 | Abilities, Poké-Powers and Poké-Bodies | 4,132 of 4,336 | 95% |
 | Everything else, such as Trainers | 3,098 of 3,237 | 95% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
 
 27 more lines have wordings that are known but do not fit together, mostly mistakes in the plugin such as a missing "+". 1 can be read in more than one way. Both stay with the players.
-109 lines that were read may have lost something, by a simple comparison of words and numbers.
+107 lines that were read may have lost something, by a simple comparison of words and numbers.
 
 ## What to add next
 
