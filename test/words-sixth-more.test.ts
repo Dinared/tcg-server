@@ -26,6 +26,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Sorter: mon("[C] Sort: Search either player's discard pile for up to any 2 cards, show them to your opponent, and put them on top of that player's deck in any order you like."),
   Mimer: mon('[C] Pose: Search your deck for a Supporter card and discard it. Shuffle your deck afterward. Then, use the effect of that card as the effect of this attack.'),
   Teacher: { Stage: 'Trainer - Supporter', Text: 'Draw 2 cards.' }, Gadget: { Stage: 'Trainer - Item', Text: 'Draw a card.' },
+  Husk: mon('[C] Tap: 20 damage.', { Stage: 'Stage 1 - Bud' }), Shedder: mon("Poke-Power: Leave Behind. Once during your turn, when you play Shedder from your hand to evolve 1 of your Pokemon and if your Bench isn't full, you may put Husk onto your Bench as a Basic Pokemon from your hand or your discard pile.", { Stage: 'Stage 1 - Bud' }),
+  Leader: mon("Poke-Body: Cheer On. If you have Plain, Spare, and Small in play, each of these Pokemon's attacks does 60 more damage to the Defending Pokemon (before applying Weakness and Resistance)."),
   'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' },
 }
 const LOST = 'Lost Zone', PRIZES = 'Prizes'
@@ -109,4 +111,13 @@ test('two cards from either discard pile go on top of that deck', t => {
 })
 test('a Supporter from the deck is discarded, and its effect is that of the attack', t => {
   const g = start(t, ['Mimer'], ['Other']); g.put(0, 'discard', ['Teacher']); g.put(0, 'deck', ['Teacher', 'Plain', 'Plain', 'Plain']); g.hits(); if (g.q()?.cards) g.take(); assert.equal(g.a.hand().length, 2); assert.deepEqual(g.names(0, 'discard'), ['Teacher', 'Teacher'])
+})
+test('one that evolved leaves another one behind, from the hand or the discard pile', t => {
+  const g = start(t, ['Bud'], ['Other'], ['Shedder']); g.put(0, 'discard', ['Husk', 'Plain']); g.evolve('Bud', 'Shedder'); g.port('yes'); for (let i = 0; i < 3 && g.q(); i++) g.q()!.cards ? g.take() : g.answer(g.a); assert.deepEqual(g.slots(0), ['Husk', 'Shedder']); assert.deepEqual(g.names(0, 'discard'), ['Plain'])
+  const h = start(t, ['Bud'], ['Other'], ['Shedder', 'Husk']); h.evolve('Bud', 'Shedder'); h.port('yes'); for (let i = 0; i < 3 && h.q(); i++) h.q()!.cards ? h.take() : h.answer(h.a); assert.deepEqual(h.slots(0), ['Husk', 'Shedder']); assert.equal(h.a.hand().length, 0)
+})
+test('three that are in play together all do more damage', t => {
+  const g = start(t, ['Plain', 'Spare', 'Small', 'Leader'], ['Vee']); g.hits(); assert.equal(g.harm('Vee'), 80)
+  const less = start(t, ['Plain', 'Spare', 'Leader'], ['Vee']); less.hits(); assert.equal(less.harm('Vee'), 20)
+  const not = start(t, ['Bud', 'Plain', 'Spare', 'Small', 'Leader'], ['Vee']); not.hits(); assert.equal(not.harm('Vee'), 0)
 })
