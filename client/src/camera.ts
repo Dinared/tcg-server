@@ -11,6 +11,8 @@ export interface View {
   visit(s: Seat): void; reset(): void; look(dx: number, dy: number): void; zoom(amount: number): void; gaze(): Gaze; update(dt: number): boolean
   /** On the way to a mat or back to the start by itself, not by wheel or keys. */
   readonly gliding: boolean
+  /** All the way back in their own seat and at rest, wherever they look: only then the Action Cam may take over. */
+  readonly ready: boolean
   /** Moves the eyes out of somebody's face at once. Unless they glide, they also stop heading there; `n` points away from that face. */
   shove(by: Vector3, n: Vector3): void
   /** Thrown back to the start by a bang. For a moment nothing else moves you, as wheels and keys are often still going. */
@@ -42,6 +44,7 @@ export class SeatCamera implements View {
   private lean = new Vector3(); private leanTo = new Vector3()
   private turnTo: { yaw: number; pitch: number } | null = null
   gliding = false; private dazed = 0
+  get ready() { return false }
 
   constructor(home: Seat) {
     this.home = home; this.pitch = this.rest; this.yaw = home.yaw
@@ -123,7 +126,7 @@ const WAYS: Record<string, [number, number, number]> = {
 /** Somebody who watches: a head without a body that flies wherever it likes. */
 export class FlyCamera implements View {
   readonly cam = new PerspectiveCamera(...LENS)
-  yaw = 0; pitch = 0; fast = false; gliding = false; private dazed = 0
+  yaw = 0; pitch = 0; fast = false; gliding = false; readonly ready = false; private dazed = 0
   private at = new Vector3(); private to = new Vector3(); private turnTo: { yaw: number; pitch: number } | null = null
   private keys = new Set<string>(); private readonly start: number
 

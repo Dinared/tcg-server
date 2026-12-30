@@ -134,6 +134,20 @@ export interface StateMessage {
   played?: string[]
   /** Cards that have just come into play or left it for the discard pile. */
   cries?: Cry[]
+  /** The one thing worth a close look in what just happened. Only for that moment: it is never saved. */
+  cue?: ActionCue
+}
+/** What happened to the card of a cue. */
+export type ActionKind = 'play' | 'attack' | 'ability' | 'tap' | 'untap' | 'turn' | 'flip' | 'move' | 'switch' | 'attach' | 'detach' | 'control' | 'leave'
+/** A close look at a card, for the Action Cam. It only names what this viewer sees. */
+export interface ActionCue {
+  /** The card to look at, by the id this viewer knows it by. */ id: string
+  kind: ActionKind
+  /** What is printed on that card. */ name: string
+  /** The attack, ability or card that did it. Left out when nobody knows a cause, so that `text` is only what the card says. */ title?: string
+  /** What an attack costs, as `[R][C]`, and its damage as printed, such as `30+`. */ cost?: string; damage?: string
+  /** What is printed for that attack, ability or cause, or else on the card. It may be empty. */ text: string
+  /** Another card that caused it. */ source?: { id: string; name: string }
 }
 /** The cry of what is on a card, by its number. `low` when it falls. */
 export interface Cry { n: number; low?: true }
