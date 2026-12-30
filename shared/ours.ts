@@ -82,6 +82,8 @@ export interface SetupRules { hand: number; /** Fits the cards one can begin wit
 /** One of OUR plugins: what it adds to a plugin of Lackey. */
 export interface Ours {
   extends: string
+  /** Render Pokémon energy symbols in card text and attack choices. */
+  energyIcons?: true
   /** How much of each attached card shows. */
   peek: number
   zones: Record<string, { at: [number, number]; grid?: Grid; /** Everybody may see these cards, whatever Lackey's plugin says. */ open?: true }>

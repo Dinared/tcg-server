@@ -1,3 +1,4 @@
+import { drawEnergy, energyParts } from './energy.ts'
 import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, MeshBasicMaterial, MeshLambertMaterial, SRGBColorSpace, Texture, type Material } from 'three'
 import { detailed } from './options.ts'
 import type { CardFront } from '../../shared/types.ts'
@@ -61,12 +62,20 @@ function plainFront(f: CardFront): Texture {
     g.fillStyle = '#ece7da'; g.fillRect(0, 0, 315, 440)
     g.fillStyle = '#23262e'; g.font = 'bold 24px system-ui'; g.fillText(f.name, 18, 42, 280)
     g.font = '16px system-ui'
-    let line = '', y = 80
+    let x = 18, y = 80
+    const space = g.measureText(' ').width
     for (const word of f.text.replaceAll('\n', ' \n ').split(' ')) {
-      if (word === '\n' || g.measureText(`${line} ${word}`).width > 280) { g.fillText(line, 18, y); y += 21; line = word === '\n' ? '' : word } else line = line ? `${line} ${word}` : word
+      const parts = energyParts(word, f.energyIcons)
+      const width = parts.reduce((sum, part) => sum + (typeof part === 'string' ? g.measureText(part).width : 18), 0)
+      if (word === '\n' || (x > 18 && x + width > 298)) { x = 18; y += 21 }
       if (y > 425) return
+      if (word === '\n' || !word) continue
+      for (const part of parts) {
+        if (typeof part === 'string') { g.fillText(part, x, y); x += g.measureText(part).width }
+        else { drawEnergy(g, part, x, y - 15, 18); x += 18 }
+      }
+      x += space
     }
-    g.fillText(line, 18, y)
   })
 }
 
