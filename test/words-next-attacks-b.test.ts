@@ -15,7 +15,7 @@ const cards = {
   Belt: { Stage: 'Trainer - Item - Pokemon Tool', Text: 'Look at this.' },
   Venom: mon('[C] Venom: 30 damage. If this Pokemon has less Energy attached to it than the Defending Pokemon, the Defending Pokemon is now Poisoned.'),
   Strip: mon('[C] Strip: 30 damage. Discard all Energy attached to this Pokemon. Ignore this effect if you have no cards in your hand.'),
-  Sprout: mon("[C] Sprout: 10 damage. Draw a card. If this Pokemon didn't evolve from Loudred during this turn, this attack does nothing."),
+  Sprout: mon("[C] Sprout: 10 damage. Draw a card. If this Pokemon didn't evolve from Shouter during this turn, this attack does nothing."),
   Multi: mon('[C] Multi: 60+ damage. Does 60 damage plus 10 more damage for each Small on your Bench, plus 20 more damage for each Tiny on your Bench, and 40 more damage for each Medium on your Bench.'),
   Tiny: mon(undefined, { HP: '30' }), Medium: mon(undefined, { HP: '90' }),
 }
