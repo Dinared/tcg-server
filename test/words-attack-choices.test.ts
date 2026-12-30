@@ -5,13 +5,17 @@ import { readPokemon } from '../plugins/pokemon/text.ts'
 
 const mon = (Text = '[C] Tap: 10 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
 const cards = {
-  Plain: mon(), Mate: mon(), Other: mon(undefined, { Weakness: 'Fire x2' }), 'Fire Energy': { Stage: 'Energy' },
+  Plain: mon(), Mate: mon(), Next: mon(), Root: mon(), 'Water Energy': { Stage: 'Energy' }, Other: mon(undefined, { Weakness: 'Fire x2' }), 'Fire Energy': { Stage: 'Energy' },
   Tiny: mon(undefined, { HP: '30' }), Small: mon(undefined, { HP: '20' }), Medium: mon(undefined, { HP: '90' }), Large: mon(undefined, { HP: '100' }), WeakFire: mon(undefined, { Weakness: 'Fire x2' }), WeakWater: mon(undefined, { Weakness: 'Water x2' }),
   Circle: mon('[C] Circle: 20x damage. This attack does 20 damage for each of your Benched Pokemon that has a maximum HP of 30.'),
   Appetite: mon("[C] Appetite: 50 damage. If your opponent's Active Pokemon's maximum HP is 100 or more, this attack does nothing."),
   Orb: mon("Spark Orb: If an Active Pokemon has Weakness to [R] type, Orb's attacks do 20 more damage to that Pokemon (before applying Weakness and Resistance). | [C] Tap: 30 damage."),
   Boost: mon('[C] Boost: 40+ damage. You may put all Energy attached to this Pokemon into your hand to have this attack do 70 more damage.'),
   Crackle: mon("[C] Prize: Discard 1 of your Prize cards. If it's an Energy card, attach it to 1 of your Pokemon."),
+  Layer: mon("[C] Layer: 30 damage. If Root is anywhere under Layer, you may do 30 damage to any 1 Benched Pokemon instead. (Don't apply Weakness and Resistance for Benched Pokemon.)"),
+  Sickness: mon("[C] Sickness: 30 damage. If the Defending Pokemon is affected by any Special Conditions, you may do 30 damage to any 1 Benched Pokemon instead. (Don't apply Weakness and Resistance for Benched Pokemon.)"),
+  Current: mon("[C] Current: 30 damage. If your opponent has any [W] Energy attached to any of their Pokemon, you may do 30 damage to any 1 Benched Pokemon instead. (Don't apply Weakness and Resistance for Benched Pokemon.)"),
+  Frost: mon("[C] Frost: 30 damage. If any of your opponent's Pokemon have any [W] Energy attached to them, you may do 30 damage to 1 of your opponent's Benched Pokemon instead of their Active Pokemon. (Don't apply Weakness and Resistance for Benched Pokemon.)"),
   Pull: mon('[C] Pull: 30 damage. If your opponent has any Benched Pokemon, you may choose 1 of them and switch it with the Defending Pokemon (before doing damage or other effects of this attack). Either way, the Defending Pokemon is now Asleep.'),
   Fork: mon("[C] Fork: 20 damage. If you have Mate on your Bench, you may do 20 damage to any 1 Benched Pokemon instead. (Don't apply Weakness and Resistance for Benched Pokemon.)"),
   Riddle: mon('[C] Riddle: Put a Pokemon from your hand face down in front of you. Your opponent guesses the type of that Pokemon, and then you reveal it. If your opponent guessed right, they draw 4 cards. If they guessed wrong, you draw 4 cards. Return the Pokemon to your hand.'),
@@ -129,4 +133,34 @@ test('face-up Prize cards may be chosen and no Prize leaves nothing to do', t =>
   assert.match(JSON.stringify(g.q()), /Fire Energy/); assert.doesNotMatch(JSON.stringify(g.q()), /Leaf/); g.answer(g.a, 1); g.pick('Mate')
   assert.equal(g.data.table.filter(c => c.on === g.card('Mate').id).length, 1)
   const h = match(t, cards, ['Crackle'], ['Plain'], { a: ['Fire Energy'] }); h.hit(); assert.ok(!h.q()); assert.equal(h.data.seats[0].piles.Prizes?.length ?? 0, 0)
+})
+
+
+test('alternate target requires the named card underneath', t => {
+  for (const under of [true, false]) {
+    const g = match(t, cards, ['Layer', 'Root', 'Mate'], ['Plain', 'Other'], { a: ['Fire Energy'] })
+    if (under) { const root = g.card('Root'); root.on = g.card('Layer').id; root.under = true }
+    g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); if (g.q()?.choices[0]?.port === 'attack') g.answer(g.a)
+    if (under) { assert.equal(g.q()?.choices[0]?.port, 'yes'); g.answer(g.a); g.pick('Mate'); assert.equal(g.harm('Mate', 0), 30); assert.equal(g.harm('Plain'), 0) }
+    else { assert.ok(!g.q()); assert.equal(g.harm('Plain'), 30) }
+  }
+})
+
+test('opponent Energy enables the alternate target and its side restriction', t => {
+  for (const [attack, energy] of [['Current', 'Water Energy'], ['Current', 'Fire Energy'], ['Frost', 'Water Energy']] as const) {
+    const g = match(t, cards, [attack, 'Mate'], ['Plain', 'Other', 'Next'], { a: ['Fire Energy'], b: [energy] })
+    g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); if (g.q()?.choices[0]?.port === 'attack') g.answer(g.a)
+    if (energy === 'Fire Energy') { assert.ok(!g.q()); assert.equal(g.harm('Plain'), 30); continue }
+    g.answer(g.a); const q = g.q(); assert.ok(q?.cards); if (attack === 'Frost') assert.ok(!q.cards.some(c => c.ok && c.front.name === 'Mate'))
+    g.pick('Other'); assert.equal(g.harm('Other'), 30); assert.equal(g.harm('Plain'), 0)
+  }
+})
+
+
+test('a Special Condition enables the replacement', t => {
+  for (const sick of [true, false]) {
+    const g = match(t, cards, ['Sickness', 'Mate'], ['Plain', 'Other'], { a: ['Fire Energy'] }); if (sick) g.card('Plain', 1).counters.blue = 1
+    g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' }); if (g.q()?.choices[0]?.port === 'attack') g.answer(g.a)
+    if (sick) { g.answer(g.a); g.pick('Other'); assert.equal(g.harm('Other'), 30) } else { assert.ok(!g.q()); assert.equal(g.harm('Plain'), 30) }
+  }
 })
