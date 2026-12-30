@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Vector3 } from 'three'
 import { FlyCamera, SeatCamera } from '../client/src/camera.ts'
-import { CARD_H, CARD_W, handOnScreen, previewPlace, seats } from '../shared/layout.ts'
+import { CARD_H, CARD_W, handLimit, handOnScreen, previewPlace, seats } from '../shared/layout.ts'
 
 const settle = (c: SeatCamera) => { for (let i = 0; i < 400; i++) c.update(1 / 60) }
 for (const mine of seats(6)) test(`seat ${mine.index}: rolling back always returns to the seat`, () => {
@@ -85,27 +85,39 @@ test('the place of your hand covers its cards, stays on the screen and is there 
 
 test('the preview keeps clear of the raised card, and moves only once along the hand', () => {
   for (const [w, h] of [[1920, 1080], [1280, 800], [1024, 768], [800, 600]]) for (const n of [7, 20, 60]) for (const back of [false, true]) {
-    const hand = handOnScreen(n, w / h), width = Math.min(330, w * 0.26), chat = { left: w - 302, top: 12, right: w - 12, bottom: 50 + h * 0.34 }, places: string[] = []
-    let aside = false
+    const hand = handOnScreen(n, w / h), width = Math.min(330, w * 0.26), homeW = Math.min(w * 0.4, w - 302 - 24), chat = { left: w - 302, top: 12, right: w - 12, bottom: 50 + h * 0.34 }, places: string[] = []
+    let aside = false, at = { x: 0, y: 0 }
     for (let k = 0; k < n; k++) {
       const i = back ? n - 1 - k : k, r = hand.raised(i), px = (x: number) => (x + w / h) * h / 2, half = r.size * CARD_W / CARD_H / 2
       const card = { left: px(r.x - half), right: px(r.x + half), top: (1 - r.y - r.size / 2) * h / 2, bottom: (1 - r.y + r.size / 2) * h / 2 }, height = width * 1.4 + (i % 2 ? 60 : 250)
-      const p = previewPlace({ window: { width: w, height: h }, width, height, card, chat, aside }), bottom = p.aside ? h : p.y + height, note = `card ${i + 1} of ${n} at ${w}x${h}`
-      assert.ok(card.right <= p.x || card.left >= p.x + width || card.top >= bottom, note)
-      assert.ok(!p.aside || p.x + width <= chat.left || p.y >= chat.bottom, `${note} is off the chat`)
+      const p = previewPlace({ window: { width: w, height: h }, width, height, home: { width: homeW, height }, hand: handLimit(w / h, h), card, chat, aside, at }), bottom = p.aside ? h : p.y + height, note = `card ${i + 1} of ${n} at ${w}x${h}`
+      assert.ok(card.right <= p.x || card.left >= p.x + p.width || card.top >= bottom, note)
+      assert.ok(!p.aside || p.x + p.width <= chat.left || p.y >= chat.bottom, `${note} is off the chat`)
       if (places.at(-1) !== `${p.x} ${p.y}`) places.push(`${p.x} ${p.y}`)
-      aside = p.aside
+      aside = p.aside; at = { x: p.x, y: p.y }
     }
     // Forwards a first card with a short text may still leave it on the left.
     assert.ok(places.length <= (back ? 2 : 3), `${n} cards at ${w}x${h}: ${places.join(', ')}`)
   }
 })
 
+test('the left preview starts at the top, takes its automatic width, and stops above the resting hand', () => {
+  for (const [w, h] of [[1920, 1080], [1280, 800], [1024, 768]]) {
+    const hand = handLimit(w / h, h), chat = { left: w - 302, top: 12, right: w - 12, bottom: 400 }, o = { window: { width: w, height: h }, width: 330, height: 500, home: { width: 573, height: 880 }, hand, card: null, chat, aside: false }
+    assert.ok(Math.abs(hand - (0.83 * h - 8)) < 0.01, `${w}x${h}: the hand's top is at 83% of the height, with a gap of 8`)
+    assert.deepEqual(previewPlace(o), { x: 12, y: 12, aside: false, width: 573, bottom: hand }, `${w}x${h}`)
+  }
+  // Over the card with no place aside free: the left at the old width, which covers the least.
+  const o = { window: { width: 1280, height: 800 }, width: 330, height: 500, home: { width: 500, height: 600 }, hand: handLimit(1.6, 800), card: { left: 0, top: 0, right: 600, bottom: 800 }, chat: { left: 100, top: 12, right: 1268, bottom: 1000 }, aside: false }
+  assert.equal(previewPlace(o).width, 330, 'the old width')
+  assert.equal(previewPlace({ ...o, card: null }).width, 500, 'the automatic width where nothing is covered')
+})
+
 test('the preview stays on the left when it covers nothing, or when there is no better place', () => {
-  const o = { window: { width: 1280, height: 800 }, width: 330, height: 600, chat: { left: 978, top: 12, right: 1268, bottom: 300 }, aside: false }, card = { left: 0, top: 440, right: 250, bottom: 790 }
+  const o = { window: { width: 1280, height: 800 }, width: 330, height: 600, home: { width: 330, height: 600 }, hand: handLimit(1.6, 800), chat: { left: 978, top: 12, right: 1268, bottom: 300 }, aside: false }, card = { left: 0, top: 440, right: 250, bottom: 790 }
   assert.equal(previewPlace({ ...o, card: null }).aside, false)
   assert.equal(previewPlace({ ...o, card: { ...card, left: 400, right: 650 } }).aside, false)
-  assert.equal(previewPlace({ ...o, card, height: 300 }).aside, false, 'it ends above the card'); assert.equal(previewPlace({ ...o, card, height: 300, aside: true }).aside, true, 'it does not jump back for that')
+  assert.equal(previewPlace({ ...o, card, home: { width: 330, height: 300 } }).aside, false, 'it ends above the card'); assert.equal(previewPlace({ ...o, card, home: { width: 330, height: 300 }, aside: true }).aside, true, 'it does not jump back for that')
   assert.equal(previewPlace({ ...o, card }).aside, true)
   assert.equal(previewPlace({ ...o, card, chat: { left: 100, top: 12, right: 1268, bottom: 700 } }).aside, false, 'the chat is all over the window')
 })

@@ -44,7 +44,7 @@ import { loadPicture, loadTexture, paint } from './textures.ts'
 import { Speech } from './speech.ts'
 import { spoken, suggestions } from './mentions.ts'
 import { questionBox } from './question.ts'
-import { ask, banner, clearLog, dialog, el, log, type MenuItem, picturesLeft, showPreview, toggleHelp, toolbar } from './ui.ts'
+import { ask, banner, clearLog, dialog, el, log, type MenuItem, picturesLeft, pinPreview, showPreview, toggleHelp, toolbar } from './ui.ts'
 import { canned, deckWindow, optionsWindow, passing, passwordWindow, pileWindow, savesWindow, shownWindow, spawnWindow } from './windows.ts'
 import { Voice } from './voice.ts'
 
@@ -296,11 +296,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
 
   /** The menu around a single card, and the card it is open for. It closes when that card goes to another zone. */
   let around: string | null = null, aroundIn = ''
-  const radial = new RadialMenu($('radial'), { back: () => input.deselect(), hide: () => { around = null }, grab: e => { const id = around; around = null; radial.hide(); if (id) input.grab(e, id) }, icons: !!info.ours?.energyIcons })
-  // The menu lies over its card, so pointing at it shows the card as well.
-  $('radial').addEventListener('pointerenter', () => { const f = around ? cards.cards.get(around)?.view.front : null; if (f) showPreview(f, '', $('radial').getBoundingClientRect()) }); $('radial').addEventListener('pointerleave', () => showPreview(null))
+  const radial = new RadialMenu($('radial'), { back: () => input.deselect(), hide: () => { around = null; pinPreview(null) }, grab: e => { const id = around; around = null; pinPreview(null); radial.hide(); if (id) input.grab(e, id) }, icons: !!info.ours?.energyIcons })
   function drawAround() {
-    const zone = around ? cards.cards.get(around)?.view.zone : undefined, menu = around && zone === aroundIn ? input.menuOf(around) : null; if (menu) radial.show(menu); else { around = null; if (radial.open) { radial.hide(); showPreview(null) } }
+    const zone = around ? cards.cards.get(around)?.view.zone : undefined, menu = around && zone === aroundIn ? input.menuOf(around) : null; if (menu) radial.show(menu); else { around = null; pinPreview(null); if (radial.open) radial.hide() }
     redraw()
   }
   /** Buttons for the pile or the prize that was clicked: those of our plugin. */
@@ -312,7 +310,12 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }
   /** Keeps the menu over its card, and the buttons at the top edge of theirs, wherever you look. */
   function placeScripts() {
-    const box = $('scripts'), own = radial.open && around ? cards.cards.get(around) : undefined; if (own) { const p = own.now.p.clone().project(camera.cam); radial.place((p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight) }
+    const box = $('scripts'), own = radial.open && around ? cards.cards.get(around) : undefined
+    if (own) {
+      const p = own.now.p.clone().project(camera.cam); radial.place((p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight)
+      // The picture of the card stays up while its menu is open. The disc's settled place is used, not its scaled one, which is still growing when the menu opens.
+      const d = $('radial'), l = d.offsetLeft, t = d.offsetTop; pinPreview(own.view.front ?? null, { left: l, top: t, right: l + d.offsetWidth, bottom: t + d.offsetHeight })
+    } else pinPreview(null)
     const c = box.hidden ? undefined : cards.cards.get(cards.focus!); if (!c) return
     const p = c.now.p.clone(), k = seats[me].yaw ? 1 : -1
     // Over the pile, also while its cards are being shuffled.
