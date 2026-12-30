@@ -91,7 +91,7 @@ test('a figure across from the reader stands further back, behind its paper, and
   const p = pictures(t), { s, scene } = sprites(t, p.load), mine = card('mine', pose(0, 1), { facing: 0 }), theirs = card('theirs', pose(0, -1, 0, Math.PI), { facing: Math.PI }), eye = new Vector3(0, 2, 5)
   const f = frame([mine, theirs], eye); s.update(f); await tick(); await tick(); const at = (reader?: number) => { s.update({ ...f, reader }); return ['mine', 'theirs'].map(id => groupOf(scene, id)!.position.z) }
   const [a, b] = at(); assert.ok(Math.abs(a - (1 - 0.4 * CARD_H)) < 1e-9 && Math.abs(b - (-1 + 0.4 * CARD_H)) < 1e-9, 'without papers both stand at the edge')
-  const [c, d] = at(0); assert.equal(c, a); assert.ok(d < b - 0.2 && d >= -1, `${d}`); const [e, g] = at(Math.PI); assert.ok(e > a + 0.2); assert.equal(g, b); assert.deepEqual([...s.sides().values()], ['back', 'front'])
+  const [c, d] = at(0); assert.equal(c, a); assert.ok(d < -1.2 && d > -1 - CARD_H / 2, `on the back half, and still on the card: ${d}`); const [e, g] = at(Math.PI); assert.ok(e > a + 0.2); assert.equal(g, b); assert.deepEqual([...s.sides().values()], ['back', 'front'])
 })
 test('from either seat, the team you sit with shows its backs and the other team its fronts', () => {
   for (const yaw of [0, Math.PI]) {

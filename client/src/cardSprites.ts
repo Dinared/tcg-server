@@ -33,8 +33,8 @@ export interface Box { left: number; top: number; right: number; bottom: number 
 
 /** How far the feet are from the middle of the card, as part of the way to the edge. */
 const REACH = 0.8
-/** The same for a figure behind a paper: low enough that the paper covers the card and not the figure, seen from a seat. */
-const BEHIND = 0.1
+/** The same for a figure behind a paper: at the back of its card, so that the paper does not cover it, seen from a seat. */
+const BEHIND = -0.75
 /** The opaque art of a sprite fits within this many widths and heights of the card, at full height. */
 const FIT = { w: 1.6, h: 1.1 }
 /** The eye must be this far on the other side of a figure before that side's picture is shown, so that it does not flicker when seen from the edge. */
