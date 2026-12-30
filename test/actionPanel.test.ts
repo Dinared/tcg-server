@@ -81,3 +81,11 @@ test('an empty text leaves only the name and the action', () => {
   assert.equal(lines.label, '')
   assert.deepEqual(lines.paragraphs, [])
 })
+
+test('a compact panel goes along the bottom, below the framed points, on a narrow window', () => {
+  const at = panelPlace({ window: { width: 390, height: 844 }, card: card(40, 60, 360, 480), height: 200, compact: true })
+  assert.equal(at.left, 16)
+  assert.equal(at.width, 390 - 32)
+  assert.equal(at.top, 844 - 16 - 200)
+  assert.equal(at.small, true)
+})

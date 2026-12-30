@@ -1,0 +1,91 @@
+import { options } from '../options.ts'
+import type { SoundName } from './types.ts'
+
+/** One voice of a sound. A tone glides from `from` to `to` Hz; noise (`wave: 'noise'`) is passed through a filter at `from` Hz, which glides to `to`. Its envelope rises over `attack` and falls over `decay`, both in seconds, from `at`. */
+export interface Voice { wave: 'sine' | 'triangle' | 'square' | 'sawtooth' | 'noise'; from: number; to?: number; gain: number; at?: number; attack?: number; decay: number; filter?: BiquadFilterType; q?: number }
+/** The voices of one sound. Shorter than 0.9 seconds. */
+export type Recipe = Voice[]
+
+const N = (filter: BiquadFilterType, from: number, gain: number, decay: number, extra: Partial<Voice> = {}): Voice => ({ wave: 'noise', filter, from, gain, decay, ...extra })
+const T = (wave: Voice['wave'], from: number, gain: number, decay: number, extra: Partial<Voice> = {}): Voice => ({ wave, from, gain, decay, ...extra })
+/** Every sound of the battle animations, made here: nothing is loaded. */
+export const RECIPES: Record<SoundName, Recipe> = {
+  dart: [N('bandpass', 3000, 0.25, 0.22, { to: 1800, q: 4 }), T('sine', 900, 0.08, 0.12, { to: 1600 })],
+  tick: [N('highpass', 4000, 0.35, 0.05, { attack: 0.002 }), T('sine', 2400, 0.1, 0.04)],
+  whoosh: [N('bandpass', 400, 0.45, 0.35, { to: 1800, q: 1.2, attack: 0.15 })],
+  thump: [T('sine', 140, 0.9, 0.25, { to: 55, attack: 0.002 }), N('highpass', 2500, 0.25, 0.02, { attack: 0.001 })],
+  swish: [N('bandpass', 1500, 0.25, 0.18, { to: 700, attack: 0.05 })],
+  shield: [T('sine', 880, 0.2, 0.35, { attack: 0.01 }), T('sine', 1320, 0.12, 0.3, { at: 0.03 })],
+  bubble: [T('sine', 300, 0.25, 0.12, { to: 700, attack: 0.005 }), T('sine', 500, 0.15, 0.1, { to: 900, at: 0.08 })],
+  crunch: [N('bandpass', 1800, 0.5, 0.12, { q: 2 }), N('highpass', 3500, 0.25, 0.05, { at: 0.03 })],
+  knock: [T('sine', 180, 0.6, 0.18), T('sine', 240, 0.2, 0.1, { at: 0.01 })],
+  flutter: [N('bandpass', 2200, 0.25, 0.4, { q: 6, attack: 0.02 }), T('triangle', 260, 0.05, 0.3)],
+  pop: [T('sine', 600, 0.5, 0.08, { to: 200, attack: 0.002 })],
+  whistle: [T('sine', 1800, 0.18, 0.3, { to: 2400, attack: 0.05 }), T('sine', 1810, 0.05, 0.3, { attack: 0.05 })],
+  coil: [T('sawtooth', 200, 0.12, 0.3, { to: 500, attack: 0.02 }), N('bandpass', 1200, 0.1, 0.3)],
+  gale: [N('lowpass', 300, 0.6, 0.6, { to: 120, attack: 0.05 }), T('sine', 70, 0.4, 0.5)],
+  ping: [T('sine', 1320, 0.3, 0.6), T('sine', 2640, 0.08, 0.3)],
+  slap: [N('bandpass', 900, 0.6, 0.09, { q: 1.5 }), T('sine', 220, 0.3, 0.08, { to: 120 })],
+  zip: [N('highpass', 1500, 0.3, 0.2, { to: 5000, attack: 0.005 })],
+  hiss: [N('highpass', 5000, 0.3, 0.35, { attack: 0.03 }), N('bandpass', 7000, 0.1, 0.3, { at: 0.05 })],
+  chime: [T('sine', 1046, 0.25, 0.8), T('sine', 1568, 0.15, 0.7, { at: 0.02 })],
+  airbeat: [N('lowpass', 800, 0.5, 0.18, { attack: 0.03 }), T('sine', 180, 0.2, 0.15)],
+  shimmer: [T('sine', 900, 0.15, 0.5, { to: 1800, attack: 0.1 }), T('sine', 1350, 0.06, 0.4, { to: 2700, at: 0.15 })],
+  rattle: [N('bandpass', 3000, 0.25, 0.04, { q: 8 }), N('bandpass', 3000, 0.25, 0.04, { q: 8, at: 0.05 }), N('bandpass', 3000, 0.25, 0.04, { q: 8, at: 0.1 }), N('bandpass', 3000, 0.25, 0.04, { q: 8, at: 0.15 })],
+  paper: [N('highpass', 2500, 0.2, 0.25, { attack: 0.01 }), N('bandpass', 5000, 0.1, 0.15, { at: 0.05 })],
+  tap: [T('sine', 200, 0.5, 0.05), N('highpass', 3000, 0.1, 0.02)],
+  whisper: [N('bandpass', 2000, 0.18, 0.5, { q: 3, attack: 0.1 })],
+  click: [N('highpass', 2000, 0.5, 0.05), T('sine', 1500, 0.3, 0.04)],
+  plume: [T('sine', 350, 0.1, 0.7, { to: 500, attack: 0.15 }), N('lowpass', 900, 0.15, 0.7, { attack: 0.15 })],
+  rustle: [N('bandpass', 3500, 0.3, 0.3, { q: 1, attack: 0.03 })],
+  slide: [T('sine', 300, 0.2, 0.3, { to: 600, attack: 0.05 }), N('bandpass', 1000, 0.15, 0.3, { to: 2000 })],
+  ratchet: [T('square', 1500, 0.15, 0.02), T('square', 1500, 0.15, 0.02, { at: 0.07 }), T('square', 1500, 0.15, 0.02, { at: 0.14 })],
+  breeze: [N('bandpass', 900, 0.3, 0.6, { to: 400, attack: 0.3 })],
+}
+
+type Ctor = new () => AudioContext
+let ctx: AudioContext | null = null, noise: AudioBuffer | null = null
+const live = new Set<AudioScheduledSourceNode>()
+/** The one audio context, made on first use. Null when there is none yet, or it is suspended: a sound is then left out, never waited for. */
+function context(): AudioContext | null {
+  try {
+    const g = globalThis as unknown as { AudioContext?: Ctor; webkitAudioContext?: Ctor }
+    if (!ctx) { const C = g.AudioContext ?? g.webkitAudioContext; if (!C) return null; ctx = new C() }
+    if (ctx.state === 'suspended') { ctx.resume().catch(() => {}); return null }
+    return ctx
+  } catch { return null }
+}
+function noiseOf(c: AudioContext): AudioBuffer {
+  if (!noise) { noise = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1 }
+  return noise
+}
+/** Starts one voice at `t0`, and forgets it when it is over. */
+function voice(c: AudioContext, v: Voice, t0: number, volume: number) {
+  const start = t0 + (v.at ?? 0), attack = v.attack ?? 0.005, end = start + attack + v.decay, out = c.createGain()
+  out.gain.setValueAtTime(0, start); out.gain.linearRampToValueAtTime(v.gain * volume, start + attack); out.gain.exponentialRampToValueAtTime(0.0001, end)
+  const src: AudioScheduledSourceNode = v.wave === 'noise' ? Object.assign(c.createBufferSource(), { buffer: noiseOf(c), loop: true }) : Object.assign(c.createOscillator(), { type: v.wave })
+  let node: AudioNode = src
+  if (v.filter || v.wave === 'noise') {
+    const f = c.createBiquadFilter(); f.type = v.filter ?? 'lowpass'; f.Q.value = v.q ?? 1; f.frequency.setValueAtTime(v.from, start)
+    if (v.to) f.frequency.exponentialRampToValueAtTime(v.to, end)
+    src.connect(f); node = f
+  } else if (src instanceof OscillatorNode) {
+    src.frequency.setValueAtTime(v.from, start); if (v.to) src.frequency.exponentialRampToValueAtTime(v.to, end)
+  }
+  node.connect(out).connect(c.destination)
+  src.start(start); src.stop(end + 0.02); live.add(src); src.onended = () => { live.delete(src) }
+}
+/** Plays a sound, once, at the volume of the options. Silent when the volume is 0, the page is hidden, or there is no audio. Never throws. */
+export function play(name: SoundName): void {
+  try {
+    if (!options.volume || (typeof document !== 'undefined' && document.hidden)) return
+    const c = context(), recipe = RECIPES[name]
+    if (!c || !recipe) return
+    for (const v of recipe) voice(c, v, c.currentTime, options.volume)
+  } catch { /* Without sound, the animation still goes on. */ }
+}
+/** Ends every sound that is playing now. */
+export function stopAll(): void {
+  for (const s of live) { try { s.stop() } catch { /* already done */ } }
+  live.clear()
+}

@@ -1,3 +1,4 @@
+import type { BattleAction } from './battle.ts'
 import type { Action } from './lackey/plugininfo.ts'
 import type { CardFront, FoundCard, Gaze, RollResult } from './types.ts'
 import type { Ours } from './ours.ts'
@@ -136,6 +137,8 @@ export interface StateMessage {
   cries?: Cry[]
   /** The one thing worth a close look in what just happened. Only for that moment: it is never saved. */
   cue?: ActionCue
+  /** Attacks, abilities and cards with an animation that were just carried out to their end, in order. `cue` is never about one of these. */
+  actions?: BattleAction[]
 }
 /** What happened to the card of a cue. */
 export type ActionKind = 'play' | 'attack' | 'ability' | 'tap' | 'untap' | 'turn' | 'flip' | 'move' | 'switch' | 'attach' | 'detach' | 'control' | 'leave'

@@ -1,5 +1,5 @@
 import {
-  Color, CustomBlending, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, ShaderMaterial, Vector2, Vector3, type Scene,
+  Color, CustomBlending, DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, ShaderMaterial, Vector2, Vector3, type Quaternion, type Scene,
 } from 'three'
 import { CARD_H, CARD_W } from '../../shared/layout.ts'
 import { HAND } from '../../shared/zones.ts'
@@ -260,6 +260,12 @@ export class Effects {
     const c = this.cards.get(id); if (!c || options.calm) return
     const spare = options.quality === 'low' ? { ...tune, amount: tune.amount * 0.5 } : tune, x = new Vector3(1, 0, 0).applyQuaternion(c.now.q)
     this.particles.add(scatter(look, spare, [(marker[0] - 0.5) * CARD_W, (marker[1] - 0.5) * CARD_H]), c.now.p, Math.atan2(-x.z, x.x))
+  }
+  /** Lets a burst go off at a pose that is no card, such as a spot in front of one. Calm and low quality are respected as in `burst`. */
+  at(pose: { p: Vector3; q: Quaternion }, look: Emitter[], tune = BURST) {
+    if (options.calm) return
+    const spare = options.quality === 'low' ? { ...tune, amount: tune.amount * 0.5 } : tune, x = new Vector3(1, 0, 0).applyQuaternion(pose.q)
+    this.particles.add(scatter(look, spare, [0, 0]), pose.p, Math.atan2(-x.z, x.x))
   }
   /** Puts an aura around a card, or takes it away. */
   aura(id: string, look: AuraLook | null, tune = AURA) {
