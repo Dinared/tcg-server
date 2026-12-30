@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ActionCue } from '../shared/messages.ts'
+import { ACTIVE, table } from './course.ts'
 import { type Cards, driven, mon } from './driven.ts'
 import type { Viewer } from './room.ts'
 
@@ -62,4 +63,21 @@ test('a copied attack is told with the attack that is used, by the card that use
   // The attack is told when it is announced, and the copy is another action of its own.
   assert.deepEqual(cuesOf(a), [{ id: g.card('Mimic').id, kind: 'attack', name: 'Mimic', title: 'Mimic', text: "Choose 1 of your opponent's Active Pokemon's attacks and use it as this attack.", cost: '[C]' }, { id: g.card('Mimic').id, kind: 'attack', name: 'Mimic', title: 'Ember', text: '', cost: '[R]', damage: '30' }])
   g.settle()
+})
+test('an attack that switches Pokemon stays on the one that attacks', t => {
+  const g = driven({ ...POKE, Dash: mon('[C] Dash: 10 damage. Switch this Pokemon with 1 of your Benched Pokemon.') })(t, ['Dash', 'Slab'], ['Wall'], { a: ['Fire Energy'] }), { a } = g, { id } = g.card('Dash'); cuesOf(a)
+  g.attack('Dash'); g.settle(); assert.equal(g.slot('Slab'), 'active'); assert.deepEqual(cuesOf(a).map(c => [c.id, c.kind, c.title]), [[id, 'attack', 'Dash']])
+})
+test('what a player moves by hand while a card waits for an answer is not blamed on that card', t => {
+  const g = driven({ ...POKE, Seek: { Stage: 'Trainer', Text: 'Search your deck for a Basic Pokemon and put it onto your Bench.' } })(t, ['Burner', 'Slab'], ['Wall'], { deck: ['Frail'], hand: ['Seek'] }), { a } = g
+  g.play('Seek'); assert.ok(g.q(a)); cuesIn(a); const { id, x, z } = g.card('Slab'), had = cuesIn(a).length
+  a.do({ do: 'place', moves: [{ id, x: x + 0.3, z }] }); const [cue] = cuesIn(a).slice(had)
+  assert.deepEqual([cue.id, cue.kind, cue.title, cue.source], [id, 'move', undefined, undefined])
+})
+test('setting up a game gives no cue', t => {
+  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup']), { room, all, last, answer, load } = g, { data } = room.game
+  for (const v of all) load(v, { Basic: 30, Card: 10 })
+  all[0].do({ do: 'propose', what: 'new-game' }); for (const v of all.slice(1)) v.do({ do: 'agree', yes: true }); assert.ok(data.setup)
+  for (let n = 0; data.setup; n++) { assert.ok(n < 300, 'comes to an end'); for (const v of all) { const q = last(v)?.question; if (!q) continue; if (q.title === 'Put down your Pokémon') g.put(v, 'Basic', ...ACTIVE); answer(v, q.choices[0].port === 'n' ? 1 : undefined) } }
+  assert.deepEqual(all.flatMap(cuesIn), [])
 })

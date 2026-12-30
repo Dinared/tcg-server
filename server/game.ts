@@ -330,10 +330,12 @@ export class Game {
   private told: Print[] = []
   /** While a card is put away when its text is done: that is not an action of its own. */
   private quiet = false
+  /** How deep commands of the game itself are nested. What a player does by hand is at 0, and no card that waits for an answer is the cause of that. */
+  private depth = 0
   /** What an action did to a card, for the Action Cam. Nothing while an attack or ability that was announced goes on. */
-  private cue(card: GameCard, kind: ActionKind): Cue[] {
-    if (this.quiet || this.data.effect?.told) return []
-    const cause = this.cause(); return [{ card, kind, ...(cause ? { cause } : {}) }]
+  private cue(card: GameCard, kind: ActionKind, carried = this.depth > 0): Cue[] {
+    if (this.quiet || carried && this.data.effect?.told) return []
+    const cause = carried ? this.cause() : undefined; return [{ card, kind, ...(cause ? { cause } : {}) }]
   }
   /** The card and the printed line that make a movement happen, while a card is carried out. */
   private cause(): Cue['cause'] {
@@ -342,7 +344,7 @@ export class Game {
     return { ...(card ? { card } : {}), name: e.name, text: e.text }
   }
   /** Notes in `o` what happened to a card, if the Action Cam should hear of it. */
-  private note(o: Outcome, card: GameCard, kind: ActionKind) { const cues = this.cue(card, kind); if (cues.length) (o.cues ??= []).push(...cues) }
+  private note(o: Outcome, card: GameCard, kind: ActionKind) { const cues = this.cue(card, kind, true); if (cues.length) (o.cues ??= []).push(...cues) }
   /** The cards a command names, as they are before it. */
   private targets(seat: number, c: Command): GameCard[] {
     switch (c.do) {
@@ -382,7 +384,8 @@ export class Game {
     const { card, kind, cause } = hit, p = this.data.prints[card.print], from = cause?.card
     if (!cause || !from || !(from === card || shown(from))) return { id: card.id, kind, name: p.name, text: text(p) }
     return { id: card.id, kind, name: p.name, title: cause.name, text: cause.text, ...(cause.cost ? { cost: cause.cost } : {}), ...(cause.damage ? { damage: cause.damage } : {}), ...(from !== card ? { source: { id: from.id, name: this.data.prints[from.print].name } } : {}) }
-  }  private line(text: string, sound?: string): Outcome['log'][number] { const cards = this.told.splice(0); return { text, ...(sound ? { sound } : {}), ...(cards.length ? { cards } : {}) } }
+  }
+  private line(text: string, sound?: string): Outcome['log'][number] { const cards = this.told.splice(0); return { text, ...(sound ? { sound } : {}), ...(cards.length ? { cards } : {}) } }
   private sound(cards: GameCard[], otherwise: string) { const p = cards.length === 1 && this.open(cards[0]) ? field(this.data.prints[cards[0].print], 'sound') : ''; return p || otherwise }
   /** Lays cards down, all of them on the table and with room for what is attached to them. */
   private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) {
@@ -461,7 +464,8 @@ export class Game {
 
   /** Does something for a player as if they had asked for it. */
   private also(o: Outcome, seat: number, c: Command) {
-    const r = this.perform(seat, c); o.log.push(...r.log.map(l => ({ seat, ...l }))); o.moved.push(...r.moved); if (r.cues) (o.cues ??= []).push(...r.cues); if (r.shuffled) o.shuffled = r.shuffled; if (r.shown) (o.passing ??= []).push({ by: seat, from: r.shown.from || 'the table', cards: r.shown.cards })
+    this.depth++; let r: Outcome; try { r = this.perform(seat, c) } finally { this.depth-- }
+    o.log.push(...r.log.map(l => ({ seat, ...l }))); o.moved.push(...r.moved); if (r.cues) (o.cues ??= []).push(...r.cues); if (r.shuffled) o.shuffled = r.shuffled; if (r.shown) (o.passing ??= []).push({ by: seat, from: r.shown.from || 'the table', cards: r.shown.cards })
   }
 
   // ---- Turns and phases.
