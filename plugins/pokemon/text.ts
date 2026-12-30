@@ -3253,6 +3253,7 @@ cardsStay("{k:kind} in {place:place} can't be put into {to:stayTo} by {u:stayUsi
 cardsStay("your opponent's Pokemon in play and all attached cards can't be put into {to:stayTo}", s => ({ rule: 'cards stay', on: { side: 'opponent' }, with: true, to: s.to }))
 cardsStay("your opponent's Pokemon that have any damage counters on them, and any cards attached to those Pokemon, can't be put into {to:stayTo}", s => ({ rule: 'cards stay', on: { side: 'opponent', damaged: true }, with: true, to: s.to }))
 passive("if the effect of a Pokemon Power, attack, Energy card, or Trainer card would put a card in a discard pile into its owner's hand, that card stays in that discard pile instead", () => ({ rule: 'cards stay', place: { zone: 'discard', who: 'both' }, to: ['hand'] }))
+say('line', "{b:text} This card can't be put into {to:stayTo} from the discard pile.", s => ({ kind: 'several', parts: [{ kind: 'play', steps: s.b }, { kind: 'always', effect: { rule: 'cards stay', place: { zone: 'discard', who: 'you' }, to: s.to, self: true } }] }))
 cardsStay("this card can't be put into {to:stayTo} from the discard pile", s => ({ rule: 'cards stay', place: { zone: 'discard', who: 'you' }, to: s.to, self: true }))}
 
 /** The damage of an attack without a sign is not what is printed after all. */

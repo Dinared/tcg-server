@@ -252,7 +252,9 @@ const pile = (p: Place) => p.zone === 'deck' || p.zone === 'hand' || p.zone === 
 export interface Playable { cost: Step[]; steps: Step[]; needs?: Test }
 export function playable(lines: Line[]): Playable | null {
   const flat = (l: Line[]): Line[] => l.flatMap(q => (q.kind === 'several' ? flat(q.parts) : [q])), all = flat(lines), plays = all.filter(l => l.kind === 'play')
-  if (!plays.length || all.some(l => l.kind !== 'play' && l.kind !== 'rule' && !(l.kind === 'ability' && l.from))) return null
+  // selfStay checks this restriction when a later effect tries to recover the card.
+  const inDiscard = (l: Line) => l.kind === 'always' && !l.needs && !l.also?.length && l.effect.rule === 'cards stay' && l.effect.self && 'place' in l.effect && l.effect.place.zone === 'discard' && l.effect.place.who === 'you' && !!l.effect.to?.length && !l.effect.from && !l.effect.of
+  if (!plays.length || all.some(l => l.kind !== 'play' && l.kind !== 'rule' && !(l.kind === 'ability' && l.from) && !inDiscard(l))) return null
   const cost = plays.flatMap(p => p.cost ?? []), steps = plays.flatMap(p => p.steps), needs: Test[] = plays.flatMap(p => (p.needs ? [p.needs] : []))
   const need: Test | undefined = needs.length === 1 ? needs[0] : needs.length ? { both: needs } : undefined
   return can(cost) && can(steps) && (!need || tests(need, {})) ? { cost, steps, ...(need ? { needs: need } : {}) } : null

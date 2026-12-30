@@ -6,6 +6,9 @@ import { match as duel } from './duel.ts'
 const mon = { Stage: 'Basic', HP: '200', Type: 'Fire', Text: '[C] Tap: 10 damage.' }
 const cards: Record<string, Record<string, string>> = {
   Plain: mon, Pebble: mon, Secret: mon, Drawn: mon, Other: mon, 'Fire Energy': { Stage: 'Energy - Basic', Type: 'Fire' }, 'Water Energy': { Stage: 'Energy - Basic', Type: 'Water' },
+  Remedy: { Stage: 'Trainer - Item', Text: "Heal 80 damage from 1 of your Pokemon. This card can't be put into your hand or deck from the discard pile." },
+  ShuffleItems: { Stage: 'Trainer - Item', Text: 'Shuffle all Item cards from your discard pile into your deck.' },
+  FindItems: { Stage: 'Trainer - Item', Text: 'Choose 3 Item cards from your discard pile (if there are fewer Item cards than choose, take all of them), show them to your opponent, and put them into your hand.' },
   Helper: { Stage: 'Trainer - Supporter', Text: 'Draw a card.' },
   Sniff: { Stage: 'Trainer - Item', Text: "Choose a random card from your opponent's hand. Your opponent reveals that card. If it's a Pokemon card, discard it." },
   Big: { ...mon, Stage: 'Stage 2 - Pebble' },
@@ -127,4 +130,18 @@ test('a random revealed card is discarded only when it matches', t => {
     const logs = g.a.got.flatMap(m => m.t === 'log' ? m.lines : []).map(l => `${l.name} ${l.text}`).join('\n'); assert.match(logs, new RegExp(name))
   }
   const empty = setup(t, 'Sniff', []); empty.play(); assert.ok(!empty.q(empty.a)); assert.deepEqual(empty.handOf(1), [])
+})
+
+
+test('a healing Item remains in the discard pile when cards are recovered or shuffled', t => {
+  const g = duel(t, cards, ['Plain'], ['Plain'], {}, ['Remedy', 'FindItems', 'ShuffleItems']), { game } = g.room
+  g.card('Plain').counters.white = 10
+  g.put(g.a, 'Remedy', 1.32, -0.72, true); if (g.q()?.cards) g.pick('Plain'); assert.equal(g.card('Plain').counters.white, 2)
+  game.add(0, [{ plugin: 'pokemon', name: 'Randomize', set: '', faces: ['x'], fields: cards.Randomize }], game.rules.discard!, 'x')
+  g.put(g.a, 'FindItems', 1.32, -0.72, true)
+  const names = (zone: string) => (g.data.seats[0].piles[zone] ?? []).map(c => g.data.prints[c.print].name)
+  assert.ok(names(game.rules.discard!).includes('Remedy')); assert.ok(!names(HAND).includes('Remedy')); assert.ok(names(HAND).includes('Randomize'))
+  game.add(0, [{ plugin: 'pokemon', name: 'Randomize', set: '', faces: ['x'], fields: cards.Randomize }], game.rules.discard!, 'x')
+  g.put(g.a, 'ShuffleItems', 1.32, -0.72, true)
+  assert.ok(names(game.rules.discard!).includes('Remedy')); assert.ok(!names(game.rules.deck!).includes('Remedy')); assert.ok(names(game.rules.deck!).includes('Randomize'))
 })
