@@ -2267,7 +2267,10 @@ const STADIUM = 'Stadium', titled = (t: PlayTable, p: Power) => (p.line.label ==
 const stadium = (t: PlayTable) => t.all().filter(c => IS.stadium(field(t.print(c), 'stage'), ''))
 /** How many face-up cards of these kinds lie in play, of the given sides or of both. */
 function fieldCount(t: PlayTable, of: Kind[], seats?: number[]) {
-  return t.all().filter(c => !c.under && of.some(k => fits(k, t.print(c))) && (!seats || seats.some(s => c.holder === s || c.owner === s))).length
+  const lie = t.all().filter(c => !c.under && of.some(k => fits(k, t.print(c))) && (!seats || seats.some(s => c.holder === s || c.owner === s))), whose = t.whose()
+  // The cards that ask for this are from when a Supporter lay next to the Active Pokemon until the end of the turn. Here it is discarded at once.
+  const put = whose === null || seats && !seats.includes(whose) ? [] : t.sent().filter(p => IS.supporter(field(p, 'stage'), '') && of.some(k => fits(k, p)) && !lie.some(c => t.print(c).name === p.name))
+  return lie.length + put.length
 }
 const powers = (t: PlayTable, cards: GameCard[]): Power[] => cards.flatMap(card => text(t, card).lines.flatMap((line, i) => (usable(line) && ((line.kind === 'ability' && line.from) || null) === (card.on ? null : lies(t, card)) ? [{ card, line: line.kind === 'stadium' ? { ...line, kind: 'ability' as const, label: STADIUM, name: plain(t, card) } : line, i, text: linesOf(t, card)[i].replace(/^[^:]*: ?/, '') }] : [])))
 /** Whether the first thing it does would do nothing, and all the rest only follows from that. */
