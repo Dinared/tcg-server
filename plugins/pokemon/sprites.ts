@@ -5,6 +5,8 @@ import { BUILT_IN, slug, speciesOf } from './species.ts'
 
 /** Pictures of Pokémon that the owner of the server supplies in `manifest.json`, keyed by species number. Nothing is downloaded: the art is the owner's, and nothing is asked of any site. */
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), FILE = /^[\w-][\w.-]*\.(png|webp)$/, NUMBER = /^[1-9]\d{0,4}$/
+/** Words of a card whose Pokémon looks different from what its species number shows, and " & " for two of them. */
+const OTHER = / & |^(?:Alolan|Galarian|Hisuian|Paldean|Mega|M|Primal) | VMAX\b/
 
 interface Side { path: string; x: number; y: number }
 interface Entry { species: number; name: string; height: number; front: Side; back: Side }
@@ -64,8 +66,8 @@ export class SpriteFiles implements Sprites {
   /** The sprite of a card, if its name is exactly one species that has a good entry and both pictures are still there. */
   of(name: string): SpriteOf | null {
     this.read()
-    // A card with two Pokémon has no sprite, even when only one of them is known.
-    const ids = / & /.test(name.replace(/ \([^()]*\)$/, '')) ? [] : speciesOf(name, this.names); if (ids.length !== 1) return null
+    // A card with two Pokémon has no sprite, even when only one of them is known, and neither has another form.
+    const ids = OTHER.test(name.replace(/ \([^()]*\)$/, '')) ? [] : speciesOf(name, this.names); if (ids.length !== 1) return null
     const e = this.entries.get(ids[0]); if (!e) return null
     const front = this.file(e.front), back = this.file(e.back); if (!front || !back) return null
     return { species: e.species, height: e.height, front, back }

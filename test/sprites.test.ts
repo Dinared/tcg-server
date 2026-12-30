@@ -35,7 +35,7 @@ const card = (name: string, code: string, fields: Record<string, string> = { Sta
 const logged = (t: TestContext) => t.mock.method(console, 'error', () => {})
 
 test('the eight printings of the Cute Bugs cards have their species, and a sprite only in play', t => {
-  const f = fronts(made(t)), want: [string, string, number][] = [['RCL_001', 'Caterpie (RCL)', 10], ['RCL_002', 'Metapod (RCL)', 11], ['FST_003', 'Butterfree (FST)', 12], ['RCL_003', 'Butterfree (RCL)', 12], ['DAA_001', 'Butterfree V (DAA-1)', 12], ['UNB_009', 'Venonat (UNB-1)', 48], ['UNB_011', 'Venomoth (UNB-1)', 49], ['SIT_002', 'Venomoth (SIT)', 49]]
+  const f = fronts(made(t)), want: [string, string, number][] = [['RCL_001', 'Caterpie (RCL)', 10], ['RCL_002', 'Metapod (RCL)', 11], ['FST_003', 'Butterfree (FST)', 12], ['RCL_003', 'Butterfree (RCL)', 12], ['DAA_001', 'Butterfree V (DAA-1)', 12], ['UNB_009', 'Venonat (UNB-1)', 48], ['UNB_011', 'Venomoth (UNB)', 49], ['SIT_002', 'Venomoth (SIT)', 49]]
   for (const [code, name, species] of want) {
     const print = card(name, code); assert.equal(f.front(print, 1, true).sprite?.species, species, code); assert.equal(f.front(print, 1).sprite, undefined, `${code} in the hand`)
     assert.equal(f.front(print, 1, true).sprite?.height, FULL[species] && (FULL[species] as { height: number }).height, code)
@@ -46,10 +46,10 @@ test('the eight printings of the Cute Bugs cards have their species, and a sprit
   assert.equal(f.front(card('Butterfree Mystery Drop', 'X_3'), 1, true).sprite?.species, 12, 'the name of the species is what counts')
 })
 test('a sprite has the species, both sides with their offsets, and addresses that are not the file names', t => {
-  const f = fronts(made(t)), s = f.front(card('Venomoth (UNB-1)', 'UNB_011'), 1, true).sprite!
+  const f = fronts(made(t)), s = f.front(card('Venomoth (UNB)', 'UNB_011'), 1, true).sprite!
   assert.deepEqual({ ...s, front: { ...s.front, url: 'x' }, back: { ...s.back, url: 'x' } }, { species: 49, height: 0.7, front: { url: 'x', x: -0.05, y: 0.05 }, back: { url: 'x', x: 0, y: 0 } })
   assert.match(s.front.url, /^\/img\/[\w-]+$/); assert.doesNotMatch(s.front.url + s.back.url, /venomoth|front|back|png/i)
-  assert.equal(f.front(card('Venomoth (UNB-1)', 'UNB_011'), 1, true).sprite!.front.url, s.front.url, 'the same address again')
+  assert.equal(f.front(card('Venomoth (UNB)', 'UNB_011'), 1, true).sprite!.front.url, s.front.url, 'the same address again')
 })
 test('a wrong or half entry is skipped with one line, and the others still work', t => {
   const bad: [string, unknown, string][] = [
@@ -116,4 +116,10 @@ test('asking PokeAPI with a fake fetch gives the same answers, and no network', 
   assert.equal(await ask(10, json({ sprites: { front_default: 'a', back_default: 'b' } })), 'paired'); assert.equal(await ask(11, json({ sprites: {} }, 404)), 'absent')
   assert.equal(await ask(12, async () => { throw new TypeError('fetch failed') }), 'unreachable'); assert.equal(await ask(48, async () => new Response('<html>', { status: 200 })), 'unreachable')
   assert.equal(await ask(49, async () => new Response('', { status: 403 })), 'unreachable', 'a refusal is not absent')
+})
+
+test('another form of a species has no sprite, as it looks different', t => {
+  const f = new SpriteFiles(made(t))
+  for (const n of ['Butterfree VMAX (DAA)', 'Alolan Caterpie (X)', 'M Venomoth EX (X)', 'Mega Venomoth ex (X)']) assert.equal(f.of(n), null, n)
+  for (const n of ['Butterfree V (DAA-1)', "Erika's Caterpie (X)", 'Dark Venomoth (X)']) assert.ok(f.of(n), n)
 })
