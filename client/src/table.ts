@@ -18,7 +18,7 @@ import { Bumps, bumpSound, readyKiss } from './bumps.ts'
 import { cry } from './cry.ts'
 import { FlyCamera, SeatCamera } from './camera.ts'
 import { CardTable } from './cards.ts'
-import { CardSprites } from './cardSprites.ts'
+import { awayOf, CardSprites } from './cardSprites.ts'
 import { dayAt, hourNow } from './daytime.ts'
 import { Dice } from './dice.ts'
 import { AURAS, Effects } from './effects.ts'
@@ -126,7 +126,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   // Off the table, or disconnected, no sprite is kept.
   let linked = true
   /** Draws the sprites for the picture that is drawn now. During a shot of an animation only its cards have one; during an ordinary close look none; without a shot all of them. */
-  const drawSprites = () => sprites.update({ cards: linked ? cards.drawn() : [], eye: shot.view.position, only: shot.active && shot.animated ? playback.participants : null, hidden: !linked || !options.sprites || (shot.active && !shot.animated), pointed: cards.dragged.keys().next().value ?? cards.pointed })
+  const drawSprites = () => sprites.update({ cards: linked ? cards.drawn() : [], eye: shot.view.position, away: awayOf(shot.view.quaternion), only: shot.active && shot.animated ? playback.participants : null, hidden: !linked || !options.sprites || (shot.active && !shot.animated), pointed: cards.dragged.keys().next().value ?? cards.pointed })
   const others = new Background(room.scene, loadMatches)
   const dice = new Dice(room.scene, (r, seat, text) => {
     const p = game.player(seat); log(text, { name: p?.name ?? '', color: p?.color })

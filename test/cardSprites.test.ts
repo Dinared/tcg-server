@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { Group, Mesh, Quaternion, Scene, Texture, Vector3 } from 'three'
+import { PerspectiveCamera, Group, Mesh, Quaternion, Scene, Texture, Vector3 } from 'three'
 import { CARD_H, CARD_T, CARD_W } from '../shared/layout.ts'
 import type { CardFront, CardView, SpritePair } from '../shared/types.ts'
 import { TABLE, HAND } from '../shared/zones.ts'
 import type { CardPose } from '../client/src/actionCam.ts'
-import { anchorOf, CardSprites, type DrawnCard, eligible, opaqueBox, type Side, sideOf } from '../client/src/cardSprites.ts'
+import { awayOf, anchorOf, CardSprites, type DrawnCard, eligible, opaqueBox, type Side, sideOf, turnOf } from '../client/src/cardSprites.ts'
 import { options } from '../client/src/options.ts'
 
 const Y = new Vector3(0, 1, 0), tick = () => new Promise(r => setImmediate(r))
@@ -212,4 +212,28 @@ test('dispose leaves nothing in the scene and frees every picture', async t => {
   assert.equal(scene.children.length, 0)
   assert.equal(p.gone.n, p.made.length)
   s.update(frame([card('a', pose(0, 0))], eye)); assert.equal(scene.children.length, 0, 'nothing after dispose')
+})
+
+test('the feet stay in line with the top edge of the card, wherever the camera is, until it looks from far to the side', async t => {
+  const p = pictures(t), { s, scene } = sprites(t, p.load), rad = Math.PI / 180
+  for (const turn of [0, 1, 2, 3]) for (const [x, z] of [[0, 0], [2, -1], [-3, 1]]) for (const high of [10, 45, 80]) for (const yaw of [-30, 0, 20]) {
+    // The camera looks past the card, which lies anywhere in the picture.
+    const at = pose(x, z, turn), cam = new PerspectiveCamera(), y = (yaw + turn * 90) * rad, e = high * rad
+    cam.position.set(Math.sin(y) * Math.cos(e), Math.sin(e), Math.cos(y) * Math.cos(e)).multiplyScalar(5); cam.lookAt(0, 0, 0)
+    const f = { ...frame([card('a', at)], cam.position), away: awayOf(cam.quaternion) }; s.update(f); await tick(); s.update(f)
+    const feet = new Vector3(1, 0, 0).applyQuaternion(groupOf(scene, 'a')!.quaternion), edge = new Vector3(1, 0, 0).applyQuaternion(at.q)
+    assert.ok(Math.abs(feet.dot(edge)) > 1 - 1e-9, `turn ${turn} at ${x}, ${z}, from ${yaw} and ${high} up`)
+  }
+})
+test('the picture turns smoothly to a viewer who goes around the card, and is never seen from its edge', () => {
+  let before = turnOf(pose(0, 0), new Vector3(0, 0, -1))
+  for (let d = 0; d <= 720; d++) {
+    const a = d / 2 * Math.PI / 180, now = turnOf(pose(0, 0), new Vector3(-Math.sin(a), 0, -Math.cos(a)))
+    assert.ok(Math.abs(Math.atan2(Math.sin(now - before), Math.cos(now - before))) < 0.03, `no jump at ${d / 2}`); before = now
+    assert.ok(Math.cos(now - a) > 0.75, `faces the viewer at ${d / 2}`)
+  }
+})
+test('the way a camera looks over the table does not jump when it looks straight down', () => {
+  const cam = new PerspectiveCamera(); cam.rotation.order = 'YXZ'
+  for (const pitch of [-0.1, -1.2, -Math.PI / 2, -1.6]) { cam.rotation.set(pitch, 0.7, 0); assert.ok(awayOf(cam.quaternion).distanceTo(new Vector3(-Math.sin(0.7), 0, -Math.cos(0.7))) < 1e-9) }
 })

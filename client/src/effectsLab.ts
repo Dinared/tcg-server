@@ -6,7 +6,7 @@ import type { ActionCue } from '../../shared/messages.ts'
 import type { CardFront, CardView, SpritePair } from '../../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../../shared/zones.ts'
 import { SeatCamera } from './camera.ts'
-import { CardSprites } from './cardSprites.ts'
+import { awayOf, CardSprites } from './cardSprites.ts'
 import { CardTable } from './cards.ts'
 import { dayAt, hourNow } from './daytime.ts'
 import type { CardPose } from './actionCam.ts'
@@ -164,7 +164,7 @@ const spriteCards = (turn: number): CardView[] => [
 function spritesFrame() {
   const e = MathUtils.degToRad(spritePitch), y = MathUtils.degToRad(spriteYaw), far = 3.4
   looker.position.set(Math.sin(y) * Math.cos(e) * far, Math.sin(e) * far, Math.cos(y) * Math.cos(e) * far); looker.lookAt(0, 0, 0)
-  sprites.update({ cards: [...cards.cards.values()].map(c => ({ id: c.view.id, view: c.view, front: c.view.front, faceUp: c.view.faceUp, pose: c.now })), eye: looker.position, only: null, hidden: !sprite, pointed: null })
+  sprites.update({ cards: [...cards.cards.values()].map(c => ({ id: c.view.id, view: c.view, front: c.view.front, faceUp: c.view.faceUp, pose: c.now })), eye: looker.position, away: awayOf(looker.quaternion), only: null, hidden: !sprite, pointed: null })
   const sides = sprites.sides(), name: Record<string, string> = { a: 'Card A', b: 'Card B' }
   $('sideOut').textContent = Object.entries(name).map(([id, n]) => `${n}: ${sides.get(id) ?? 'none'}`).join(' · ')
   return sides

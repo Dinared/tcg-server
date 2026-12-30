@@ -1,4 +1,4 @@
-import { Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, PlaneGeometry, Scene, SRGBColorSpace, Texture, Vector3 } from 'three'
+import { Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, MathUtils, NearestFilter, PlaneGeometry, type Quaternion, Scene, SRGBColorSpace, Texture, Vector3 } from 'three'
 import { CARD_H, CARD_T, CARD_W } from '../../shared/layout.ts'
 import type { CardFront, CardView, SpritePair, SpriteSide } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
@@ -14,6 +14,8 @@ export interface SpriteFrame {
   cards: Iterable<DrawnCard>
   /** Where the camera that draws the table is. */
   eye: Vector3
+  /** Which way that camera looks over the table: `awayOf`. Without it, from the eye to each card. */
+  away?: Vector3
   /** During a close look with an animation, the cards that take part: no others have a sprite. Null when there is none. */
   only: ReadonlySet<string> | null
   /** No sprites at all, such as in a close look at a card to read it. */
@@ -35,6 +37,8 @@ const FIT = { w: 0.8, h: 0.55 }
 const BAND = 0.15
 /** A view that is less than this part of its whole length away from straight above keeps the side too. */
 const OVERHEAD = 0.26
+/** A view up to this angle from the length of the card leaves the picture in line with it. */
+const ALONG = 35 * Math.PI / 180
 /** Pixels whose opacity (0 to 255) is at least this are opaque art. */
 const OPAQUE = 128
 /** How much is left of a sprite in front of the card you point at. */
@@ -73,6 +77,18 @@ export function sideOf(pose: CardPose, eye: Vector3, before: Side | null): Side 
   if (dot > BAND) return 'front'
   if (dot < -BAND) return 'back'
   return before ?? (dot < 0 ? 'back' : 'front')
+}
+
+/** The flat direction that is up on the screen of a camera. It does not jump when the camera looks straight down, as the way it looks would. */
+export function awayOf(camera: Quaternion): Vector3 {
+  const a = new Vector3(0, 0, -1).applyQuaternion(camera).add(new Vector3(0, 1, 0).applyQuaternion(camera)); a.y = 0; return a.normalize()
+}
+/** How the picture is turned around the up direction. Seen along the card, its feet stay in line with the printed top edge; from further to the side it turns to the viewer, so it is never seen from its edge. */
+export function turnOf(pose: CardPose, away: Vector3): number {
+  // The side edge of a card stays level when it tumbles, so its own turn is always known.
+  const side = new Vector3(1, 0, 0).applyQuaternion(pose.q), own = Math.atan2(-side.z, side.x), facing = Math.atan2(-away.x, -away.z)
+  const off = facing - own, rel = off - Math.round(off / Math.PI) * Math.PI
+  return facing - rel + Math.sign(rel) * MathUtils.smoothstep(Math.abs(rel), ALONG, Math.PI / 2) * Math.PI / 2
 }
 
 /** Where the opaque part of a picture lies, from its RGBA pixels, or null when there is no such pixel. */
@@ -169,9 +185,11 @@ export class CardSprites {
       b.side = sideOf(pose, f.eye, b.side)
       const look = pair.state === 'ready' && pair.looks ? pair.looks[b.side] : null, face = new Vector3(0, 1, 0).applyQuaternion(pose.q)
       if (!look || face.y <= 0) { b.group.visible = false; continue }
-      // The picture stands on the anchor, turned to the eye and tilted up when the eye is high, so it can be read from above.
-      const anchor = anchorOf(pose), W = look.w * pair.scale * pose.s, H = look.h * pair.scale * pose.s, dx = f.eye.x - anchor.x, dz = f.eye.z - anchor.z, flat = Math.hypot(dx, dz), high = Math.atan2(f.eye.y - anchor.y, flat)
-      b.group.visible = true; b.group.position.copy(anchor); b.group.rotation.set(-MathUtils.clamp((high - 0.4) / 0.6, 0, 1) * high, Math.atan2(dx, dz), 0, 'YXZ')
+      // The picture stands on the anchor, in line with the card or turned to the eye, and tilted up when the eye is high, so it can be read from above.
+      const anchor = anchorOf(pose), W = look.w * pair.scale * pose.s, H = look.h * pair.scale * pose.s, dx = f.eye.x - anchor.x, dz = f.eye.z - anchor.z, yaw = turnOf(pose, f.away ?? new Vector3(-dx, 0, -dz))
+      // How high the eye is, as seen along the way the picture faces: only so does tilting keep its feet in line with the card.
+      const high = Math.min(Math.PI / 2, Math.atan2(f.eye.y - anchor.y, dx * Math.sin(yaw) + dz * Math.cos(yaw)))
+      b.group.visible = true; b.group.position.copy(anchor); b.group.rotation.set(-MathUtils.clamp((high - 0.4) / 0.6, 0, 1) * high, yaw, 0, 'YXZ')
       b.mesh.scale.set(W, H, 1); b.mesh.position.set(W * (0.5 - look.foot[0] + (look.at.x ?? 0)), H * (look.foot[1] - 1 + (look.at.y ?? 0)), 0)
       if (b.mesh.material.map !== look.texture) { b.mesh.material.map = look.texture; b.mesh.material.needsUpdate = true }
       const covered = !!at && d.id !== f.pointed && points.some(q => covers(anchor, W, H, f.eye, q)), goal = covered ? FAINT : 1
