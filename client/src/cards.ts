@@ -4,12 +4,12 @@ import {
 } from 'three'
 import { type Box, CARD_H, CARD_T, CARD_W, handOnScreen, pileAt, type Seat, toTable } from '../../shared/layout.ts'
 import type { RoomInfo } from '../../shared/messages.ts'
-import { change, type Ours, places, vitalsOf } from '../../shared/ours.ts'
+import { asideOf, change, type Ours, places, vitalsOf } from '../../shared/ours.ts'
 import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
 import type { CardFront, CardView } from '../../shared/types.ts'
 import type { DrawnCard } from './cardSprites.ts'
 import { counterDie } from './dice.ts'
-import { type Drawing, SCRAP, scrap, scrapAt } from './paper.ts'
+import { AFAR, asideScrap, type Drawing, SCRAP, scrap, scrapAt, sideOf } from './paper.ts'
 import { fan, tilt } from './figures.ts'
 import { onTop } from './onTop.ts'
 import { options } from './options.ts'
@@ -352,11 +352,12 @@ export class CardTable {
     return 'world'
   }
 
-  /** Puts what lies on a card at its own place there, or, when a paper and a figure stand on the card, where the reader sees it. */
-  private layScrap(e: Object3D, reader: number | null, across: boolean, half: number, yaw: number) {
-    e.position.copy(e.userData.home as Vector3); e.rotation.z = 0; const s = e.userData.scrap as { state?: number; aside?: number; away?: number } | undefined; if (!s || reader === null) return
-    const at = scrapAt(s.state !== undefined, across, s.state ?? 0, e.userData.states as number, half), aside = at.aside + (s.aside ?? 0), away = at.away + (s.away ?? 0), turn = reader - yaw, cos = Math.cos(turn), sin = Math.sin(turn)
-    e.position.set(aside * cos - away * sin, e.position.y + Math.sin(at.lift) * SCRAP / 2, -aside * sin - away * cos); e.rotation.order = 'YXZ'; e.rotation.z = at.lift
+  /** Puts what lies on a card at its own place there, or, when a paper and a figure stand on the card, where the reader sees it. `beside` is for your own Active, whose scraps stand in a row next to it: how far that card reaches sideways, which scrap this is, and of how many. */
+  private layScrap(e: Object3D, reader: number | null, across: boolean, half: number, yaw: number, beside: { side: number; n: number; all: number } | null) {
+    e.position.copy(e.userData.home as Vector3); e.rotation.z = 0; const s = e.userData.scrap as { state?: number; aside?: number; away?: number } | undefined; if (!s) return
+    const size = (e.userData.size ??= e.scale.x) as number; e.scale.setScalar(beside ? size * AFAR : size); if (reader === null) return
+    const at = beside ? asideScrap(beside.n, beside.all, beside.side) : scrapAt(s.state !== undefined, across, s.state ?? 0, e.userData.states as number, half), aside = at.aside + (beside ? 0 : s.aside ?? 0), away = at.away + (beside ? 0 : s.away ?? 0), turn = reader - yaw, cos = Math.cos(turn), sin = Math.sin(turn)
+    e.position.set(aside * cos - away * sin, (beside ? FLAT : e.position.y) + Math.sin(at.lift) * SCRAP * e.scale.x / 2, -aside * sin - away * cos); e.rotation.order = 'YXZ'; e.rotation.z = at.lift
   }
   private get myYaw() { return this.seats[this.me]?.yaw ?? 0 }
   /** Where a pile lies. Shared ones lie beside the mats. */
@@ -490,7 +491,9 @@ export class CardTable {
         const t = c.drop, bounce = t < 0.5 ? 1 - (t / 0.5) ** 2 : 0.18 * Math.sin((t - 0.5) / 0.5 * Math.PI), yaw = this.seats[c.view.holder].yaw - c.view.turn * Math.PI / 2
         c.extras.position.copy(pos); c.extras.rotation.y = yaw
         const reader = c.view.zone === TABLE ? this.paperOf(id) : null, across = reader !== null && Math.cos(this.seats[c.view.holder].yaw - reader) < 0, half = (c.view.turn % 2 ? CARD_W : CARD_H) / 2
-        for (const e of c.extras.children) this.layScrap(e, reader, across, half, yaw)
+        // The same answer as for the paper with the HP.
+        const beside = reader !== null && asideOf(this.ours, this.seats[c.view.holder], c.view, !across) ? sideOf(c.view.turn) : null, scraps = c.extras.children.filter(e => e.userData.scrap)
+        for (const e of c.extras.children) this.layScrap(e, reader, across, half, yaw, beside === null ? null : { side: beside, n: scraps.indexOf(e), all: scraps.length })
         for (const e of c.extras.children) { if (e.userData.upright) e.rotation.y = (reader ?? this.myYaw) + Math.PI / 2 - yaw; if (e.userData.fresh) e.position.y += bounce * (e.userData.rest ? 0.35 : 0.9); if (e.userData.rest) e.children[0].quaternion.setFromAxisAngle(TUMBLE, (1 - t) ** 2 * 11).multiply(e.userData.rest as Quaternion) }
       }
     }

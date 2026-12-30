@@ -6,7 +6,7 @@ import type { CardFront, CardView } from '../../shared/types.ts'
 import { towards } from './cardSprites.ts'
 import type { Card } from './cards.ts'
 import { detailed, options } from './options.ts'
-import { discard, NOTE, type Paper, paper, write as scribble } from './paper.ts'
+import { AFAR, asideNote, discard, NOTE, type Paper, paper, sideOf, write as scribble } from './paper.ts'
 import { type Front, loadTexture, paint } from './textures.ts'
 
 /** How long cards show their art when they are played, unless their kind keeps it. */
@@ -21,8 +21,6 @@ const KEPT = 1.5, BRIEF = 2
 const SOLID = 0.94
 /** It stands on the far half of the card, so that less of the card is behind it. */
 const BACK = 0.18
-/** How much larger the papers across the table are, to be read from there. */
-const AFAR = 1.25
 /** How much is left of a hologram that is in front of the card you point at. */
 const FAINT = 0.22
 
@@ -121,12 +119,14 @@ export class Holograms {
   /** Cards that show theirs only for a moment, and until when. */
   private showing = new Map<string, number>()
   private sides: { home: number | null; of(holder: number): number | undefined }
+  /** Whether the papers of a card stand beside it (see `asideOf`), given whether it is on the reader's side. */
+  private beside: (v: CardView, own: boolean) => boolean
   /** The yaw of the seat that papers are turned to: yours, or that of the players on whose side you watch. */
   reader: number
   private time = 0; private on = options.holograms; private off = false
   private scene: Scene; private cards: Map<string, Card>; private stay: string[]; private redraw: () => void; private now: () => number; private vitals: (v: CardView) => Vitals | null; private unit: string; private ready: (front: CardFront | null) => boolean
   /** `ready` says that a card has a sprite of its own, which takes the place of the art. Without it, every hologram has its art. `sides` tells the yaw of your own seat, null when you only watch, and of the seat of others. */
-  constructor(scene: Scene, cards: Map<string, Card>, stay: string[], redraw: () => void, now = () => performance.now(), vitals: (v: CardView) => Vitals | null = () => null, unit = '', ready: (front: CardFront | null) => boolean = () => false, sides: { home: number | null; of(holder: number): number | undefined } = { home: 0, of: () => 0 }) { this.sides = sides; this.reader = sides.home ?? 0; this.vitals = vitals; this.unit = unit; this.scene = scene; this.cards = cards; this.stay = stay; this.redraw = redraw; this.now = now; this.ready = ready; this.arts = new Arts(redraw) }
+  constructor(scene: Scene, cards: Map<string, Card>, stay: string[], redraw: () => void, now = () => performance.now(), vitals: (v: CardView) => Vitals | null = () => null, unit = '', ready: (front: CardFront | null) => boolean = () => false, sides: { home: number | null; of(holder: number): number | undefined } = { home: 0, of: () => 0 }, beside: (v: CardView, own: boolean) => boolean = () => false) { this.sides = sides; this.beside = beside; this.reader = sides.home ?? 0; this.vitals = vitals; this.unit = unit; this.scene = scene; this.cards = cards; this.stay = stay; this.redraw = redraw; this.now = now; this.ready = ready; this.arts = new Arts(redraw) }
 
   /** Hides all of them at once, and shows them again, without changing which there are. */
   set hidden(off: boolean) { this.off = off; for (const h of this.all) { h.mesh.visible = !off; if (h.label) h.label.visible = !off && !h.bare; if (h.paper) h.paper.visible = !off && h.bare }; this.redraw() }
@@ -213,7 +213,13 @@ export class Holograms {
       if (h.bare && h.note && !h.paper) { h.paper = paper(h.id); scribble(h.paper, h.note.text, h.note.hurt) }
       if (h.paper && h.mesh.parent) {
         // At the edge that is nearest to the reader, whoever has the card and however it lies. It does not turn to the eye.
-        if (c) { const yaw = this.sides.of(c.view.holder) ?? 0, across = Math.cos(yaw - this.reader) < 0; h.paper.position.copy(towards(c.now, this.reader + Math.PI, across ? NOTE.theirs : NOTE.own)); h.far = across ? AFAR : 1 }
+        if (c) {
+          const yaw = this.sides.of(c.view.holder) ?? 0, across = Math.cos(yaw - this.reader) < 0
+          // The papers of your own Active stand beside it, the sheet on the reader's left, out of the way of the figures of your Bench.
+          const beside = this.beside(c.view, !across); if (beside) { const r = this.reader, at = asideNote(sideOf(c.view.turn)), right = [Math.cos(r), -Math.sin(r)], fwd = [Math.sin(r), Math.cos(r)]; h.paper.position.set(c.now.p.x + right[0] * at.aside - fwd[0] * at.away, 0, c.now.p.z + right[1] * at.aside - fwd[1] * at.away) }
+          else h.paper.position.copy(towards(c.now, this.reader + Math.PI, across ? NOTE.theirs : NOTE.own))
+          h.far = across || beside ? AFAR : 1
+        }
         // Put down by hand, so a little askew, and always the same for a card.
         h.paper.rotation.y = this.reader + ((h.id.charCodeAt(0) + h.id.charCodeAt(h.id.length - 1)) % 7 - 3) * 0.02
         h.paper.scale.setScalar(Math.max(0.001, h.k * h.far)); h.paper.visible = !this.off && h.bare; if (!h.paper.parent) this.scene.add(h.paper)
