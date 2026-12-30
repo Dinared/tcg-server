@@ -9,6 +9,7 @@ const POLLEN = 'Pokemon Power: Sneezy Dust. As long as Mothwing is in play, card
 const HASTEN = "Pokemon Power: Hasten. Once during your turn (before your attack), you may flip a coin. If heads, prevent all effects of attacks, including damage, done to any of your Pokemon with Unown in its name during your opponent's next turn. If you have more than 1 Unown Dee in play, use only 1 [Hasten] each turn. This power can be used even if Unown Dee is Asleep, Confused, or Paralyzed."
 const BALLOON = "Poke-Power: Puff Prick. Once during your opponent's turn, if this Pokemon is in the Active Spot and is damaged by an attack (even if this Pokemon is Knocked Out), you may flip a coin. If heads, the Attacking Pokemon is now Poisoned. Put 2 damage counters instead of 1 on that Pokemon between turns. This power can't be used if this Pokemon is Asleep, Confused, or Paralyzed."
 const CARDS: Record<string, Record<string, string>> = {
+  'Hue Energy': { Stage: 'Energy - Special', Text: 'This card provides every type of Energy but provides only 1 Energy at a time.' },
   Puffer: mon(BALLOON + ' | [C] Pop: 10 damage.', { HP: '60' }),
   Hopper: mon('[C] Hop: 10 damage.'),
   Plain: mon(), Recaller: mon('[C] Recall: 10 damage. Put 1 Basic Pokemon from your discard pile into your hand.'), Mothwing: mon(POLLEN + ' | [C] Dust: 10 damage.'),
@@ -173,6 +174,10 @@ test('Signal confuses the Defending Pokemon after Grass Energy, and poisons it a
   const p = match(t, CARDS, ['Blossom'], ['Hopper'], NONE, ['Psychic Energy']); feel(p, 'Psychic Energy', 'Blossom')
   assert.equal(p.card('Hopper', 1)!.counters.blue, 1, 'Poisoned')
   assert.ok(!p.card('Hopper', 1)!.turn, 'not Confused by Psychic')
+  const both = match(t, CARDS, ['Blossom'], ['Hopper'], NONE, ['Hue Energy']); feel(both, 'Hue Energy', 'Blossom')
+  assert.equal(both.card('Hopper', 1)!.turn, 2); assert.equal(both.card('Hopper', 1)!.counters.blue, 1, 'an Energy of every type does both')
+  const old = match(t, CARDS, ['Blossom'], ['Hopper'], { a: ['Grass Energy'] }, ['Psychic Energy']); for (const c of old.data.table) if (c.on) c.laid = old.data.turn.n
+  feel(old, 'Psychic Energy', 'Blossom'); assert.ok(!old.card('Hopper', 1)!.turn, 'only the Energy attached just now counts'); assert.equal(old.card('Hopper', 1)!.counters.blue, 1)
 })
 
 test('Signal does nothing for other Energy, and is refused while the Pokemon is affected by a Special Condition', t => {

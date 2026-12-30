@@ -104,7 +104,7 @@ test('the new wordings are read into the shared steps', () => {
   assert.deepEqual(owner, { kind: 'rule', rule: 'owner discard' })
   const trigger = read("Ability: Mark. Whenever you attach a Pokemon Tool card that has ''Charm Bit'' in its name from your hand to this Pokemon during your turn, you may leave your opponent's Active Pokemon Confused.", 'Gamma', '100')
   assert.equal(trigger.kind, 'ability'); if (trigger.kind === 'ability') {
-    assert.equal(trigger.when, 'fed'); assert.deepEqual(trigger.fed, { by: 'you', of: [{ is: 'tool', titled: 'Charm Bit' }], laid: true })
+    assert.equal(trigger.when, 'fed'); assert.deepEqual(trigger.fed, { by: 'you', of: [{ is: 'tool', titled: 'Charm Bit' }] })
     assert.deepEqual(trigger.steps, [{ do: 'may', steps: [{ do: 'condition', which: ['confused'], on: { side: 'opponent', at: 'active' } }] }])
   }
   const attached = read('[C] Lash: 50+ damage. If you attached a Pokemon Tool card from your hand to this Pokemon during this turn, this attack does 70 more damage.', 'Whip', '100')
