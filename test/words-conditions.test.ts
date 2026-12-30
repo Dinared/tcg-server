@@ -14,6 +14,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Snorer: body('If this Pokemon is Asleep, flip 2 coins instead of 1 between turns. If either of them is tails, this Pokemon is still Asleep.'),
   Snoozer: body('If this Pokemon is Asleep, flip 2 coins instead of 1 during Pokemon Checkup. If either of them is tails, this Pokemon is still Asleep.'),
   Sopor: body('As long as this Pokemon is your Active Pokemon, a player flips 2 coins for each of his or her Pokemon that is Asleep between turns. If either coin is tails, that Pokemon is still Asleep.', {}, 'Poke-Body'),
+  Drowse: body('As long as any Drowse are in play, a player flips 2 coins for each of his or her Pokemon that is Asleep at the end of each turn. If either of them is tails, that Pokemon is still Asleep. This power stops working if Drowse is Asleep, Confused, or Paralyzed.', {}, 'Pokemon Power'),
   Forest: { Stage: 'Trainer - Stadium', Text: `If a Pokemon is Asleep, its owner flips 2 coins instead of 1 for that Special Condition between turns. If either of them is tails, that Pokemon is still Asleep. | ${STADIUM_RULE}` },
   Smother: body("Whenever your opponent flips a coin for their Burned Pokemon during Pokemon Checkup, it doesn't recover from that Special Condition even if the result is heads."),
   Ashfield: { Stage: 'Trainer - Stadium', Text: `Whenever a player flips a coin for the Special Condition Burned between turns, that Special Condition isn't removed even if the result is heads. | ${STADIUM_RULE}` },
@@ -83,6 +84,19 @@ test('a checkup can need two coins, and only all heads wakes it', t => {
   }
   const s = match(t, ['Sopor'], ['Plain']); s.card('Plain', 1).turn = 3
   const count = s.coins(true, false); s.pass(); assert.equal(s.card('Plain', 1).turn, 3); assert.equal(count(), 2, 'the Active ability makes the other player flip two coins')
+})
+
+test('a sleeping check needs both heads while an unaffected namesake is in play', t => {
+  const read = readPokemon({ name: 'Drowse', hp: '200', text: CARDS.Drowse.Text })[0]
+  assert.equal(read.kind, 'ability')
+  if (read.kind === 'ability') { assert.equal(read.notSpecial, 'turned'); assert.deepEqual(read.always, { rule: 'condition coins', on: { side: 'both' }, which: ['asleep'], coins: 2 }) }
+  const g = match(t, ['Plain', 'Drowse'], ['Other']); g.card('Other', 1).turn = 3
+  const count = g.coins(true, false); g.pass(); assert.equal(count(), 2); assert.equal(g.card('Other', 1).turn, 3)
+  g.coins(true, true); g.pass(g.b); assert.equal(g.card('Other', 1).turn, 0)
+  const disabled = match(t, ['Drowse'], ['Other']); disabled.card('Drowse').turn = 1; disabled.card('Other', 1).turn = 3
+  const single = disabled.coins(true); disabled.pass(); assert.equal(single(), 1); assert.equal(disabled.card('Other', 1).turn, 0)
+  const second = match(t, ['Drowse', 'Drowse'], ['Other']); second.card('Drowse').turn = 1; second.card('Other', 1).turn = 3
+  const both = second.coins(true, false); second.pass(); assert.equal(both(), 2); assert.equal(second.card('Other', 1).turn, 3)
 })
 
 test('an attack can make the opponent flip two coins, and both tails can beat it', t => {
