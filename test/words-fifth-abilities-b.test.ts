@@ -11,6 +11,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Blimp: mon('[C] Float: 20 damage.', { Stage: 'Stage 1 - Plain' }),
   Plainer: mon(undefined, { Stage: 'Stage 1 - Plain' }), Mirage: mon(undefined, { Stage: 'Stage 1 - Plain' }),
   Brute: mon('[C] Smash: 200 damage.'), Wisher: mon("Poke-Power: Last Request. Once during your opponent's turn, if Wisher would be Knocked Out by damage from an attack, you may search your deck for any 1 card and put it into your hand. Shuffle your deck afterward."), Fainter: mon("Poke-Power: Ghost Reflex. Once during your opponent's turn, if Fainter would be Knocked Out by damage from an attack, you may flip a coin. If heads, the Attacking Pokemon is Knocked Out."),
+  Skunker: mon("Poke-Power: Stink Out. Once during your turn (before your attack), when you play this Pokemon from your hand to evolve 1 of your Active Pokemon, you may choose 1 of the Defending Pokemon. If that Pokemon tries to attack during your opponent's next turn, that attack does nothing. (If the Defending Pokemon is no longer your opponent's Active Pokemon, this effect ends.)", { Stage: 'Stage 1 - Plain' }),
   'Fire Energy': energy,
 }
 const FIRE = { a: ['Fire Energy'], b: ['Fire Energy'] }
@@ -131,4 +132,26 @@ test("Calm Shift moves a Special Condition of this player's Active Pokemon to th
   use(h, 'Mover', true); assert.deepEqual(conditions(h.card('Plain', 0)), ['red'], 'Mover is in the Active Spot, so nothing moves')
   const d = start(t, ['Plain', 'Mover'], ['Plain'], FIRE, [true]); d.card('Plain').counters.red = 1
   use(d, 'Mover', false); assert.deepEqual(conditions(d.card('Plain', 0)), ['red'], 'declined, so nothing moves')
+})
+
+/** Evolves this player's Active Pokemon into Skunker from the hand, and answers the questions that come with it with `yes`. */
+const evolve = (g: G, yes = true) => {
+  g.card('Plain', 0).since = 1
+  g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'Skunker')!.id, on: g.card('Plain', 0).id })
+  for (let k = 0; k < 3 && g.q(); k++) { const q = g.q()!; const c = q.choices?.find(c => (yes ? c.port !== 'no' : c.port === 'no')); if (!c) break; g.a.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) }
+  return g
+}
+/** Bob attacks with the attack of this name on his turn. */
+const bobSwing = (g: G, name: string) => { g.b.do({ do: 'attack' }); const q = g.q(g.b); if (q?.choices) { const c = q.choices.find(c => c.label.startsWith(name)); if (c) g.b.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) } return g }
+
+test("Stink Out makes the Defending Pokemon's attack do nothing on the opponent's next turn, when Skunker evolves an Active Pokemon", t => {
+  const g = start(t, ['Plain'], ['Hard'], FIRE, [true], ['Skunker']); evolve(g, true)
+  assert.ok(g.card('Skunker'), 'evolved'); g.a.do({ do: 'turnto', by: 1 })
+  bobSwing(g, 'Bash'); assert.equal(g.card('Skunker', 0)?.counters.white ?? 0, 0, 'the attack did nothing, so no damage')
+})
+
+test("Stink Out does nothing when declined, and the Defending Pokemon's attack goes on as usual", t => {
+  const g = start(t, ['Plain'], ['Hard'], FIRE, [true], ['Skunker']); evolve(g, false)
+  g.a.do({ do: 'turnto', by: 1 }); bobSwing(g, 'Bash')
+  assert.ok((g.card('Skunker', 0)?.counters.white ?? 0) > 0, 'the attack hit, so damage is placed')
 })
