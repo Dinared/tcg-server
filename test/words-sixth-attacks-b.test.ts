@@ -11,6 +11,8 @@ const CARDS: Record<string, Record<string, string>> = {
   'Metal Energy': energy, 'Fire Energy': energy, 'Water Energy': energy, 'Psychic Energy': energy,
   Gastly: mon('[P] Little Grudge: During your opponent\'s next turn, if this Pokemon is Knocked Out by damage from an attack, discard an Energy attached to the Attacking Pokemon.', { HP: '30' }),
   Basher: mon('[W][C] Bash: 60 damage.'),
+  Sneerer: mon('[C] Foul Note: 10 damage. If the Defending Pokemon is Poisoned, put 3 more damage counters on that Pokemon between turns. This effect can be applied more than once.'),
+  Tank: mon('[C] Wall: 0 damage.', { HP: '200' }),
   Gumshoos: mon('[C][C] Stakeout Headbutt: 30+ damage. If your opponent\'s Active Pokemon moved from the Bench to the Active Spot during your opponent\'s last turn, this attack does 120 more damage.'),
   Dragonair: mon("[C][C] Dragon's Wish: During your next turn, you may attach any number of Energy cards from your hand to your Pokemon."),
   Zapper: mon("[W][C] Dissolve: 60 damage. Discard an Energy attached to the Defending Pokemon at the end of your opponent's next turn."),
@@ -100,4 +102,13 @@ test('Stakeout Headbutt adds 120 when the opponent\'s Active Pokemon came up fro
   g.b.do({ do: 'retreat' }); g.answer(g.b); g.b.do({ do: 'turnto', by: 1 })
   assert.equal(g.card('Weakling', 1)!.rose, 4, 'Weakling came up in Bob\'s turn, the one before this')
   g.hit(); assert.equal(g.harm('Weakling'), 150, '30 plus 120')
+})
+
+test('each use of Foul Note adds 3 more counters to the Poison at each Pokemon Checkup, while the Defending Pokemon is Poisoned', t => {
+  const g = start(t, ['Sneerer'], ['Tank'], { a: ['Water Energy'], b: [] })
+  g.card('Tank', 1)!.counters.blue = 1
+  g.hit(); g.a.do({ do: 'turnto', by: 1 }); const one = g.harm('Tank')
+  assert.equal(one, 90, 'the attack 10, and two Pokemon Checkups of 10 from Poison and 3 more counters (30) each')
+  g.a.do({ do: 'turnto', by: 1 }); g.hit(); g.a.do({ do: 'turnto', by: 1 })
+  assert.equal(g.harm('Tank') - one, 80, 'the second use adds 3 more: one Checkup of 10 from Poison and 6 counters (60), plus the attack 10')
 })
