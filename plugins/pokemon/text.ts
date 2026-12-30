@@ -467,6 +467,9 @@ lasts('prevent all effects of <attacks|an attack>, including damage, done to {on
 lasts('prevent all damage done to {on:mon} by {a:attacks}', s => (s.a.foe || s.a.from ? { rule: 'prevent', on: s.on, what: 'damage', ...s.a } : undefined))
 lasts(["prevent all effects of attacks from your opponent's Pokemon done to {on:mon}. (Damage is not an effect.)", "prevent all effects of attacks used by your opponent's Pokemon done to {on:mon}. (Damage is not an effect.)"], s => ({ rule: 'prevent', on: s.on, what: 'effects', foe: true }))
 lasts("<they|your opponent> can't play any {of:kinds} from their hand", s => ({ rule: 'cannot play', who: 'opponent', of: s.of }))
+// Pokemon with an Ability cannot be played, except those of one group of Pokemon, such as a team's.
+g.sign('ownerOf', /[A-Z][\w'é-]*(?: [A-Z][\w'é-]*)*(?='s Pokemon\b)/, m => `${m[0]}'s`)
+lasts("<they|your opponent> can't play any Pokemon that has an Ability from their hand, except for {w:ownerOf}'s Pokemon", s => ({ rule: 'cannot play', who: 'opponent', of: [{ is: 'pokemon', able: true, but: [{ is: 'pokemon', whose: s.w }] }] }))
 say('until', "your opponent's next turn", () => "opponent's next turn"); say('until', 'your next turn', () => 'your next turn')
 step(['during {until:until}, {effect:passive}', '{effect:passive} during {until:until}'], s => ({ do: 'lasting', until: s.until, effect: s.effect }))
 step("your opponent can't play any Pokemon from their hand to evolve their Pokemon during their next turn", () => ({ do: 'lasting', until: "opponent's next turn", effect: { rule: 'cannot evolve', who: 'opponent' } })); step(["if {on:mon} tries to attack during your opponent's next turn, your opponent flips a coin. If tails, that attack does nothing", "during your opponent's next turn, if {on:mon} tries to <attack|use an attack>, your opponent flips a coin. If tails, that attack <doesn't happen|does nothing>"], s => ({ do: 'lasting', until: "opponent's next turn", effect: { rule: 'attacks need heads', on: s.on } }))
@@ -3148,6 +3151,8 @@ say('possName', 'this Pokemon', () => SELF); say('possName', '{n:plainName}', s 
 const stronger = (s: Slots, names: string[]): Lasting => { const self = names.includes(SELF), other = names.filter(n => n !== SELF); return { rule: 'deals more', on: { side: s.side, ...(names.length === 1 ? { named: names[0] } : self ? { sameOr: other.map(named => ({ is: 'pokemon', named })) } : { of: names.map(named => ({ is: 'pokemon', named })) }) }, n: s.n, to: s.to } }
 passive("{side:side} {a:possName}'s attacks do {n:n} more damage to {to:target}" + BEFORE, s => stronger(s, [s.a]))
 passive("{side:side} {a:possName}'s and {b:possName}'s attacks do {n:n} more damage to {to:target}" + BEFORE, s => stronger(s, [s.a, s.b]))
+// Two types of Pokémon whose attacks are stronger, each of your Pokémon of one of two types.
+passive("each of your {a:type} Pokemon's and {b:type} Pokemon's attacks <do|does> {n:n} more damage to {to:target}" + BEFORE, s => ({ rule: 'deals more', on: { side: 'you', of: [{ is: 'pokemon', type: s.a }, { is: 'pokemon', type: s.b }] }, n: s.n, to: s.to }))
 // Some of your Pokémon take less from attacks of one type.
 passive('whenever a {t:type} Pokemon damages 1 of your Pokemon, reduce that damage by {n:n} (after applying Weakness and Resistance)', s => ({ rule: 'takes less', on: { side: 'you' }, n: s.n, foe: true, from: [{ is: 'pokemon', type: s.t }] }))
 say('limit', 'this power stops working if {a:test}.', s => ({ needs: { not: s.a } })); say('limit', "you can't use this power if your Bench is full.", () => ({ needs: { freePlaces: 'you' } })); say('limit', "this power can't be used if your Bench is full.", () => ({ needs: { freePlaces: 'you' } }))
