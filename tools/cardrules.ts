@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { CardDb, type Card, field } from '../server/cardDb.ts'
 import { readDeckFile } from '../server/decks.ts'
 import { parseDeck } from '../shared/lackey/files.ts'
-import { doubts, type Line, readPokemon } from '../plugins/pokemon/text.ts'
+import { doubts, type Line, linesIn, readPokemon } from '../plugins/pokemon/text.ts'
 
 const args = process.argv.slice(2), ROOT = join(import.meta.dirname, '..'), DATA = process.env.DATA_DIR ?? join(ROOT, 'data'), LAST = join(DATA, 'rules/pokemon.json')
 if (!existsSync(join(DATA, 'cards.db'))) { console.error('There is no card database yet. Start the server once first'); process.exit(1) }
@@ -31,7 +31,7 @@ const blur = (t: string) => t.replace(/\d+/g, 'N').replace(/\[[A-Z]\]/g, '[T]').
 let odd = 0, ambiguous = 0
 for (const c of db.all('pokemon')) {
   const text = field(c, 'text'); if (!text) continue
-  const lines = read(c), done = lines.every(l => l.kind !== 'manual'), texts = text.split(' | ').map(l => l.trim()).filter(Boolean), own = c.name.replace(/ \([^()]*\)$/, '')
+  const lines = read(c), done = lines.every(l => l.kind !== 'manual'), texts = linesIn(text), own = c.name.replace(/ \([^()]*\)$/, '')
   count('cards', done); if (/^[G-Z]$/.test(field(c, 'regmark'))) count('recent', done); now[c.name] = JSON.stringify(lines)
   lines.forEach((l, i) => {
     count(label(l), l.kind !== 'manual')

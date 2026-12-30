@@ -11,7 +11,7 @@ import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
 import { CardDb, field } from '../server/cardDb.ts'
-import { type Line, readPokemon } from '../plugins/pokemon/text.ts'
+import { type Line, linesIn, readPokemon } from '../plugins/pokemon/text.ts'
 
 /** What takes the place of a word. All others are left out. */
 const SWAPS: [RegExp, string[]][] = [
@@ -43,7 +43,7 @@ function* changed(text: string): Generator<Lost & { text: string }> {
 
 /** What is lost from one line of a card, and how many of the changed texts could be read at all. `read` is for the tests. */
 export function lost(card: Printed, at = 0, read: Read = readPokemon): { lost: Lost[]; tried: number; readable: number } {
-  const lines = card.text.split(' | ').map(l => l.trim()).filter(Boolean), was = read(card)[at], out = { lost: [] as Lost[], tried: 0, readable: 0 }
+  const lines = linesIn(card.text), was = read(card)[at], out = { lost: [] as Lost[], tried: 0, readable: 0 }
   if (was.kind === 'manual' || was.kind === 'rule') return out
   // Most lines are read the same without the rest of the card, which is much faster.
   const data = JSON.stringify(was), alone = JSON.stringify(read({ ...card, text: lines[at] })[0]) === data
@@ -64,7 +64,7 @@ function part(k: number, of: number): Part {
   const seen = new Set<string>(), out: Part = { rows: [], tried: 0, readable: 0, lines: 0 }
   for (const c of new CardDb(join(DATA, 'cards.db')).all('pokemon')) {
     const own = c.name.replace(/ \([^()]*\)$/, ''), card = { name: c.name, text: field(c, 'text'), hp: field(c, 'hp') }
-    card.text.split(' | ').map(l => l.trim()).filter(Boolean).forEach((text, i) => {
+    linesIn(card.text).forEach((text, i) => {
       const line = text.replaceAll(own, '~'), key = `${card.hp ? 1 : 0} ${line}`; if (seen.has(key)) return
       seen.add(key); if (seen.size % of !== k) return
       const l = lost(card, i); if (l.tried) out.lines++
