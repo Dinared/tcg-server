@@ -2428,7 +2428,7 @@ function employ(e: Effect, p: Power, t: PlayTable) {
   if (l.use === 'once') t.use(once(p)); if (l.oncePerName) t.use(sort(e, p)); if (l.perGame) t.mean(e.seat, l.perGame)
   t.say(e.seat, l.label === STADIUM ? `uses ${name}` : `: ${name} uses ${l.name}`); const look = p.line.label === STADIUM ? [] : stoppers(t, card.id); if (look.length) t.say(e.seat, `: look at ${look.join(' and ')}, whose text may not allow that`)
   e.todo.unshift(...entries(e.seat, l.cost ?? []), ...entries(e.seat, unwrap(l.steps!)))
-  if (l.label !== 'Poke-Power' || l.when) return
+  if (l.label !== 'Poke-Power') return
   // Poke-Bodies and Abilities that happen after an opponent's Poke-Power are done once it has done its part.
   const before = { seat: e.seat, card: e.card, name: e.name, power: e.power }, after: Entry[] = []
   for (const from of t.all()) {

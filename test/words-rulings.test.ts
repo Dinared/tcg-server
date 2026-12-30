@@ -35,3 +35,10 @@ test('only a Supporter with the word in its name lets the power be used', t => {
     const g = match(t, ['Chime'], ['Plain'], { hand: [card], deck: ['Gem', 'Gem'], discard: ['Fire Energy'] }); g.play(card); g.settle(); if (g.use('Chime')) g.settle(); assert.equal(g.pile('hand').includes('Fire Energy'), works)
   }
 })
+
+test('a Poke-Power used as its Pokemon comes into play counts as used, and one that is declined does not', t => {
+  for (const uses of [true, false]) {
+    const g = match(t, ['Plain'], ['Biter'], { hand: ['Greeter'], deck: ['Gem', 'Gem'] }); g.bench('Greeter'); g.settle(() => (uses ? undefined : 'no'))
+    assert.equal(g.pile('hand').includes('Gem'), uses); assert.equal(g.harm('Greeter', 0), uses ? 20 : 0)
+  }
+})
