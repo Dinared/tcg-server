@@ -358,9 +358,9 @@ export function dropPlace(f: Field, ids: string[], lead: string, p: { x: number;
   const beside = row.flatMap(h => [h.x - h.w - step + CARD_W, h.x + h.w + step - CARD_W]).filter(x => Math.abs(x - at.x) < step * 2 / 3 && x >= s.at[0] - 1e-6 && x <= s.at[0] + (s.max - 1) * step + 1e-6 && !hits(x)).sort((a, b) => Math.abs(a - at.x) - Math.abs(b - at.x))[0]
   return toTable(f.seat, hits(at.x) ? beside ?? at.x : at.x, s.at[1])
 }
-/** Own cards that this card can evolve from, by name. */
+/** Own cards that match the printed name or an extra host allowed by the server. */
 export function matches(f: Field, v: CardView): CardView[] {
-  const from = v.front?.from?.toLowerCase().split(' or '); return from ? hosts(f).filter(h => h.front && h.id !== v.id && from.includes(plainName(h.front.name))) : []
+  const from = v.front?.from?.toLowerCase().split(' or '), extra = v.front?.extraHosts; return from ? hosts(f).filter(h => h.front && h.id !== v.id && (from.includes(plainName(h.front.name)) || extra?.includes(h.id))) : []
 }
 const zoneKey = (f: Field, label: string) => f.lines.room.zones.find(z => z.label.toLowerCase() === label.toLowerCase())?.key
 

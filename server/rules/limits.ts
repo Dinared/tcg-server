@@ -11,7 +11,7 @@ export interface CardPlayed {
   /** Put on the table, attached to another card, put on top of one, or put on a pile that everybody shares. */
   readonly as: 'put' | 'attach' | 'evolve' | 'share'
   /** It comes from the hand. If not, it was on the table already and is only moved. */ readonly fresh: boolean
-  readonly onto: { name: string; fields: Fields; /** It came into play or evolved this turn. */ fresh: boolean; /** The kinds of the cards attached to it. */ has: string[]; /** So many cards of this kind can be attached to it, if a text says so. */ most?: number; /** Limits that let one more card go here, because one that they count went here this turn. */ again?: string[]; /** A text lets it evolve now, whatever the turn or how long it came into play. */ early?: true } | null
+  readonly onto: { name: string; fields: Fields; /** It came into play or evolved this turn. */ fresh: boolean; /** The kinds of the cards attached to it. */ has: string[]; /** So many cards of this kind can be attached to it, if a text says so. */ most?: number; /** Limits that let one more card go here, because one that they count went here this turn. */ again?: string[]; /** A text lets it evolve now, whatever the turn or how long it came into play. */ early?: true; extraHost?: true } | null
   /** Names of the cards on the shared pile. */ readonly lies: string[]
   /** What the game is waiting for. */ readonly busy: string | null
   readonly own: boolean; /** It is their first turn. */ readonly first: boolean; /** The first turn of all, with others at the table. */ readonly begins: boolean
@@ -44,7 +44,7 @@ export function limitRules(ours: Ours | null): Rule<CardPlayed>[] {
   const v = l.evolve; if (v) {
     const early = (s: CardPlayed) => !!s.onto?.early || (s.onto ? [s.fields, s.onto.fields] : [s.fields]).some(f => new RegExp(v.early, 'i').test(text(f))), evolves = (s: CardPlayed) => s.fresh && s.as === 'evolve' && !!s.onto
     no('Evolutions only go on another card', s => s.fresh && s.as === 'put' && !!s.from, s => `${plain(s.name)} has to be put on ${an(s.from!)}`)
-    no('Evolutions only go on what they evolve from', s => evolves(s) && !!s.from && !s.from.toLowerCase().split(' or ').includes(plain(s.onto!.name).toLowerCase()), s => `${plain(s.name)} evolves from ${s.from}, not from ${plain(s.onto!.name)}`)
+    no('Evolutions only go on what they evolve from', s => evolves(s) && !!s.from && !s.onto!.extraHost && !s.from.toLowerCase().split(' or ').includes(plain(s.onto!.name).toLowerCase()), s => `${plain(s.name)} evolves from ${s.from}, not from ${plain(s.onto!.name)}`)
     no('Nothing evolves in the first turn of its player, unless a card says so', s => evolves(s) && s.first && !early(s), () => 'Nothing can evolve in your first turn')
     no('Nothing evolves in the turn it came into play or evolved, unless a card says so', s => evolves(s) && !s.first && s.onto!.fresh && !early(s), s => `${plain(s.onto!.name)} came into play this turn`)
   }
