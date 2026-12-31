@@ -182,6 +182,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'use supporter': return !s.by && live(s)
       case 'copy types': return !s.by && live(s) && !s.tied && (q.thrown ? !!s.ability : !!q.of && mon(q.of, s) && ('who' in q.of || q.of.at === 'active' || q.of.pick === 1))
       case 'become energy': return !!s.ability && !s.by && mon(q.to, s) && 'side' in q.to && q.to.side === 'you' && q.to.pick === 1 && q.units.length > 0 && q.units.every(u => u === '*' || !!TYPES[u])
+      case 'turn down': return !s.by && mon(q.on, s) && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy') && q.units.length > 0 && q.units.every(u => u === '*' || !!TYPES[u])
       case 'energy type': return !s.by && live(s) && !!s.ability && picks([q.take]) && mon(q.from, s)
       case 'each': { if (s.by || !mon(q.on, s) || !q.steps.length) return false; const side = 'side' in q.on && (q.on.side === 'you' || q.on.side === 'opponent') ? q.on.side : undefined; return can(side ? put(q.steps, 'that', { who: 'one', id: '~', sideOf: side }) : q.steps, s) }
       case 'draw up to': return amount(q.n, s) && (!q.or || amount(q.or.n, s) && tests(q.or.if, s))
@@ -398,21 +399,26 @@ const converted = (t: PlayTable) => t.kept('converted-energy') as Record<string,
 const tooled = (t: PlayTable) => (t.kept('converted-tool') ?? []) as string[]
 const energyHosts = (e: Effect, to: Mon, t: PlayTable) => targets(e, to, t).filter(c => c.id !== e.by)
 /** An attached card that says it counts as Energy is one, though it is no printed Energy card. */
+const turnedSpecial = (t: PlayTable, c: GameCard) => !!(c.on && !c.under && (t.marks(t.host(c)) as Lasting[]).some(f => f.rule === 'energy gives' && f.card === c.id && f.special))
+const asSpecial = (p: ReturnType<PlayTable['print']>) => ({ ...p, fields: { ...Object.fromEntries(Object.entries(p.fields).filter(([k]) => !['stage', 'hp', 'text'].includes(k.toLowerCase()))), Stage: 'Energy - Special', HP: '', Text: '' } })
 function asEnergy(t: PlayTable, c: GameCard) {
-  const p = t.print(c); if (!c.on || c.under || IS.energy(field(p, 'stage'), field(p, 'hp'))) return p
+  const p = t.print(c); if (!c.on || c.under) return p
+  if (turnedSpecial(t, c)) return asSpecial(p)
+  if (IS.energy(field(p, 'stage'), field(p, 'hp'))) return p
   if (tooled(t).includes(c.id)) return { ...p, fields: { Stage: 'Trainer - Item - Pokemon Tool' } }
   if (!converted(t)?.[c.id] && !textOf(p).lines.some(l => l.kind === 'provides')) return p
-  return { ...p, fields: { ...Object.fromEntries(Object.entries(p.fields).filter(([k]) => !['stage', 'hp', 'text'].includes(k.toLowerCase()))), Stage: 'Energy - Special', HP: '', Text: '' } }
+  return asSpecial(p)
 }
 const energy = (t: PlayTable, c: GameCard) => t.attached(c).filter(q => isEnergyOn(t, q))
 const isEnergyOn = (t: PlayTable, c: GameCard) => !!c.on && !c.under && (IS.energy(field(t.print(c), 'stage'), field(t.print(c), 'hp')) || !!converted(t)?.[c.id] || textOf(t.print(c)).lines.some(l => l.kind === 'provides'))
-const isSpecialOn = (t: PlayTable, c: GameCard) => !!c.on && !c.under && (/^Energy - Special/.test(field(t.print(c), 'stage')) || !!converted(t)?.[c.id] || !IS.energy(field(t.print(c), 'stage'), field(t.print(c), 'hp')) && textOf(t.print(c)).lines.some(l => l.kind === 'provides'))
+const isSpecialOn = (t: PlayTable, c: GameCard) => !!c.on && !c.under && (/^Energy - Special/.test(field(t.print(c), 'stage')) || !!converted(t)?.[c.id] || turnedSpecial(t, c) || !IS.energy(field(t.print(c), 'stage'), field(t.print(c), 'hp')) && textOf(t.print(c)).lines.some(l => l.kind === 'provides'))
 const fitsOn = (k: Partial<Kind>, c: GameCard, t: PlayTable) => fits(k, asEnergy(t, c))
 /** Whether another card says that the effects of this Special Energy stop working. */
 function hushedEnergy(c: GameCard, t: PlayTable): boolean {
   if (!isSpecialOn(t, c) || checkingQuiet.has(c.id)) return false
   checkingQuiet.add(c.id)
   try {
+    if ((t.marks(t.host(c)) as Lasting[]).some(f => f.rule === 'energy gives' && f.card === c.id && f.quiet)) return true
     const host = t.host(c), e: Effect = { ...blankOf(host), seat: c.holder }
     for (const from of t.all()) {
       if (from.under || from.on) continue
@@ -455,12 +461,13 @@ function given(t: PlayTable, c: GameCard): ReturnType<typeof provides> {
 }
 /** What others say that it provides on this Pokémon, or null. */
 function instead(t: PlayTable, c: GameCard, base: string[]): string[] | null {
-  if (!t.all().some(q => !q.under && always(q, t).some(l => l.effect.rule === 'energy gives'))) return null
-  const was = [weighing, asPrinted], host = t.host(c); if (weighing) asPrinted = true; weighing = true
+  const host = t.host(c), marked = c.on && (t.marks(host) as Lasting[]).some(f => f.rule === 'energy gives' && (!f.card || f.card === c.id))
+  if (!marked && !t.all().some(q => !q.under && always(q, t).some(l => l.effect.rule === 'energy gives'))) return null
+  const was = [weighing, asPrinted]; if (weighing) asPrinted = true; weighing = true
   try {
     let units = [...base], changed = false
     for (const { effect: f } of lasting(blankOf(host), host, t, ['energy gives'])) {
-      if (f.rule !== 'energy gives' || !fitsOn(f.of, c, t) || f.least !== undefined && base.length < f.least || f.only && !(base.length && base.every(u => u === f.only))) continue
+      if (f.rule !== 'energy gives' || f.card && f.card !== c.id || !fitsOn(f.of, c, t) || f.least !== undefined && base.length < f.least || f.only && !(base.length && base.every(u => u === f.only))) continue
       units = f.plus ? units.slice(0, f.most ?? units.length).map(u => (u === '*' || u.includes(f.plus!) ? u : u + f.plus)) : f.keep ? units.map(() => f.units[0]) : [...f.units]; changed = true
     }
     return changed ? units : null
@@ -907,6 +914,13 @@ export function ending(t: PlayTable): Effect | undefined {
       if (f.what === 'knocked out') t.beat(c); else if (f.what === 'discarded') t.leave(c, 'discard'); else if (!immune(blankOf(c), c, f.what, t)) t.afflict(c, f.what)
       if (f.what === 'knocked out' || f.what === 'discarded') break
     }
+  }
+  // What an attack put face down is turned face up, and what it was treated as ends.
+  for (const { card: c } of t.seats().flatMap(s => t.mons(s))) for (const { effect: f } of lasting(blankOf(c), c, t, ['turns up'])) {
+    if (f.rule !== 'turns up') continue
+    const q = t.attached(c).find(x => x.id === f.card); if (!q) continue
+    const key = `${c.id} turns up ${q.id}`; if (t.used(key)) continue; t.use(key)
+    t.turnCard(q, true); t.unmark(c, effect => { const x = effect as { card?: string; rule?: string }; return x.card === q.id && (x.rule === 'turns up' || x.rule === 'energy gives') })
   }
   // An Energy goes at the end of the turn, chosen by the one who used the attack, while the Pokémon it was on is in play.
   for (const { card: c } of t.seats().flatMap(s => t.mons(s))) for (const { effect: f } of lasting(blankOf(c), c, t, ['strip later'])) {
@@ -1683,6 +1697,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
       return { ...choose(q.as, `Choose the Pokémon to move damage counters from${typeof s.n === 'number' ? `. ${s.n} ${free ? 'at most' : 'to move'}` : ''}.`, all.map(card => ({ card, ok: true })), free ? 0 : 1, 1), choices: [{ port: PICK, label: free ? 'Choose, or done' : 'Choose' }] }
     }
     case 'strip': case 'move energy': { const to: StayTo = s.do === 'move energy' ? 'move' : s.into === 'hand' ? 'hand' : 'discard', o = toStrip(e, t, s.from, s.take[0], to); return !o.ok.length || o.least === o.ok.length ? null : choose(q.as, `Choose ${o.least === o.most ? o.least : o.least ? `${o.least} to ${o.most}` : `up to ${o.most}`} ${s.do === 'strip' ? 'to discard' : 'to move'}.`, o.ok.map(card => ({ card, ok: true, on: placed(t, t.host(card)) })), o.least, o.most) }
+    case 'turn down': { const ok = targets(e, s.on, t).flatMap(c => stuck(t, c, s.take[0])); return q.ids || ok.length <= 1 ? null : choose(q.as, 'Choose an Energy card to turn face down.', ok.map(card => ({ card, ok: true, on: placed(t, t.host(card)) })), 1, 1) }
     case 'move counters': { if (fromAll(s)) return hurting(e, s.from, t).length ? on(s.to) : null; const all = hurting(e, s.from, t); return q.ids || all.length <= 1 ? null : choose(q.as, 'Choose the Pokémon to move damage counters from.', all.map(card => ({ card, ok: true })), 1, 1) }
     case 'drop': {
       if (s.n === undefined && s.most > 1) return { seat: q.as, text: 'How many damage counters?', choices: Array.from({ length: s.most }, (_, i) => ({ port: 'n', value: i + 1, label: String(i + 1) })) }
@@ -2112,6 +2127,14 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       t.keep('converted-energy', { ...converted(t), [source.id]: s.type ? s.units.map(() => s.type!) : s.units })
       if (s.type) t.say(as, `: chooses ${TYPES[s.type]} Energy`)
       did(true); break
+    }
+    case 'turn down': {
+      const ok = targets(e, s.on, t).flatMap(c => stuck(t, c, s.take[0])), pick = chosen ?? q.ids, card = pick ? ok.find(c => pick.includes(c.id)) : ok[0]; did(!!card)
+      if (!card) break
+      const id = card.id, host = t.host(card), f: Lasting = { rule: 'energy gives', on: { who: 'this' }, of: { is: 'energy' }, card: id, units: s.units, quiet: true, special: true }
+      t.turnCard(card, false)
+      t.mark(host, 0, f, true); t.mark(host, 1, f, true); t.mark(host, 1, { rule: 'turns up', on: { who: 'this' }, card: id }, true)
+      e.that = id; break
     }
     case 'energy type': {
       const cardId = q.ids?.[0], card = cardId ? t.all().find(c => c.id === cardId) ?? t.pile(e.seat, 'discard').find(c => c.id === cardId) : undefined, type = s.type
@@ -2777,6 +2800,7 @@ function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
     case 'keep benched': return benchChoices(e, s, t).length <= s.n
     case 'copy types': return !s.of || !targets(e, s.of, t).length
     case 'become energy': case 'become tool': return !energyHosts(e, s.to, t).length
+    case 'turn down': return !targets(e, s.on, t).some(c => stuck(t, c, s.take[0]).length)
     case 'energy type': return !targets(e, s.from, t).some(c => stuck(t, c, s.take).length)
     case 'guess hand': return !guessPool(e.seat, s, t).some(c => c.id !== e.card)
     case 'trade prize': { const who = s.who === 'you' ? e.seat : opponents(e, t)[0]; return !t.lying(who, PRIZES).some(c => !c.up) || !t.pile(who, 'deck').length }

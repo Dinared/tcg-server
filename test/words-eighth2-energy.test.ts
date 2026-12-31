@@ -20,13 +20,16 @@ const CARDS: Record<string, Record<string, string>> = {
   Zappo: mon('[L][L] Zap: 30 damage. | [C][C][C] Pierce: 60 damage.', { Type: 'Lightning' }),
   'Zappo-GX': mon('[L][L] Zap: 30 damage. | [C][C][C] Pierce: 60 damage.', { Type: 'Lightning', Stage: 'Basic (GX)' }),
   'Lightning Energy': { Stage: 'Energy' },
+  Sentry: mon('[C] Hidden Power: Choose an Energy card attached to the Defending Pokemon and put it face down. Treat that card as a Special Energy card that provides [C] Energy and doesn\'t have any effect other than providing Energy. Put that card face up at the end of your opponent\'s next turn.', { HP: '100', Type: 'Psychic' }),
+  Basking: mon('[R] Heat: 20 damage. | [W] Steam: 20 damage. | [R][R] Blaze: 40 damage. | [C] Tap: 10 damage.', { HP: '150', Type: 'Fire', 'Retreat Cost': '2' }),
+  'Spark Energy': special('Spark Energy provides [R][R] Energy. The Pokemon this card is attached to takes 30 less damage from attacks (after applying Weakness and Resistance).'),
 }
 
 type Game = ReturnType<typeof duel>
-const attackLabels = (g: Game) => {
-  g.a.do({ do: 'attack' }); const q = g.q(g.a)
+const attackLabels = (g: Game, v = g.a) => {
+  v.do({ do: 'attack' }); const q = g.q(v)
   const out = q?.choices?.filter(c => c.port === 'attack').map(c => c.label) ?? []
-  const no = q?.choices?.find(c => c.port === 'no'); if (no) g.a.do({ do: 'answer', step: q!.step, port: 'no', ...(no.value === undefined ? {} : { value: no.value }) })
+  const no = q?.choices?.find(c => c.port === 'no'); if (no) v.do({ do: 'answer', step: q!.step, port: 'no', ...(no.value === undefined ? {} : { value: no.value }) })
   return out
 }
 
@@ -124,4 +127,59 @@ test('that Ability cannot be used for a Pokemon with another name, and only from
   const onTable = duel(t, CARDS, ['Static Grub'], ['Plain'])
   onTable.a.do({ do: 'ability', id: onTable.card('Static Grub')!.id })
   assert.ok(!onTable.q(onTable.a)?.choices?.some(c => c.port === 'power'), 'not from play')
+})
+
+
+const attackWith = (g: Game, name: string, v = g.a) => {
+  v.do({ do: 'attack' }); const q = g.q(v); const c = q?.choices?.find(c => c.port === 'attack' && c.label.startsWith(name)); assert.ok(c, `${name} is offered`)
+  v.do({ do: 'answer', step: q!.step, port: c.port, value: c.value })
+}
+
+test('an attack turns an Energy on the Defending Pokemon face down as one Colorless Energy, and turns it up at the end of the opponent next turn', t => {
+  const g = duel(t, CARDS, ['Sentry', 'Basking'], ['Basking'], { a: ['Fire Energy'], b: ['Fire Energy', 'Water Energy'] })
+  attackWith(g, 'Hidden Power')
+  const q = g.q(g.a); assert.equal(q?.cards?.filter(c => c.ok).length, 2, 'the attacker chooses an Energy card on the Defending Pokemon')
+  assert.ok(!g.q(g.b)?.cards, 'not the opponent')
+  const fire = q!.cards!.find(c => c.ok && c.front.name === 'Fire Energy')!.id
+  g.a.do({ do: 'answer', step: q!.step, port: 'pick', ids: [fire] })
+  const chosen = g.data.table.find(c => c.id === fire)!, water = g.card('Water Energy', 1)!
+  assert.equal(chosen.up, false, 'the chosen Energy is face down')
+  assert.equal(water.up, true, 'the other stays face up')
+
+  const bob = attackLabels(g, g.b)
+  assert.ok(!g.q(g.a)?.choices?.some(c => c.port === 'attack'), 'only Bob is asked')
+  assert.ok(bob.some(l => /Tap/.test(l)), 'the face-down card pays one Colorless')
+  assert.ok(bob.some(l => /Steam/.test(l)), 'Water still pays for Water')
+  assert.ok(!bob.some(l => /Heat/.test(l)), 'the face-down card no longer pays Fire')
+  assert.equal(g.data.table.find(c => c.id === fire)!.up, false, 'still face down during the opponent turn')
+
+  g.b.do({ do: 'turnto', by: 1 })
+  assert.equal(g.data.table.find(c => c.id === fire)!.up, true, 'it turns face up when that turn ends')
+  g.a.do({ do: 'turnto', by: 1 })
+  const later = attackLabels(g, g.b)
+  assert.ok(later.some(l => /Heat/.test(l)), 'it is Fire again')
+  assert.ok(later.some(l => /Steam/.test(l)), 'Water is still Water')
+})
+
+test('a Special Energy on the Defending Pokemon that is turned face down gives only one Colorless and loses its other effect', t => {
+  const g = duel(t, CARDS, ['Sentry'], ['Basking'], { a: ['Fire Energy'], b: ['Spark Energy'] })
+  attackWith(g, 'Hidden Power')
+  assert.equal(g.card('Spark Energy', 1)?.up, false)
+  const bob = attackLabels(g, g.b)
+  assert.ok(bob.some(l => /Tap/.test(l)), 'it pays one Colorless')
+  assert.ok(!bob.some(l => /Heat/.test(l)), 'it does not pay Fire')
+  assert.ok(!bob.some(l => /Blaze/.test(l)), 'it does not pay two Fire')
+  g.b.do({ do: 'turnto', by: 1 })
+  assert.equal(g.card('Spark Energy', 1)?.up, true)
+  g.a.do({ do: 'turnto', by: 1 })
+  const later = attackLabels(g, g.b)
+  assert.ok(later.some(l => /Heat/.test(l)) && later.some(l => /Blaze/.test(l)), 'it provides two Fire again')
+})
+
+
+test('Hidden Power does nothing when the Defending Pokemon has no Energy attached', t => {
+  const g = duel(t, CARDS, ['Sentry'], ['Basking'], { a: ['Fire Energy'] })
+  attackWith(g, 'Hidden Power')
+  assert.ok(!g.q(g.a)?.cards && !g.q(g.b)?.cards, 'nobody is asked')
+  assert.equal(g.data.turn.seat, 1, 'the attack still ends the turn')
 })
