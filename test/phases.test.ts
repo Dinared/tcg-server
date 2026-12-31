@@ -21,9 +21,10 @@ test('Pokémon: Checkup adds damage once and flips the coins for Burned and Asle
   // Paralyzed ends after a turn of its own player, without a coin.
   a.do({ do: 'turn', ids: [card.id], turn: 1 }); end(); assert.deepEqual(now(), [0, 4, 0, 1]); end(); assert.deepEqual(now(), [1, 4, 0, 0]); a.do({ do: 'turn', ids: [card.id], turn: 2 }); end(); end(); assert.equal(card.turn, 2, 'Confused stays')
 })
-test('an empty deck is said and does not end the game', t => {
-  const { room, all: [a], load, lines } = table(t, 'pokemon', ['Draw', 'Play'], ['Ann']); load(a, { Card: 1 }); a.do({ do: 'turnto', by: 1 }); lines(a); a.do({ do: 'turnto', by: 1 })
-  assert.deepEqual(lines(a), ['Ann : turn 2 for Ann', 'Ann has no cards left to draw']); assert.equal(room.game.data.turn.phase, 0); a.do({ do: 'phase', by: 1 }); assert.equal(room.game.data.turn.phase, 1)
+test('an empty deck loses the game', t => {
+  const { room, all: [a, b], load, lines } = table(t, 'pokemon', ['Draw', 'Play']); load(a, { Card: 1 }); load(b, { Card: 1 })
+  a.do({ do: 'turnto', by: 1 }); a.do({ do: 'turnto', by: 1 }); lines(a); a.do({ do: 'turnto', by: 1 })
+  assert.deepEqual(lines(a), ['Ann : turn 3 for Ann', 'Ann has no cards left to draw, so Bob wins']); assert.equal(room.game.data.turn.phase, 0); assert.equal(room.game.info().music?.winner, 1)
 })
 test('Magic: untaps, waits only for cards that may do something, and whoever begins a game of two does not draw', t => {
   const PHASES = ['Untap', 'Upkeep', 'Draw', 'Main 1', 'Combat', 'Main 2', 'End', 'Discard'], { room, all: [a, b], load, lines, put } = table(t, 'magic', PHASES), { data } = room.game, at = () => [data.turn.seat, PHASES[data.turn.phase]]
