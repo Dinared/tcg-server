@@ -54,7 +54,7 @@ test('passage handoffs replay seeded returns and alternate endings at matched sc
 })
 
 test('preview handoffs preserve the same tune or enter a new tune on its pickup', () => {
-  for (const theme of ['water', 'green', 'lightning', 'red']) {
+  for (const theme of ['water', 'green', 'lightning', 'red', 'psychic', 'black']) {
     for (const mode of ['calm', 'combat']) {
       for (const [name, arrangement] of [
         ['sparse', 'sparse'], ['ending-fall', 'ending-fall'], ['ending-rise', 'ending-rise'], ['boundary', 'ending-fall'],

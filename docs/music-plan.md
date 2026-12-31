@@ -1,6 +1,6 @@
 # Music over a whole match
 
-**Psychic for Pokémon and Black for Magic are next.** Lightning and Red passed [listening review](https://github.com/Dinared/tcg-server/issues/186).
+**Psychic for Pokémon and Black for Magic are ready for [listening review](https://github.com/Dinared/tcg-server/issues/188).** Enable each in development after approval, then move on to Colorless in both games.
 
 In development, open `/music-review.html` and choose a solo or mixed team. **Three cycles · mid-phrase combat** starts calm and enters combat at beat 16 of the opening. Playback loops until stopped. Use **Theme transitions** to compare a new lead in calm with a change of instruments in combat.
 
