@@ -492,6 +492,19 @@ test('the copied name counts for effects that count names', t => {
   assert.equal(g.harm('Jabberling'), 60, 'it is Zap Meleon, so Call does 50 more')
 })
 
+test('a Double Energy on a copy gives two of any type, so it pays [W][W]', t => {
+  const g = match(t, ['Doppeling'], ['Zap Emberling'], { hand: [], on: { a: ['Double Energy'] } })
+  assert.equal(paid(g, 'Torrent'), true, 'the two units pay the two Water of Torrent')
+})
+
+test('a copy shows the original card of a Shapeshifted Pokemon it faces', t => {
+  const g = match(t, ['Sprig'], ['Doppeling'], { hand: ['Shiftling', 'Steamling'], on: { a: ['Fire Energy'] } })
+  delete g.card('Sprig')!.since; g.evolve('Sprig', 'Shiftling')
+  g.use('Shiftling', 0, 'Steamling')
+  g.turn()
+  assert.deepEqual(g.attacks(1), ['Ember'], 'Doppeling copies Shiftling, not Steamling')
+})
+
 test('a Shapeshift discard takes the latest attached card, and the earlier one stays without effect', t => {
   const g = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Steamling', 'Big Shiftling'], on: { a: ['Fire Energy'] } })
   delete g.card('Sprig')!.since; g.evolve('Sprig', 'Shiftling')
