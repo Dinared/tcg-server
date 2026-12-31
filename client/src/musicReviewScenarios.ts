@@ -16,12 +16,25 @@ interface Scenario {
   incoming: string
   beat: number
   mode: ReviewMode
+  passage?: { label: string; cycle: number; seed: string }
 }
 
 const blueChanges = [1, 4, 7].map(beat => ({
   id: `white-blue-${beat}`, style: 'mana', label: 'White → Blue',
   outgoing: 'white', incoming: 'blue', beat, mode: 'calm',
 } as const))
+
+const passageChanges: Scenario[] = ([
+  { style: 'mana', label: 'White → Blue', outgoing: 'white', incoming: 'blue', seed: 'transition-review-0' },
+  { style: 'pokemon', label: 'Grass → Fire', outgoing: 'grass', incoming: 'fire', seed: 'transition-review-1' },
+] as const).flatMap(({ seed, ...change }) => [
+  { id: 'sparse', label: 'Sparse return', beat: change.style === 'mana' ? 70.25 : 69, cycle: 0 },
+  { id: 'ending-fall', label: 'Low ending', beat: 126.25, cycle: 0 },
+  { id: 'ending-rise', label: 'High ending', beat: 126.25, cycle: 1 },
+].map(({ id, label, beat, cycle }) => ({
+  ...change, id: `${change.outgoing}-${change.incoming}-${id}`, beat, mode: 'calm',
+  passage: { label, cycle, seed },
+})))
 
 export const scenarios: Scenario[] = [
   ...blueChanges,
@@ -34,22 +47,30 @@ export const scenarios: Scenario[] = [
     outgoing: themeAgainst(['fire', 'water', 'grass'], ['psychic', 'darkness']),
     incoming: themeAgainst(['water', 'metal'], ['fire', 'lightning']), beat: 8, mode: 'combat' },
   { id: 'pokemon-character', style: 'pokemon', label: 'Caterpie → Metapod', outgoing: 'caterpie', incoming: 'metapod', beat: 8, mode: 'calm' },
+  ...passageChanges,
 ]
 
 export function prepareReview(scenario: Scenario, version: ReviewVersion) {
-  const { style: name, outgoing, incoming, beat, mode } = scenario
+  const { style: name, outgoing, incoming, beat, mode, passage } = scenario
   const style = reviewStyles[name]
   const from = style.find(outgoing), to = style.find(incoming)
   if (!from || !to) throw new Error(`Unknown theme in ${scenario.id}`)
-  const timing = new MusicTiming(style, version === 'adaptive' ? 'transition-review' : undefined)
-  const input = (theme: string): Now => ({ theme, fighting: mode === 'combat', attacks: 0, heat: 0.3, low: false })
+  const timing = new MusicTiming(style, version === 'adaptive' ? passage?.seed ?? 'transition-review' : undefined)
+  const input = (theme: string): Now => ({ theme, fighting: mode === 'combat', attacks: 0, heat: passage ? 0.5 : 0.3, low: false })
   timing.follow(input(outgoing), true)
-  // Finish the initial entrance before the audible excerpt. Replay the last bar
-  // of the loop first, so notes are already ringing when a change lands on beat 1.
-  for (let step = 0; step < MESH / STEP; step++) timing.step()
-  timing.medley.now!.seek(from.len - BAR)
+  let at: number
+  if (passage) {
+    // Play through the pickup and prior sections to keep their arrangement history.
+    at = (MESH + passage.cycle * from.len + beat) / STEP
+    while (timing.nextStep < at - BAR / STEP) timing.step()
+  } else {
+    // Replay the last bar of the loop so notes are ringing before early changes.
+    for (let step = 0; step < MESH / STEP; step++) timing.step()
+    timing.medley.now!.seek(from.len - BAR)
+    at = timing.nextStep + (BAR + beat) / STEP
+  }
   const position = timing.save()
-  const event: MusicEvent = { at: position.at + (BAR + beat) / STEP, input: input(incoming) }
+  const event: MusicEvent = { at, input: input(incoming) }
   while (timing.nextStep < event.at) timing.step()
   const frame = timing.step([event])
   const route = frame.same ? 'same tune' : frame.route?.kind ?? 'original blend'

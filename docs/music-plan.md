@@ -46,6 +46,8 @@ Run `node tools/musicTransitions.ts > transitions.csv` for the [matrix](../test/
 
 With `npm run dev`, open [the transition review](../client/music-review.html) at `/music-review.html`. Under **Theme transitions**, choose a scenario and alternate **Play baseline** and **Play adaptive**. Both start one bar before the loop wraps and send the same change at the selected beat. Stop playback or choose another scenario to end the comparison. The review uses its own volume setting.
 
+To check a transition during a variation, choose **Sparse return**, **Low ending** or **High ending** under White → Blue or Grass → Fire. These six presets play one bar before changing themes. Compare White’s two endings at beat 126.25. The low ending allows a staggered handoff, while the high ending leaves the pulse to percussion. The [router tests](../test/music-varied-handoffs.test.ts) check the outgoing notes still ringing across section and loop boundaries. A new melody uses its original pickup.
+
 Start with White to Blue in calm at beats 1, 4 and 7 (common, pulse and stagger), then Grass to Fire at beat 8 (pulse). Try the mixed teams, combat and same-tune evolution too. For [the listening review](https://github.com/Dinared/tcg-server/issues/158), record the scenario, version and any abrupt cut, lingering pitch, doubled bass attack or lost pulse. Chromium produced non-silent audio before and after the four example changes in both versions. A by-ear comparison is still pending.
 
 ### Trying multiplayer synchronization

@@ -27,7 +27,8 @@ if (import.meta.env.DEV) {
         const group = document.createElement('optgroup')
         group.label = name
         for (const scenario of scenarios.filter(item => item.style === style)) {
-          group.append(new Option(`${scenario.label} · Beat ${scenario.beat} · ${scenario.mode}`, scenario.id))
+          const context = scenario.passage?.label ?? `Beat ${scenario.beat} · ${scenario.mode}`
+          group.append(new Option(`${scenario.label} · ${context}`, scenario.id))
         }
         select.append(group)
       }
@@ -59,7 +60,8 @@ if (import.meta.env.DEV) {
     if (type.value === 'handoff') {
       const scenario = chosen()
       const { route } = prepareReview(scenario, 'adaptive')
-      detail.textContent = `At beat ${scenario.beat} the adaptive player uses “${route}”. Listen for abrupt cuts, lingering notes or a lost pulse.`
+      const when = scenario.passage ? `After one bar, at beat ${scenario.beat} of the loop,` : `At beat ${scenario.beat}`
+      detail.textContent = `${when} the adaptive player uses “${route}”. Listen for abrupt cuts, lingering notes or a lost pulse.`
     } else if (ending) {
       detail.textContent = short.checked
         ? 'The ending changes in the last two bars. Listen for how it leads back to the opening.'

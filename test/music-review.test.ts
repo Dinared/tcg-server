@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { BAR, MESH, MusicTiming, STEP } from '../shared/music.ts'
 import { Music, type Style } from '../client/src/music.ts'
 import { options } from '../client/src/options.ts'
 import { prepareReview, scenarios } from '../client/src/musicReviewScenarios.ts'
@@ -21,6 +22,35 @@ test('review presets compare the same outgoing beats and cover the named routes'
   assert.equal(routes.get('white-blue-7'), 'stagger')
   assert.equal(routes.get('grass-fire-8'), 'pulse')
   assert.equal(routes.get('pokemon-character'), 'same tune')
+  assert.equal(routes.get('white-blue-sparse'), 'stagger')
+  assert.equal(routes.get('white-blue-ending-fall'), 'stagger')
+  assert.equal(routes.get('white-blue-ending-rise'), 'pulse')
+})
+
+test('passage handoffs replay seeded returns and alternate endings at matched score steps', () => {
+  for (const outgoing of ['white', 'grass']) {
+    for (const [arrangement, section] of [['sparse', 2], ['ending-fall', 3], ['ending-rise', 7]] as const) {
+      const scenario = scenarios.find(item => item.outgoing === outgoing && item.id.endsWith(`-${arrangement}`))
+      assert.ok(scenario?.passage)
+      const baseline = prepareReview(scenario, 'baseline')
+      const adaptive = prepareReview(scenario, 'adaptive')
+      assert.equal(adaptive.frame.old?.variation?.arrangement, arrangement)
+      assert.equal(adaptive.frame.old?.variation?.section, section)
+      assert.ok(adaptive.frame.route)
+      assert.equal(baseline.frame.old?.variation, undefined)
+      assert.equal(adaptive.event.at, (MESH + scenario.passage.cycle * adaptive.from.len + scenario.beat) / STEP)
+      assert.equal(adaptive.position.at, adaptive.event.at - BAR / STEP)
+      assert.equal(baseline.position.at, adaptive.position.at)
+      assert.equal(baseline.position.medley.now?.beat, adaptive.position.medley.now?.beat)
+      assert.equal(baseline.frame.old?.bpm, adaptive.frame.old?.bpm)
+      assert.equal(baseline.frame.old?.mix, adaptive.frame.old?.mix)
+
+      const restored = new MusicTiming(adaptive.style)
+      restored.restore(adaptive.position)
+      while (restored.nextStep < adaptive.event.at) restored.step()
+      assert.deepEqual(restored.step([adaptive.event]), adaptive.frame)
+    }
+  }
 })
 
 test('local playback applies a review input at the exact score step after readiness', t => {
