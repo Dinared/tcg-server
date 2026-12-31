@@ -4,15 +4,18 @@ import { match as duel } from './duel.ts'
 
 const mon = (Text = '[C] Tap: 10 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
 const CARDS: Record<string, Record<string, string>> = {
-  Plain: mon(), Next: mon(), 'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' },
-  Thumper: mon('[C] Whack: 60 damage.'), Tapper: mon('[C] Whack: 50 damage.'),
+  Plain: mon(), Next: mon('[W] Blast: 40 damage.'), Greedy: mon('[W][L] Zap: 70 damage.'), 'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' },
+  Thumper: mon('[C] Whack: 60 damage.'), Tapper: mon('[C] Whack: 50 damage.'), Slammer: mon('[C] Whack: 100 damage.'),
   Scrammer: mon("Pokemon Power: Scram. If Scrammer ever has exactly 10 HP left, shuffle it and all cards attached to it into your deck. This power stops working while Scrammer is Asleep, Confused, or Paralyzed. | [F][F][F] Thrash: 60 damage.", { HP: '70', Type: 'Fighting' }),
+  Shifter: mon("Poke-Power: Energy Shift. Once during your turn, if Shifter would be Knocked Out by damage from an attack, you may use this power. Shifter isn't discarded. Instead, attach it as an Energy card to 1 of your Pokemon. While attached, this card is a Special Energy card and provides every type of Energy but provides only 1 Energy at a time. (Has no effect other than providing Energy.) | [L][C] Zap: 40 damage.", { HP: '100', Type: 'Lightning' }),
 }
 const match = (t: Parameters<typeof duel>[0], anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => duel(t, CARDS, anns, bobs, on, hand)
-const answer = (v: { do: (c: { do: 'answer'; step: number; port: string; value?: number; ids?: string[] }) => void }, q: { step: number; choices: { port: string; value?: number }[] }) => {
-  const c = q.choices[0]; v.do({ do: 'answer', step: q.step, port: c.port, ...(c.value === undefined ? {} : { value: c.value }) })
+type Q = { step: number; choices: { port: string; value?: number }[]; cards?: { id: string; ok: boolean }[]; least?: number }
+const answer = (v: { do: (c: { do: 'answer'; step: number; port: string; value?: number; ids?: string[] }) => void }, q: Q, choice = 0) => {
+  if (q.cards) { v.do({ do: 'answer', step: q.step, port: 'pick', ids: q.cards.filter(c => c.ok).slice(0, Math.max(1, q.least ?? 1)).map(c => c.id) }); return }
+  const c = q.choices[choice]; v.do({ do: 'answer', step: q.step, port: c.port, ...(c.value === undefined ? {} : { value: c.value }) })
 }
-const rest = (g: ReturnType<typeof duel>) => { for (let i = 0; i < 10 && (g.q() || g.q(g.b)); i++) { const v = g.q() ? g.a : g.b; answer(v, g.q(v)!) } }
+const rest = (g: ReturnType<typeof duel>) => { for (let i = 0; i < 10 && (g.q() || g.q(g.b)); i++) { const v = g.q() ? g.a : g.b; answer(v, g.q(v)! as Q) } }
 
 test('a Pokemon that ever has exactly 10 HP left shuffles itself and what is attached into its deck', t => {
   const g = match(t, ['Thumper'], ['Scrammer'], { a: ['Fire Energy'], b: ['Fire Energy'] }), { rules } = g.room.game
@@ -35,9 +38,59 @@ test('the power does nothing at 20 HP left', t => {
 test('the power stops working while Asleep, Confused, or Paralyzed', t => {
   for (const turned of [3, 2, 1]) {
     const g = match(t, ['Thumper'], ['Scrammer'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+    g.room.game.coin = () => false
     g.card('Scrammer', 1)!.turn = turned
     g.hit(); rest(g)
     assert.equal(g.harm('Scrammer', 1), 60, 'the attack left 10 HP')
     assert.ok(g.card('Scrammer', 1), `still there while turned (${turned})`)
   }
+})
+
+test('a Pokemon that would be Knocked Out may become an Energy card on another, still counts as Knocked Out, and gives a Prize', t => {
+  const g = match(t, ['Slammer'], ['Shifter', 'Next'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  const { rules } = g.room.game, prize = g.data.seats[0].piles.Prizes
+  g.room.game.add(0, Array.from({ length: 4 }, () => ({ plugin: 'pokemon', name: 'Plain', set: '', faces: ['x'], fields: CARDS.Plain })), 'Deck', 'x')
+  g.a.do({ do: 'transfer', from: 'Deck', pick: 'top', to: 'Prizes', at: 'top', up: false, n: 3 })
+  assert.equal(prize.length, 3)
+  g.hit()
+  const q = g.q(g.b); assert.ok(q, 'the owner of the Pokemon is asked whether to use the power')
+  assert.ok(!g.q(g.a), 'the opponent is not asked')
+  answer(g.b, q!)
+  for (let i = 0; i < 10 && (g.q() || g.q(g.b)); i++) { const v = g.q() ? g.a : g.b; answer(v, g.q(v)! as Q) }
+  assert.equal(prize.length, 2, 'a Prize card is taken for the Knock Out')
+  const next = g.card('Next', 1)!, shifter = g.data.table.find(c => g.data.prints[c.print].name === 'Shifter')
+  assert.ok(shifter && shifter.on === next.id, 'it is attached to the other Pokemon as an Energy card')
+  assert.ok(!g.data.seats[1].piles[rules.discard!].some(c => g.data.prints[c.print].name === 'Shifter'), 'it was not discarded')
+  g.b.do({ do: 'attack' }); if (g.q(g.b)) answer(g.b, g.q(g.b)! as Q)
+  assert.equal(g.harm('Slammer', 0), 40, 'as a Special Energy it provides a type the other Pokemon can attack with')
+})
+
+test('the converted Energy card provides only 1 Energy at a time', t => {
+  const g = match(t, ['Slammer'], ['Shifter', 'Greedy'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  g.hit(); const q = g.q(g.b); assert.ok(q); answer(g.b, q!)
+  for (let i = 0; i < 10 && (g.q() || g.q(g.b)); i++) { const v = g.q() ? g.a : g.b; answer(v, g.q(v)! as Q) }
+  const greedy = g.card('Greedy', 1)!; assert.ok(greedy)
+  g.b.do({ do: 'attack' })
+  assert.equal(g.q(g.b) ?? null, null, 'one Energy cannot pay for two')
+  assert.match(g.notices(g.b).at(-1) ?? g.lines(g.b).at(-1) ?? '', /no attack it can use now/)
+  g.room.game.add(1, [{ plugin: 'pokemon', name: 'Water Energy', set: '', faces: ['x'], fields: CARDS['Water Energy'] }], 'hand', 'x')
+  const water = g.data.seats[1].piles.hand.find(c => g.data.prints[c.print].name === 'Water Energy')!
+  g.b.do({ do: 'attach', ids: [water.id], to: greedy.id })
+  g.b.do({ do: 'attack' }); if (g.q(g.b)) answer(g.b, g.q(g.b)! as Q)
+  assert.equal(g.harm('Slammer', 0), 70, 'with one more Energy the attack works')
+})
+
+test('declining the power leaves the Pokemon Knocked Out and discarded, and it is not offered without another Pokemon', t => {
+  const g = match(t, ['Slammer'], ['Shifter', 'Next'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  g.hit()
+  const q = g.q(g.b); assert.ok(q)
+  g.b.do({ do: 'answer', step: q.step, port: 'no' })
+  rest(g)
+  assert.ok(!g.card('Shifter', 1), 'it is Knocked Out')
+  assert.ok(g.data.seats[1].piles[g.room.game.rules.discard!].some(c => g.data.prints[c.print].name === 'Shifter'), 'and discarded')
+  const h = match(t, ['Slammer'], ['Shifter'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  h.hit()
+  assert.ok(!h.q(h.b)?.choices.some(c => c.port === 'yes'), 'the power is not offered when there is no other Pokemon to attach it to')
+  rest(h)
+  assert.ok(!h.card('Shifter', 1))
 })
