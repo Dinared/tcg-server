@@ -3775,3 +3775,57 @@ say('test', 'your opponent <has|have> {n:n} or more Pokemon in the Lost Zone', s
 say('block', "for each Energy card you discarded, flip a coin. This attack does {n:n} damage times the number of heads.", s => [{ do: 'flip', coins: { each: 1, per: { count: 'discarded', of: { is: 'energy' } } } }, { do: 'base', n: { each: s.n, per: { count: 'heads' } } }])
 passive('{on:mon} can use the VSTAR Power on this card.< (You still need the necessary Energy to use this attack.)|>', s => ({ rule: 'borrows', on: s.on, from: [], own: true }))
 say('block', "during this turn, if your opponent's Active Pokemon VSTAR or Active Pokemon VMAX is Knocked Out by damage from an attack from your Basic Pokemon V, take 1 more Prize card.", () => ['VSTAR', 'VMAX'].map(tag => ({ do: 'lasting', until: 'end of turn', effect: { rule: 'prizes', on: { side: 'opponent', tag, at: 'active' }, n: 1, attack: true, from: [{ is: 'pokemon', stage: 'basic', tag: 'V' }] } }) as Step))
+
+// ---- Seventh batch: attacks
+{
+const atkWhole = (wording: string, steps: (s: Slots) => Step[] | undefined) => say('whole', wording, s => (l => l && { steps: l, sure: true })(steps(s)))
+const ATK_ME: Mon = { who: 'this' }, ATK_DEF: Mon = { who: 'defending' }, ATK_THAT: Mon = { who: 'that' }
+/** A type that may be chosen, and not Colorless. */
+const atkType = (build: (type: string) => Step[]): Step => ({ do: 'choose', n: 1, of: Object.values(BASICS).map(t => build(t)), names: Object.keys(BASICS), except: ['C'] })
+const atkEither = (l: Test[]): Test => ({ not: { both: l.map(one => ({ not: one })) } })
+
+// A change of a Weakness or a Resistance on a Pokémon is over when that Pokémon is Benched.
+say('after', '(Benching either Pokemon ends the effect on that Pokemon.)', () => [])
+
+// Painting a type onto the Defending Pokemon: an older counter gives way to the new one.
+atkWhole("flip a coin. if heads, choose a type (other than Colorless) and put a Coloring counter on {on:mon}. That Pokemon is now the type you chose. If it already had a Coloring counter, remove the old one. If tails, this attack does nothing.", s => {
+  const on = s.on as Mon
+  const lasting = (effect: Lasting, more: object = {}): Step => ({ do: 'lasting', until: 'it leaves', effect, ...more } as Step)
+  return [
+    { do: 'flip', coins: 1 },
+    { do: 'if', test: { coins: 'heads' }, steps: [atkType(type => [
+      { do: 'clear markers', which: ['Coloring'], on },
+      lasting({ rule: 'marker', on, marker: 'Coloring' }),
+      lasting({ rule: 'types', on, types: [type] }),
+    ])] },
+    { do: 'if', test: { coins: 'tails' }, steps: [{ do: 'nothing' }] },
+  ]
+})
+
+// Energy from the discard pile of the opponent goes onto their Pokemon, and hurts each one for what went onto it.
+atkWhole("search {who:pile} for {take:picks} and attach {x:it} to {to:spread}. For each {k:kind} attached in this way, this attack does {n:n} damage to that Pokemon. (Don't apply Weakness and Resistance for Benched Pokemon.)", s => [
+  { do: 'take', take: s.take, from: { zone: 'discard', who: s.who }, to: s.to } as Step,
+  { do: 'each', on: { who: 'got' }, steps: [{ do: 'damage', n: { each: s.n, per: { count: 'put', on: ATK_THAT } }, to: ATK_THAT, bench: 'plain' }] } as Step,
+])
+
+// Tails of one attack count as heads against that Defending Pokemon.
+atkWhole("during your next turn, treat any tails flipped when using this Pokemon's {a:name} attack on the Defending Pokemon as if they were heads. (Benching or evolving either Pokemon ends this effect.)", s => [
+  { do: 'lasting', until: 'your next turn', bond: 'defending', effect: { rule: 'treat as heads', on: ATK_ME, attack: s.a } } as Step,
+])
+
+// So many of the opponent's Evolved Pokemon go back one stage, shuffled into their deck.
+atkWhole("count the number of {x:called} cards attached to this Pokemon and choose up to that number of your opponent's Evolved Pokemon. Remove the highest Stage Evolution card from each of those Pokemon, then have your opponent shuffle those cards into their deck.", s => [
+  { do: 'devolve', on: { side: 'opponent', stage: 'evolution', pick: 'all', upTo: true, most: { count: 'attached', on: ATK_ME, of: [{ is: 'energy', named: s.x }] } } as Mon, to: 'deck', n: 1 } as Step,
+])
+
+// One of two pairs of named cards from the deck, one card of the pair or both.
+atkWhole("search your deck for {a:called} and {b:called}, or {c:called} and {d:called} cards. Show 1 card or both cards of a pair to your opponent and put them into your hand. Shuffle your deck afterward.", s => {
+  const pairs: string[][] = [[s.a, s.b], [s.c, s.d]]
+  const has = (names: string[]): Test => ({ cards: 1, zone: { zone: 'deck', who: 'you' }, of: { is: 'card', any: names.map(named => ({ is: 'card', named })) } })
+  const of = (names: string[]): Step[] => names.map(named => ({ do: 'take', take: [{ n: 1, upTo: true, of: [{ is: 'card', named }] }], from: { zone: 'deck', who: 'you' }, reveal: true, to: { zone: 'hand', who: 'you' } }) as Step)
+  return [
+    { do: 'if', test: atkEither(pairs.map(has)), steps: [{ do: 'choose', n: 1, of: pairs.map(of), names: pairs.map(p => p.join(' and ')), open: pairs.map(has) }] },
+    { do: 'shuffle', who: 'you' },
+  ]
+})
+}
