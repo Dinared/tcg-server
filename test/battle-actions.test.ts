@@ -29,7 +29,18 @@ const CARDS: Cards = {
   Wall: mon('[C] Tackle: 10 damage.', { Type: 'Water' }),
   Slab: mon('As long as this Pokemon is on your Bench, prevent all damage done to this Pokemon by attacks.', { Type: 'Metal' }),
   Frail: mon('', { Type: 'Grass', HP: '10' }),
-  'Fire Energy': { Stage: 'Energy - Basic', Text: '' }, 'Grass Energy': { Stage: 'Energy - Basic', Text: '' },
+  Healer: mon('[C] Tackle: 10 damage. Heal 30 damage from this Pokemon.'),
+  Curer: mon('[C] Tackle: 10 damage. Remove all Special Conditions from this Pokemon.'),
+  Zero: mon('[C] Tackle: 0 damage.'),
+  TEU_025: mon('[C] Tackle: 20 damage. This Pokemon also does 20 damage to itself.', { HP: '30' }),
+  Furnace: mon('[C] Tackle: 10 damage. Discard 2 [R] Energy attached to this Pokemon.'),
+  Host: mon('[C] Tackle: 10 damage.'),
+  Grown: mon('[C] Tap: 10 damage.', { Stage: 'Stage 1 - Host' }),
+  Dark: mon('[C] Tackle: 10 damage.', { Type: 'Darkness' }),
+  Dark2: mon('[C] Tackle: 10 damage.', { Type: 'Darkness' }),
+  // The printing-only effect of Therapeutic Energy (PAL_193), while its key is not registered yet.
+  TWM_143: { Stage: 'Energy - Special', Text: "As long as this card is attached to a Pokemon, it provides [C] Energy. The Pokemon this card is attached to recovers from all Special Conditions and can't be affected by any Special Conditions." },
+  'Fire Energy': { Stage: 'Energy - Basic', Text: '' }, 'Grass Energy': { Stage: 'Energy - Basic', Text: '' }, 'Darkness Energy': { Stage: 'Energy - Basic', Text: '' },
 }
 
 /** Two players and a spectator, who see the same table. */
@@ -37,6 +48,16 @@ const three = (g: { a: Viewer; b: Viewer; room: Room }) => ({ a: g.a, b: g.b, s:
 /** The poison counter of this game, which is how a card says it is Poisoned. */
 const POISON = (g: { room: Room }) => g.room.game.rules.ours!.texts!.poisoned as string
 const kinds = (x: BattleAction) => x.outcomes.map(q => (q.what === 'condition' ? q.which : q.what))
+/** One completed action, the same for both players and the spectator. `g` keeps the messages until they are taken. */
+const oneForAll = (g: { a: Viewer; b: Viewer; s: Viewer }): BattleAction => {
+  const a = actsOf(g.a), b = actsOf(g.b), s = actsOf(g.s)
+  assert.equal(a.length, 1, 'one action for Ann')
+  assert.equal(b.length, 1, 'one action for Bob')
+  assert.equal(s.length, 1, 'one action for the spectator')
+  assert.deepEqual(b, a, 'Bob sees the same action')
+  assert.deepEqual(s, a, 'the spectator sees the same action')
+  return a[0]!
+}
 
 test("Koga's Trap is one action for both players and a spectator, with no cue for the play", t => {
   const g = driven(CARDS)(t, ['Burner'], ['Wall'], { a: ['Fire Energy'], hand: ['UNB_177'] }), { a, b, s } = three(g)
@@ -113,16 +134,15 @@ test('a hit that is prevented says so, with no damage', t => {
   assert.deepEqual(x.outcomes.map(q => (q.what === 'hit' ? [q.damage, q.prevented] : q.what)), [[0, true]])
 })
 test('Switch has the places from before the exchange', t => {
-  const g = driven(CARDS)(t, ['Burner', 'Slab'], ['Wall'], { hand: ['SSH_183'] }), { a, b } = three(g)
+  const g = driven(CARDS)(t, ['Burner', 'Slab'], ['Wall'], { hand: ['SSH_183'] }), { a, b, s } = three(g)
   cuesOf(a); cuesOf(b)
   const active = g.card('Burner'), bench = g.card('Slab'), was = [{ x: active.x, z: active.z }, { x: bench.x, z: bench.z }]
-  g.play('SSH_183'); g.settle(() => ['Slab']); const [x] = actsOf(a)
+  g.play('SSH_183'); g.settle(() => ['Slab']); const x = oneForAll({ a, b, s })
   assert.equal(x.key, 'SSH_183')
   const [o] = x.outcomes
   assert.equal(o.what, 'switch')
   if (o.what !== 'switch' || o.from.at !== 'card' || o.to.at !== 'card') return assert.fail('two cards')
   assert.deepEqual([o.from.x, o.from.z, o.to.x, o.to.z], [was[0].x, was[0].z, was[1].x, was[1].z])
-  assert.deepEqual(actsOf(b), [x])
 })
 test('a search of a private deck shows opponents the count, and no ids', t => {
   const g = driven(CARDS)(t, ['Burner'], ['Wall'], { deck: ['Frail'], hand: ['LOT_187'] }), { a, b } = three(g)
@@ -209,4 +229,151 @@ test('an effect that is saved while its question is open gives exactly one actio
   const pick = q.asked!.question!, frail = pick.cards!.find(c => c.ok && c.front.name === 'Frail')!
   a2.do({ do: 'answer', step: pick.step, port: 'pick', ids: [frail.id] })
   assert.equal(actsOf(a2).length, 1, 'one action for the player'); assert.equal(actsOf(b2).length, 1, 'and for Bob')
+})
+test('recovery records actual healing, and a cure without healing, in the action that caused it', t => {
+  const g = driven(CARDS)(t, ['Healer'], ['Wall'], { a: ['Fire Energy'] }), { a, b, s } = three(g)
+  const healer = g.card('Healer'); healer.counters.white = 2; cuesOf(a); cuesOf(b); cuesOf(s)
+  g.attack('Tackle'); g.settle()
+  const x = oneForAll({ a, b, s })
+  assert.equal(x.key, 'Tackle')
+  assert.deepEqual(x.outcomes.map(o => (o.what === 'hit' ? ['hit', o.damage] : o.what)), [['hit', 10], 'recovery'], 'hit then recovery in one action')
+  const rec = x.outcomes[1]
+  if (rec.what !== 'recovery' || rec.target.at !== 'card') return assert.fail('recovery of a card')
+  assert.deepEqual([rec.target.id, rec.target.seat, rec.healed, rec.cured], [healer.id, 0, 20, []], 'the 30 healed only 20 that was there')
+  assert.deepEqual(cuesOf(a), [], 'no duplicate close look beside the action')
+
+  const h = driven(CARDS)(t, ['Curer'], ['Wall'], { a: ['Fire Energy'] }), { a: a2, b: b2, s: s2 } = three(h)
+  const curer = h.card('Curer'); curer.counters[POISON(h)] = 1
+  h.attack('Tackle'); h.settle()
+  const y = oneForAll({ a: a2, b: b2, s: s2 })
+  assert.deepEqual(y.outcomes.map(o => (o.what === 'hit' ? ['hit', o.damage] : o.what)), [['hit', 10], 'recovery'])
+  const cure = y.outcomes[1]
+  if (cure.what !== 'recovery' || cure.target.at !== 'card') return assert.fail('a cure of a card')
+  assert.deepEqual([cure.target.id, cure.healed, cure.cured], [curer.id, 0, ['poisoned']], 'a cure without healing')
+})
+test('a canceled optional choice records nothing, and an empty search is still one neutral action', t => {
+  const MAY = Trainer('You may heal 30 damage from 1 of your Pokemon.')
+  const g = driven({ ...CARDS, SSH_165: MAY })(t, ['Host'], ['Wall'], { hand: ['SSH_165'] }), { a, b, s } = three(g)
+  g.card('Host').counters.white = 2; g.play('SSH_165')
+  const q = g.q(a)!; assert.equal(q.choices.find(c => c.port === 'no')?.label, 'No')
+  assert.deepEqual(actsIn(a), [], 'nothing while the question is open'); assert.deepEqual(actsIn(b), []); assert.deepEqual(actsIn(s), [])
+  g.settle(() => 'no')
+  const x = oneForAll({ a, b, s })
+  assert.deepEqual(x.outcomes, [], 'a resolved card with no visible result')
+  assert.equal(g.card('Host').counters.white, 2, 'not healed')
+
+  const h = driven(CARDS)(t, ['Host'], ['Wall'], { hand: ['LOT_187'], deck: ['Wall', 'Wall'] }), { a: a2, b: b2, s: s2 } = three(h)
+  const hidden = h.data.seats[0].piles[h.room.game.rules.deck][0]!.id
+  h.play('LOT_187'); h.settle()
+  const y = oneForAll({ a: a2, b: b2, s: s2 })
+  assert.equal(y.key, 'LOT_187'); assert.deepEqual(y.outcomes, [], 'an empty search has no cards outcome')
+  assert.ok(!JSON.stringify(y).includes(hidden), 'no id of a card left in the deck')
+})
+test('attachments are grouped per host in resolution order, and several hosts each get theirs', t => {
+  const ATTACH_ONE = Trainer('Search your deck for up to 2 Basic Energy cards and attach them to 1 of your Pokemon. Then, shuffle your deck.')
+  const g = driven({ ...CARDS, SSH_165: ATTACH_ONE })(t, ['Burner'], ['Wall'], { hand: ['SSH_165'], deck: ['Fire Energy', 'Grass Energy'] }), { a, b, s } = three(g)
+  const host = g.card('Burner'); g.play('SSH_165')
+  const q = g.q(a)!; assert.deepEqual(actsIn(b), []); assert.deepEqual(actsIn(s), [])
+  const picks = q.cards!.filter(c => c.ok), grass = picks.find(c => c.front.name === 'Grass Energy')!, fire = picks.find(c => c.front.name === 'Fire Energy')!
+  a.do({ do: 'answer', step: q.step, port: 'pick', ids: [grass.id, fire.id] }); g.settle()
+  const x = oneForAll({ a, b, s })
+  assert.deepEqual(x.outcomes.map(o => o.what), ['attach'], 'one group, no separate pile transfer')
+  const group = x.outcomes[0]
+  if (group.what !== 'attach' || group.host.at !== 'card' || group.from?.at !== 'zone') return assert.fail('an attachment to a host from a pile')
+  assert.equal(group.host.id, host.id)
+  assert.deepEqual([group.n, group.from.zone, group.from.seat], [2, 'Deck', 0])
+  assert.deepEqual(group.cards.map(c => (c.at === 'card' ? c.front.name : '')), ['Grass Energy', 'Fire Energy'], 'in the order they resolved')
+  assert.equal(new Set(group.cards.map(c => (c.at === 'card' ? c.id : ''))).size, 2)
+
+  const ATTACH_MANY = Trainer('Choose up to 2 of your [D] Pokemon. For each of those Pokemon, search your deck for a Basic [D] Energy card and attach it to that Pokemon. Then, shuffle your deck.')
+  const h = driven({ ...CARDS, SSH_165: ATTACH_MANY })(t, ['Dark', 'Dark2'], ['Wall'], { hand: ['SSH_165'], deck: ['Darkness Energy', 'Darkness Energy'] }), { a: a2, b: b2, s: s2 } = three(h)
+  const dark = h.card('Dark'), dark2 = h.card('Dark2'); h.play('SSH_165')
+  const pick = h.q(a2)!
+  a2.do({ do: 'answer', step: pick.step, port: 'pick', ids: pick.cards!.filter(c => c.ok).map(c => c.id) }); h.settle()
+  const y = oneForAll({ a: a2, b: b2, s: s2 })
+  assert.deepEqual(y.outcomes.map(o => o.what), ['attach', 'attach'], 'one outcome for each host, in order')
+  const hosts = y.outcomes.map(o => (o.what === 'attach' && o.host.at === 'card' ? o.host.id : ''))
+  assert.deepEqual(hosts, [dark.id, dark2.id])
+  assert.ok(y.outcomes.every(o => o.what === 'attach' && o.n === 1 && o.cards.length === 1 && o.from?.at === 'zone' && o.from.zone === 'Deck'))
+})
+test('Bench placement and evolution record destination poses and their source piles', t => {
+  const PUT = Trainer('Search your deck for a Basic Pokemon and put it onto your Bench. Then, shuffle your deck.')
+  const g = driven({ ...CARDS, SSH_165: PUT })(t, ['Host'], ['Wall'], { hand: ['SSH_165'], deck: ['Frail'] }), { a, b, s } = three(g)
+  g.play('SSH_165'); g.settle()
+  const x = oneForAll({ a, b, s })
+  assert.deepEqual(x.outcomes.map(o => o.what), ['bench'])
+  const bench = x.outcomes[0]
+  if (bench.what !== 'bench' || bench.card.at !== 'card' || bench.from?.at !== 'zone') return assert.fail('a card put onto the Bench from a pile')
+  assert.deepEqual([bench.card.id, bench.card.front.name, bench.from.seat, bench.from.zone], [g.card('Frail').id, 'Frail', 0, 'Deck'])
+
+  const grow = { ...CARDS, Grower: mon('[C] Tackle: 10 damage. Search your deck for a card that evolves from this Pokemon and put it onto this Pokemon to evolve it. Then, shuffle your deck.'), Grown: mon('[C] Tap: 10 damage.', { Stage: 'Stage 1 - Grower' }) }
+  const h = driven(grow)(t, ['Grower'], ['Wall'], { a: ['Fire Energy'], deck: ['Grown'] }), { a: a2, b: b2, s: s2 } = three(h)
+  const before = h.card('Grower'), was = { id: before.id, x: before.x, z: before.z }
+  h.attack('Tackle'); h.settle()
+  const y = oneForAll({ a: a2, b: b2, s: s2 })
+  assert.deepEqual(y.outcomes.map(o => (o.what === 'hit' ? ['hit', o.damage] : o.what)), [['hit', 10], 'evolve'])
+  const ev = y.outcomes[1]
+  if (ev.what !== 'evolve' || ev.from.at !== 'card' || ev.to.at !== 'card' || ev.pile?.at !== 'zone') return assert.fail('an evolution from the deck')
+  assert.deepEqual([ev.from.id, ev.from.front.name, ev.to.front.name, ev.pile.zone, ev.to.x, ev.to.z], [was.id, 'Grower', 'Grown', 'Deck', was.x, was.z])
+})
+test('a detach goes from the host to the pile without carrying card ids', t => {
+  const g = driven(CARDS)(t, ['Furnace'], ['Wall'], { a: ['Fire Energy', 'Fire Energy'] }), { a, b, s } = three(g)
+  const host = g.card('Furnace'); g.attack('Tackle'); g.settle()
+  const x = oneForAll({ a, b, s })
+  assert.deepEqual(x.outcomes.map(o => (o.what === 'hit' ? ['hit', o.damage] : o.what)), [['hit', 10], 'detach'])
+  const det = x.outcomes[1]
+  if (det.what !== 'detach' || det.host.at !== 'card' || det.to?.at !== 'zone') return assert.fail('cards taken off a host')
+  assert.deepEqual([det.host.id, det.to.seat, det.to.zone, det.n], [host.id, 0, 'Discard', 2])
+  assert.ok(det.cards.every(c => c.at === 'zone' && c.zone === 'Discard'), 'only the pile anchor, never the cards in a hidden zone')
+})
+test('a zero-damage hit is still a hit, without prevention', t => {
+  const g = driven(CARDS)(t, ['Zero'], ['Wall'], { a: ['Fire Energy'] }), { a, b, s } = three(g)
+  g.attack('Tackle'); g.settle()
+  const x = oneForAll({ a, b, s })
+  assert.deepEqual(x.outcomes.map(o => (o.what === 'hit' ? [o.damage, o.prevented] : o.what)), [[0, undefined]], 'zero damage is still a hit, not prevented')
+})
+test('a turn-ending ability emits one action for all three and still ends the turn', t => {
+  const Rest = mon('Ability: Rest. Once during your turn, you may draw 2 cards. If you use this Ability, your turn ends. | [C] Tackle: 10 damage.')
+  const g = driven({ ...CARDS, SSH_165: Rest })(t, ['SSH_165'], ['Wall'], { a: [], deck: ['Spark', 'Spark'] }), { a, b, s } = three(g)
+  g.use('SSH_165'); g.settle()
+  const x = oneForAll({ a, b, s })
+  assert.deepEqual([x.key, x.cue.kind, x.outcomes.map(o => (o.what === 'cards' ? [o.n, o.fronts] : o.what))], ['SSH_165', 'ability', [[2, undefined]]], 'the draw is counted, not the hidden cards')
+  assert.equal(g.data.turn.seat, 1, 'the turn went on to Bob')
+})
+test('Hydro Tackle-style self-damage is a hit on its source, separate from the opponent even on a double KO', t => {
+  const g = driven(CARDS)(t, ['TEU_025'], ['Frail'], { a: ['Fire Energy'] }), { a, b, s } = three(g)
+  const attacker = g.card('TEU_025'), frail = g.card('Frail', 1); attacker.counters.white = 2
+  g.attack('Tackle'); g.settle()
+  const x = oneForAll({ a, b, s })
+  const hits = x.outcomes.filter(o => o.what === 'hit')
+  assert.equal(hits.length, 2, 'the opponent and the source are told apart')
+  assert.ok(hits.every(o => o.what === 'hit' && o.damage === 20 && !o.prevented))
+  const ids = hits.map(o => (o.what === 'hit' && o.target.at === 'card' ? o.target.id : ''))
+  assert.deepEqual(ids.toSorted(), [attacker.id, frail.id].toSorted())
+  assert.equal(x.source.at === 'card' ? x.source.id : '', attacker.id)
+  assert.ok(hits.some(o => o.what === 'hit' && o.target.at === 'card' && o.target.id === frail.id), 'the opponent impact stays distinct')
+  assert.equal(x.missed, undefined)
+  assert.ok(!g.data.table.some(c => c.id === attacker.id || c.id === frail.id), 'both were Knocked Out')
+})
+test('Therapeutic Energy emits its printing-only effect once when the attachment clears a condition', t => {
+  const g = driven(CARDS)(t, ['Host'], ['Wall'], { hand: ['TWM_143', 'Fire Energy'] }), { a, b, s } = three(g)
+  const host = g.card('Host'); host.counters[POISON(g)] = 1; cuesOf(a)
+  const energy = a.hand().find(c => c.front.name === 'TWM_143')!, fire = a.hand().find(c => c.front.name === 'Fire Energy')!
+  a.do({ do: 'attach', ids: [energy.id], to: host.id })
+  const x = oneForAll({ a, b, s })
+  assert.equal(x.key, 'TWM_143'); assert.equal(x.cue.title, undefined, 'the printing alone names it'); assert.deepEqual(cuesOf(a), [], 'no ordinary play cue beside the effect')
+  assert.deepEqual(x.outcomes.map(o => (o.what === 'recovery' ? [o.what, o.healed, o.cured] : o.what)), [['recovery', 0, ['poisoned']]])
+  const rec = x.outcomes[0]
+  if (rec.what !== 'recovery' || rec.target.at !== 'card') return assert.fail('the host recovered')
+  assert.equal(rec.target.id, host.id)
+  // A second attachment while the protection remains adds no new shot.
+  a.do({ do: 'attach', ids: [fire.id], to: host.id })
+  assert.deepEqual(actsOf(a), [], 'no repeated shot while protection persists')
+  assert.equal(host.counters[POISON(g)], undefined)
+})
+test('Therapeutic Energy does nothing when there is no condition to clear', t => {
+  const g = driven(CARDS)(t, ['Host'], ['Wall'], { hand: ['TWM_143'] }), { a } = three(g)
+  const host = g.card('Host'), energy = a.hand().find(c => c.front.name === 'TWM_143')!
+  a.do({ do: 'attach', ids: [energy.id], to: host.id })
+  assert.deepEqual(actsIn(a), [], 'nothing to show')
 })

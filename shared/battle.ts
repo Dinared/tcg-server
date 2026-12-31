@@ -35,10 +35,20 @@ export type BattleOutcome =
   /** An attack reached this one. `damage` may be 0 without anything having prevented it. */
   | { what: 'hit'; target: BattlePlace; damage: number; /** An effect said that it does nothing. */ prevented?: true }
   | { what: 'condition'; target: BattlePlace; which: Condition }
+  /** A target got HP back and/or recovered from conditions. A cure without healing has `healed: 0`. */
+  | { what: 'recovery'; target: BattlePlace; healed: number; cured: Condition[] }
   /** The two changed places. Both are where they were before. */
   | { what: 'switch'; from: BattlePlace; to: BattlePlace }
   /** Cards went from one place to another. `n` is only there when this viewer can count them, and `fronts` when everybody saw them. */
   | { what: 'cards'; from: BattlePlace; to: BattlePlace; n?: number; fronts?: CardFront[] }
+  /** Cards were attached to a host. `from` is the pile or card they came from, if one. `n` is how many were attached together. */
+  | { what: 'attach'; host: BattlePlace; cards: BattlePlace[]; n: number; from?: BattlePlace }
+  /** Cards were taken off a host. `to` is the pile they went to, if one. */
+  | { what: 'detach'; host: BattlePlace; cards: BattlePlace[]; n: number; to?: BattlePlace }
+  /** A card was put onto the Bench. `from` is the pile or card it came from, if one. */
+  | { what: 'bench'; card: BattlePlace; from?: BattlePlace }
+  /** A card evolved the one beneath it. `from` is the earlier stage, `to` the card on top now, and `pile` where the new card came from, if one. */
+  | { what: 'evolve'; from: BattlePlace; to: BattlePlace; pile?: BattlePlace }
 /** An attack, ability or card that was carried out to its end, for one viewer. Only for that moment: it is never saved as such. */
 export interface BattleAction {
   /** Another one each time. */ id: string
