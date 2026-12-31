@@ -53,15 +53,19 @@ test('passage handoffs replay seeded returns and alternate endings at matched sc
   }
 })
 
-test('Water and Green handoffs preserve the same tune or enter a new tune on its pickup', () => {
-  for (const theme of ['water', 'green']) {
+test('preview handoffs preserve the same tune or enter a new tune on its pickup', () => {
+  for (const theme of ['water', 'green', 'lightning', 'red']) {
     for (const mode of ['calm', 'combat']) {
       for (const [name, arrangement] of [
         ['sparse', 'sparse'], ['ending-fall', 'ending-fall'], ['ending-rise', 'ending-rise'], ['boundary', 'ending-fall'],
       ]) {
         const scenario = scenarios.find(item => item.id === `${theme}-${mode}-${name}`)!
         const { frame, style, event, position, to } = prepareReview(scenario, 'adaptive')
+        const baseline = prepareReview(scenario, 'baseline')
+        assert.equal(frame.old?.variation?.tune, theme)
         assert.equal(frame.old?.variation?.arrangement, arrangement)
+        assert.equal(frame.old?.bpm, baseline.frame.old?.bpm)
+        assert.equal(frame.old?.mix, baseline.frame.old?.mix)
         if (mode === 'combat') {
           assert.equal(frame.same, true)
           assert.equal(frame.now?.beat, frame.old?.beat)

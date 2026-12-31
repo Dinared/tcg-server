@@ -2,25 +2,28 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { HANDHELD, renderMedley, type Tone } from '../client/src/music.ts'
+import { lightningTeam, redTeam } from '../client/src/musicReviewScenarios.ts'
 import { vary } from '../client/src/musicVariation.ts'
-import { trackNamed as pokemon, tuneOf as pokemonTune } from '../client/src/themes.ts'
 import { BAR, MusicTiming, STEP } from '../shared/music.ts'
 import { PILOT_SECTIONS, variation, type Variation } from '../shared/musicVariation.ts'
 
-const pokemonStyle = { find: pokemon, tuneOf: pokemonTune }
+const lightningPreview = { ...HANDHELD, previewVariations: true }
+const redPreview = { ...MANA, previewVariations: true }
 const pilots = [
-  { tune: 'fire', style: pokemonStyle, mixed: 'fire+water+grass>fire+metal' },
+  { tune: 'fire', style: HANDHELD, mixed: 'fire+water+grass>fire+metal' },
   { tune: 'blue', style: MANA, mixed: 'blue+black+green>blue+red+white' },
-  { tune: 'grass', style: pokemonStyle, mixed: 'grass+water+fire>grass+metal' },
+  { tune: 'grass', style: HANDHELD, mixed: 'grass+water+fire>grass+metal' },
   { tune: 'white', style: MANA, mixed: 'white+blue+green>white+red+black' },
-  { tune: 'water', style: { ...HANDHELD, previewVariations: true }, mixed: 'water+grass+lightning>water+metal' },
-  { tune: 'green', style: { ...MANA, previewVariations: true }, mixed: 'green+white+blue>green+red+black' },
+  { tune: 'water', style: HANDHELD, mixed: 'water+grass+lightning>water+metal' },
+  { tune: 'green', style: MANA, mixed: 'green+white+blue>green+red+black' },
+  { tune: 'lightning', style: lightningPreview, mixed: lightningTeam },
+  { tune: 'red', style: redPreview, mixed: redTeam },
 ] as const
 const leads = (tones: Tone[]) => tones.filter(([part]) => part === 'lead' || part === 'lead2' || part === 'leadB')
 const notes = (tones: Tone[]) => leads(tones).map(([, at, beats, note]) => [at, beats, note])
 
 test('pilot choices are locked at entry and retain only the last ending and return', () => {
-  assert.equal(variation('match', 'lightning', 2, undefined, true), undefined)
+  assert.equal(variation('match', 'psychic', 2, undefined, true), undefined)
   for (const { tune } of pilots) {
     let previous: Variation | undefined, restored: Variation | undefined
     for (let i = 0; i < 160; i++) {
@@ -64,7 +67,7 @@ for (const { tune, style, mixed } of pilots) {
         assert.equal(track.band, base.band)
         assert.equal(track.calm, base.calm)
         assert.deepEqual(notes(track.idle), notes(track.combat))
-        if (tune === 'water' || tune === 'green') {
+        if (tune === 'water' || tune === 'green' || tune === 'lightning' || tune === 'red') {
           assert.deepEqual(notes(track.combat), notes(vary(solo, decision).combat))
         }
         if (arrangement === 'opening' || arrangement === 'bridge') assert.equal(track, base)
@@ -106,14 +109,41 @@ for (const { tune, style, mixed } of pilots) {
             assert.ok(answers.length)
             assert.ok(answers.every(([, at]) => (at - start) % (2 * BAR) >= 6))
           }
+          if (tune === 'lightning' && arrangement === 'light') {
+            const replies = inside.filter(([part]) => part === 'harm' || part === 'harm2')
+            assert.ok(replies.some(([, at]) => (at - start) % BAR === 3.5))
+            assert.ok(replies.every(([, at, duration]) =>
+              [1, 3, 3.5].includes((at - start) % BAR) && duration <= 0.25))
+          }
+          if (tune === 'lightning' && arrangement === 'sparse') {
+            assert.deepEqual(inside.filter(([part]) => part === 'k').map(([, at]) => at),
+              Array.from({ length: 4 }, (_, pair) => start + pair * 2 * BAR))
+          }
+          if (tune === 'red' && arrangement === 'light') {
+            const strokes = inside.filter(([part]) => part === 'figure')
+            assert.ok(strokes.length)
+            assert.ok(strokes.every(([, at, duration]) =>
+              [0.75, 2.5, 3.5].includes((at - start) % BAR) && duration <= 0.25))
+          }
+          if (tune === 'red' && arrangement === 'sparse') {
+            const calls = inside.filter(([part]) => part === 'motif')
+            assert.ok(calls.length)
+            assert.ok(calls.every(([, at]) => (at - start) % (2 * BAR) >= 6))
+          }
           if (arrangement === 'sparse') {
             const roots = inside.filter(([part]) => part === 'bass' || part === 'bass2')
             assert.deepEqual(roots.map(tone => tone[1]), Array.from({ length: 8 }, (_, bar) => start + bar * BAR))
           }
           if (arrangement.startsWith('ending')) {
-            assert.notDeepEqual(notes(inside), notes(original))
-            assert.deepEqual(notes(inside).map(([at, beats, note]) => [at, beats, note % 12]),
-              notes(original).map(([at, beats, note]) => [at, beats, note % 12]))
+            const actualNotes = notes(inside), originalNotes = notes(original)
+            assert.notDeepEqual(actualNotes, originalNotes)
+            assert.deepEqual(actualNotes.map(([at, beats, note]) => [at, beats, note % 12]),
+              originalNotes.map(([at, beats, note]) => [at, beats, note % 12]))
+            if (tune === 'lightning' || tune === 'red') {
+              const octave = arrangement === 'ending-rise' ? 12 : -12
+              assert.ok(actualNotes.every(([, , note], index) =>
+                [0, octave].includes(note - originalNotes[index][2])))
+            }
           }
         }
       }

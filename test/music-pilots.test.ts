@@ -79,6 +79,39 @@ test('commander return adds accompaniment without moving the lead or changing te
 })
 
 for (const [style, theme] of [[pokemon, 'water'], [MANA, 'green']] as const) {
+  test(`${theme} finishes an original pickup when restored after approval`, () => {
+    const original = new MusicTiming({ ...style, fixedArrangement: true }, 'match')
+    original.follow(board(theme), true)
+    original.step()
+    const live = new MusicTiming(style)
+    live.restore(original.save())
+    for (let step = 1; step < MESH / STEP; step++) {
+      const frame = live.step().now!
+      assert.equal(frame.beat, original.step().now?.beat)
+      assert.equal(frame.variation, undefined)
+    }
+    const opening = live.step().now!
+    assert.equal(opening.beat, 0)
+    assert.equal(opening.variation?.section, 0)
+  })
+
+  test(`${theme} joins adaptive playback when restoring a pre-approval save`, () => {
+    const original = new MusicTiming({ ...style, fixedArrangement: true }, 'match')
+    original.follow(board(theme), true)
+    for (let step = 0; step < (MESH + 50) / STEP; step++) original.step()
+    const live = new MusicTiming(style)
+    live.restore(original.save())
+    for (let step = 0; step <= 14 / STEP; step++) {
+      const before = original.step().now!, after = live.step().now!
+      assert.equal(before.variation, undefined)
+      assert.equal(after.beat, before.beat)
+      assert.equal(after.bpm, before.bpm)
+    }
+    assert.equal(live.medley.now?.variation?.section, 2)
+  })
+}
+
+for (const [style, theme] of [[pokemon, 'lightning'], [MANA, 'red']] as const) {
   test(`${theme} stays in listening review even when restoring a preview in play`, () => {
     const live = new MusicTiming(style, 'match')
     const review = new MusicTiming({ ...style, previewVariations: true }, 'match')

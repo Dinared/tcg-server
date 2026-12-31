@@ -308,7 +308,10 @@ export class MedleyTiming<T extends TrackTiming, S extends ScoreTiming<T> = Scor
       if (!state) return null
       const track = find(state.theme)
       if (!track) throw new Error(`Unknown music theme: ${state.theme}`)
-      const side = this.score(track)
+      // A save from before this tune was approved has no form history.
+      // Only the incoming side of a new-tune handoff is still in its pickup.
+      const pickup = state === position.now && !position.same && position.progress < 1
+      const side = this.score(track, pickup ? state.beat : 0)
       side.restore(state)
       return side
     }
@@ -345,7 +348,7 @@ export class MusicTiming<T extends TrackTiming> {
   private callback?: Callback & { start: number }
   private ended = false
   readonly medley = new MedleyTiming<T>((track, beat) => {
-    const preview = track.tune === 'water' || track.tune === 'green'
+    const preview = track.tune === 'lightning' || track.tune === 'red'
     return new ScoreTiming(track, beat, this.seed, this.style.fixedArrangement || (preview && !this.style.previewVariations))
   })
 
