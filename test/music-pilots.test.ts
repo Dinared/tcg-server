@@ -3,7 +3,8 @@ import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { NEUTRAL, trackNamed, tuneOf } from '../client/src/themes.ts'
 import { renderMedley } from '../client/src/music.ts'
-import { blackTeam, psychicTeam } from '../client/src/musicReviewScenarios.ts'
+import { blackTeam, manaColorlessTeam, pokemonColorlessTeam, psychicTeam, reviewStyles } from '../client/src/musicReviewScenarios.ts'
+import { vary } from '../client/src/musicVariation.ts'
 import { PokemonMusic } from '../plugins/pokemon/music.ts'
 import { MESH, MusicTiming, STEP } from '../shared/music.ts'
 
@@ -114,3 +115,45 @@ for (const [style, theme] of [
     assert.equal(live.medley.now?.variation?.section, 2)
   })
 }
+
+for (const [style, theme, key] of [
+  [pokemon, 'colorless', 'pokemon-colorless'], [pokemon, pokemonColorlessTeam, 'pokemon-colorless'],
+  [MANA, 'colorless', 'mana-colorless'], [MANA, manaColorlessTeam, 'mana-colorless'],
+] as const) {
+  test(`${key} (${theme}) stays in listening review even when restoring a preview in play`, () => {
+    const live = new MusicTiming(style, 'match')
+    const review = new MusicTiming({ ...style, previewVariations: true }, 'match')
+    for (const timing of [live, review]) timing.follow(board(theme), true)
+    for (let step = 0; step <= (MESH + 64) / STEP; step++) {
+      review.step()
+      assert.equal(live.step().now?.variation, undefined)
+    }
+    assert.equal(style.tuneOf(theme), 'colorless')
+    assert.equal(review.medley.now?.track.tune, 'colorless')
+    assert.equal(review.medley.now?.variation?.tune, key)
+    assert.equal(review.medley.now?.variation?.section, 2)
+    live.restore(review.save())
+    for (let step = 0; step < 64 / STEP; step++) {
+      const original = live.step().now!, preview = review.step().now!
+      assert.equal(original.variation, undefined)
+      assert.ok(preview.variation)
+      assert.equal(original.beat, preview.beat)
+      assert.equal(original.bpm, preview.bpm)
+    }
+  })
+}
+
+test('a saved Colorless arrangement belongs to its game even when both tracks have the same name', () => {
+  const handheld = new MusicTiming(reviewStyles.pokemon, 'match')
+  handheld.follow(board('colorless'), true)
+  for (let step = 0; step < (MESH + 70) / STEP; step++) handheld.step()
+  const saved = JSON.parse(JSON.stringify(handheld.save()))
+  const mana = new MusicTiming(reviewStyles.mana)
+  mana.restore(saved)
+  const a = handheld.step().now!, b = mana.step().now!
+  assert.equal(b.beat, a.beat)
+  assert.equal(a.variation?.tune, 'pokemon-colorless')
+  assert.equal(b.variation?.tune, 'mana-colorless')
+  assert.equal(vary(a.track, b.variation!), a.track)
+  assert.equal(vary(b.track, a.variation!), b.track)
+})

@@ -1,6 +1,6 @@
 # Music over a whole match
 
-**Colorless is next for both games.** Psychic and Black passed [listening review](https://github.com/Dinared/tcg-server/issues/188).
+**Pokémon and Magic Colorless are ready for [listening review](https://github.com/Dinared/tcg-server/issues/190).** Enable each arrangement in development after approval. Fighting is the next Pokémon lead.
 
 In development, open `/music-review.html` and choose a solo or mixed team. **Three cycles · mid-phrase combat** starts calm and enters combat at beat 16 of the opening. Playback loops until stopped. Use **Theme transitions** to compare a new lead in calm with a change of instruments in combat.
 

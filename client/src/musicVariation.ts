@@ -294,6 +294,84 @@ function black(tone: Tone, offset: number, choice: Arrangement): Tone | undefine
   if (part === 'bass' && beat === 0) return shaped(tone, note, 0.65, 3.5)
 }
 
+function pokemonColorless(tone: Tone, offset: number, choice: Arrangement): Tone | undefined {
+  const [part, , , note] = tone
+  const beat = offset % 4
+  if (choice === 'light') {
+    // Keep the half-beat replies over a two-beat bass and a single snare accent.
+    if (part === 'extra') return
+    if (pulsed.has(part)) {
+      const reply = beat % 1 === 0.5 || part === 'harm2' && beat % 2 === 1
+      return reply ? shaped(tone, note, 0.72) : undefined
+    }
+    if (bass.has(part)) return beat % 2 === 0 ? tone : undefined
+    if (drums.has(part)) {
+      const accent = part === 'k' && beat === 0 || (part === 's' || part === 'r') && beat === 1
+      return accent ? shaped(tone, note, 0.7) : undefined
+    }
+    return tone
+  }
+  if (choice === 'sparse') {
+    if (lead.has(part)) return tone
+    if (part === 'pad') return shaped(tone, note, 0.72)
+    if (bass.has(part) && beat === 0) return shaped(tone, note, 0.75, 0.75)
+    if (part === 'k' && offset % 8 === 0) return shaped(tone, note, 0.45)
+    return
+  }
+  if (offset < 28) return tone
+  if (choice === 'ending-rise') {
+    // Let the last sustained note jump out of the two short pickups.
+    if (lead.has(part) && offset >= 30) return shaped(tone, note + 12, 0.92)
+    if (part === 'extra') return shaped(tone, note, 0.7)
+    if (part === 't') return shaped(tone, note, 1.08)
+    return tone
+  }
+  if (lead.has(part)) return shaped(tone, note - 12, 0.92)
+  if (part === 'extra') return
+  if (bass.has(part)) return beat === 0 ? shaped(tone, note, 0.67, 2) : undefined
+  if (pulsed.has(part) || drums.has(part)) return beat < 1 ? shaped(tone, note, 0.45) : undefined
+  return tone
+}
+
+function manaColorless(tone: Tone, offset: number, choice: Arrangement): Tone | undefined {
+  const [part, , beats, note] = tone
+  const beat = offset % 4
+  if (choice === 'light') {
+    // Short clockwork ticks frame an upper reply at the middle of each bar.
+    if (part === 'duet') return
+    if (part === 'figure') {
+      return beat % 2 < 1 ? shaped(tone, beat >= 2 ? note + 12 : note, 0.62, Math.min(beats, 0.25)) : undefined
+    }
+    if (part === 'bass') return beat === 0 ? shaped(tone, note, 0.68, 2.5) : undefined
+    if (drums.has(part)) return beat % 2 === 0 ? shaped(tone, note, 0.48) : undefined
+    if (part === 'motif') return shaped(tone, note, 0.55)
+    return tone
+  }
+  if (choice === 'sparse') {
+    if (part === 'lead') return tone
+    if (part === 'pad') return shaped(tone, note, 0.75)
+    if (part === 'bass' && beat === 0) return shaped(tone, note, 0.64, 3)
+    if (part === 'figure' && offset % 8 === 0) return shaped(tone, note + 12, 0.45, Math.min(beats, 0.5))
+    return
+  }
+  if (choice === 'ending-rise') {
+    if (offset < 28) return tone
+    if (part === 'lead') return shaped(tone, note + 12, 0.9)
+    if (part === 'glory') return shaped(tone, note, 1.08)
+    if (part === 'figure') return shaped(tone, beat >= 2 ? note + 12 : note, 0.72)
+    return tone
+  }
+  if (offset < 20) return tone
+  if (part === 'glory') return
+  if (offset < 28) {
+    return part === 'figure' || drums.has(part) ? shaped(tone, note, 0.55) : tone
+  }
+  // Close the machinery down under the held dominant.
+  if (part === 'lead') return shaped(tone, note - 12, 0.92)
+  if (part === 'pad') return shaped(tone, note, 0.78)
+  if (part === 'bass' && beat === 0) return shaped(tone, note, 0.62, 3.5)
+}
+
 function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variation['tune']): Tone | undefined {
   if (tune === 'grass') return grass(tone, offset, choice)
   if (tune === 'white') return white(tone, offset, choice)
@@ -303,6 +381,8 @@ function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variatio
   if (tune === 'red') return red(tone, offset, choice)
   if (tune === 'psychic') return psychic(tone, offset, choice)
   if (tune === 'black') return black(tone, offset, choice)
+  if (tune === 'pokemon-colorless') return pokemonColorless(tone, offset, choice)
+  if (tune === 'mana-colorless') return manaColorless(tone, offset, choice)
   const [part, , beats, note] = tone
   if (choice === 'light') {
     if (doubled.has(part)) return
@@ -334,7 +414,7 @@ function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variatio
 /** Reuse the same arrangement at each loop. The cached track retains the original beat grid. */
 export function vary(track: Track, variation: Variation): Track {
   const { tune, arrangement } = variation
-  if (track.tune !== tune || arrangement === 'opening' || arrangement === 'bridge') return track
+  if ((track.variationTune ?? track.tune) !== tune || arrangement === 'opening' || arrangement === 'bridge') return track
   let cached = variants.get(track)
   if (!cached) variants.set(track, cached = new Map())
   const found = cached.get(arrangement)

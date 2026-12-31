@@ -211,6 +211,7 @@ export function themeOf(id: string): Theme | null {
 export function trackNamed(id: string): Track | null {
   const [calm, fight = calm] = id.split(VERSUS).map(themeOf); if (!calm || !fight) return null
   const source = trackOf(fight), tune = tuneOf(id)
+  if (tune === 'colorless') source.variationTune = 'pokemon-colorless'
   if (calm === fight) return Object.assign(source, { tune })
   const track = { ...source, tune, idle: trackOf(calm).idle, calm: { bpm: calm.bpm, duty: calm.duty, warm: calm.warm } }
   const [first, second] = id.split(VERSUS).map(tuneOf)

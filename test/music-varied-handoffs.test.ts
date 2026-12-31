@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { HANDHELD, renderMedley, type Track } from '../client/src/music.ts'
+import { reviewStyles } from '../client/src/musicReviewScenarios.ts'
 import { pokemonTiming } from '../plugins/pokemon/music.ts'
 import { RoomMusic } from '../server/music.ts'
 import { routeHandoff } from '../shared/harmony.ts'
@@ -34,6 +35,20 @@ function comparable(frame: MedleyFrame<Track>) {
 }
 
 const handoffs = [
+  { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'colorless', to: 'fire', beat: 66.25, arrangement: 'sparse',
+    expected: { kind: 'pulse', resume: 124, conflicts: [55] } },
+  { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'colorless', to: 'grass', beat: 124.125, arrangement: 'ending-fall',
+    expected: { kind: 'common', note: 62, resume: 124, conflicts: [58] } },
+  { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'colorless', to: 'fire', beat: 254.125, arrangement: 'ending-rise',
+    expected: { kind: 'pulse', resume: 124, conflicts: [55, 58, 91] } },
+  { style: reviewStyles.mana, seed: 'transition-review-1', from: 'colorless', to: 'green', beat: 78.5, arrangement: 'sparse',
+    expected: { kind: 'common', note: 65, resume: 124 } },
+  { style: reviewStyles.mana, seed: 'transition-review-1', from: 'colorless', to: 'green', beat: 96.125, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [42, 54, 80, 56, 68] } },
+  { style: reviewStyles.mana, seed: 'transition-review-1', from: 'colorless', to: 'green', beat: 120, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [54, 78] } },
+  { style: reviewStyles.mana, seed: 'transition-review-1', from: 'colorless', to: 'white', beat: 254.5, arrangement: 'ending-rise',
+    expected: { kind: 'common', note: 61, resume: 124, conflicts: [85, 70, 58, 61, 73, 99, 97] } },
   { style: HANDHELD, seed: 'transition-review-0', from: 'psychic', to: 'grass', beat: 67.625, arrangement: 'sparse',
     expected: { kind: 'pulse', resume: 124, conflicts: [66] } },
   { style: HANDHELD, seed: 'transition-review-0', from: 'psychic', to: 'lightning', beat: 126.125, arrangement: 'ending-fall',

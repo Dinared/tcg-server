@@ -18,6 +18,8 @@ for (const passage of passages) {
       assert.equal(adaptive.frame.now?.beat, shortEnding ? 120 : ending ? 96 : 64)
       assert.equal(adaptive.frame.now?.variation?.tune, passage.theme.replace(/-mixed$/, ''))
       assert.equal(adaptive.frame.now?.variation?.arrangement, passage.arrangement)
+      assert.equal(adaptive.frame.now?.variation?.section, ending ? 3 : 2)
+      if (passage.theme.includes('-colorless')) assert.equal(adaptive.track.tune, 'colorless')
 
       if (shortEnding) {
         const fixed = new MusicTiming(baseline.style)
@@ -74,6 +76,10 @@ for (const theme of new Set(passages.map(passage => passage.theme))) {
       assert.equal(a.bpm, b.bpm)
       assert.equal(a.mix, b.mix)
       assert.equal(b.variation, undefined)
+      if (at >= MESH / STEP) {
+        assert.equal(a.variation?.tune, theme.replace(/-mixed$/, ''))
+        assert.equal(a.variation?.section, Math.floor((at * STEP - MESH) / (8 * BAR)))
+      }
       if (at < combat.at) assert.equal(a.mix, 0)
       if (at === combat.at) assert.equal(a.beat, 4 * BAR)
       if (at === combat.at + BAR / STEP) assert.ok(a.mix > 0)
