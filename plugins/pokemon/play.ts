@@ -469,8 +469,16 @@ function becomeOf(t: PlayTable, c: GameCard): { effect: Extract<Lasting, { rule:
   } finally { unbecoming = was }
 }
 /** Which card it is: one attached to it, one at a place, one by its id, or what was kept of one that is gone. */
+/** A Pokemon attached to a Pokemon makes the ones attached before it spent: only the latest one that is attached counts. */
+function supersede(t: PlayTable, to: GameCard, ids: string[]) {
+  const incoming = t.all().find(q => q.id === ids[0]) ?? t.pile(to.holder, 'hand').find(q => q.id === ids[0]); if (!incoming) return
+  const p = t.print(incoming)
+  if (!IS.pokemon(field(p, 'stage'), field(p, 'hp'))) { delete incoming.spent; return }
+  for (const q of t.attached(to)) if (!q.under && q.on === to.id && !(q.id === incoming.id)) q.spent = true
+  delete incoming.spent
+}
 function copyFrom(t: PlayTable, c: GameCard, e: Extract<Lasting, { rule: 'becomes' }>): { name: string; fields: Record<string, string> } | undefined {
-  if (e.attached) { const l = t.attached(c).filter(q => !q.under && q.on === c.id && e.attached!.some(k => fits(k, t.print(q)))); if (l.length) return t.print(l.at(-1)!) }
+  if (e.attached) { const l = t.attached(c).filter(q => !q.under && !q.spent && q.on === c.id && e.attached!.some(k => fits(k, t.print(q)))); if (l.length) return t.print(l.reduce((a, b) => ((b.since ?? 0) >= (a.since ?? 0) ? b : a))) }
   if (e.like) { const [src] = targets({ ...blankOf(c), seat: c.holder, by: c.id }, e.like, t); if (src && src.id !== c.id) return t.print(src) }
   if (e.card) { const src = t.all().find(q => q.id === e.card); if (src) return t.print(src) }
   return e.snapshot
@@ -625,9 +633,11 @@ const koMatches = (m: Mon, victim: GameCard, holder: number, t: PlayTable): bool
 /** Whether something beats the Pokémon that does it. */
 const fatal = (v: unknown): boolean => !!v && typeof v === 'object' && ((v as Step).do === 'knock out' && 'who' in (v as Step & { on: Mon }).on && ((v as Step & { on: Mon }).on as { who: string }).who === 'this' || Object.values(v).some(fatal))
 /** What takes this ability away from its card, or null. One that takes abilities away itself loses only to other kinds of card. */
+/** Pokemon Power and Poke-Power are the same kind of ability, written two ways. */
+const POWER_NAMES = ['Poke-Power', 'Pokemon Power']
 function hushed(c: GameCard, label: string, name: string, itself: boolean, t: PlayTable): string | null {
   const was = asPrinted; asPrinted = true
-  try { return lasting(blankOf(c), c, t, ['no abilities'], itself).find(({ effect: f }) => f.rule === 'no abilities' && f.labels.includes(label) && f.but !== name && (!f.while || t.has(c, f.while)) && (!f.fatal || text(t, c).lines.some(l => l.kind === 'ability' && l.name === name && fatal([l.cost, l.steps]))) && !f.unless?.some(k => fitsCard(k, c, t)))?.why ?? null } finally { asPrinted = was }
+  try { return lasting(blankOf(c), c, t, ['no abilities'], itself).find(({ effect: f }) => f.rule === 'no abilities' && f.labels.some(x => x === label || POWER_NAMES.includes(x) && POWER_NAMES.includes(label)) && f.but !== name && (!f.while || t.has(c, f.while)) && (!f.fatal || text(t, c).lines.some(l => l.kind === 'ability' && l.name === name && fatal([l.cost, l.steps]))) && !f.unless?.some(k => fitsCard(k, c, t)))?.why ?? null } finally { asPrinted = was }
 }
 /** Cards that let the player flip an attack's coins again. */
 function rerollers(e: Effect, t: PlayTable): string[] {
@@ -662,7 +672,9 @@ function enough(ok: GameCard[], ids: string[], p: Pick, t: PlayTable): boolean {
 }
 function toStrip(e: Effect, t: PlayTable, from: Mon, p: Pick, to: StayTo = 'discard') {
   const shared = new Set(p.matches ? targets(e, p.matches, t).flatMap(c => unitsOn(t, c)) : [])
-  const ok = targets(e, from, t).flatMap(c => stuck(t, c, p)).filter(c => !staysCard(e, c, to, t) && (!p.matches || given(t, c).units.some(u => shared.has(u)))), most = p.n === 'all' || p.n === 'any' ? ok.length : Math.min(ok.length, p.n); return { ok, most, least: p.upTo ? Math.min(most, p.atLeast ?? 0) : p.n === 'any' ? 0 : p.n === 'all' ? ok.length : fewest(t, ok, p.n) }
+  const found = targets(e, from, t).flatMap(c => stuck(t, c, p)).filter(c => !staysCard(e, c, to, t) && (!p.matches || given(t, c).units.some(u => shared.has(u))))
+  // Of the cards attached to one Pokemon, the latest one attached is the one that counts.
+  const ok = p.latest && found.length ? [found.reduce((a, b) => ((b.since ?? 0) >= (a.since ?? 0) ? b : a))] : found, most = p.n === 'all' || p.n === 'any' ? ok.length : Math.min(ok.length, p.n); return { ok, most, least: p.upTo ? Math.min(most, p.atLeast ?? 0) : p.n === 'any' ? 0 : p.n === 'all' ? ok.length : fewest(t, ok, p.n) }
 }
 /** Where a step takes the cards it moves. */
 function stayDest(s: Step | Todo): StayTo | undefined {
@@ -1044,9 +1056,15 @@ export function capacity(c: GameCard, t: PlayTable): number {
   const l = lasting({ ...blank(c.holder, c, '', 0), by: c.id }, c, t, HP).map(q => q.effect), sure = (q: Lasting) => ('n' in q && typeof q.n === 'number' ? q.n : 0), fixed = l.find(q => q.rule === 'hp becomes'), liked = l.find(q => q.rule === 'hp like'), like = liked ? targets({ ...blank(c.holder, c, '', 0), by: c.id }, liked.like, t)[0] : undefined, base = liked ? (like ? Number(field(t.print(like), 'hp')) || n : n) : fixed ? sure(fixed) : n
   return Math.max(1, base + l.reduce((k, q) => k + (q.rule === 'hp changes' ? sure(q) : 0), 0))
 }
+/** How many Prize cards a Pokémon gives when it is Knocked Out, by the text printed on it. */
+export function prizesIn(text: string): number {
+  return /If this (card|Pokemon) is Knocked Out, your opponent can't take any Prize/.test(text) ? 0 : Number(/When [^.|]*Knocked Out, your opponent takes (\d) Prize/.exec(text)?.[1] ?? 1)
+}
 /** How many Prize cards are taken for a Pokémon, when `n` is printed on it. `by` is whoever beat it with an attack. */
 export function spoils(c: GameCard, by: GameCard | null, n: number, t: PlayTable): number {
-  let out = n
+  // A card that is another one gives up the Prize cards of that one, as its text says.
+  const copy = becomeOf(t, c)
+  let out = copy ? prizesIn(field(copy.print, 'text')) : n
   for (const { effect: f, why, host, ability } of lasting({ ...blank(c.holder, c, '', 0), by: c.id }, c, t, ['prizes'])) {
     if (f.rule !== 'prizes' || !out || f.attack && !by || f.mine && host !== by?.id || f.foe && by?.holder === c.holder || f.game && t.done(c.holder, `prizes ${f.game}`) || f.from && !f.from.some(k => fitsNow(k, by!, t))) continue
     if (f.coin && !toss(t, t.all().find(q => q.id === host)?.holder ?? c.holder, 1, why).heads) continue
@@ -1451,6 +1469,13 @@ export function tidy(t: PlayTable): Effect | void {
     const f = l.effect; if (f.rule !== 'becomes' || !f.drop || !l.weak?.some(w => t.has(c, w))) continue
     const drop = f.drop
     for (const q of t.attached(c).filter(q => !q.under && q.on === c.id && drop.some(k => fits(k, t.print(q))))) { t.say(q.holder, `: ${plain(t, q)} is discarded`); shed(q.id, t) }
+  }
+  // The same when an effect turns its power off in any way, such as one that stops Poke-Powers.
+  for (const { card: c } of t.seats().flatMap(s => t.mons(s))) for (const l of text(t, c).lines.flatMap(x => (x.kind === 'several' ? x.parts : [x]))) {
+    if (l.kind !== 'ability') continue
+    const f = l.always
+    if (!f || f.rule !== 'becomes' || !f.drop || !hushed(c, l.label, l.name, false, t)) continue
+    for (const q of t.attached(c).filter(q => !q.under && q.on === c.id && f.drop!.some(k => fits(k, t.print(q))))) { t.say(q.holder, `: ${plain(t, q)} is discarded`); shed(q.id, t) }
   }
   for (const { card: c } of t.seats().flatMap(s => t.mons(s))) if (SPECIAL.some(w => t.has(c, w))) { const l = rules(c, t, 'no conditions').flatMap(f => (f.rule === 'no conditions' && f.cure ? [f] : [])); if (l.some(f => !f.which)) t.cure(c); else for (const w of SPECIAL) if (t.has(c, w) && l.some(f => f.which!.includes(w))) t.cure(c, w) }
   const conv = convertedStadium(t)
@@ -2564,7 +2589,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       // In the hand it has another id, and lies last.
       if (s.keep && ids.length === 1) e.picked = t.pile(as, 'hand').at(-1)?.id; break
     }
-    case 'attach': { const to = goals(e, s.to, s.not, t).find(c => (!q.ids || q.ids.includes(c.id)) && !(s.tool && safe(e, c, t))); did(!!to); if (to) { t.attach(s.tool ? t.all().find(c => c.id === s.ids[0])!.holder : to.holder, s.ids, to.id); e.that = to.id; e.got ??= {}; e.got[to.id] = (e.got[to.id] ?? 0) + s.ids.length; if ('side' in s.to && s.to.pick === 1 && s.to.apart) (e.aparts ??= []).push(to.id) } break }
+    case 'attach': { const to = goals(e, s.to, s.not, t).find(c => (!q.ids || q.ids.includes(c.id)) && !(s.tool && safe(e, c, t))); did(!!to); if (to) { supersede(t, to, s.ids); t.attach(s.tool ? t.all().find(c => c.id === s.ids[0])!.holder : to.holder, s.ids, to.id); e.that = to.id; e.got ??= {}; e.got[to.id] = (e.got[to.id] ?? 0) + s.ids.length; if ('side' in s.to && s.to.pick === 1 && s.to.apart) (e.aparts ??= []).push(to.id) } break }
     case 'skip stage': { const all = leaps(t, as, !!s.early), l = chosen ? all.find(q => q.card.id === chosen[0]) : all[0]; did(!!l); if (l) e.todo.unshift({ as, step: { do: 'leap', id: l.card.id, ...(s.early ? { early: true as const } : {}) } }); break }
     case 'leap': { const to = leaps(t, as, !!s.early).find(l => l.card.id === s.id)?.onto.find(c => !q.ids || q.ids.includes(c.id)); did(!!to); if (to) t.evolve(as, s.id, to.id); break }
     case 'look': { const top = number(e, s.top, t, as); if (s.of === 'opponent' && as === e.seat) { const n = Math.min(top, t.pile(opponents(e, t)[0], 'deck').length); did(n > 0); t.say(as, `looks at the top ${n === 1 ? 'card' : `${n} cards`} of the deck of the opponent`); break } e.looked = t.pile(as, 'deck').slice(-top).map(c => c.id); t.say(as, `looks at the top ${e.looked.length === 1 ? 'card' : `${e.looked.length} cards`} of their deck`); break }
