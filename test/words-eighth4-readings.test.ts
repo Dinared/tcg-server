@@ -122,3 +122,44 @@ test('after an evolution card goes onto a Transform Pokemon, it is an Evolved Po
   bobHits(g)
   assert.equal(g.harm('Filler Evo', 0), 60, 'an Evolved Pokemon: 10 plus 50 more')
 })
+
+/** The names of the cards in the discard pile of the first player. */
+const discardOf = (g: ReturnType<typeof match>) => g.data.seats[0].piles[g.room.game.rules.discard!].map((c: { print: number }) => g.data.prints[c.print].name)
+const playReset = (g: ReturnType<typeof match>, pick: string | undefined) => {
+  g.a.do({ do: 'allow' }); g.put(g.a, 'Stage Reset', 1.32, -0.72, true)
+  for (let i = 0; i < 4 && g.q(g.a); i++) {
+    const question = g.q(g.a)!
+    if (question.cards) { const ok = question.cards.filter(c => c.ok); g.a.do({ do: 'answer', step: question.step, port: 'pick', ids: [(ok.find(c => c.front.name === pick) ?? ok[0]).id] }); continue }
+    g.answer(g.a)
+  }
+}
+
+test('a Stage reset cannot choose a Transform Basic, which has no earlier stage under it', t => {
+  const g = match(t, ['Shifter'], ['Hater'], {}, ['Filler Basic', 'Stage Reset'])
+  transform(g, g.card('Shifter')!.id, 'Filler Basic')
+  playReset(g, undefined)
+  assert.ok(g.card('Filler Basic', 0), 'the Basic is still in play')
+  assert.equal(g.card('Shifter', 0)?.under, true, 'the card under it stays there')
+  assert.equal(g.a.hand().filter(c => c.front.name === 'Shifter').length, 0, 'and nothing goes to the hand')
+})
+
+test('a Stage reset takes off only the Stage 1 on a Transform Basic, which stays Basic with the card under it', t => {
+  const g = match(t, ['Shifter'], ['Hater'], {}, ['Filler Basic', 'Filler Evo', 'Stage Reset'])
+  transform(g, g.card('Shifter')!.id, 'Filler Basic')
+  g.card('Filler Basic', 0)!.since = 1
+  g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'Filler Evo')!.id, on: g.card('Filler Basic', 0)!.id })
+  assert.ok(g.card('Filler Evo', 0), 'the Stage 1 is on the Basic')
+  playReset(g, 'Filler Evo')
+  assert.ok(g.card('Filler Basic', 0), 'the Basic is on top again')
+  assert.equal(g.card('Filler Evo', 0), undefined, 'the Stage 1 is gone')
+  assert.equal(g.card('Shifter', 0)?.under, true, 'the card under the Basic stays')
+  assert.ok(discardOf(g).includes('Filler Evo'), 'the Stage 1 went to the discard pile')
+  bobHits(g)
+  assert.equal(g.harm('Filler Basic', 0), 60, 'and the Basic still counts as Basic')
+})
+
+test('an item of a Fighting Pokemon does not heal the damage its own player\'s attack does to its Bench', t => {
+  const g = match(t, ['Quaker', 'Berry'], ['Plain'])
+  g.strike(); g.a.do({ do: 'turnto', by: 1 })
+  assert.equal(g.harm('Berry', 0), 10, 'the Bench took the damage and it is not healed')
+})
