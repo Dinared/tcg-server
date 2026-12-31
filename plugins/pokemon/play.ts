@@ -154,6 +154,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'combine': return !s.by && !!s.ability
       case 'fall to hand': return (!!s.tied || !!s.ability) && !!s.hurt && !s.by
       case 'rescue': return !!s.ability && !!s.hurt && !s.by && mon(q.on, s)
+      case 'sweep': return q.of.every(known)
       case 'so many': return amount(q.n, s) && ['take', 'plant'].includes(q.of.do) && can([q.of], s)
       case 'pick out': case 'stand in': return !s.by && picks(q.take) && (q.do === 'pick out' || mon(q.on, s))
       case 'glance': case 'they pick': return !s.by; case 'sort top': return !s.by && q.of.every(known); case 'place picked': return !s.by && (q.to === 'discard' || places(q.to, s)); case 'cross energy': return !s.by && 'side' in q.on && q.on.side !== 'both' && mon(q.on, s)
@@ -2334,6 +2335,13 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       const gone = t.pile(seat, 'discard').filter(q => ids.includes(q.id)); if (!gone.length) break
       t.move(seat, gone.map(q => q.id), 'hand'); did(true); break
     }
+    case 'sweep': {
+      did(false)
+      const cards = t.all().filter(c => !c.under && s.of.some(k => fits(k, t.print(c)))), bySeat = new Map<number, GameCard[]>()
+      for (const c of cards) { const seat = t.seats().includes(c.holder) ? c.holder : c.owner; bySeat.set(seat, [...(bySeat.get(seat) ?? []), c]) }
+      for (const [seat, list] of bySeat) { t.move(seat, list.map(c => c.id), 'deck'); t.shuffle(seat); did(true) }
+      break
+    }
     case 'give back': { const c = t.pile(e.seat, 'discard').find(q => q.id === s.id), to = s.on && t.mons(e.seat).find(m => m.card.id === s.on); if (c && s.on === undefined) t.move(e.seat, [c.id], 'hand'); else if (c && to) t.attach(e.seat, [c.id], s.on!); break }
     case 'as many as': { const n = number(e, s.n, t, as); if (!n) did(false); else e.todo.unshift(...entries(as, filled(s.steps, n))); break }
     case 'point out': e.looked = cards(s.take[0], { zone: 'discard', who: 'you' }); did(e.looked.length > 0); t.say(as, `chooses ${chosenOnes(e, as, t)} from their discard pile`); break
@@ -2770,6 +2778,7 @@ function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
     case 'keep benched': return benchChoices(e, s, t).length <= s.n
     case 'copy types': return !s.of || !targets(e, s.of, t).length
     case 'become energy': case 'become tool': return !energyHosts(e, s.to, t).length
+    case 'sweep': return !t.all().some(c => !c.under && s.of.some(k => fits(k, t.print(c))))
     case 'energy type': return !targets(e, s.from, t).some(c => stuck(t, c, s.take).length)
     case 'guess hand': return !guessPool(e.seat, s, t).some(c => c.id !== e.card)
     case 'trade prize': { const who = s.who === 'you' ? e.seat : opponents(e, t)[0]; return !t.lying(who, PRIZES).some(c => !c.up) || !t.pile(who, 'deck').length }

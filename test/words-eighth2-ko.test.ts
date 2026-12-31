@@ -10,6 +10,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Shifter: mon("Poke-Power: Energy Shift. Once during your turn, if Shifter would be Knocked Out by damage from an attack, you may use this power. Shifter isn't discarded. Instead, attach it as an Energy card to 1 of your Pokemon. While attached, this card is a Special Energy card and provides every type of Energy but provides only 1 Energy at a time. (Has no effect other than providing Energy.) | [L][C] Zap: 40 damage.", { HP: '100', Type: 'Lightning' }),
   Gusher: mon(undefined, { HP: '100', Type: 'Water' }), Rescuer: mon(undefined, { HP: '100', Type: 'Water' }), Ember: mon(undefined, { HP: '100', Type: 'Fire' }),
   'Rescuer LV.X': mon("Poke-Body: Water Rescue. Whenever any of your [W] Pokemon (excluding any Rescuer) is Knocked Out by damage from your opponent's attack, you may put that Pokemon and all cards that were attached to it from your discard pile into your hand.", { Stage: 'Level-Up - Rescuer', HP: '110', Type: 'Water' }),
+  Target: mon(), 'Tool-X': { Stage: 'Pokemon Tool', Text: 'Nothing.' }, Ground: { Stage: 'Trainer - Stadium', Text: 'Nothing.' }, Note: { Stage: 'Trainer - Supporter', Text: 'Draw a card.' },
+  Sander: mon("Poke-Power: Dust Reset. Once during a game on your turn (before your attack), each player shuffles all cards in play (excluding Pokemon and Supporter cards) into his or her deck. You can't use more than 1 Dust Reset Poke-Power each game. | [C] Chores: 10 damage.", { HP: '140', Type: 'Fighting' }),
 }
 const match = (t: Parameters<typeof duel>[0], anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => duel(t, CARDS, anns, bobs, on, hand)
 type Q = { step: number; choices: { port: string; value?: number }[]; cards?: { id: string; ok: boolean }[]; least?: number }
@@ -125,4 +127,44 @@ test('Water Rescue is not used when it is declined, for another type, or for a n
     rest(h)
     assert.ok(h.data.seats[1].piles[h.room.game.rules.discard!].some(c => h.data.prints[c.print].name === victim), `${victim} is discarded`)
   }
+})
+
+test('a once-a-game power shuffles every card in play except Pokemon and Supporter cards into its owner deck', t => {
+  const g = match(t, ['Sander'], ['Target'], { a: ['Fire Energy'], b: ['Fire Energy', 'Tool-X'] }, ['Ground', 'Note'])
+  const { rules } = g.room.game, play = g.room.game.rules.ours!.slots.find(s => s.key === 'play')!.at
+  g.lay('Ground')
+  const note = g.a.hand().find(c => c.front.name === 'Note')!
+  g.a.do({ do: 'place', moves: [{ id: note.id, x: play[0], z: play[1] }], up: true })
+  assert.ok(g.data.table.some(c => c.id === note.id), 'the Supporter lies in play')
+  g.a.do({ do: 'ability', id: g.card('Sander')!.id })
+  const question = g.q(g.a); assert.ok(question); answer(g.a, question!)
+  const names = (seat: number, zone: string) => g.data.seats[seat].piles[zone].map(c => g.data.prints[c.print].name)
+  assert.deepEqual(names(0, rules.deck).toSorted(), ['Fire Energy', 'Ground'], 'both players shuffle into their own decks')
+  assert.deepEqual(names(1, rules.deck).toSorted(), ['Fire Energy', 'Tool-X'])
+  assert.ok(g.card('Sander'), 'Pokemon stay in play')
+  assert.ok(g.card('Target', 1), 'Pokemon stay in play on both sides')
+  assert.ok(g.data.table.some(c => c.id === note.id), 'the Supporter card stays in play')
+})
+
+test('each player may use a once-a-game power once in the game', t => {
+  const g = match(t, ['Sander'], ['Sander'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  const use = (seat: number) => {
+    const v = seat === 0 ? g.a : g.b, id = g.card('Sander', seat)!.id
+    v.do({ do: 'ability', id }); const q = g.q(v); assert.ok(q, `asked at seat ${seat}`); answer(v, q! as Q)
+  }
+  use(0); assert.ok(!g.q(g.a) && !g.q(g.b))
+  g.a.do({ do: 'turnto', by: 1 })
+  g.room.game.add(1, [{ plugin: 'pokemon', name: 'Fire Energy', set: '', faces: ['x'], fields: CARDS['Fire Energy'] }], 'hand', 'x')
+  const bEnergy = g.data.seats[1].piles.hand.find(c => g.data.prints[c.print].name === 'Fire Energy')!
+  g.b.do({ do: 'attach', ids: [bEnergy.id], to: g.card('Sander', 1)!.id })
+  use(1)
+  assert.deepEqual(g.data.done, ['0 Dust Reset', '1 Dust Reset'])
+  g.b.do({ do: 'turnto', by: 1 })
+  g.a.take()
+  g.room.game.add(0, [{ plugin: 'pokemon', name: 'Fire Energy', set: '', faces: ['x'], fields: CARDS['Fire Energy'] }], 'hand', 'x')
+  const aEnergy = g.data.seats[0].piles.hand.find(c => g.data.prints[c.print].name === 'Fire Energy')!
+  g.a.do({ do: 'attach', ids: [aEnergy.id], to: g.card('Sander', 0)!.id })
+  g.a.do({ do: 'ability', id: g.card('Sander', 0)!.id })
+  assert.ok(g.a.take().some(m => m.t === 'notice' && /already/i.test(m.text)), 'the same player cannot use it again in the game')
+  assert.ok(g.data.table.some(c => c.on === g.card('Sander', 0)!.id), 'the second use did nothing')
 })
