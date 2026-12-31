@@ -2104,11 +2104,10 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       did(types.length > 0); if (me && types.length) { const f: Lasting = { rule: 'types', on: { who: 'this' }, types }; t.mark(me, 0, f); t.say(as, `: ${plain(t, me)} ${SAYS(f)} this turn`) } break
     }
     case 'become energy': {
-      const [source] = targets(e, { who: 'this' }, t), host = energyHosts(e, s.to, t).find(c => c.id === q.ids?.[0])
+      const fromHand = s.from === 'hand', source = fromHand ? t.pile(as, 'hand').find(c => c.id === e.card || c.id === e.by) : targets(e, { who: 'this' }, t)[0], host = energyHosts(e, s.to, t).find(c => c.id === q.ids?.[0])
       did(false)
       if (!source || !host || s.choose && !s.type) break
-      t.beat(source)
-      if (!t.pile(as, 'discard').some(c => c.id === source.id)) break
+      if (!fromHand) { t.beat(source); if (!t.pile(as, 'discard').some(c => c.id === source.id)) break }
       t.attach(as, [source.id], host.id)
       t.keep('converted-energy', { ...converted(t), [source.id]: s.type ? s.units.map(() => s.type!) : s.units })
       if (s.type) t.say(as, `: chooses ${TYPES[s.type]} Energy`)

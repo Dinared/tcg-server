@@ -16,12 +16,18 @@ const CARDS: Record<string, Record<string, string>> = {
   'Glow Energy': special('Glow Energy provides [R] Energy.'),
   'Dawn Glow Energy': special('You can attach this card to 1 of your Pokemon only if you discard another card from your hand. As long as this card is attached to a Pokemon, it provides every type of Energy but provides only 1 Energy at a time.'),
   'Metal Tag': mon('[M] Metal Tap: 20 damage. | [R] Fire Tap: 20 damage.'),
+  'Static Grub': mon("Ability: Battery. Once during your turn (before your attack), you may attach this card from your hand to 1 of your Zappo or Zappo-GX as a Special Energy card. This card provides 2 [L] Energy only while it's attached to a Pokemon. | [C][C][C] Pierce: 60 damage.", { HP: '80', Type: 'Lightning' }),
+  Zappo: mon('[L][L] Zap: 30 damage. | [C][C][C] Pierce: 60 damage.', { Type: 'Lightning' }),
+  'Zappo-GX': mon('[L][L] Zap: 30 damage. | [C][C][C] Pierce: 60 damage.', { Type: 'Lightning', Stage: 'Basic (GX)' }),
+  'Lightning Energy': { Stage: 'Energy' },
 }
 
 type Game = ReturnType<typeof duel>
 const attackLabels = (g: Game) => {
   g.a.do({ do: 'attack' }); const q = g.q(g.a)
-  return q?.choices?.filter(c => c.port === 'attack').map(c => c.label) ?? []
+  const out = q?.choices?.filter(c => c.port === 'attack').map(c => c.label) ?? []
+  const no = q?.choices?.find(c => c.port === 'no'); if (no) g.a.do({ do: 'answer', step: q!.step, port: 'no', ...(no.value === undefined ? {} : { value: no.value }) })
+  return out
 }
 
 test('Energy that copies the types of basic Energy on its Pokemon gives one Energy of those types, and Colorless when there are none', t => {
@@ -86,4 +92,36 @@ test('an Energy that must discard another card from the hand to attach, and then
   assert.ok(labels.some(l => /Tap/.test(l)), 'one Colorless Energy is enough for Tap')
   assert.ok(labels.some(l => /Leaf/.test(l)), 'the one Energy can be Grass')
   assert.ok(!labels.some(l => /Mix|Pair|Wash/.test(l)), 'but only one Energy at a time')
+})
+
+
+const power = (g: Game, id: string) => {
+  g.a.do({ do: 'ability', id }); const q = g.q(g.a); const c = q?.choices?.find(c => c.port === 'power')
+  if (c) g.a.do({ do: 'answer', step: q!.step, port: c.port, value: c.value })
+  return g.q(g.a)
+}
+
+test('an Ability attaches its Pokemon from the hand as two Lightning Energy, and does not use the normal attachment', t => {
+  const g = duel(t, CARDS, ['Zappo'], ['Plain'], {}, ['Static Grub', 'Lightning Energy'])
+  const grub = g.a.hand().find(c => c.front.name === 'Static Grub')!.id, zap = g.card('Zappo')!.id
+  const choose = power(g, grub)
+  if (choose?.cards) g.a.do({ do: 'answer', step: choose.step, port: 'pick', ids: [choose.cards.find(c => c.ok)!.id] })
+  assert.equal(g.card('Static Grub')?.on, zap, 'it is attached to Zappo')
+  const two = attackLabels(g)
+  assert.ok(two.some(l => /Zap/.test(l)), 'two Lightning pay for Zap')
+  assert.ok(!two.some(l => /Pierce/.test(l)), 'but not three Energy')
+  g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === 'Lightning Energy')!.id], to: zap })
+  assert.ok(attackLabels(g).some(l => /Pierce/.test(l)), 'one more Energy can still be attached by hand that turn')
+  assert.ok(!g.lines(g.a).some(l => /Static Grub/.test(l) && /discard/i.test(l)))
+})
+
+test('that Ability cannot be used for a Pokemon with another name, and only from the hand', t => {
+  const wrong = duel(t, CARDS, ['Plain'], ['Plain'], {}, ['Static Grub'])
+  wrong.a.do({ do: 'ability', id: wrong.a.hand().find(c => c.front.name === 'Static Grub')!.id })
+  assert.ok(!wrong.q(wrong.a)?.choices?.some(c => c.port === 'power'), 'no use when there is no Zappo to attach it to')
+  assert.equal(wrong.card('Zappo'), undefined)
+
+  const onTable = duel(t, CARDS, ['Static Grub'], ['Plain'])
+  onTable.a.do({ do: 'ability', id: onTable.card('Static Grub')!.id })
+  assert.ok(!onTable.q(onTable.a)?.choices?.some(c => c.port === 'power'), 'not from play')
 })
