@@ -2,6 +2,7 @@ import { substitute } from './manaInstruments.ts'
 import { ozai } from './ozai.ts'
 import { fireTheme, fitCoil } from './azula.ts'
 import type { Band, Mode, Player, Style, Tone, Track } from './music.ts'
+import { withHarmony } from './musicHarmony.ts'
 import { type Drum, KIT, Orchestra, ready } from './orchestra.ts'
 import { chordsOf, into, LYDIAN, MAJOR, MINOR, MIXOLYDIAN, type Part, read, step } from './themes.ts'
 
@@ -225,7 +226,21 @@ export function trackNamed(id: string): Track | null {
   const [calm, fight = calm] = sides.map(listOf)
   if (!calm || !fight || calm[0] !== fight[0]) return null
   const a = arrange('idle', calm), b = arrange('combat', fight)
-  return { len: 128, bpm: mixOf(fight, 2), pace: [mixOf(calm, 0), mixOf(calm, 1)], tune: tuneOf(id), band: { idle: a.band, combat: b.band }, idle: a.tones, combat: b.tones }
+  const track: Track = { len: 128, bpm: mixOf(fight, 2), pace: [mixOf(calm, 0), mixOf(calm, 1)], tune: tuneOf(id), band: { idle: a.band, combat: b.band }, idle: a.tones, combat: b.tones }
+  return withHarmony(track, () => {
+    const lead = calm[0]
+    if (fire(lead)) {
+      // The character scores use open or dissonant voicings. Take the bass
+      // and held backing at the downbeat, including Ozai's court chant.
+      const chords: number[][] = Array.from({ length: 32 }, () => [])
+      for (const [part, at, beats, note] of a.tones) {
+        if (at % 4 === 0 && beats >= 2 && (part === 'bass' || part === 'pad' || part === 'organ' || part === 'voices')) chords[at / 4].push(note)
+      }
+      return chords
+    }
+    const color = COLORS[lead]
+    return [color.a, color.b, color.a, color.c].flatMap(p => chordsOf(color, p))
+  })
 }
 /** The colours of a player and, for the fight, of the opponents. Those of the opponents take the place of all but the first. */
 export function themeFor(mine: string[], foes: string[] = []): string {

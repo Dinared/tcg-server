@@ -1,3 +1,4 @@
+import type { HarmonyBar } from './harmony.ts'
 import { MusicMemory, type MusicMemoryPosition, type MusicCue, type Callback } from './musicMemory.ts'
 import { variation, type Variation } from './musicVariation.ts'
 
@@ -23,6 +24,7 @@ export interface TrackTiming {
   bpm: number
   /** Tracks with the same tune can carry the melody through a handoff. */
   tune?: string
+  readonly harmony?: readonly HarmonyBar[]
   calm?: { bpm: number }
   /** Calm tempos at minimum and maximum heat. */
   pace?: readonly [number, number]
@@ -119,6 +121,7 @@ export interface MedleyFrame<T extends TrackTiming> {
 }
 
 const GROUP: Record<string, 'tune' | 'drums' | 'bass'> = { lead: 'tune', lead2: 'tune', extra: 'tune', leadB: 'tune', duet: 'tune', motif: 'tune', alarm: 'tune', bass: 'bass', bass2: 'bass', k: 'drums', t: 'drums', s: 'drums', r: 'drums', h: 'drums', o: 'drums', c: 'drums', drum: 'drums', timpani: 'drums' }
+export const isPercussion = (part: string) => part === 'kit' || GROUP[part] === 'drums' && part !== 'timpani'
 const toward = (from: number, to: number, by: number) => from + Math.max(-by, Math.min(by, to - from))
 const between = (from: number, to: number, x: number) => Math.max(0, Math.min(1, (x - from) / (to - from)))
 
