@@ -78,11 +78,11 @@ function gapAlong(a: CardPose, b: CardPose, u: { x: number; z: number }): number
 const burstAt = (tl: Timeline, p: CardPose) => tl.markers.filter(m => m.burst && near(new Vector3(m.burst.pose.p.x, 0, m.burst.pose.p.z), new Vector3(p.p.x, 0, p.p.z)))
 const motionOf = (tl: Timeline, id: string): Motion | undefined => tl.motions.find(m => m.id === id)
 
-test('the registry reaches exactly 303 keys, and every fixture printing and line maps back through battleKey', () => {
-  assert.equal(ATTACK_KEYS.length, 43)
-  assert.equal(EFFECT_KEYS.length, 30)
+test('the registry reaches exactly 318 keys, and every fixture printing and line maps back through battleKey', () => {
+  assert.equal(ATTACK_KEYS.length, 53)
+  assert.equal(EFFECT_KEYS.length, 35)
   assert.equal(MOVE_KEYS.length, 230)
-  assert.equal(KEYS.length, 303)
+  assert.equal(KEYS.length, 318)
   for (const entry of BATTLE_KEY_FIXTURES) {
     if (entry.category === 'tackle') {
       assert.equal(battleKey({ faces: ['Any card'] }, 'Tackle'), entry.key)

@@ -10,4 +10,6 @@ export const ABILITIES = {
   'CRZ_141': build('CRZ_141'), 'RCL_159': build('RCL_159'), 'SVI_175': build('SVI_175'), 'SCR_133': build('SCR_133'), 'TEF_144': build('TEF_144'),
   'CRE_140': build('CRE_140'), 'PAL_171': build('PAL_171'), 'PAL_193': build('PAL_193'), 'ASR_147': build('ASR_147'), 'CRZ_136': build('CRZ_136'),
   'BST_129': build('BST_129'), 'RCL_156': build('RCL_156'), 'GRI_120': build('GRI_120'),
+  'ASC_151/Evolutionary Guidance': build('ASC_151/Evolutionary Guidance'), 'EVS_106/Tempting Tune': build('EVS_106/Tempting Tune'),
+  'UNM_151/Hurricane Charge': build('UNM_151/Hurricane Charge'), 'SIT_159': build('SIT_159'), 'EVS_144': build('EVS_144'),
 }

@@ -87,3 +87,27 @@ Keep basic Grass Energy attachments, standard Trainer restrictions and the Poké
 3. Add the remaining entries in groups of targeted attacks, choices and searches, then triggered and passive effects. Keep a checked-in coverage fixture keyed by printing and line so tests run without the local card database.
 4. Extend `test/actionCam.test.ts` with a fake clock for short and long timelines, three queued actions, delayed frames, dismissal, prompt interruption, resize and exact camera return. Test cue filtering for both seats and a spectator, empty diffs, multi-step answers, duplicates and resets. Assert no lingering render objects or sound callbacks.
 5. Run `npm run check`, `npm test` and `npm run build`. Play through both seats and a spectator on desktop and a narrow viewport. Check panel overlap, timing at low frame rates, mute, calm mode, rapid actions and reconnects. Confirm other decks and ordinary table actions retain their existing camera behavior.
+
+## 6. Gentle Dragons Dragonite
+
+The deck's remaining attacks and effects reuse the existing builders and presets with their colours retuned; no new animation builder or sound recipe is added. Keys are still printing-and-line entries, and each gets its own `MAIN` sound from the existing recipes.
+
+| Printing | Line | Reused builder | Retuned look |
+| --- | --- | --- | --- |
+| OBF_157 | Tail Snap | `cutting` | one quick teal blade |
+| ASC_151 | Tail Snap | `cutting` | wider gold blade |
+| SIT_131 | Energy Hurricane | `gust` | teal and gold leaves and spiral |
+| UNM_151 | Dragon Impact | `jaws` | purple and gold jaws, gold chip on a confirmed detach |
+| PGO_049 | Buster Tail | `cutting` | two large purple and gold blades |
+| SSP_134 | Humming Charge | `attachFlow` | green rain, gold drops and landing ring |
+| SSP_134 | Cotton Wings | `gust` | white and pink leaves and spiral |
+| MEW_131 | Hop on My Back | `scanSearch` | blue scan and revealed-card sparkle |
+| MEW_131 | Aqua Edge | `waterJet` | aqua jet and spray |
+| SSP_148 | Disarming Voice | `status` | pink swirl and ring, Confusion only when applied |
+| ASC_151 | Evolutionary Guidance | `scanSearch` | teal scan and gold ring |
+| EVS_106 | Tempting Tune | `incense` | pink and gold plume |
+| UNM_151 | Hurricane Charge | `attachFlow` | blue and yellow fountain arcs |
+| SIT_159 | Lance | `fanFlow` | dark purple fan with a gold rim |
+| EVS_144 | Crystal Cave | `recovery` | crystal-blue healing sweep and light |
+
+Basic Water and Lightning Energy keep their ordinary game paths.
