@@ -98,7 +98,7 @@ export type Lasting =
   /** Whenever one of these is Knocked Out by damage from an attack of this Pokemon, do these steps. */
   | { rule: 'when knocks out'; on: Mon; steps: Step[]; attack?: true; mine?: true }
   /** Has no abilities of these labels, but for one with this name and for these kinds. */
-  | { rule: 'no abilities'; on: Mon; labels: string[]; /** It comes from a marker with this name, and ends with it. */ marker?: string; but?: string; unless?: Kind[]; /** Only those that beat their own Pokémon. */ fatal?: true; /** Also in the hand and in the discard pile. */ everywhere?: true } | { /** Abilities of the opponent do nothing to it. */ rule: 'no ability effects'; on: Mon }
+  | { rule: 'no abilities'; on: Mon; labels: string[]; /** It comes from a marker with this name, and ends with it. */ marker?: string; but?: string; unless?: Kind[]; /** Only those that beat their own Pokémon. */ fatal?: true; /** Also in the hand and in the discard pile. */ everywhere?: true; /** Only while it has this Special Condition. */ while?: Special } | { /** Abilities of the opponent do nothing to it. */ rule: 'no ability effects'; on: Mon }
   | { rule: 'types' | 'weakness is' | 'resistance is' | /** All that is attached. */ 'energy is'; on: Mon; types: string[]; /** Besides those it has. */ also?: true; /** That of the Energy that was just attached. */ same?: true; /** That of the Level or stage below it. */ previous?: true; /** That of these Pokémon. */ like?: Mon; /** Those of basic Energy attached to it. */ basicEnergy?: true; /** Only Energy that was this type, of these kinds, or this card. */ from?: string; basic?: true; card?: string; /** It has no effect while this Pokémon has a Special Condition. */ unlessSpecial?: true | 'turned'; /** The card whose Special Condition ends it. */ unlessSpecialOn?: string; /** What it goes back to. */ revert?: string; /** How often Weakness counts. */ x?: number; /** It counts as it is printed. */ kept?: true }
   | { /** More, or less if it is negative. */ rule: 'cost changes'; on: Mon; n: Amount; attack?: string; /** Only Energy of this type. */ type?: string } | { /** What the one that is hit has does not count. */ rule: 'ignores effects'; on: Mon } | { /** So many damage counters for whoever hits it. */ rule: 'strikes back'; on: Mon; n: Amount; /** As many as the damage it took. */ dealt?: true; from?: Kind[] }
   | { /** So many damage counters when the turn ends. */ rule: 'hurts later'; on: Mon; n: number } | { /** At the end of the turn, one Energy attached to it is discarded, by the one who used the attack. `seat` and `card` are set when it starts. */ rule: 'strip later'; on: Mon; seat?: number; card?: string } | { /** At the end of the turn, if it is still Active, damage counters go on 1 of the opponent's Benched Pokemon, chosen by the one who used the attack. `seat` and `card` are set when it starts. */ rule: 'bench later'; on: Mon; n: number; seat?: number; card?: string } | { /** Its attack can be used a second time. */ rule: 'attacks twice'; on: Mon; /** Or another one. */ any?: true } | { /** Also in the first turn of all. */ rule: 'attacks at once'; on: Mon }
@@ -145,7 +145,7 @@ export type Step =
   | { /** The cards that were looked at stay where they are. */ do: 'leave on top' } | { /** It is of the types of that one, or of the card just discarded, for this turn. */ do: 'copy types'; of?: Mon; thrown?: true } | { /** One basic Energy card on one of your Pokémon becomes a chosen type for the turn. */ do: 'energy type'; take: Pick; from: Mon; until?: 'end of turn'; /** Chosen letter of its new type, once asked. */ type?: string; unlessSpecial?: true | 'turned'; revert?: string } | { /** Choose who stays. Discard the rest of your Bench, or shuffle the rest of theirs into their deck. */ do: 'keep benched'; n: number; shuffleRest?: 'opponent' }
   | { do: 'flip'; coins: Amount | 'until tails'; /** Replaces the previous coin flip when a condition holds. */ instead?: true } | { /** For one Pokémon after the other, which is `that` in the steps. */ do: 'each'; on: Mon; steps: Step[] }
   | { do: 'if'; test: Test; steps: Step[]; else?: Step[] } | { /** Answered by the opponent, with `otherwise` when they say no. */ do: 'may'; steps: Step[]; by?: 'opponent'; otherwise?: Step[] } | { do: 'by'; who: 'opponent' | 'each'; steps: Step[] }
-  | { do: 'choose'; n: number; orMore?: true; /** Those that were chosen so far, a bit for each. */ got?: number; of: Step[][]; /** What to call them, if the card has no list. */ names?: string[]; /** Types that the choice leaves out. */ except?: string[]; /** Only those whose condition is true can be chosen. */ open?: Test[] } | { /** Each player flips in turn, starting with you, until a player gets tails. That player's Active Pokemon takes this much damage. */ do: 'alternate tails'; n: number } | { /** So many times. */ do: 'repeat'; n: Amount; steps: Step[] }
+  | { do: 'choose'; n: number; orMore?: true; /** Those that were chosen so far, a bit for each. */ got?: number; of: Step[][]; /** What to call them, if the card has no list. */ names?: string[]; /** Types that the choice leaves out. */ except?: string[]; /** Only those whose condition is true can be chosen. */ open?: Test[]; /** Answered by the opponent instead of the player whose text it is. */ by?: 'opponent' } | { /** Each player flips in turn, starting with you, until a player gets tails. That player's Active Pokemon takes this much damage. */ do: 'alternate tails'; n: number } | { /** So many times. */ do: 'repeat'; n: Amount; steps: Step[] }
   /** Changes what the attack does to the Active Pokémon: instead of, or on top of, the printed damage. */
   | { do: 'base' | 'more' | 'less'; n: Amount; most?: number; /** Twice the printed damage. */ double?: true } | { do: 'nothing' } | { /** After an attack's coins were flipped, they are flipped again. */ do: 'reroll' }
   | { /** Cards that it discarded by its attack this turn, to choose among next. */ do: 'recall discarded'; on: Mon; of: Kind[] }
@@ -154,7 +154,7 @@ export type Step =
   | { do: 'heal'; n: number | 'all' | 'damage done'; on: Mon; /** Before the damage. */ first?: true } | { do: 'counters'; n: Amount; on: Mon; /** And no more than this many. */ most?: number; /** Those that are not needed to Knock it Out go there. */ spill?: Mon }
   | { do: 'condition'; which: Special[] | 'chosen' | /** The one that was chosen to be removed, by `keep`. */ 'kept'; on: Mon; /** Damage counters it does, if not the usual ones. */ counters?: number; /** So many more than it does already. */ added?: true; /** How many coins have to show heads before it wakes up, if not one. */ coins?: number; /** It is Knocked Out if both or all of those coins show tails. */ ko?: boolean } | { do: 'cure'; on: Mon; /** Only one of them, which is chosen. */ one?: true; /** Only this one. */ which?: Special; /** The one that goes away is kept for a later `kept` condition. */ keep?: true }
   | { do: 'draw'; n: Amount; /** So many instead if this is true. */ or?: { if: Test; n: Amount } } | { do: 'draw up to'; n: Amount; or?: { if: Test; n: Amount } } | { do: 'end turn' } | { /** The next turn of this player ends after they draw at its beginning. */ do: 'end after draw'; who: Who } | { /** The same player takes another turn right after this one. */ do: 'another turn'; skip?: 'checkup' | 'between' }
-  | { do: 'take'; take: Pick[]; from: Place | 'looked'; reveal?: true; to: Place | Mon; /** Not what was discarded for it. */ old?: true; /** All there are, without a choice. */ every?: true; /** Before the damage. */ first?: true; /** What was found is kept for `held`. */ keep?: true }
+  | { do: 'take'; take: Pick[]; from: Place | 'looked'; reveal?: true; to: Place | Mon; /** Put onto the Bench face down. */ down?: true; /** Not what was discarded for it. */ old?: true; /** All there are, without a choice. */ every?: true; /** Before the damage. */ first?: true; /** What was found is kept for `held`. */ keep?: true }
   | { /** Only who does it sees one random card of the hand of the opponent. */ do: 'glance'; /** Which one it became. */ id?: string } | { /** The card that was looked at or found just now goes to the discard pile of its player, or onto a Pokémon. */ do: 'place picked'; to: 'discard' | Mon } | { /** Only who does it sees the top card of the other deck, which then goes to the discard pile if it is one of these, and to the hand if not. */ do: 'sort top'; of: Kind[]; /** Only one of these goes there, if whoever looks wants it, and any other card stays. */ to?: 'lost'; id?: string } | { /** Both hands go into the decks, and each player draws up to as many cards as the other had. */ do: 'trade hand sizes' } | { /** The opponent sees the hand of whoever does it and chooses a card, which is shuffled into the deck. */ do: 'they pick' } | { /** Two of these Pokémon each give an Energy card to the other. */ do: 'cross energy'; on: Mon; /** The first card that was chosen. */ first?: string }
   | { do: 'show hand card'; who: Who; discardIf?: Kind; /** Chosen at random. */ random?: true }
   | { do: 'swap prize'; who: Who; /** The replacement is face up. */ up?: true }
@@ -178,7 +178,7 @@ export type Step =
   | { /** Moves damage counters again and again, until that is enough. */ do: 'scatter counters'; from: Mon; to: Mon } | { /** Each gets the damage counters of the other. */ do: 'trade counters'; of: [Mon, Mon] }
   | { /** Cards that are only one Pokémon together: so many different parts, from the discard pile or the hand. */ do: 'combine'; n: number; from: 'discard' | 'hand' } | { /** The one that an attack beat goes to the hand, and what is attached to it is discarded. */ do: 'fall to hand' }
   | { /** Cards are taken as often as something can be counted: that is the number in every pick that has none. */ do: 'as many as'; n: Amount; steps: Step[] }
-  | { /** Uses what a Trainer says as if it were said here. */ do: 'use effect'; of: Kind; from: Place; /** The card is discarded for it. */ drop?: true; /** Only cards that were discarded for this effect. */ milled?: true } | { /** The same with an attack of a card that is not in play. */ do: 'copy from pile'; of: Kind; from: Place; /** Only these top cards of the deck, which are revealed and shuffled back. */ top?: number; reveal?: true; /** None may be chosen. */ may?: true; /** Only cards that were discarded for this effect. */ milled?: true } | { /** Uses an attack of a card in a hand, namely the opponent's or its own. */ do: 'copy from hand'; of: Kind; who: 'you' | 'opponent'; /** The card is discarded. */ drop?: true; /** Only if this Pokemon has the Energy for it. */ paid?: true; /** Only a card that has an attack. */ withAttacks?: true }
+  | { /** Uses what a Trainer says as if it were said here. */ do: 'use effect'; of: Kind; from: Place; /** The card is discarded for it. */ drop?: true; /** Only cards that were discarded for this effect. */ milled?: true } | { /** The same with an attack of a card that is not in play. */ do: 'copy from pile'; of: Kind; from: Place; /** Only these top cards of the deck, which are revealed and shuffled back. */ top?: number; reveal?: true; /** None may be chosen. */ may?: true; /** Only cards that were discarded for this effect. */ milled?: true } | { /** Uses an attack of a card in a hand, namely the opponent's or its own. */ do: 'copy from hand'; of: Kind; who: 'you' | 'opponent'; /** The card is discarded. */ drop?: true; /** Only if this Pokemon has the Energy for it. */ paid?: true; /** Only a card that has an attack. */ withAttacks?: true; /** Not a GX attack. */ nonGX?: true }
   | { /** Cards of a hand go away until so many are left. */ do: 'trim hand'; to: number; who: Who; random?: true; seen?: true; into?: 'deck' } | { /** Shows cards of the hand, which stay there. */ do: 'show cards'; take: Pick[] }
   | { /** Attaches what was discarded from the deck for it. */ do: 'attach milled'; of: Kind[]; to: Mon }
   | { /** To the Lost Zone. */ do: 'lose'; take: Pick[]; from: Place; random?: true; seen?: true } | { /** The same from the top of a deck. */ do: 'lose top'; n: number; who: Who }
@@ -195,6 +195,7 @@ export type Step =
   | { /** So many damage counters or fewer are removed. */ do: 'heal up to'; n: number | 'any'; on: Mon } | { do: 'cure these'; which: Special[]; on: Mon } | { /** Only the first stage comes back, and all the rest is discarded. */ do: 'back to basics'; on: Mon }
   | { /** Attached cards of theirs, and Stadiums whoever played them, chosen together. */ do: 'clear field'; take: Pick; whose: Who; /** Only a Stadium of theirs too. */ own?: true; /** To the Lost Zone. */ lost?: true } | { /** Cards of a player come to the Bench of the same player, or to another place of theirs. */ do: 'plant'; who: 'you' | 'opponent'; take: Pick[]; from: 'hand' | 'discard'; to?: 'hand' | 'bottom' | 'lost' | 'top'; /** And on to the Active Spot. */ up?: true }
   | { /** Does what a card in the hand of the opponent says. */ do: 'use card'; of: Kind } | { /** Discards until so many cards are left in the hand. */ do: 'discard down'; to: number; /** Any number of cards, as long as this many or fewer are left. */ orFewer?: true } | { /** The bottom cards of the deck come on top, in any order. */ do: 'raise'; n: number }
+  | { /** Turns face up the cards of that player's Bench that were put down face down. */ do: 'face up'; who: Who }
   | { do: 'lasting'; until: /** The place where it is. */ 'it leaves' | 'your next turn' | "opponent's next turn" | 'end of turn' | /** Of the game. */ 'the end'; effect: Lasting; /** It also ends when this one leaves its place. */ bond?: 'this' | 'defending'; /** It stays on the card when it moves to another place. */ follows?: true; /** Not again while it lasts. */ single?: true } | { /** The cards just put onto the Bench count as Basic Pokemon while they stay there. */ do: 'as basic'; on: Mon; basic: true } | { /** The opponent cannot use one of those that count once in a game. */ do: 'no more gx' } | { /** The attack cannot be used again as long as its Pokémon is in play. */ do: 'spend attack' }
 export type Trigger = 'evolve' | 'bench' | 'damaged' | /** From the Bench to the Active Spot. */ 'front' | /** Between turns. */ 'checkup' | /** At the end of its player's turn, after the attack. */ 'end' | /** Energy was attached from the hand. */ 'fed' | /** Knocked Out by an attack of the opponent. */ 'beaten'
   | /** Played from the hand, to the Bench or to evolve. */ 'played' | /** From the Active Spot to the Bench. */ 'back' | /** The Active Pokémon of the opponent goes to the Bench in their turn. It is `that` in the steps. */ 'foe back' | /** An opponent's Pokémon uses a Poke-Power. It is `that` in the steps. */ 'power' | /** An effect discarded it from the deck or the hand, see `thrown`. */ 'thrown' | /** The opponent played a Supporter card from their hand, and it is done. */ 'heeded'
@@ -3884,3 +3885,54 @@ atkWhole("search your deck for {a:called} and {b:called}, or {c:called} and {d:c
   ]
 })
 }
+
+// ---- Seventh batch: shared mechanics
+{
+const CM_ME: Mon = { who: 'this' }, CM_DEF: Mon = { who: 'defending' }
+
+// The Defending Pokemon keeps its Poke-Bodies stopped only for as long as the Poison of this attack stays on it.
+say('block', "as long as the defending Pokemon remains Poisoned by this attack, it can't use any Poke-Body.", () => [
+  { do: 'lasting', until: 'it leaves', effect: { rule: 'no abilities', on: CM_DEF, labels: ['Poke-Body'], while: 'poisoned' } },
+])
+
+// Ask the opponent to accept; both search their decks for Basic Pokemon and put them face down, then shuffle and turn them up.
+const cmSearch = (down: true): Step[] => [
+  { do: 'by', who: 'each', steps: [{ do: 'take', take: [{ n: 'any', of: [{ is: 'pokemon', stage: 'basic' }] }], from: { zone: 'deck', who: 'them' }, to: { zone: 'bench', who: 'them' }, down }] },
+  { do: 'by', who: 'each', steps: [{ do: 'shuffle', who: 'them' }] },
+  { do: 'face up', who: 'both' },
+]
+say('line', 'ask your opponent if they accepts your challenge. if your opponent declines (or if both Benches are full), draw 2 cards. if your opponent accepts, each of you searches your decks for any number of Basic Pokemon cards and puts them face down onto your Benches. (A player can\'t do this if their Bench is full.) When you both have finished, shuffle your decks and turn those cards face up.', () => ({
+  kind: 'play', steps: [
+    { do: 'if', test: { both: [{ not: { freePlaces: 'you' } }, { not: { freePlaces: 'opponent' } }] }, steps: [{ do: 'draw', n: 2 }], else: [
+      { do: 'may', by: 'opponent', steps: cmSearch(true), otherwise: [{ do: 'draw', n: 2 }] },
+    ] },
+  ],
+}))
+
+// The opponent picks between two effects; the one whose card it is carries out the choice.
+say('line', 'your opponent chooses 1 of the following: everyone chooses 1 of their own Prizes and put it into their hand, or you draw a card.', () => ({
+  kind: 'play', steps: [
+    { do: 'choose', n: 1, by: 'opponent', names: ['Everyone takes a Prize', 'You draw a card'], of: [
+      [{ do: 'take prize', n: 1, who: 'both' }],
+      [{ do: 'draw', n: 1 }],
+    ] },
+  ],
+}))
+
+// At Knock Out by an opponent's attack, a coin may stop it and send the card to the bottom of the deck.
+say('ability', "if this Pokemon would be Knocked Out by damage from an opponent's attack, you may flip a coin. If heads, this Pokemon is not Knocked Out, discard all cards attached to this Pokemon, and put this Pokemon on the bottom of your deck.", () => ({
+  when: 'beaten', steps: [
+    { do: 'may', steps: [
+      { do: 'flip', coins: 1 },
+      { do: 'if', test: { coins: 'heads' }, steps: [{ do: 'pick up', take: CM_ME, to: { zone: 'bottom', who: 'you' }, alone: true }] },
+    ] },
+  ],
+}))
+
+// A Pokemon in the opponent's revealed hand is discarded for one of its attacks.
+say('block', "your opponent reveals their hand. you may discard a {k:pk} you find there and use one of that Pokemon's non-GX attacks as this attack.", s => (s.k.is !== 'pokemon' ? undefined : [
+  { do: 'reveal', hand: 'opponent' },
+  { do: 'may', steps: [{ do: 'copy from hand', of: s.k, who: 'opponent', drop: true, withAttacks: true, nonGX: true }] },
+]))
+}
+
