@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HAND } from '../shared/zones.ts'
+import { seats, toTable } from '../shared/layout.ts'
 import { BENCH } from './course.ts'
 import { match as duel } from './duel.ts'
 import { readAttacks, readPokemon } from '../plugins/pokemon/text.ts'
@@ -9,13 +10,15 @@ import { planned, playable } from '../plugins/pokemon/play.ts'
 const mon = (Text = '[C] Nudge: 20 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
 const item = (Text: string) => ({ Stage: 'Trainer - Item', Text })
 const supporter = (Text: string) => ({ Stage: 'Trainer - Supporter', Text })
-const energy = (Type = 'Fire') => ({ Stage: 'Energy', Text: Type === 'Water' ? 'Provides [W].' : 'Provides [R].' })
+const LETTER: Record<string, string> = { Fire: 'R', Water: 'W', Grass: 'G', Psychic: 'P', Lightning: 'L', Fighting: 'F' }
+const energy = (Type = 'Fire') => ({ Stage: 'Energy', Text: `Provides [${LETTER[Type] ?? 'R'}].` })
 const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Zed: mon(), Seed: mon(),
-  'Fire Energy': energy(), 'Water Energy': energy('Water'),
+  'Fire Energy': energy(), 'Water Energy': energy('Water'), 'Grass Energy': energy('Grass'), 'Psychic Energy': energy('Psychic'),
   GiftTwo: supporter('Draw 2 cards.'), GiftOne: supporter('Draw a card.'),
   WishSwap: item('Look at 1 of your Prize cards. Then ask your opponent if you may switch that card with 1 of the cards in your hand. If your opponent accepts and if you have any other cards in your hand, switch those cards. If your opponent declines, return the Prize card face down and draw a card.'),
   PrizePick: mon('[-] Prize Pick: Choose 1 face-down Prize card (yours or your opponent\'s) and put it face up. If that card is a Supporter card, use the effect of that card as the effect of this attack. (That card remains face up for the rest of the game.) | [C] Nudge: 20 damage.'),
+  Lord: mon('[-] Tidal Draw: If you have 6 Lord in play and each of them is a different type, search your deck for up to 6 basic Energy cards. Attach each of those Energy cards to a different Pokemon you have in play. Shuffle your deck afterward. | [C] Nudge: 20 damage.'),
 }
 
 function match(t: TestContext, opts: { anns?: string[]; bobs?: string[]; on?: { a?: string[]; b?: string[] }; hand?: string[] } = {}) {
@@ -47,10 +50,14 @@ function match(t: TestContext, opts: { anns?: string[]; bobs?: string[]; on?: { 
     vv.do({ do: 'answer', step: qq.step, port: 'attack', value: c.value })
   }
   const logs = (seat = 0) => v(seat).got.flatMap(m => (m.t === 'log' ? m.lines : [])).map(l => `${l.name} ${l.text}`).join('\n')
-  return { ...g, game, rules, v, add, prize, pile, raw, hand, q, play, pick, pickDone, answer, attack, logs }
+  /** Six of one name, each of a different type, can be on the table. */
+  const lord = (Type: string, at: number) => { game.add(0, [{ plugin: 'pokemon', name: 'Lord', set: '', faces: ['x'], fields: { ...CARDS.Lord, Type } }], HAND, 'x'); const id = game.data.seats[0].piles[HAND].at(-1)!.id; v(0).do({ do: 'place', moves: [{ id, ...toTable(seats(10)[0], BENCH[0] + at * 0.66, BENCH[1]) }], up: true }) }
+  const on = (id: string) => g.data.table.filter(c => c.on === id).map(c => g.data.prints[c.print].name).toSorted()
+  return { ...g, game, rules, v, add, prize, pile, raw, hand, q, play, pick, pickDone, answer, attack, logs, lord, on }
 }
 
 test('the invented cards for Prize cards are read', () => {
+  assert.ok(readPokemon({ name: 'Lord', text: CARDS.Lord.Text, hp: CARDS.Lord.HP }).every(l => l.kind !== 'manual'), `Lord is manual: ${JSON.stringify(readPokemon({ name: 'Lord', text: CARDS.Lord.Text, hp: CARDS.Lord.HP }))}`)
   for (const name of ['WishSwap', 'GiftTwo']) {
     const lines = readPokemon({ name, text: CARDS[name].Text }); assert.ok(lines.every(l => l.kind !== 'manual'), `${name} is manual: ${JSON.stringify(lines)}`)
     assert.ok(playable(lines), `${name} is not playable`)
@@ -170,3 +177,50 @@ function answerPrize(g: ReturnType<typeof match>, at: number, name: string) {
   assert.ok(g.q(0), 'the Prize card is shown')
   assert.equal(g.q(0)!.cards![0].front.name, name)
 }
+
+test('six of this Pokemon of different types let one Energy from the deck go onto each', t => {
+  const g = match(t, { anns: ['Lord'], bobs: ['Zed'] })
+  for (const [i, Type] of ['Water', 'Grass', 'Psychic', 'Lightning', 'Fighting'].entries()) g.lord(Type, i)
+  g.add(['Fire Energy', 'Water Energy', 'Grass Energy', 'Psychic Energy', 'Fire Energy'], 0, 'Deck')
+  g.attack('Tidal Draw')
+  let q = g.q(0); assert.ok(q?.cards, 'the Energy cards of the deck are chosen')
+  assert.deepEqual(q.cards!.filter(c => c.ok).map(c => c.front.name).toSorted(), ['Fire Energy', 'Fire Energy', 'Grass Energy', 'Psychic Energy', 'Water Energy'])
+  const picked: string[] = q.cards!.filter(c => c.ok).slice(0, 3).map(c => c.front.name); g.pick(picked)
+  const hosts: string[] = []
+  for (let i = 0; i < 3; i++) {
+    const qq = g.q(0); assert.ok(qq?.cards, 'each Energy card is attached to a Pokemon')
+    const ok = qq.cards!.filter(c => c.ok); assert.equal(ok.length, 6 - i, 'only Pokemon that have not been given one are offered')
+    assert.ok(ok.every(c => !hosts.includes(c.id)))
+    const host = ok[0].id; hosts.push(host)
+    g.v(0).do({ do: 'answer', step: qq.step, port: 'pick', ids: [host] })
+  }
+  assert.ok(!g.q(0)); assert.equal(new Set(hosts).size, 3, 'three different Pokemon')
+  assert.deepEqual(hosts.flatMap(id => g.on(id)).toSorted(), picked.toSorted(), 'the Energy cards chosen are the ones attached')
+  assert.deepEqual(g.pile('Deck').filter(n => n.endsWith('Energy')).length, 2, 'the rest of the deck is shuffled back')
+})
+
+test('fewer Energy cards may be chosen, and only that many Pokemon get one', t => {
+  const g = match(t, { anns: ['Lord'], bobs: ['Zed'] })
+  for (const [i, Type] of ['Water', 'Grass', 'Psychic', 'Lightning', 'Fighting'].entries()) g.lord(Type, i)
+  g.add(['Fire Energy', 'Water Energy', 'Grass Energy'], 0, 'Deck')
+  g.attack('Tidal Draw')
+  g.pick(['Fire Energy', 'Water Energy'])
+  const hosts: string[] = []
+  for (let i = 0; i < 2; i++) { const qq = g.q(0); assert.ok(qq?.cards); const host = qq.cards!.filter(c => c.ok).at(-1)!.id; hosts.push(host); g.v(0).do({ do: 'answer', step: qq.step, port: 'pick', ids: [host] }) }
+  assert.ok(!g.q(0)); assert.equal(new Set(hosts).size, 2)
+  assert.equal(hosts.flatMap(id => g.on(id)).length, 2)
+  assert.deepEqual(g.pile('Deck'), ['Grass Energy'], 'a card not chosen stays in the deck')
+})
+
+test('without six of this Pokemon of different types the attack does nothing', t => {
+  for (const types of [['Water', 'Grass', 'Psychic', 'Lightning'], ['Water', 'Water', 'Grass', 'Psychic', 'Lightning', 'Fighting']]) {
+    const g = match(t, { anns: ['Lord'], bobs: ['Zed'] })
+    for (const [i, Type] of types.entries()) g.lord(Type, i)
+    g.add(['Fire Energy', 'Water Energy'], 0, 'Deck')
+    g.attack('Tidal Draw')
+    assert.ok(!g.q(0), 'nothing is asked')
+    assert.ok(!g.q(1))
+    assert.deepEqual(g.pile('Deck').toSorted(), ['Fire Energy', 'Water Energy'], 'nothing is attached')
+    assert.equal(g.data.table.filter(c => g.data.prints[c.print].name === 'Lord').flatMap(c => g.on(c.id)).length, 0)
+  }
+})
