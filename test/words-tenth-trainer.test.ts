@@ -114,3 +114,108 @@ test('the same ability keeps a new attack from locking the player', t => {
   g.play(0, 'DrawItem')
   assert.equal(g.hand(0).filter(n => n === 'Filler').length, 1)
 })
+
+test('an optional power answers a Trainer before it works, on heads the card does nothing and goes on top of the deck', t => {
+  for (const [heads, top] of [[true, true], [false, false]] as const) {
+    const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['DrawItem'], deck: ['Filler', 'Filler'] })
+    g.game.coin = () => heads
+    g.play(0, 'DrawItem')
+    assert.ok(g.q(1), 'the power owner is asked'); g.yes(1)
+    if (top) {
+      assert.ok(g.deck(0).includes('DrawItem'), 'it goes on top of its owner deck')
+      assert.ok(!g.gone(0).includes('DrawItem'), 'not to the discard pile')
+      assert.equal(g.hand(0).filter(n => n === 'Filler').length, 0, 'it draws nothing')
+    } else {
+      assert.ok(g.gone(0).includes('DrawItem'), 'on tails it is discarded')
+      assert.equal(g.hand(0).filter(n => n === 'Filler').length, 1, 'and it draws its card')
+    }
+  }
+})
+
+test('the power may not be used, and it does not work while its Pokemon is turned', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['DrawItem'], deck: ['Filler'] })
+  g.play(0, 'DrawItem'); g.no(1)
+  assert.equal(g.hand(0).filter(n => n === 'Filler').length, 1); assert.ok(!g.q(1))
+  const h = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['DrawItem'], deck: ['Filler'] })
+  h.card('Mind', 1).turn = 3
+  h.play(0, 'DrawItem'); assert.ok(!h.q(1), 'not asked while Asleep'); assert.equal(h.hand(0).filter(n => n === 'Filler').length, 1)
+})
+
+test('every copy of the power answers a played card, and only the opponent plays trigger it', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind', 'Mind'], hand: ['DrawSupporter', 'DrawSupporter'], deck: ['Filler', 'Filler', 'Filler', 'Filler'] })
+  g.game.coin = () => false
+  g.play(0, 'DrawSupporter'); assert.ok(g.q(1)); g.no(1); assert.ok(g.q(1), 'the second copy is asked too'); g.no(1)
+  assert.equal(g.hand(0).filter(n => n === 'Filler').length, 2)
+  const h = match(t, { anns: ['Mind'], bobs: ['Plain'], hand: ['DrawItem'], deck: ['Filler'] })
+  h.play(0, 'DrawItem'); assert.ok(!h.q(0), 'its own player playing does not trigger it'); assert.equal(h.hand(0).filter(n => n === 'Filler').length, 1)
+})
+
+test('a Stadium makes a player flip for a Trainer, on tails it is discarded and the other player may use it', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'DrawSupporter', 'DrawSupporter'], deck: ['Filler', 'Filler', 'Filler', 'Filler'] })
+  g.field(0, 'Ground'); g.game.coin = () => true
+  g.play(0, 'DrawSupporter'); assert.equal(g.hand(0).filter(n => n === 'Filler').length, 2, 'heads plays it normally'); assert.ok(g.gone(0).includes('DrawSupporter'))
+  const h = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'DrawSupporter', 'DrawSupporter'], deck: ['Filler', 'Filler', 'Filler', 'Filler'], bDeck: ['Filler', 'Filler'] })
+  h.field(0, 'Ground'); h.game.coin = () => false
+  h.play(0, 'DrawSupporter')
+  assert.ok(h.q(1), 'the opponent may use it instead'); h.no(1)
+  assert.ok(h.gone(0).includes('DrawSupporter')); assert.equal(h.hand(0).filter(n => n === 'Filler').length, 0, 'it did nothing')
+  h.game.coin = () => true
+  h.play(0, 'DrawSupporter'); assert.equal(h.hand(0).filter(n => n === 'Filler').length, 2, 'the failed Supporter did not use up the turn')
+})
+
+test('when the other player uses the card instead, they pay its price and it does its work for them', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'PayItem', 'Filler'], bHand: ['Filler'], bDeck: ['Filler', 'Filler', 'Filler'], deck: ['Filler', 'Filler'] })
+  g.field(0, 'Ground'); g.game.coin = () => false
+  g.play(0, 'PayItem')
+  assert.equal(g.hand(0).filter(n => n === 'Filler').length, 0, 'Ann still discarded the price before the flip')
+  assert.ok(g.q(1), 'Bob may use it instead'); g.yes(1)
+  assert.equal(g.hand(1).filter(n => n === 'Filler').length, 2, 'Bob paid the price from his own hand and drew 2')
+  assert.ok(g.gone(0).includes('PayItem'), 'the card goes to its owner discard pile')
+  const h = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'PayItem', 'Filler'], bHand: ['Filler'], bDeck: ['Filler', 'Filler'], deck: ['Filler', 'Filler'] })
+  h.field(0, 'Ground'); h.game.coin = () => false
+  h.play(0, 'PayItem'); h.no(1)
+  assert.ok(h.gone(0).includes('PayItem')); assert.equal(h.hand(1).filter(n => n === 'Filler').length, 1, 'nothing was paid or drawn by Bob')
+})
+
+test('a Stadium card is not affected by this Stadium, and a Tool that flips tails is simply discarded', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'Park'] })
+  g.field(0, 'Ground'); g.game.coin = () => false; delete g.data.played
+  g.field(0, 'Park')
+  assert.equal(Object.values(g.data.shared).flat().filter(c => g.data.prints[c.print].name === 'Park').length, 1, 'a Stadium is put into play without a flip')
+  const h = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'Cap'] })
+  h.field(0, 'Ground'); h.game.coin = () => false
+  h.attach(0, 'Cap', 'Plain')
+  assert.ok(h.gone(0).includes('Cap'), 'the Tool is discarded')
+  assert.equal(h.card('Plain').counters.white ?? 0, 0)
+})
+
+test('the power answers a Tool and a Stadium, which are Trainers without an effect of their own', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['Cap'], deck: ['Filler', 'Filler'] })
+  g.game.coin = () => true
+  g.attach(0, 'Cap', 'Plain')
+  assert.ok(g.q(1), 'the owner is asked for a Tool'); g.yes(1)
+  assert.ok(!g.card('Plain').on && !g.data.table.some(c => g.data.prints[c.print].name === 'Cap'), 'the Tool is not attached')
+  assert.ok(g.deck(0).includes('Cap'), 'it goes on top of its owner deck')
+  const h = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['Park'], deck: ['Filler'] })
+  h.game.coin = () => true
+  h.field(0, 'Park')
+  assert.ok(h.q(1), 'the owner is asked for a Stadium'); h.yes(1)
+  assert.ok(!Object.values(h.data.shared).flat().some(c => h.data.prints[c.print].name === 'Park'), 'the Stadium is not put into play')
+  assert.ok(h.deck(0).includes('Park'), 'it goes on top of its owner deck')
+})
+
+test('a card that does nothing is still counted as played, and the Stadium works for both players', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['DrawSupporter', 'DrawSupporter'], deck: ['Filler', 'Filler', 'Filler'] })
+  g.game.coin = () => true
+  g.play(0, 'DrawSupporter'); g.yes(1)
+  assert.ok(g.deck(0).includes('DrawSupporter'))
+  const remain = g.hand(0).length
+  g.play(0, 'DrawSupporter')
+  assert.equal(g.hand(0).length, remain, 'the second Supporter is not played')
+  assert.match(g.said(0), /Supporter/)
+  const h = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['DrawItem'], bHand: ['DrawItem'], bDeck: ['Filler', 'Filler'], deck: ['Filler'] })
+  h.field(0, 'Ground'); h.game.coin = () => false
+  h.play(1, 'DrawItem')
+  assert.ok(h.q(0), 'the other player is asked'); h.no(0)
+  assert.ok(h.gone(1).includes('DrawItem')); assert.equal(h.hand(1).filter(n => n === 'Filler').length, 0)
+})

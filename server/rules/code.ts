@@ -87,6 +87,8 @@ export interface GameCode {
     returns?(p: Print): boolean
     /** Why somebody cannot play a card from the hand now because of what other cards say, or null. */
     bars?(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, /** What it would be attached to, or evolve. */ to?: GameCard): string | null
+    /** What other cards do before a card from the hand is played. Begins with that; if the card is no longer in the hand when it ends, the play does not happen. */
+    before?(seat: number, card: { id: string; name: string; fields: Record<string, string> }, t: PlayTable): Carried | null
     /** Whether a card that was just played from the hand comes to nothing and is discarded, by what other cards say. This may flip coins. `free` does not count it for the limits of the turn. */
     /** The kind that an attached card counts as for the limits, if that is not the printed one. */
     countsAs?(card: GameCard, t: PlayTable): string | null
@@ -140,7 +142,7 @@ export interface SetupSubject {
 /** Saved with the table while a card is being carried out, with whatever else the game keeps there. */
 export interface Carried { /** Who played it. */ seat: number; card: string; name: string; text: string; /** Goes up with every answer. */ step: number
   /** So many cards were played together as one, and the others that came with it. */ count?: number; also?: string[]
-  /** The card stays where it is afterwards. */ stays?: true; /** It was an attack, so there is no other this turn. */ attacked?: true; /** The turn goes on once it is over. */ ends?: true; /** There may be a second attack, so it does not go on yet. */ again?: true; /** Its attack or ability was announced, so everybody was shown what it is. */ told?: true
+  /** The card stays where it is afterwards. */ stays?: true; /** It did not count as played for the limits of the turn. */ spared?: true; /** It was an attack, so there is no other this turn. */ attacked?: true; /** The turn goes on once it is over. */ ends?: true; /** There may be a second attack, so it does not go on yet. */ again?: true; /** Its attack or ability was announced, so everybody was shown what it is. */ told?: true
   /** The action it is carried out as, once one is begun. Told to everybody when it is over. */ action?: ActionDraft }
 export interface PlayQuestion { seat: number; text: string; choices: Choice[]; /** What to choose from: only those that are `ok`, from `least` to `most`. */ cards?: { card: GameCard; ok: boolean; /** The name of the card it is on, where that makes a difference. */ on?: string }[]; least?: number; most?: number }
 /** What happens to a condition when its phase recovers from it. */
