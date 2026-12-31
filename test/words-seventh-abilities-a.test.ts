@@ -11,6 +11,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), 'Fire Energy': { Stage: 'Energy' },
   Striker: mon('[C] Smash: 120 damage.'), Helper: mon(),
   Phoenix: mon("Pokemon Power: Homeward. When Phoenix is Knocked Out, you may return it to your hand after discarding it. This power can't be used if Phoenix is Asleep, Confused, or Paralyzed when it is Knocked Out."),
+  Time: mon("Poke-Power: Time Travel. If this Pokemon would be Knocked Out by damage from an opponent's attack, you may flip a coin. If heads, this Pokemon is not Knocked Out, discard all cards attached to this Pokemon, and put this Pokemon on the bottom of your deck. | [C] Tap: 10 damage."),
   Root: mon(undefined, { Type: 'Fire' }), Sprout: mon(undefined, { Type: 'Grass' }), Ember: mon(),
   Grove: mon("Poke-Power: Bloom. Once during your turn (before your attack), when you play Grove from your hand to evolve 1 of your Pokemon, you may choose as many of your [G] Pokemon in play as you like. For each [G] Pokemon you choose, search your deck for an Evolution card that evolves from that Pokemon and evolve it. Shuffle your deck afterward. | [C] Tap: 50 damage.", { Stage: 'Stage 1 - Root', Type: 'Grass' }),
   SproutEvo: mon(undefined, { Stage: 'Stage 1 - Sprout', Type: 'Grass' }), GroveEvo: mon(undefined, { Stage: 'Stage 2 - Grove', Type: 'Grass' }), EmberEvo: mon(undefined, { Stage: 'Stage 1 - Ember' }),
@@ -84,6 +85,31 @@ test('the power is not offered when the Pokemon is Asleep, Confused, or Paralyze
   assert.ok(!g.q(g.a)?.choices?.some(c => c.port === 'yes'), 'the owner is not asked')
   if (g.q(g.a)) answerPort(g, 0, 'out')
   assert.ok(g.names(0, g.rules.discard!).includes('Phoenix'), 'it is discarded')
+})
+
+test('a coin at a Knock Out discards the cards attached to this Pokemon and puts it on the bottom of the deck with no Prize card', t => {
+  const g = match(t, ['Time', 'Helper'], ['Striker'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  g.prize(1); const prizes = g.piles(1).Prizes.length
+  g.give(['Plain', 'Plain']); g.game.coin = () => true
+  bobSwing(g)
+  const q = g.q(g.a); assert.ok(q?.choices?.some(c => c.port === 'yes'), 'the owner is asked before the Knock Out question')
+  answerPort(g, 0, 'yes')
+  assert.ok(!g.q(g.a) && !g.q(g.b), 'the usual Knock Out question is not asked')
+  assert.equal(g.card('Time'), undefined, 'it is not in play')
+  assert.equal(g.names(0, g.rules.deck!)[0], 'Time', 'it is on the bottom of the deck')
+  assert.ok(g.names(0, g.rules.discard!).includes('Fire Energy'), 'the card attached to it is discarded, not kept on it')
+  assert.ok(!g.names(0, g.rules.deck!).includes('Fire Energy'), 'the attached card does not go to the deck with it')
+  assert.equal(g.piles(1).Prizes.length, prizes, 'the opponent takes no Prize card')
+})
+
+test('declining the coin at a Knock Out lets the Knock Out happen as usual', t => {
+  const g = match(t, ['Time', 'Helper'], ['Striker'], { a: ['Fire Energy'], b: ['Fire Energy'] })
+  g.prize(1); const prizes = g.piles(1).Prizes.length
+  bobSwing(g)
+  answerPort(g, 0, 'no')
+  if (g.q(g.a)) answerPort(g, 0, 'out')
+  assert.ok(g.names(0, g.rules.discard!).includes('Time'), 'it is in the discard pile')
+  assert.equal(g.piles(1).Prizes.length, prizes - 1, 'the opponent takes a Prize card')
 })
 
 test('playing the evolved Grass Pokemon may evolve other Grass Pokemon in play from the deck, but not the others', t => {
