@@ -218,6 +218,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'arrange': return !s.by && (q.of === 'you' || q.of === 'opponent') && amount(q.top, s)
       case 'shuffle in': return own(q.from.who, s) && (q.take ? q.from.zone !== 'deck' && pile(q.from) && picks(q.take) : q.from.zone === 'hand')
       case 'discard': return q.from.zone === 'hand' && (!!q.seen && !s.by && q.from.who === 'opponent' || own(q.from.who, s) || !s.by && !!q.random && q.from.who === 'opponent') && picks(q.take)
+      case 'set aside': return q.from.zone === 'hand' && (own(q.from.who, s) || !s.by && q.from.who === 'opponent' && (!!q.random || q.take.every(p => p.n === 'all'))) && picks(q.take)
       case 'take': if (theirPile(q) || theirTop(q)) return !s.by && q.take.length === 1 && q.take[0].of.every(k => known(k) && k.is === 'energy'); return (q.from === 'looked' || pile(q.from) && own(q.from.who, s)) && q.take.every(p => p.of.every(k => k.same || k.evolvesFrom ? live(s) && !s.by && known({ ...k, same: undefined, evolvesFrom: undefined }) : known(k))) && ('zone' in q.to ? own(q.to.who, s) && (['hand', 'top', 'bottom', 'bench', 'discard', 'lost', 'deck'].includes(q.to.zone) || q.to.zone === 'stadium' && !s.by && q.take.length === 1 && q.take[0].n === 1 && q.take[0].of.every(k => k.is === 'stadium')) : places(q.to, s) && q.take.every(p => p.of.every(k => k.is === 'energy' || k.is === 'tool' && ('side' in q.to && q.to.tooled === false || live(s) && p.n === 1 && 'who' in q.to && (q.to.who === 'this' || q.to.who === 'that' || q.to.who === 'one')))))
       case 'heal': return (q.n !== 'damage done' || !!s.attack) && (q.n !== 'damage dealt' || !!s.attack) && mon(q.on, s)
       case 'cure': return mon(q.on, s) && (!q.one || single(q.on, s))
@@ -926,6 +927,13 @@ export function ending(t: PlayTable): Effect | undefined {
       if (f.what === 'knocked out') t.beat(c); else if (f.what === 'discarded') t.leave(c, 'discard'); else if (!immune(blankOf(c), c, f.what, t)) t.afflict(c, f.what)
       if (f.what === 'knocked out' || f.what === 'discarded') break
     }
+  }
+  // Cards that were set aside come back into the hand of their player at the end of the turn that was named.
+  for (const s of t.standing()) {
+    const f = s.effect as { rule?: string; seat?: number; ids?: string[] }
+    if (f.rule !== 'set aside back' || !f.ids?.length || t.whose() === s.seat) continue
+    const key = `${s.seat} set aside ${f.ids.join()}`; if (t.used(key)) continue; t.use(key)
+    const got = t.unstow(f.seat ?? s.seat, f.ids); if (got) t.say(f.seat ?? s.seat, `: puts ${got === 1 ? 'a card' : `${got} cards`} back into their hand`)
   }
   // What an attack put face down is turned face up, and what it was treated as ends.
   for (const { card: c } of t.seats().flatMap(s => t.mons(s))) for (const { effect: f } of lasting(blankOf(c), c, t, ['turns up'])) {
@@ -1719,6 +1727,11 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     }
     case 'trade top': { const all = t.pile(q.as, 'hand'); return all.length <= 1 ? null : choose(q.as, 'Choose the card of your hand that goes on top.', all.map(card => ({ card, ok: true })), 1, 1) }
     case 'shuffle in': return s.take ? from(s.take[0], s.from, 'to shuffle into your deck') : null
+    case 'set aside': {
+      const pick = s.take[0]
+      if (s.random && pick.upTo && typeof pick.n === 'number') { const seat = s.from.who === 'opponent' ? opponents(e, t)[0] : q.as, most = Math.min(pick.n, t.pile(seat, 'hand').length); return most ? { seat: q.as, text: 'How many cards at random?', choices: Array.from({ length: most + 1 }, (_, value) => ({ port: 'n', value, label: String(value) })) } : null }
+      return null
+    }
     case 'discard': {
       const pick = s.take[0]
       if (s.random && pick.upTo && typeof pick.n === 'number') {
@@ -1923,6 +1936,10 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
   else if (s.do === 'drop') s.n = a.value
   else if (s.do === 'draw some') { e.todo.shift(); e.did = !!a.value; if (a.value) t.draw(first.as, a.value) }
   else if (s.do === 'discard' && s.random && a.port === 'n') {
+    const { upTo: _, ...pick } = s.take[0]
+    first.step = { ...s, take: [{ ...pick, n: a.value! }] }
+  }
+  else if (s.do === 'set aside' && s.random && a.port === 'n') {
     const { upTo: _, ...pick } = s.take[0]
     first.step = { ...s, take: [{ ...pick, n: a.value! }] }
   }
@@ -2261,6 +2278,14 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       ids = ids.filter(id => (c => !c || !staysCard(e, c, dest, t))(cardOf(t, id)))
       // "Discard 2 cards. If you do" needs both of them.
       did(ids.length > 0 && (typeof p.n !== 'number' || !!p.upTo || ids.length === p.n)); e.put = ids.length; e.gone = (e.gone ?? 0) + ids.length; if (ids.length) { t.move(s.seen ? opponents(e, t)[0] : as, ids, s.into ?? 'discard', !!s.into && !s.hidden); if (s.into === 'deck') t.shuffle(s.seen ? opponents(e, t)[0] : as); if (!s.into) (e.thrown ??= []).push(...ids) } break
+    }
+    case 'set aside': {
+      if (s.from.who === 'opponent') { e.todo.unshift({ ...q, as: opponents(e, t)[0], step: { ...s, from: { ...s.from, who: 'them' } } }); break }
+      const p = s.take[0]; let ids = cards(p, s.from)
+      if (s.random) { const all = options(e, q, p, s.from, t).ok.map(c => c.id); ids = []; for (let n = Math.min(all.length, typeof p.n === 'number' ? p.n : all.length); n > 0; n--) ids.push(...all.splice(randomInt(all.length), 1)) }
+      did(ids.length > 0); e.put = ids.length; if (!ids.length) break
+      const owner = as; t.stow(owner, ids); t.say(e.seat, `: sets aside ${ids.length === 1 ? 'a card' : `${ids.length} cards`} face down`)
+      if (s.until === "opponent's next turn") t.stand(e.seat, 1, { rule: 'set aside back', seat: owner, ids }, e.name); break
     }
     case 'discard hand': {
       const all = t.pile(theirs, 'hand'), ids = all.filter(c => !staysCard(e, c, 'discard', t)).map(c => c.id), n = ids.length; did(n > 0); e.gone = (e.gone ?? 0) + n
