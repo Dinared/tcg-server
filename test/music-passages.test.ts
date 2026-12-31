@@ -9,7 +9,8 @@ for (const passage of passages) {
     test(`${passage.id} starts one bar early and continues into the next section${shortEnding ? ' (short)' : ''}`, () => {
       const adaptive = preparePassage(passage, 'adaptive', shortEnding)
       const baseline = preparePassage(passage, 'baseline', shortEnding)
-      assert.equal(adaptive.position.adaptive?.seed, baseline.position.adaptive?.seed)
+      assert.ok(adaptive.position.adaptive?.seed)
+      assert.equal(adaptive.position.adaptive.seed, baseline.position.adaptive?.seed)
       assert.equal(adaptive.position.at, adaptive.startAt - BAR / STEP)
       assert.equal(adaptive.position.medley.now?.beat, adaptive.frame.now!.beat - BAR)
       assert.equal(adaptive.startAt, baseline.startAt)
@@ -18,9 +19,9 @@ for (const passage of passages) {
       assert.equal(adaptive.frame.now?.variation?.arrangement, passage.arrangement)
 
       if (shortEnding) {
-        const outsideReview = new MusicTiming(baseline.style)
-        outsideReview.restore(adaptive.position)
-        assert.equal(outsideReview.step().now!.variation, undefined)
+        const fixed = new MusicTiming(baseline.style)
+        fixed.restore(adaptive.position)
+        assert.equal(fixed.step().now!.variation, undefined)
       }
 
       const varied = new MusicTiming(adaptive.style)

@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { MANA } from '../client/src/manaThemes.ts'
+import { HANDHELD, renderMedley, type Track } from '../client/src/music.ts'
+import { pokemonTiming } from '../plugins/pokemon/music.ts'
+import { RoomMusic } from '../server/music.ts'
+import { routeHandoff } from '../shared/harmony.ts'
+import { MESH, MusicTiming, STEP, type MedleyFrame, type TimingStyle } from '../shared/music.ts'
+
+const grassMix = 'grass+water+fire>grass+metal'
+const whiteMix = 'white+blue+green>white+red+black'
+const input = (theme: string) => ({ theme, heat: 1, fighting: false, attacks: 0, low: false })
+
+function start(style: TimingStyle<Track>, seed: string, theme: string, beat: number) {
+  const timing = new MusicTiming(style, seed)
+  timing.follow(input(theme), true)
+  while (timing.nextStep * STEP < MESH + beat) timing.step()
+  return timing
+}
+
+function restore(style: TimingStyle<Track>, timing: MusicTiming<Track>) {
+  const copy = new MusicTiming(style)
+  copy.restore(JSON.parse(JSON.stringify(timing.save())))
+  return copy
+}
+
+function comparable(frame: MedleyFrame<Track>) {
+  // Optional history fields are omitted by the JSON round trip.
+  const { old, now } = frame
+  const score = (side: typeof now) => side && {
+    ...side, variation: side.variation && { lastEnding: undefined, lastReturn: undefined, ...side.variation },
+  }
+  return { ...frame, old: score(old), now: score(now) }
+}
+
+const handoffs = [
+  { style: HANDHELD, seed: 'alpha', from: 'grass', to: 'fire', beat: 65, arrangement: 'sparse',
+    expected: { kind: 'common', note: 71, resume: 124, conflicts: [43, 55] } },
+  { style: HANDHELD, seed: 'alpha', from: grassMix, to: 'fire', beat: 66, arrangement: 'sparse',
+    expected: { kind: 'common', note: 71, resume: 124, conflicts: [55] } },
+  { style: HANDHELD, seed: 'alpha', from: 'grass', to: 'lightning', beat: 128, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [57, 60] } },
+  { style: HANDHELD, seed: 'match', from: grassMix, to: 'water', beat: 124.5, arrangement: 'ending-rise',
+    expected: { kind: 'pulse', resume: 124, conflicts: [59, 90, 54] } },
+  { style: MANA, seed: 'match', from: 'white', to: 'blue', beat: 70.25, arrangement: 'sparse',
+    expected: { kind: 'stagger' } },
+  { style: MANA, seed: 'match', from: whiteMix, to: 'blue', beat: 78.5, arrangement: 'sparse',
+    expected: { kind: 'stagger' } },
+  { style: MANA, seed: 'match', from: 'white', to: 'black', beat: 96, arrangement: 'sparse',
+    expected: { kind: 'common', note: 67, resume: 124, conflicts: [61] } },
+  // One step past a section boundary, the previous section still has ringing notes.
+  { style: MANA, seed: 'match', from: 'white', to: 'red', beat: 96.125, arrangement: 'ending-fall',
+    expected: { kind: 'common', note: 71, resume: 124, conflicts: [61, 64] } },
+  { style: MANA, seed: 'match', from: 'white', to: 'red', beat: 128.125, arrangement: 'opening',
+    expected: { kind: 'pulse', resume: 124, conflicts: [61, 64, 52, 54] } },
+  { style: MANA, seed: 'match', from: 'white', to: 'blue', beat: 126.25, arrangement: 'ending-fall',
+    expected: { kind: 'stagger' } },
+  { style: MANA, seed: 'match', from: whiteMix, to: 'colorless', beat: 118.5, arrangement: 'ending-fall',
+    expected: { kind: 'common', note: 61, resume: 124, conflicts: [57, 64, 67, 45, 76, 52] } },
+]
+
+for (const { style, seed, from, to, beat, arrangement, expected } of handoffs) {
+  test(`${from} carries its ${arrangement} notes into the ${to} handoff at beat ${beat}`, () => {
+    const timing = start(style, seed, from, beat)
+    assert.equal(timing.medley.now!.variation?.arrangement, arrangement)
+    timing.follow(input(to))
+    const restored = restore(style, timing)
+
+    const first = timing.step(), replay = restored.step()
+    assert.deepEqual(comparable(replay), comparable(first))
+    const old = first.old!, incoming = first.now!
+    assert.equal(old.beat, beat % old.track.len)
+    assert.equal(incoming.theme, to)
+    assert.equal(incoming.variation, undefined)
+    assert.deepEqual(first.route, expected)
+    assert.notDeepEqual(first.route, routeHandoff(old.track, incoming.track, old.beat, incoming.beat, 0))
+
+    const midHandoff = restore(style, timing)
+    while (timing.medley.busy) {
+      const frame = timing.step()
+      assert.deepEqual(comparable(midHandoff.step()), comparable(frame))
+      assert.deepEqual(frame.route, expected)
+      assert.equal(frame.now?.variation, undefined)
+    }
+    const opening = timing.step()
+    assert.deepEqual(comparable(midHandoff.step()), comparable(opening))
+    assert.equal(opening.now?.beat, 0)
+    assert.equal(opening.route, undefined)
+  })
+}
+
+test('the combat tail of mixed Grass clears a clash at the sparse return barline', () => {
+  const timing = start(HANDHELD, 'alpha', grassMix, 72)
+  timing.follow({ ...input(grassMix), attacks: 1 })
+  while (timing.medley.now!.beat < 84) timing.step()
+  assert.equal(timing.medley.now?.variation?.arrangement, 'sparse')
+  const mix = timing.medley.now!.mix
+  assert.equal(mix, 1)
+
+  timing.follow({ ...input('water'), attacks: 1 })
+  const frame = timing.step()
+  const old = frame.old!, incoming = frame.now!
+  assert.equal(old.beat, 84)
+  assert.equal(incoming.theme, 'water')
+  assert.deepEqual(routeHandoff(old.track, incoming.track, old.beat, incoming.beat, mix),
+    { kind: 'common', note: 64, resume: 124, conflicts: [71] })
+  assert.deepEqual(frame.route, { kind: 'stagger' })
+})
+
+for (const { style, seed, solo, mixed, arrangement } of [
+  { style: HANDHELD, seed: 'alpha', solo: 'grass', mixed: grassMix, arrangement: 'sparse' },
+  { style: MANA, seed: 'match', solo: 'white', mixed: whiteMix, arrangement: 'ending-fall' },
+]) {
+  test(`${solo} keeps the ${arrangement} choice and beat when its lineup changes`, () => {
+    const beat = arrangement === 'sparse' ? 72.5 : 124.5
+    const timing = start(style, seed, solo, beat)
+    const choice = timing.medley.now!.variation
+    assert.equal(choice?.arrangement, arrangement)
+    timing.follow(input(mixed))
+    const frame = timing.step()
+    assert.equal(frame.now?.theme, mixed)
+    assert.equal(frame.same, true)
+    assert.equal(frame.route, undefined)
+    for (const side of [frame.now, frame.old]) {
+      assert.equal(side?.beat, beat)
+      assert.deepEqual(side?.variation, choice)
+    }
+  })
+}
+
+for (const { style, from, to, part, note } of [
+  { style: HANDHELD, from: 'fire', to: 'grass', part: 'lead2', note: 78 },
+  { style: MANA, from: 'red', to: 'white', part: 'lead', note: 81 },
+]) {
+  test(`${to} plays its original incoming pickup before its first varied section`, () => {
+    const timing = start(style, 'match', from, 8)
+    timing.follow(input(to))
+    let frame: MedleyFrame<Track> = timing.step()
+    assert.equal(frame.now?.beat, 120)
+    assert.equal(frame.route?.kind, 'pulse')
+    while (frame.now!.beat < 124) {
+      assert.equal(frame.now?.variation, undefined)
+      frame = timing.step()
+    }
+
+    const lead = renderMedley(frame).sounds.filter(sound => sound.track === frame.now?.track && sound.tone[0] === part)
+    assert.equal(frame.now?.variation, undefined)
+    assert.deepEqual(lead.map(({ tone }) => tone[3]), [note])
+
+    while (timing.medley.busy) frame = timing.step()
+    assert.equal(timing.step().now?.variation?.arrangement, 'opening')
+  })
+}
+
+test('a listener rejoining during a Grass return predicts the same handoff as the room', () => {
+  const room = new RoomMusic(pokemonTiming, 'alpha')
+  room.start(0)
+  room.update(0, input('grass'), [])
+  // Advance by the actual room deadlines, then schedule a change inside the return.
+  let snapshot = room.snapshot(0)
+  while (snapshot.position.at <= (MESH + 64) / STEP)
+    snapshot = room.snapshot(snapshot.serverTime + 0.001)
+  assert.equal(snapshot.position.medley.now?.form?.choice?.arrangement, 'sparse')
+  room.update(snapshot.serverTime, input('fire'), [])
+  const join = room.snapshot(snapshot.serverTime)
+  const listener = new MusicTiming(HANDHELD)
+  listener.restore(JSON.parse(JSON.stringify(join.position)))
+  const change = join.events[0]
+  let time = join.serverTime
+  while (listener.nextStep <= change.at) time += listener.step(join.events).second * STEP
+  const after = room.snapshot(time - 0.001)
+  assert.equal(after.position.medley.now?.theme, 'fire')
+  assert.ok(after.position.medley.route)
+  assert.deepEqual(JSON.parse(JSON.stringify(listener.save())), JSON.parse(JSON.stringify(after.position)))
+})

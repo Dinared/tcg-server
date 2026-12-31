@@ -73,13 +73,13 @@ function pick(seed: string, tune: Pilot, section: number, previous: Variation | 
   return (hash >>> 0) % 2
 }
 
-export function hasVariations(tune: string, preview = false): tune is Pilot {
-  return tune === 'fire' || tune === 'blue' || preview && (tune === 'grass' || tune === 'white')
+export function hasVariations(tune: string): tune is Pilot {
+  return tune === 'fire' || tune === 'blue' || tune === 'grass' || tune === 'white'
 }
 
 /** Choose at entry. At most one previous ending and one previous return are remembered. */
-export function variation(seed: string, tune: string, section: number, previous: Variation | undefined, active: boolean, preview = false): Variation | undefined {
-  if (!hasVariations(tune, preview)) return
+export function variation(seed: string, tune: string, section: number, previous: Variation | undefined, active: boolean): Variation | undefined {
+  if (!hasVariations(tune)) return
   const history = previous?.tune === tune && previous.section <= section ? previous : undefined
   if (history?.section === section) return history
   const slot = section % ORDER.length

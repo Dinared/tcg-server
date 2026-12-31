@@ -130,7 +130,19 @@ export function vary(track: Track, variation: Variation): Track {
     return changed ? [changed] : []
   })
   const result = { ...track, idle: apply(track.idle), combat: apply(track.combat) }
-  if (tune === 'grass' || tune === 'white') inheritHarmony(result, track)
+  inheritHarmony(result, track)
   cached.set(arrangement, result)
   return result
+}
+
+/** Include releases across the section boundary. The opening follows the
+ * last ending, and the ending follows the last return. Both choices are
+ * already saved in the score. Reuse the same cached sections as playback. */
+export function outgoingTrack(track: Track, choice: Variation): Track {
+  const { arrangement, lastEnding, lastReturn } = choice
+  if (arrangement === 'opening' && lastEnding)
+    return vary(track, { ...choice, arrangement: lastEnding })
+  if ((arrangement === 'ending-rise' || arrangement === 'ending-fall') && lastReturn)
+    track = vary(track, { ...choice, arrangement: lastReturn })
+  return vary(track, choice)
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { MANA, trackNamed as mana } from '../client/src/manaThemes.ts'
-import { renderMedley, type Tone, type Track } from '../client/src/music.ts'
+import { MANA } from '../client/src/manaThemes.ts'
+import { renderMedley, type Tone } from '../client/src/music.ts'
 import { vary } from '../client/src/musicVariation.ts'
 import { trackNamed as pokemon, tuneOf as pokemonTune } from '../client/src/themes.ts'
 import { BAR, MusicTiming, STEP } from '../shared/music.ts'
@@ -9,29 +9,28 @@ import { PILOT_SECTIONS, variation, type Variation } from '../shared/musicVariat
 
 const pokemonStyle = { find: pokemon, tuneOf: pokemonTune }
 const pilots = [
-  { tune: 'fire', style: pokemonStyle, mixed: 'fire+water+grass>fire+metal', preview: false },
-  { tune: 'blue', style: MANA, mixed: 'blue+black+green>blue+red+white', preview: false },
-  { tune: 'grass', style: pokemonStyle, mixed: 'grass+water+fire>grass+metal', preview: true },
-  { tune: 'white', style: MANA, mixed: 'white+blue+green>white+red+black', preview: true },
+  { tune: 'fire', style: pokemonStyle, mixed: 'fire+water+grass>fire+metal' },
+  { tune: 'blue', style: MANA, mixed: 'blue+black+green>blue+red+white' },
+  { tune: 'grass', style: pokemonStyle, mixed: 'grass+water+fire>grass+metal' },
+  { tune: 'white', style: MANA, mixed: 'white+blue+green>white+red+black' },
 ] as const
 const leads = (tones: Tone[]) => tones.filter(([part]) => part === 'lead' || part === 'lead2' || part === 'leadB')
 const notes = (tones: Tone[]) => leads(tones).map(([, at, beats, note]) => [at, beats, note])
 
 test('pilot choices are locked at entry and retain only the last ending and return', () => {
   assert.equal(variation('match', 'water', 2, undefined, true), undefined)
-  assert.equal(variation('match', 'water', 2, undefined, true, true), undefined)
-  for (const { tune, preview } of pilots) {
+  for (const { tune } of pilots) {
     let previous: Variation | undefined, restored: Variation | undefined
     for (let i = 0; i < 160; i++) {
       const active = i >= 4
-      const current = variation('match', tune, i, previous, active, preview)!
-      const resumed = variation('match', tune, i, restored, active, preview)
+      const current = variation('match', tune, i, previous, active)!
+      const resumed = variation('match', tune, i, restored, active)
       assert.deepEqual(resumed, current)
       if (i % 4 === 3) assert.notEqual(current.lastEnding, previous?.lastEnding)
       if (i % 4 === 0) assert.equal(current.arrangement, 'opening')
       if (i % 4 === 2) assert.equal(current.arrangement, i % 8 === 6 ? 'sparse' : 'light')
       if (previous) assert.ok(PILOT_SECTIONS[tune][previous.arrangement].successors.includes(current.arrangement))
-      assert.equal(variation('match', tune, i, current, !active, preview), current)
+      assert.equal(variation('match', tune, i, current, !active), current)
       assert.ok(JSON.stringify(current).length < 130)
       previous = current
       restored = JSON.parse(JSON.stringify(current))
@@ -40,13 +39,13 @@ test('pilot choices are locked at entry and retain only the last ending and retu
 })
 
 test('an initial cadence has two possible choices from the match seed', () => {
-  for (const { tune, preview } of pilots) {
-    const endings = new Set(Array.from({ length: 24 }, (_, i) => variation(String(i), tune, 3, undefined, false, preview)!.arrangement))
+  for (const { tune } of pilots) {
+    const endings = new Set(Array.from({ length: 24 }, (_, i) => variation(String(i), tune, 3, undefined, false)!.arrangement))
     assert.deepEqual(endings, new Set(['ending-rise', 'ending-fall']))
   }
 })
 
-for (const { tune, style, mixed, preview } of pilots) {
+for (const { tune, style, mixed } of pilots) {
   test(`${tune} varies the selected section in both solo and mixed arrangements`, () => {
     for (const theme of [tune, mixed]) {
       const base = style.find(theme)!
@@ -54,7 +53,7 @@ for (const { tune, style, mixed, preview } of pilots) {
       let previous: Variation | undefined
       const variants = new Map<Variation['arrangement'], ReturnType<typeof vary>>()
       for (let section = 0; section < 16; section++) {
-        const decision = variation('match', tune, section, previous, section >= 4, preview)!
+        const decision = variation('match', tune, section, previous, section >= 4)!
         previous = decision
         const track = vary(base, decision)
         const { arrangement } = decision
@@ -83,7 +82,7 @@ for (const { tune, style, mixed, preview } of pilots) {
             assert.ok(inside.length < original.length)
             assert.deepEqual(notes(inside), notes(original))
           }
-          if (preview && arrangement === 'sparse') {
+          if (arrangement === 'sparse') {
             const roots = inside.filter(([part]) => part === 'bass' || part === 'bass2')
             assert.deepEqual(roots.map(tone => tone[1]), Array.from({ length: 8 }, (_, bar) => start + bar * BAR))
           }
@@ -96,49 +95,38 @@ for (const { tune, style, mixed, preview } of pilots) {
       }
       assert.ok(variants.get('sparse')!.combat.length < variants.get('light')!.combat.length)
       assert.notDeepEqual(notes(variants.get('ending-rise')!.combat), notes(variants.get('ending-fall')!.combat))
-      if (preview) {
-        const harmony = base.harmony!
-        for (const arrangement of ['sparse', 'ending-rise', 'ending-fall'] as const) {
-          const varied = variants.get(arrangement)!.harmony!
-          const start = (arrangement === 'sparse' ? 2 : 3) * metadata[arrangement].beats / BAR
-          assert.deepEqual(varied.map(bar => bar.chord), harmony.map(bar => bar.chord))
-          for (const mode of ['idle', 'combat'] as const) {
-            assert.notDeepEqual(varied.slice(start).map(bar => bar[mode]), harmony.slice(start).map(bar => bar[mode]))
-          }
+      const harmony = base.harmony!
+      for (const arrangement of ['light', 'sparse', 'ending-rise', 'ending-fall'] as const) {
+        const varied = variants.get(arrangement)!.harmony!
+        assert.notEqual(varied, harmony)
+        assert.deepEqual(varied.map(bar => bar.chord), harmony.map(bar => bar.chord))
+        if (arrangement === 'light') continue
+        const start = (arrangement === 'sparse' ? 2 : 3) * metadata[arrangement].beats / BAR
+        for (const mode of ['idle', 'combat'] as const) {
+          assert.notDeepEqual(varied.slice(start).map(bar => bar[mode]), harmony.slice(start).map(bar => bar[mode]))
         }
       }
     }
   })
 }
 
-for (const { tune, style, mixed, preview } of pilots) {
-  if (!preview) continue
-  test(`${tune} keeps its original arrangement without the preview option`, () => {
+for (const { tune, style, mixed } of pilots) {
+  test(`${tune} uses the original arrangement in unseeded playback`, () => {
     for (const theme of [tune, mixed]) {
-      const board = { theme, heat: 1, fighting: true, attacks: 0, low: false }
-      const timing: MusicTiming<Track> = new MusicTiming(style, 'preview opt-in fixture')
-      const baseline: MusicTiming<Track> = new MusicTiming(style)
-      timing.follow(board, true)
-      baseline.follow(board, true)
+      const track = style.find(theme)!
+      const timing = new MusicTiming(style)
+      timing.follow({ theme, heat: 1, fighting: true, attacks: 0, low: false }, true)
+      assert.equal(timing.save().adaptive, undefined)
 
-      const steps = style.find(theme)!.len / STEP
-      for (let i = 0; i < steps; i++) {
-        const frame = timing.step()
-        const original = baseline.step()
-        const { track, ...score } = frame.now!
-        const { track: originalTrack, ...originalScore } = original.now!
+      for (let i = 0; i < 2 * track.len / STEP; i++) {
+        const score = timing.step().now!
         assert.equal(score.variation, undefined)
-        assert.equal(frame.second, original.second)
-        assert.deepEqual(score, originalScore)
-        if (score.offset === 0) assert.deepEqual(track, originalTrack)
+        if (score.offset === 0) assert.deepEqual(score.track, track)
       }
     }
   })
-}
 
-for (const { tune, style: baseStyle, mixed, preview } of pilots) {
-  const style = preview ? { ...baseStyle, previewVariations: true } : baseStyle
-  for (const theme of preview ? [tune, mixed] : [mixed]) {
+  for (const theme of [tune, mixed]) {
     for (const fast of [false, true]) {
       test(`${theme} plays twenty minutes at ${fast ? 'combat' : 'calm'} tempo with a mid-section restore`, () => {
         const timing = new MusicTiming(style, 'long board fixture')
