@@ -11,6 +11,7 @@ const SMALL = ' | You may play any number of Item cards during your turn.'
 const item = (Text: string) => ({ Stage: 'Trainer - Item', Text: Text + SMALL })
 const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Next: mon(), Other: mon(), Third: mon(), Grow: mon({ Stage: 'Stage 1 - Plain' }), Zed: mon(), Trinket: item('Draw a card.'), 'Fire Energy': { Stage: 'Energy' },
+  Dealer: { Stage: 'Trainer', Text: 'Draw up to 3 cards.' },
   Wager: { Stage: 'Trainer - Supporter', Text: "Each player shuffles their hand into their deck, and you and your opponent play ''Rock-Paper-Scissors.'' The player who wins draws up to 4 cards. The player who loses draws up to 2 cards. (You draw your cards first.)" },
   Capsule: { Stage: 'Trainer', Text: "Your opponent may choose 3 Basic Pokemon, Evolution, and/or basic Energy cards in their discard pile. (If your opponent doesn't have that many, they chooses all of them.) If your opponent chooses any cards, they shuffles them into their deck. Either way, you may do the same, and you can't play any more Trainer cards this turn." },
   Boost: { Stage: 'Trainer', Text: "Move 1 Energy card attached to the Defending Pokemon to another of your opponent's Pokemon. Or, switch 1 of your opponent's Benched Pokemon with 1 of the Defending Pokemon. Your opponent chooses the Defending Pokemon to switch." },
@@ -46,9 +47,9 @@ test('a wager with single quotes asks the winner how many cards to draw first, t
 
   const h = setup(false), first = h.q(h.a)!
   assert.equal(first.choices[0].value, 2, 'the loser draws first')
-  h.a.do({ do: 'answer', step: first.step, port: 'n', value: 0 }); const second = h.q(h.b)!
+  h.a.do({ do: 'answer', step: first.step, port: 'n', value: 1 }); const second = h.q(h.b)!
   assert.equal(second.choices[0].value, 4, 'then the winner draws up to four')
-  h.b.do({ do: 'answer', step: second.step, port: 'n', value: 0 }); assert.equal(h.data.seats[0].piles[HAND].length, 0)
+  h.b.do({ do: 'answer', step: second.step, port: 'n', value: 1 }); assert.equal(h.data.seats[0].piles[HAND].length, 1)
 })
 
 test('a wager waits through a new start of the server and both players answer the same question', t => {
@@ -56,9 +57,9 @@ test('a wager waits through a new start of the server and both players answer th
   game.add(0, cards(Array<string>(5).fill('Plain')), deck, 'x'); game.add(1, cards(Array<string>(5).fill('Plain')), deck, 'x'); game.coin = () => true
   g.put(g.a, 'Wager', 1.32, -0.72, true); assert.ok(g.q(g.a))
   const room = g.again(), a = new Viewer(room, null, g.a.key), b = new Viewer(room, null, g.b.key), qa = g.last(a)!.question!
-  assert.equal(qa.choices[0].value, 4); a.do({ do: 'answer', step: qa.step, port: 'n', value: 0 })
-  const qb = g.last(b)!.question!; assert.equal(qb.choices[0].value, 2); b.do({ do: 'answer', step: qb.step, port: 'n', value: 0 })
-  assert.equal(room.game.data.seats[0].piles[HAND].length, 0); assert.equal(room.game.data.seats[1].piles[HAND].length, 0)
+  assert.equal(qa.choices[0].value, 4); a.do({ do: 'answer', step: qa.step, port: 'n', value: 1 })
+  const qb = g.last(b)!.question!; assert.equal(qb.choices[0].value, 2); b.do({ do: 'answer', step: qb.step, port: 'n', value: 1 })
+  assert.equal(room.game.data.seats[0].piles[HAND].length, 1); assert.equal(room.game.data.seats[1].piles[HAND].length, 1)
 })
 
 test('the opponent may shuffle three of their cards back, then you may do the same, and no more Trainers can be played either way', t => {
@@ -146,4 +147,36 @@ test('moving an Energy is not possible when the opponent has no other Pokemon, a
   g.a.do({ do: 'answer', step: q.step, port: 'choose', value: 1 })
   assert.ok(!g.q(g.a)); assert.ok(g.data.table.some(c => c.on === g.card('Next', 1)!.id && g.data.prints[c.print].name === 'Fire Energy'))
   assert.ok(g.data.seats[0].piles[g.room.game.rules.discard!].some(c => g.data.prints[c.print].name === 'Boost'))
+})
+
+test('a wager always offers at least one card to each player, and an ordinary draw up to still offers none', t => {
+  const setup = (win: boolean) => {
+    const g = duel(t, CARDS, ['Plain'], ['Next'], {}, ['Wager', 'Zed']), { game } = g.room, deck = game.rules.deck!
+    game.add(0, cards(Array<string>(5).fill('Plain')), deck, 'x'); game.add(1, cards(Array<string>(5).fill('Plain')), deck, 'x')
+    game.coin = () => win; g.put(g.a, 'Wager', 1.32, -0.72, true)
+    return g
+  }
+  const g = setup(true), qa = g.q(g.a)!
+  assert.deepEqual(qa.choices.map(c => c.value), [4, 3, 2, 1], 'the winner may not choose to draw none')
+  g.a.do({ do: 'answer', step: qa.step, port: 'n', value: 1 }); const qb = g.q(g.b)!
+  assert.deepEqual(qb.choices.map(c => c.value), [2, 1], 'the loser may not choose to draw none either')
+  g.b.do({ do: 'answer', step: qb.step, port: 'n', value: 1 })
+
+  const h = setup(false), first = h.q(h.a)!
+  assert.deepEqual(first.choices.map(c => c.value), [2, 1], 'the loser may not draw none')
+  h.a.do({ do: 'answer', step: first.step, port: 'n', value: 1 }); const second = h.q(h.b)!
+  assert.deepEqual(second.choices.map(c => c.value), [4, 3, 2, 1], 'the winner may not draw none')
+
+  const one = duel(t, CARDS, ['Plain'], ['Next'], {}, ['Wager']), game = one.room.game, deck = game.rules.deck!, pile = game.data.seats[0].piles[deck]
+  pile.splice(0, pile.length); game.add(0, cards(['Plain']), deck, 'x')
+  game.coin = () => true; one.put(one.a, 'Wager', 1.32, -0.72, true)
+  const only = one.q(one.a)!
+  assert.deepEqual(only.choices.map(c => c.value), [1], 'with one card in the deck exactly one is offered')
+  one.a.do({ do: 'answer', step: only.step, port: 'n', value: 1 })
+  assert.equal(one.data.seats[0].piles[HAND].length, 1, 'and that card is drawn')
+
+  const dealer = duel(t, CARDS, ['Plain'], ['Next'], {}, ['Dealer']); dealer.room.game.add(0, cards(Array<string>(5).fill('Plain')), dealer.room.game.rules.deck!, 'x')
+  dealer.put(dealer.a, 'Dealer', 1.32, -0.72, true)
+  const up = dealer.q(dealer.a)!
+  assert.deepEqual(up.choices.map(c => c.value), [3, 2, 1, 0], 'an ordinary draw up to still offers none')
 })
