@@ -553,7 +553,7 @@ export class Game {
   private enter(o: Outcome, phase: number, ending = false): boolean {
     const d = this.data, seat = d.turn.seat!, st = this.seat(seat), name = this.rules.phases[phase] ?? '', { ours } = this.rules; d.turn.phase = phase
     const s: PhaseBegins = {
-      phase: name, seat, first: d.turn.n === 1, players: this.seats.filter(q => !d.seats[q].out).length, hand: st.piles[HAND].length, untap: false, draw: 0, between: false, goesOn: false, waits: [], recovers: [],
+      phase: name, seat, first: d.turn.n === 1, players: this.seats.filter(q => !d.seats[q].out).length, hand: st.piles[HAND].length, untap: false, draw: 0, loses: false, between: false, goesOn: false, waits: [], recovers: [],
       cards: ours ? d.table.map(card => ({ card, slot: slotOf({ ours, me: card.holder, seat: SEATS[card.holder] }, card), text: this.open(card) ? field(this.data.prints[card.print], 'text') : '' })) : [],
     }
     this.books.phase.run(s, this.trace, () => `${name || 'the turn'} of seat ${seat + 1}`)
@@ -574,7 +574,7 @@ export class Game {
     if (pause && !this.skipBetween()) this.remained(o)
     if (s.between && this.halt(o, name)) return true
     // Nobody without a deck has to be told that it is empty.
-    if (s.draw && d.skipDraw?.includes(seat)) { const left = d.skipDraw.filter(q => q !== seat); if (left.length) d.skipDraw = left; else delete d.skipDraw; o.log.push({ seat, text: 'draws no card at the beginning of this turn' }) } else if (s.draw && st.list.length) { if (st.piles[this.rules.deck].length) { this.drawingStart = true; try { this.also(o, seat, { do: 'draw', n: s.draw }) } finally { this.drawingStart = false } } else { o.log.push({ seat, text: 'has no cards left to draw' }); s.goesOn = false } }
+    if (s.draw && d.skipDraw?.includes(seat)) { const left = d.skipDraw.filter(q => q !== seat); if (left.length) d.skipDraw = left; else delete d.skipDraw; o.log.push({ seat, text: 'draws no card at the beginning of this turn' }) } else if (s.draw && st.list.length) { if (st.piles[this.rules.deck].length) { this.drawingStart = true; try { this.also(o, seat, { do: 'draw', n: s.draw }) } finally { this.drawingStart = false } } else { const others = s.loses ? this.seats.filter(q => q !== seat && !d.seats[q].out) : []; if (others.length === 1) this.victory(others[0]); o.log.push({ seat, text: `has no cards left to draw${others.length === 1 ? `, so ${seatName(others[0])} wins` : ''}` }); s.goesOn = false } }
     const waits = s.waits.length > 0 || (!s.goesOn && !ending); if (!waits) return false
     if (phase && !s.waits.length) o.log.push({ seat, text: `: ${name}` })
     for (const w of s.waits) { const cards = w.cards as GameCard[]; o.log.push({ ...this.line(cards.length ? `: ${name} waits because of ${cards.slice(0, 5).map(c => this.names([c])).join(', ')}${cards.length > 5 ? ` and ${cards.length - 5} more` : ''}: ${w.why}` : `: ${name} waits: ${w.why}`), seat }) }

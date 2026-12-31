@@ -25,7 +25,7 @@
   },
   "conditions": ["blue", "red"],
   "phases": {
-    "Draw": { "draw": 1, "goesOn": true },
+    "Draw": { "draw": 1, "losesOnEmpty": true, "goesOn": true },
     "Attack": { "attack": true },
     "Checkup": { "between": true, "goesOn": true, "recovers": [
       { "why": "Burned", "coin": true, "cards": { "whose": "all", "slot": "active", "counter": "red" } },
