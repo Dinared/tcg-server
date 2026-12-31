@@ -228,6 +228,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'come': return !s.by && !!s.ability
       case 'condition': return (mon(q.on, s) || !s.by && 'who' in q.on && q.on.who === 'defending') && ('who' in q.on || q.on.at === 'active')
       case 'switch': return !s.by && (!q.of || known(q.of)) && (!q.out || known(q.out)) && (!q.what || live(s)) && (q.who === 'you' || q.who === 'opponent') && (q.by === 'you' || q.by === 'opponent')
+      case 'restart flips': return !!s.attack && !s.by
       case 'base': case 'more': case 'less': return !!s.attack && (!s.by && amount(q.n, s) || !!s.foe && !!s.shown && typeof q.n === 'object' && q.n.per.count === 'found' && known(q.n.per.of))
       case 'reduce': return !s.by && (q.n === undefined || amount(q.n, s)) && (!!s.attack || !!s.ability || !!s.hurt)
       case 'protect': return !s.by
@@ -2353,6 +2354,14 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     }
     // Put at the end, so that it comes after all the attack does.
     case 'damage after': e.todo.push({ as, step: { do: 'damage', n: s.n, to: { who: 'this' } }, after: true }); break
+    case 'restart flips': {
+      const [me] = targets(e, { who: 'this' }, t), r = toss(t, as, 'until tails', e.name, undefined, e); e.heads = r.heads; e.coins = r.coins
+      if (!me || !e.hit) break
+      e.hit.n = s.n * r.heads; did(r.heads > 0)
+      const cap = capacity(me, t)
+      if (cap > 0 && harm(t, me) + s.counters * 10 < cap) e.todo.unshift({ as, step: { do: 'may', text: 'Start again?', steps: [{ do: 'counters', n: s.counters, on: { who: 'this' } }, { do: 'restart flips', n: s.n, counters: s.counters, coins: 'until tails', per: { count: 'heads' } }] } })
+      break
+    }
     case 'base': { const n = number(e, s.n, t); e.hit!.n = s.double ? e.hit!.n * 2 : n && e.hit!.early ? n + e.hit!.early : n; break }
     case 'more': { const more = Math.min(s.most ?? Infinity, number(e, s.n, t)); e.hit!.n += more; if (s.early) e.hit!.early = (e.hit!.early ?? 0) + more; break }
     case 'less': e.hit!.n = Math.max(0, e.hit!.n - number(e, s.n, t)); break
@@ -2703,7 +2712,7 @@ const SAYS = (e: Lasting): string => { switch (e.rule) {
   case 'plays are discarded': return 'discards what is played instead'; case 'plays need heads': return 'turns what is played to nothing on tails'; case 'passes on switch': return 'passes on conditions when a Trainer switches the Active Pokemon'; case 'attack start': return 'does something at the start of an attack'; case 'tails draw': return `draws ${e.n} cards at the end of the turn if its attack flips tails`; case 'choose coin': return 'chooses the first coin flip'; case 'retreat trigger': return e.when === 'tries' ? 'suffers if it tries to retreat' : 'suffers when it retreats'; case 'retreat needs heads': return 'needs heads to retreat'; case 'treat as heads': return 'turns coin flips to heads'; case 'coins instead': return `flips ${e.n} coins instead of ${e.insteadOf}`
   case 'prevent': return `is safe from ${e.what === 'all' ? 'damage and effects' : e.what} of attacks`; case 'counts as basic': return 'counts as a Basic Pokemon'; default: return 'is changed'
 } }
-const changes = (v: unknown): boolean => !!v && typeof v === 'object' && ((v as { instead?: boolean }).instead === true && (v as Step).do === 'damage' || ['base', 'more', 'less', 'nothing', 'ignore', 'mirror'].includes((v as Step).do) || Object.values(v).some(changes))
+const changes = (v: unknown): boolean => !!v && typeof v === 'object' && ((v as { instead?: boolean }).instead === true && (v as Step).do === 'damage' || ['base', 'more', 'less', 'nothing', 'ignore', 'mirror', 'restart flips'].includes((v as Step).do) || Object.values(v).some(changes))
 /** "If ..., this attack does nothing" may be said after the damage to others, but it counts for that as well: it goes ahead of it, unless it is about what came of it. */
 const barred = (l: Step[]) => {
   const acts = (v: unknown): boolean => !!v && typeof v === 'object' && (Array.isArray(v) ? v.some(acts) : ['damage', 'knock out', 'strip', 'discard', 'take', 'pick up', 'devolve', 'evolve', 'counters', 'heal', 'condition', 'move counters', 'switch'].includes((v as Step).do) || ['if', 'may', 'by', 'each', 'repeat'].includes((v as Step).do) && Object.values(v).some(acts))
