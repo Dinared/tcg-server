@@ -124,3 +124,33 @@ test('a second attack of the same name follows a first attack that leaves no Spe
   g.attack(g.a, 'First')
   assert.equal(g.harm('Plain', 1), 40, 'the same attack again')
 })
+
+test('the first coin of Smokescreen-style coins is chosen by the player who has Will, and the Confusion coin does not use it up', t => {
+  const g = start(t, ['Smoker'], ['Foe'], { b: ['Fire Energy'] }, [], [], true)
+  g.attack(g.a, 'Smoke')
+  assert.equal(g.data.turn.n, 4)
+  g.add(1, ['Will']); g.playTrainer(1, 'Will')
+  assert.ok((g.data as { standing?: { effect: { rule: string } }[] }).standing?.some(s => s.effect.rule === 'choose coin'), 'Will is in play for this turn')
+  g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' })
+  const pick = g.q(g.b)!, tap = pick.choices.find(c => c.port === 'attack' && c.label.startsWith('Tap'))!
+  g.b.do({ do: 'answer', step: pick.step, port: tap.port, value: tap.value })
+  const q = g.q(g.b)
+  assert.ok(q, 'Bob is asked to choose heads or tails for the first coin')
+  g.b.do({ do: 'answer', step: q!.step, port: 'coin', value: 1 })
+  for (let i = 0; g.q(g.b) && i < 8; i++) g.answer(g.b)
+  assert.equal(g.harm('Smoker', 0), 10, 'heads lets the attack go on')
+  assert.ok(!(g.data as { standing?: { effect: { rule: string } }[] }).standing?.some(s => s.effect.rule === 'choose coin'), 'the choice is used up')
+})
+
+test('a tails chosen for the Smokescreen-style coin stops that attack', t => {
+  const g = start(t, ['Smoker'], ['Foe'], { b: ['Fire Energy'] }, [], [], true)
+  g.attack(g.a, 'Smoke')
+  g.add(1, ['Will']); g.playTrainer(1, 'Will')
+  g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' })
+  const pick = g.q(g.b)!, tap = pick.choices.find(c => c.port === 'attack' && c.label.startsWith('Tap'))!
+  g.b.do({ do: 'answer', step: pick.step, port: tap.port, value: tap.value })
+  const q = g.q(g.b)!
+  g.b.do({ do: 'answer', step: q.step, port: 'coin', value: 0 })
+  for (let i = 0; g.q(g.b) && i < 8; i++) g.answer(g.b)
+  assert.equal(g.harm('Smoker', 0), 0, 'tails stops the attack')
+})
