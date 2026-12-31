@@ -230,6 +230,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'switch': return !s.by && (!q.of || known(q.of)) && (!q.out || known(q.out)) && (!q.what || live(s)) && (q.who === 'you' || q.who === 'opponent') && (q.by === 'you' || q.by === 'opponent')
       case 'restart flips': return !!s.attack && !s.by
       case 'base': case 'more': case 'less': return !!s.attack && (!s.by && amount(q.n, s) || !!s.foe && !!s.shown && typeof q.n === 'object' && q.n.per.count === 'found' && known(q.n.per.of))
+      case 'redirect': return !s.by && (!!s.attack || !!s.ability) && mon(q.to, s) && (!q.from || mon(q.from, s))
       case 'reduce': return !s.by && (q.n === undefined || amount(q.n, s)) && (!!s.attack || !!s.ability || !!s.hurt)
       case 'protect': return !s.by
       case 'nothing': return !s.by; case 'prevent power': return !s.by
@@ -1535,7 +1536,7 @@ function react(hurt: GameCard, by: GameCard, t: PlayTable, n = 0, on?: Effect) {
 function prehit(e: Effect, to: GameCard, t: PlayTable): Entry[] {
   const out: Entry[] = [], by = (e.attacker && t.all().find(c => c.id === e.attacker)) || attackerOf(e, t), foe = !!by && by.holder !== to.holder
   const mark = (v: any): any => (Array.isArray(v) ? v.map(mark) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, q]) => [k, k === 'on' || (v.do === 'reduce' && k === 'n') ? q : mark(q)])) : v)
-  const stamp = (v: any): any => { const q = mark(v); const add = (x: any): void => { if (!x || typeof x !== 'object') return; if (Array.isArray(x)) return x.forEach(add); if (x.do === 'reduce') x.on = { who: 'one', id: to.id }; for (const val of Object.values(x)) add(val) }; add(q); return q }
+  const stamp = (v: any): any => { const q = mark(v); const add = (x: any): void => { if (!x || typeof x !== 'object') return; if (Array.isArray(x)) return x.forEach(add); if (x.do === 'reduce') x.on = { who: 'one', id: to.id }; if (x.do === 'redirect') x.from = { who: 'one', id: to.id }; for (const val of Object.values(x)) add(val) }; add(q); return q }
   for (const c of inPlay(t)) {
     const host = t.host(c)
     for (const l of text(t, c).lines) {
@@ -2366,6 +2367,14 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'base': { const n = number(e, s.n, t); e.hit!.n = s.double ? e.hit!.n * 2 : n && e.hit!.early ? n + e.hit!.early : n; break }
     case 'more': { const more = Math.min(s.most ?? Infinity, number(e, s.n, t)); e.hit!.n += more; if (s.early) e.hit!.early = (e.hit!.early ?? 0) + more; break }
     case 'less': e.hit!.n = Math.max(0, e.hit!.n - number(e, s.n, t)); break
+    case 'redirect': {
+      did(false)
+      const from = s.from ? targets(e, s.from, t)[0] : undefined, [to] = targets(e, s.to, t)
+      if (!from || !to || safe(e, to, t)) break
+      const next = e.todo.find(x => x.prepped && (x.step.do === 'hit' || x.step.do === 'damage')), amount = !next ? e.hit?.n ?? 0 : next.step.do === 'damage' ? number(e, next.step.n, t) : e.hit?.n ?? 0
+      if (pendingDamage(e, from, t, amount) < s.n) break
+      e.cut = (e.cut ?? 0) + s.n; e.cutWhy = e.name; e.cutFor = from.id; t.hurt(to, s.n, e.name); did(true); break
+    }
     case 'reduce': { const n = s.n === undefined ? 0 : number(e, s.n, t); did(n > 0); if (n) { e.cut = (e.cut ?? 0) + n; e.cutWhy = e.name; e.cutFor = s.on ? targets(e, s.on, t)[0]?.id : undefined } break }
     case 'protect': { const active = t.mons(as).find(m => m.slot === 'active')?.card?.id, ids = [e.card, active].filter((x): x is string => !!x); e.protect = [...new Set([...(e.protect ?? []), ...ids])]; did(e.protect.length > 0); break }
     case 'nothing': e.todo = e.todo.filter(q => q.after); t.say(as, `: ${e.name} does nothing`); if (e.attacked) t.missed(e); break
