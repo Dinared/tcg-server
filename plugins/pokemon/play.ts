@@ -294,7 +294,7 @@ const mentions = (v: unknown, w: string): boolean => v === w || (!!v && typeof v
 /** Whether something is about the opponent, so that there has to be exactly one. */
 const aimed = (v: unknown): boolean => !!v && typeof v === 'object' && (Object.values(v).some(aimed) || ['opponent', 'defending', 'equal', 'you are behind'].some(w => mentions(v, w)))
 /** Whether a text keeps this Pokémon from evolving with a card from the hand. */
-const stuckAt = (seat: number, c: GameCard, t: PlayTable) => !!bars(seat, { name: '', fields: { Stage: 'Stage 1 - ', HP: '1' } }, t, c)
+const stuckAt = (seat: number, c: GameCard, t: PlayTable, byEffect = false) => !!bars(seat, { name: '', fields: { Stage: 'Stage 1 - ', HP: '1' } }, t, c, byEffect)
 /** Stage 2 cards in the hand, with the Basic Pokémon in play that each can go on now. */
 function leaps(t: PlayTable, seat: number, early = false): { card: GameCard; onto: GameCard[] }[] {
   if (t.early() && !early) return []
@@ -575,7 +575,7 @@ const goals = (e: Effect, m: Mon, from: string | undefined, t: PlayTable) => tar
 const hurting = (e: Effect, m: Mon, t: PlayTable) => targets(e, m, t).filter(c => harm(t, c) > 0 && !rules(c, t, 'no moving counters').length)
 /** Pokémon that can evolve by it, or the one that was chosen. */
 /** Who evolves. A table saved by an older version has the word 'this' here. What an attack or a Pokémon Power does may evolve from the hand, unless it is said otherwise. */
-const growing = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => targets(e, (s.on as unknown) === 'this' ? { who: 'this' } : s.on, t).filter(c => (!q.ids || q.ids.includes(c.id)) && (s.again || !t.shrunk(c)) && !(s.from === 'hand' && !e.power && !e.attacked && stuckAt(q.as, c, t)) && !(s.late && (t.early() || t.fresh(c))))
+const growing = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => targets(e, (s.on as unknown) === 'this' ? { who: 'this' } : s.on, t).filter(c => (!q.ids || q.ids.includes(c.id)) && (s.again || !t.shrunk(c)) && !(s.from === 'hand' && stuckAt(q.as, c, t, !!(e.power || e.attacked))) && !(s.late && (t.early() || t.fresh(c))))
 /** Cards that this Pokémon evolves into by what its text says. */
 const grows = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => {
   const [c] = growing(e, q, s, t), all = [...t.pile(q.as, s.from)].reverse(); if (!c) return { all, ok: [] }
@@ -1317,7 +1317,7 @@ function attachPrice(steps: Step[], seat: number, card: { name: string; fields: 
   return null
 }
 /** Why somebody cannot play a card from the hand now, or null. `to` is what it would be attached to. */
-export function bars(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, to?: GameCard): string | null {
+export function bars(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, to?: GameCard, byEffect = false): string | null {
   if (to && !suits(textOf(card).lines, to, t, seat, card)) return `${card.name.replace(/ \([^()]*\)$/, '')} can't be attached to ${plain(t, to)}, by what it says`
   if (!to) for (const l of textOf(card).lines) if (l.kind === 'rule' && l.rule === 'together' && l.must) {
     const n = t.pile(seat, 'hand').filter(c => cardName(t.print(c).name) === cardName(card.name)).length
@@ -1335,7 +1335,7 @@ export function bars(seat: number, card: { name: string; fields: Record<string, 
   for (const s of t.standing()) { const f = s.effect as { rule: string; of: Kind[] }; if (f.rule === 'play no more' && s.seat === seat && f.of.some(k => fits(k, card))) return says(s.why) }
   for (const s of t.standing()) if (stops(s.effect as Lasting, s.seat)) return says(s.why)
   const energy = IS.energy(field(card, 'stage'), ''); if (to && t.shrunk(to) && IS.pokemon(field(card, 'stage'), field(card, 'hp'))) return `${plain(t, to)} was devolved this turn, so it can't evolve`
-  const fedBar = to && lasting(blankOf(to), to, t, [energy ? 'not fed' : 'not evolved']).find(q => q.effect.rule !== 'not fed' || fitsNow(q.effect.on as Partial<Kind>, to, t) && (!q.effect.of || q.effect.of.some(k => fits(k, card)))); if (fedBar) return `${fedBar.why} keeps you from ${energy ? 'attaching Energy to' : 'evolving'} ${plain(t, to)}`
+  const fedBar = to && lasting(blankOf(to), to, t, [energy ? 'not fed' : 'not evolved']).find(q => q.effect.rule === 'not evolved' ? !(byEffect && !!q.effect.except) : q.effect.rule !== 'not fed' || fitsNow(q.effect.on as Partial<Kind>, to, t) && (!q.effect.of || q.effect.of.some(k => fits(k, card)))); if (fedBar) return `${fedBar.why} keeps you from ${energy ? 'attaching Energy to' : 'evolving'} ${plain(t, to)}`
   for (const c of t.all()) if (!c.under) for (const l of always(c, t)) if (stops(l.effect, c.holder, t.host(c)) && (!l.needs || holdsTrue({ ...blankOf(c), by: t.host(c).id }, l.needs, t)) && !l.weak?.some(w => t.has(t.host(c), w)) && !(l.ability && hushed(c, l.label, l.name, false, t))) return says(plain(t, c))
   return null
 }

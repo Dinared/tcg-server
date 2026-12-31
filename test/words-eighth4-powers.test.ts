@@ -27,6 +27,10 @@ const CARDS: Record<string, Record<string, string>> = {
   'Quick Foe': mon('Poke-Power: Quick. Once during your turn (before your attack), you may put any Pokemon card from your hand onto this Pokemon to evolve it. | [C] Tap: 10 damage.'),
   'Grow Foe': mon('[C] Grow: 10 damage. Search your deck for a card that evolves from this Pokemon and put it onto this Pokemon to evolve it.'),
   'Sp One': mon('[C] Tap: 10 damage.', { Stage: 'Basic (SP)' }), 'Sp Two': mon('[C] Tap: 10 damage.', { Stage: 'Basic (SP)' }), 'Sp Three': mon('[C] Tap: 10 damage.', { Stage: 'Basic (SP)' }),
+  Hexer: mon("[C] Hex: 10 damage. Your opponent can't play any Pokemon from his or her hand to evolve the Defending Pokemon during his or her next turn.", { Type: 'Fire' }),
+  DoubleHex: mon("[C] Hex: 10 damage. During your opponent's next turn, the Defending Pokemon can't evolve except from effects of attacks or Pokemon Powers. (Benching that Pokemon ends this effect.) Your opponent can't play any Pokemon from his or her hand to evolve the Defending Pokemon during his or her next turn.", { Type: 'Fire' }),
+  Lull: mon('[C] Lull: 10 damage. The Defending Pokemon is now Asleep.', { Type: 'Fire' }),
+  Binder: mon("Poke-Body: Binding Aura. Your opponent can't play any Basic Pokemon or Evolution cards from his or her hand to evolve an Asleep Pokemon and can't attach any Energy cards from his or her hand to an Asleep Pokemon. | [C] Hit: 10 damage.", { Type: 'Fire' }),
   'Sweet Drop': { Stage: 'Trainer', Text: 'Choose 1 of your Basic Pokemon in play. If you have a Stage 1 or Stage 2 card that evolves from that Pokemon in your hand, put that card on the Basic Pokemon. (This counts as evolving that Pokemon.)' },
 }
 const game = (t: Parameters<typeof duel>[0], anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => {
@@ -212,4 +216,33 @@ test('a Pokemon Power or an attack that evolves the Defending Pokemon from the d
   const k = game(t, ['Tentacler'], ['Grow Foe'], { a: ['Water Energy', 'Fire Energy'], b: ['Fire Energy'] }, [])
   toDeck(k, 1, ['Stage 1 - Grow Foe', 'Fodder', 'Fodder', 'Fodder', 'Fodder', 'Fodder', 'Fodder']); k.hit(); k.b.do({ do: 'allow' }); k.b.do({ do: 'attack' }); settle(k, k.b, 'Stage 1 - Grow Foe')
   assert.ok(k.card('Stage 1 - Grow Foe', 1), 'the attack evolved it from the deck')
+})
+
+test('a Pokemon Power that evolves from the hand is refused under the wording without the exception', t => {
+  const g = game(t, ['Hexer'], ['Quick Foe'], { a: ['Fire Energy'] }, [])
+  toHand(g, 1, ['Stage 1 - Quick Foe']); g.hit(); assert.equal(g.data.turn.seat, 1)
+  powerUse(g, 'Quick Foe', 1); settle(g, g.b, 'Stage 1 - Quick Foe')
+  assert.ok(g.b.hand().some(c => c.front.name === 'Stage 1 - Quick Foe'), 'it stays in the hand')
+  assert.ok(g.card('Quick Foe', 1), 'Quick Foe is not evolved')
+})
+
+test('a Pokemon Power that evolves from the hand is refused while the Defending Pokemon is Asleep under the Poke-Body', t => {
+  const g = game(t, ['Lull', 'Binder'], ['Quick Foe'], { a: ['Fire Energy'] }, [])
+  g.room.game.coin = () => false // tails: it stays Asleep at the Checkup
+  toHand(g, 1, ['Stage 1 - Quick Foe']); g.hit(); assert.equal(g.data.turn.seat, 1)
+  powerUse(g, 'Quick Foe', 1); settle(g, g.b, 'Stage 1 - Quick Foe')
+  assert.ok(g.b.hand().some(c => c.front.name === 'Stage 1 - Quick Foe'), 'refused while Asleep')
+
+  const h = game(t, ['Hitter', 'Binder'], ['Quick Foe'], { a: ['Fire Energy'] }, [])
+  h.room.game.coin = () => false
+  toHand(h, 1, ['Stage 1 - Quick Foe']); h.hit(); assert.equal(h.data.turn.seat, 1)
+  powerUse(h, 'Quick Foe', 1); settle(h, h.b, 'Stage 1 - Quick Foe')
+  assert.ok(h.card('Quick Foe', 1), 'not Asleep: the power evolves it from the hand')
+})
+
+test('when one wording without the exception also holds, a Pokemon Power from the hand is still refused', t => {
+  const g = game(t, ['DoubleHex'], ['Quick Foe'], { a: ['Fire Energy'] }, [])
+  toHand(g, 1, ['Stage 1 - Quick Foe']); g.hit(); assert.equal(g.data.turn.seat, 1)
+  powerUse(g, 'Quick Foe', 1); settle(g, g.b, 'Stage 1 - Quick Foe')
+  assert.ok(g.b.hand().some(c => c.front.name === 'Stage 1 - Quick Foe'), 'refused, whatever the exception says')
 })
