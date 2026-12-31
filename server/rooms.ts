@@ -223,7 +223,7 @@ export class Room {
     this.tellMusic(info, joining)
     for (const c of this.clients) {
       const now = this.game.asked(c.seat), words = (s: string) => withNames(s, this.name)
-      const asked = now && { question: now.question && { ...now.question, choices: now.question.choices.map(q => ({ ...q, label: words(q.label) })), cards: now.question.cards?.map(({ card, ok, on }) => ({ id: card.id, ok, front: this.front(card.print), ...(on ? { on } : {}) })) }, card: now.card, waiting: now.waiting.map(words) }, text = JSON.stringify(asked); if (text !== c.asked) { c.asked = text; c.link.send({ t: 'asked', asked }) }
+      const asked = now && { question: now.question && { ...now.question, choices: now.question.choices.map(q => ({ ...q, label: words(q.label) })), cards: now.question.cards?.map(({ card, ok, on }) => ({ id: card.id, ok, front: card.zone === 'table' && !card.up ? { url: '', name: '', text: '' } : this.front(card.print), ...(on ? { on } : {}) })) }, card: now.card, waiting: now.waiting.map(words) }, text = JSON.stringify(asked); if (text !== c.asked) { c.asked = text; c.link.send({ t: 'asked', asked }) }
       // Only a player at the table is told, and again whenever what they can do changes, even if the same cards glow.
       if (c.seat !== null) { const { cards, options } = this.game.availability(c.seat), glow = JSON.stringify({ cards, options }); if (glow !== c.playable) { c.playable = glow; c.link.send({ t: 'playable', cards, options }) } }
     }
