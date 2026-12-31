@@ -176,7 +176,7 @@ function tick() {
   const parts = mine[0] === 'azula' ? ['Pursuit', 'Horn call', 'Coiling line', 'Return'] : mine[0] === 'ozai' ? ['Procession', 'Fanfare', 'Oath', 'Coronation'] : mine[0] === 'fire-nation' ? ['March', 'Horn call', 'War drums', 'Return'] : PARTS
   const p = music.place; $('time').textContent = p ? `${parts[Math.floor(p.beat / 32)]}, bar ${Math.floor(p.beat / 4) % 8 + 1} of 8` : ''
   if (adaptive) {
-    const arrangement = [p?.variation?.arrangement.replaceAll('-', ' '), p?.cue && `${p.cue} cue`].filter(Boolean).join(' · ')
+    const arrangement = [p?.variation?.arrangement.replaceAll('-', ' '), p?.cue && `${p.cue} cue`, p?.route && `${p.route} handoff`].filter(Boolean).join(' · ')
     if ($('arrangement').textContent !== arrangement) $('arrangement').textContent = arrangement
   }
   for (const [i, d] of [...$('bars').children].entries()) (d.firstElementChild as HTMLElement).style.width = `${p ? Math.max(0, Math.min(1, p.beat / 32 - i)) * 100 : 0}%`

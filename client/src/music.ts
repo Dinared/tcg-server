@@ -2,11 +2,12 @@ import { type Field, slotOf, vitalsOf } from '../../shared/ours.ts'
 import type { Ours } from '../../shared/ours.ts'
 import type { CardView } from '../../shared/types.ts'
 import { TABLE } from '../../shared/zones.ts'
-import { BAR, FULL, MedleyTiming, MusicTiming, ScoreTiming, STEP, handoffGain, modeGain, type MedleyFrame, type Mode, type MusicPosition, type Now, type ScoreFrame, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
+import { BAR, FULL, MedleyTiming, MusicTiming, ScoreTiming, STEP, handoffGain, isPercussion, modeGain, type MedleyFrame, type Mode, type MusicPosition, type Now, type ScoreFrame, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
 import type { MusicCue } from '../../shared/musicMemory.ts'
 import { vary } from './musicVariation.ts'
 import { options } from './options.ts'
 import { NEUTRAL, trackNamed, tuneOf } from './themes.ts'
+import { MusicOutput, type Release } from './musicOutput.ts'
 
 export { AFTER, FAST, FULL, MESH, slowest, type Mode, type Now } from '../../shared/music.ts'
 
@@ -19,9 +20,9 @@ export interface Track extends TrackTiming { /** Rounder sounds, for tracks that
 export interface Player { of: string; /** Steps up or down. */ up?: number; loud: number; /** -1, left, to 1. */ pan?: number; /** How much of it goes into the hall, 0 to 1. */ hall?: number; /** Seconds to swell and to die away. */ rise?: number; fall?: number; /** Part of the length of a note it is held. */ hold?: number; /** Highest frequency that comes through. */ dull?: number; /** Begins so many steps away from the note, and is there after so many seconds or at its end. */ slide?: readonly [steps: number, seconds: number]; /** How far a held note rocks, in hundredths of a step. */ sway?: number }
 export type Band = Record<string, Player[]>
 /** What plays the tones of a track. */
-export interface Instruments { play(m: Mode, tone: Tone, t: number, second: number): void; hush(): void; leave(): void }
+export interface Instruments { play(m: Mode, tone: Tone, t: number, second: number): void; release(group: Release, end: number): void; hush(): void; leave(done?: () => void): void }
 /** The music of a game: its themes, and what they are played with. */
-export interface Style extends TimingStyle<Track> { instruments(c: BaseAudioContext, out: AudioNode, track: Track): Instruments; /** Whether everything for a track is loaded. Begins to load it otherwise. */ ready?(c: BaseAudioContext, track: Track): boolean }
+export interface Style extends TimingStyle<Track> { instruments(c: BaseAudioContext, out: AudioNode, track: Track, routed?: boolean): Instruments; /** Whether everything for a track is loaded. Begins to load it otherwise. */ ready?(c: BaseAudioContext, track: Track): boolean }
 
 /** Music is planned this many seconds ahead, so that a busy page does not make it stumble: more where the page is often busy. */
 const AHEAD = [0.2, 1]
@@ -82,6 +83,19 @@ export function renderMedley(frame: MedleyFrame<Track>): { sounds: (Sound & { tr
     const notes = renderScore(score)
     return (frame.progress < 1 ? softer(notes, part => handoffGain(frame, side, part)) : notes).map(sound => ({ ...sound, track: score.track }))
   })
+  const { route, now } = frame
+  if (now && route && route.kind !== 'stagger') {
+    const { track, beat } = now
+    const mode = now.mix < 0.5 ? 'idle' : 'combat'
+    const remaining = (route.resume || track.len) - beat
+    // Even a rest in both drum charts should carry the beat through the break.
+    if (remaining > 0 && beat % 1 === 0 && !sounds.some(s => isPercussion(s.tone[0]))) {
+      sounds.push({ track, mode, tone: [track.band ? 'drum' : 'k', beat, 0.25, 0, 0.55] })
+    }
+    if (frame.progress === 0 && route.note !== undefined) {
+      sounds.push({ track, mode, tone: ['lead', beat, Math.min(BAR, remaining - 0.5), route.note, 0.6] })
+    }
+  }
   return { sounds, second: frame.second }
 }
 
@@ -108,14 +122,31 @@ export class Medley extends MedleyTiming<Track, Score> {
 interface Voice { /** A pulse wave that is high for this part of the time. */ duty?: number; loud: number; rise?: number; fall?: number; /** What is left of the loudness at the end. */ sag?: number; cut?: number; echo?: boolean; vibrato?: number; pan?: number }
 /** The sounds of an old handheld: pulse waves, a triangle and noise. */
 export class Synth implements Instruments {
-  readonly bus: Record<Mode, GainNode>; private c: BaseAudioContext; private sound: Record<Mode, Pick<Track, 'warm' | 'duty'>>; private echo: DelayNode; private hissing: AudioBuffer
-  private waves = new Map<number, PeriodicWave>(); private live = new Set<AudioScheduledSourceNode>()
-  constructor(c: BaseAudioContext, out: AudioNode, track: Track) {
-    this.c = c; this.sound = { idle: track.calm ?? track, combat: track }
-    this.bus = { idle: new GainNode(c, { gain: LEVEL.idle }), combat: new GainNode(c, { gain: LEVEL.combat }) }; this.bus.idle.connect(out); this.bus.combat.connect(out)
+  private sound: Record<Mode, Pick<Track, 'warm' | 'duty'>>
+  private output: MusicOutput<{ bus: Record<Mode, GainNode>; echo?: DelayNode }>
+  private hissing: AudioBuffer
+  private waves = new Map<number, PeriodicWave>()
+  private live = new Set<AudioScheduledSourceNode>()
+
+  private c: BaseAudioContext
+
+  constructor(c: BaseAudioContext, out: AudioNode, track: Track, routed = false) {
+    this.c = c
+    this.sound = { idle: track.calm ?? track, combat: track }
     this.hissing = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = this.hissing.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
-    this.echo = new DelayNode(c, { delayTime: 0.38, maxDelayTime: 1 }); const again = new GainNode(c, { gain: 0.32 }), dull = new BiquadFilterNode(c, { type: 'lowpass', frequency: 1700 })
-    this.echo.connect(dull).connect(again).connect(this.echo); dull.connect(new GainNode(c, { gain: 0.5 })).connect(this.bus.idle)
+    this.output = new MusicOutput(c, out, gate => {
+      const bus = { idle: new GainNode(c, { gain: LEVEL.idle }), combat: new GainNode(c, { gain: LEVEL.combat }) }
+      for (const b of Object.values(bus)) b.connect(gate)
+      return { bus }
+    }, routed)
+  }
+  private delay(out: AudioNode) {
+    const c = this.c
+    const echo = new DelayNode(c, { delayTime: 0.38, maxDelayTime: 1 })
+    const again = new GainNode(c, { gain: 0.32 }), dull = new BiquadFilterNode(c, { type: 'lowpass', frequency: 1700 })
+    echo.connect(dull).connect(again).connect(echo)
+    dull.connect(new GainNode(c, { gain: 0.5 })).connect(out)
+    return echo
   }
   private pulse(duty: number) {
     let w = this.waves.get(duty); if (w) return w
@@ -124,48 +155,51 @@ export class Synth implements Instruments {
   }
   private run(n: AudioScheduledSourceNode, from: number, to: number) { this.live.add(n); n.onended = () => this.live.delete(n); n.start(from); n.stop(to) }
   /** Nothing more comes from it once what it has begun is over. */
-  leave() { setTimeout(() => { this.hush(); for (const b of Object.values(this.bus)) b.disconnect() }, 6000) }
-  hush() { for (const n of this.live) n.stop(); this.live.clear() }
+  leave(done?: () => void) { setTimeout(() => { this.hush(); done?.() }, 6000) }
+  release(group: Release, end: number) { this.output.release(group, end) }
+  hush() { for (const n of this.live) n.stop(); this.live.clear(); this.output.clear() }
 
-  private tone(m: Mode, t: number, d: number, note: number, { duty, loud, rise = 0.004, fall = 0.03, sag = 1, cut, echo, vibrato, pan = 0 }: Voice) {
+  private tone(m: Mode, part: string, t: number, d: number, note: number, { duty, loud, rise = 0.004, fall = 0.03, sag = 1, cut, echo, vibrato, pan = 0 }: Voice) {
     if (this.sound[m].warm && duty) { duty = 0.5; cut = Math.min(cut ?? 2000, 2000); rise = Math.max(rise, 0.014); fall = Math.max(fall, 0.07); loud *= 0.9 }
     const c = this.c, o = new OscillatorNode(c, { type: 'triangle', frequency: 440 * 2 ** ((note - 69) / 12) }), g = new GainNode(c, { gain: 0 }), p = new StereoPannerNode(c, { pan }), end = t + Math.max(d, rise + 0.01), off = end + fall + 0.02
     if (duty) o.setPeriodicWave(this.pulse(duty))
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + rise); g.gain.linearRampToValueAtTime(loud * sag, end); g.gain.linearRampToValueAtTime(0, end + fall)
     const from: AudioNode = cut ? o.connect(new BiquadFilterNode(c, { type: 'lowpass', frequency: cut })) : o
-    from.connect(g).connect(p).connect(this.bus[m]); if (echo) p.connect(this.echo)
+    const output = this.output.forPart(part)
+    from.connect(g).connect(p).connect(output.bus[m])
+    if (echo) p.connect(output.echo ??= this.delay(output.bus.idle))
     if (vibrato && d > 0.45) { const v = new OscillatorNode(c, { frequency: 5.5 }), deep = new GainNode(c, { gain: 0 }); deep.gain.setValueAtTime(0, t + 0.25); deep.gain.linearRampToValueAtTime(vibrato, t + 0.5); v.connect(deep).connect(o.detune); this.run(v, t, off) }
     this.run(o, t, off)
   }
-  private fading(m: Mode, from: AudioNode, t: number, d: number, loud: number) { const g = new GainNode(this.c, { gain: 0 }); g.gain.setValueAtTime(loud, t); g.gain.exponentialRampToValueAtTime(0.0005, t + d); from.connect(g).connect(this.bus[m]) }
-  private hiss(m: Mode, t: number, d: number, loud: number, type: BiquadFilterType, frequency: number) {
-    const s = new AudioBufferSourceNode(this.c, { buffer: this.hissing, loop: true }); this.fading(m, s.connect(new BiquadFilterNode(this.c, { type, frequency })), t, d, loud); this.run(s, t, t + d + 0.02)
+  private fading(m: Mode, part: string, from: AudioNode, t: number, d: number, loud: number) { const g = new GainNode(this.c, { gain: 0 }); g.gain.setValueAtTime(loud, t); g.gain.exponentialRampToValueAtTime(0.0005, t + d); from.connect(g).connect(this.output.forPart(part).bus[m]) }
+  private hiss(m: Mode, part: string, t: number, d: number, loud: number, type: BiquadFilterType, frequency: number) {
+    const s = new AudioBufferSourceNode(this.c, { buffer: this.hissing, loop: true }); this.fading(m, part, s.connect(new BiquadFilterNode(this.c, { type, frequency })), t, d, loud); this.run(s, t, t + d + 0.02)
   }
-  private drop(m: Mode, t: number, from: number, to: number, d: number, loud: number) {
-    const o = new OscillatorNode(this.c); o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + d * 0.6); this.fading(m, o, t, d, loud); this.run(o, t, t + d + 0.02)
+  private drop(m: Mode, part: string, t: number, from: number, to: number, d: number, loud: number) {
+    const o = new OscillatorNode(this.c); o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + d * 0.6); this.fading(m, part, o, t, d, loud); this.run(o, t, t + d + 0.02)
   }
   /** `t` is when, `second` how long a beat lasts. */
   play(m: Mode, [part, , beats, n, v]: Tone, t: number, second: number) {
     const d = beats * second, duty = this.sound[m].duty ?? 0.25
     switch (part) {
-      case 'lead': return this.tone(m, t, d * 0.94, n, { duty, loud: 0.15 * v, sag: 0.7, vibrato: 9 })
-      case 'harm': return this.tone(m, t, d * 0.9, n, { duty: 0.5, loud: 0.075 * v, sag: 0.6, pan: -0.3 })
-      case 'extra': return this.tone(m, t, d * 0.9, n, { duty: 0.125, loud: 0.075 * v, sag: 0.6, pan: 0.35 })
-      case 'bass': this.tone(m, t, d * 0.9, n, { loud: 0.27 * v, sag: 0.8 }); return this.tone(m, t, d * 0.9, n, { duty: 0.5, loud: 0.05 * v, sag: 0.5, cut: 900 })
-      case 'lead2': return this.tone(m, t, d * 0.94, n, { duty, loud: 0.15 * v, rise: 0.008, fall: 0.08, sag: 0.6, cut: 2400, echo: true, vibrato: 8 })
-      case 'harm2': return this.tone(m, t, d * 0.7, n, { duty: 0.5, loud: 0.07 * v, fall: 0.05, sag: 0.4, cut: 1500, pan: -0.3 })
-      case 'bass2': return this.tone(m, t, d * 0.85, n, { loud: 0.27 * v, rise: 0.006, sag: 0.6 })
-      case 'pad': return this.tone(m, t, d, n, { duty: 0.5, loud: 0.034 * v, rise: 0.5, fall: 0.7, cut: 750, pan: (n % 3 - 1) * 0.4 })
+      case 'lead': return this.tone(m, part, t, d * 0.94, n, { duty, loud: 0.15 * v, sag: 0.7, vibrato: 9 })
+      case 'harm': return this.tone(m, part, t, d * 0.9, n, { duty: 0.5, loud: 0.075 * v, sag: 0.6, pan: -0.3 })
+      case 'extra': return this.tone(m, part, t, d * 0.9, n, { duty: 0.125, loud: 0.075 * v, sag: 0.6, pan: 0.35 })
+      case 'bass': this.tone(m, part, t, d * 0.9, n, { loud: 0.27 * v, sag: 0.8 }); return this.tone(m, part, t, d * 0.9, n, { duty: 0.5, loud: 0.05 * v, sag: 0.5, cut: 900 })
+      case 'lead2': return this.tone(m, part, t, d * 0.94, n, { duty, loud: 0.15 * v, rise: 0.008, fall: 0.08, sag: 0.6, cut: 2400, echo: true, vibrato: 8 })
+      case 'harm2': return this.tone(m, part, t, d * 0.7, n, { duty: 0.5, loud: 0.07 * v, fall: 0.05, sag: 0.4, cut: 1500, pan: -0.3 })
+      case 'bass2': return this.tone(m, part, t, d * 0.85, n, { loud: 0.27 * v, rise: 0.006, sag: 0.6 })
+      case 'pad': return this.tone(m, part, t, d, n, { duty: 0.5, loud: 0.034 * v, rise: 0.5, fall: 0.7, cut: 750, pan: (n % 3 - 1) * 0.4 })
       // A thin bell: the note, and above it one that fits badly
-      case 'alarm': this.tone(m, t, 0.1, n, { duty: 0.125, loud: 0.15 * v, rise: 0.002, fall: 0.12, sag: 0.35 }); return this.tone(m, t, 0.06, n + 19, { loud: 0.08 * v, rise: 0.002, fall: 0.1, sag: 0.3 })
+      case 'alarm': this.tone(m, part, t, 0.1, n, { duty: 0.125, loud: 0.15 * v, rise: 0.002, fall: 0.12, sag: 0.35 }); return this.tone(m, part, t, 0.06, n + 19, { loud: 0.08 * v, rise: 0.002, fall: 0.1, sag: 0.3 })
       // Drums: kick, tom, snare, rim, closed and open hi-hat, crash
-      case 'k': return this.drop(m, t, 150, 45, 0.17, 0.42 * v)
-      case 't': return this.drop(m, t, 210, 85, 0.2, 0.3 * v)
-      case 's': this.hiss(m, t, 0.14, 0.2 * v, 'highpass', 1300); return this.drop(m, t, 230, 140, 0.08, 0.13 * v)
-      case 'r': return this.hiss(m, t, 0.05, 0.12 * v, 'bandpass', 1900)
-      case 'h': return this.hiss(m, t, 0.035, 0.1 * v, 'highpass', 7500)
-      case 'o': return this.hiss(m, t, 0.16, 0.085 * v, 'highpass', 6500)
-      case 'c': return this.hiss(m, t, 0.9, 0.13 * v, 'highpass', 4500)
+      case 'k': return this.drop(m, part, t, 150, 45, 0.17, 0.42 * v)
+      case 't': return this.drop(m, part, t, 210, 85, 0.2, 0.3 * v)
+      case 's': this.hiss(m, part, t, 0.14, 0.2 * v, 'highpass', 1300); return this.drop(m, part, t, 230, 140, 0.08, 0.13 * v)
+      case 'r': return this.hiss(m, part, t, 0.05, 0.12 * v, 'bandpass', 1900)
+      case 'h': return this.hiss(m, part, t, 0.035, 0.1 * v, 'highpass', 7500)
+      case 'o': return this.hiss(m, part, t, 0.16, 0.085 * v, 'highpass', 6500)
+      case 'c': return this.hiss(m, part, t, 0.9, 0.13 * v, 'highpass', 4500)
     }
   }
 }
@@ -173,7 +207,7 @@ export class Synth implements Instruments {
 const tracks = new Map<string, Track | null>()
 function find(theme: string): Track | null { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }
 /** The music of Pokémon. */
-const HANDHELD: Style = { waiting: NEUTRAL, find, tuneOf, instruments: (c, out, track) => new Synth(c, out, track) }
+const HANDHELD: Style = { waiting: NEUTRAL, find, tuneOf, instruments: (c, out, track, routed) => new Synth(c, out, track, routed) }
 
 /** Plays the theme of whoever has the turn: calmer most of the time, and in full in a fight. */
 export class Music {
@@ -181,25 +215,34 @@ export class Music {
   private at = 0; private ahead = AHEAD[0]; private woke = 0; private timer = 0; private under = false; private closed = false
   private wake = () => this.go()
   private style: Style
+  private routed: boolean
+  private bassReleased = false
+  private retiring = new Set<Instruments>()
   /** Where in which track it is, or null while nothing plays. */
-  get place() { const s = this.timing.medley.now; return s && this.timer ? { track: s.track, beat: s.beat, mix: s.mix, variation: s.variation, cue: this.timing.currentCue } : null }
+  get place() { const s = this.timing.medley.now; return s && this.timer ? { track: s.track, beat: s.beat, mix: s.mix, variation: s.variation, cue: this.timing.currentCue, route: this.timing.medley.handoff?.kind } : null }
   constructor(style: Style = HANDHELD, seed?: string) {
-    this.style = style; this.timing = new MusicTiming(style, seed)
+    this.style = style; this.timing = new MusicTiming(style, seed); this.routed = seed !== undefined
     // Browsers stay silent until the first click on a page.
     for (const e of ['pointerdown', 'keydown']) addEventListener(e, this.wake); document.addEventListener('visibilitychange', this.wake)
   }
   reset(seed: string) {
     this.stop()
+    this.hush()
+    for (const y of this.synths.values()) this.retire(y)
+    this.synths.clear()
     this.timing = new MusicTiming(this.style, seed)
+    this.routed = true
   }
   save() { return this.timing.save() }
   restore(position: MusicPosition) {
     const timing = new MusicTiming(this.style)
     timing.restore(position)
     this.stop()
-    for (const y of this.synths.values()) y.leave()
+    this.hush()
+    for (const y of this.synths.values()) this.retire(y)
     this.synths.clear()
     this.timing = timing
+    this.routed = !!position.adaptive || !!position.medley.route
     this.go()
   }
   cue(event: MusicCue) { this.timing.cue(event); this.go() }
@@ -209,7 +252,7 @@ export class Music {
   private loaded(track: Track | null | undefined) { return !track || !this.ctx || (this.style.ready?.(this.ctx, track) ?? true) }
   private loud() { return options.music * (this.under ? UNDER : 1) }
   /** Goes on from another beat of the track. */
-  seek(beat: number) { const s = this.timing.medley.now; if (!s) return; s.seek(beat); for (const y of this.synths.values()) y.hush() }
+  seek(beat: number) { const s = this.timing.medley.now; if (!s) return; s.seek(beat); this.hush() }
   /** After a change of the volume. At 0 nothing is played at all. */
   volume() { if (this.ctx) this.out!.gain.setTargetAtTime(this.loud(), this.ctx.currentTime, 0.05); this.go() }
   /** Makes way for somebody who speaks. */
@@ -230,15 +273,35 @@ export class Music {
     while (this.at < c.currentTime + this.ahead) {
       this.timing.turn(track => this.loaded(track)); if (this.silent) return this.stop()
       if (!this.loaded(this.timing.medley.now?.track) || !this.loaded(this.timing.medley.outgoing)) { this.at = c.currentTime + 0.1; return }
-      const { sounds, second } = renderMedley(this.timing.advance()), inside = (at: number) => { const k = at % STEP; return k > STEP - 1e-6 ? 0 : k }
-      for (const { track, mode, tone } of sounds) { let y = this.synths.get(track); if (!y) this.synths.set(track, y = this.style.instruments(c, this.out!, track)); y.play(mode, tone, this.at + inside(tone[1]) * second, second) }
+      const frame = this.timing.advance(), { sounds, second } = renderMedley(frame)
+      const { old, progress, route } = frame
+      const outgoing = old && this.synths.get(old.track)
+      if (!route || progress === 0) this.bassReleased = false
+      if (route?.kind === 'stagger' && progress >= 0.5 && !this.bassReleased) {
+        outgoing?.release('bass', this.at)
+        this.bassReleased = true
+      } else if (route && route.kind !== 'stagger' && progress === 0) {
+        outgoing?.release('pitch', this.at)
+      }
+      const inside = (at: number) => { const k = at % STEP; return k > STEP - 1e-6 ? 0 : k }
+      for (const { track, mode, tone } of sounds) { let y = this.synths.get(track); if (!y) this.synths.set(track, y = this.style.instruments(c, this.out!, track, this.routed)); y.play(mode, tone, this.at + inside(tone[1]) * second, second) }
       this.at += STEP * second
+      if (route?.kind === 'stagger' && !this.timing.medley.busy) outgoing?.release('pitch', this.at)
     }
-    if (!this.timing.medley.busy) for (const [t, y] of this.synths) if (t !== this.timing.medley.now?.track) { y.leave(); this.synths.delete(t) }
+    if (!this.timing.medley.busy) for (const [t, y] of this.synths) if (t !== this.timing.medley.now?.track) { this.retire(y); this.synths.delete(t) }
+  }
+  private retire(y: Instruments) {
+    this.retiring.add(y)
+    y.leave(() => this.retiring.delete(y))
+  }
+  private hush() {
+    for (const y of this.synths.values()) y.hush()
+    for (const y of this.retiring) y.hush()
+    this.bassReleased = false
   }
   /** It goes on later from the same place. */
-  private stop() { if (!this.timer) return; clearInterval(this.timer); this.timer = 0; if (!this.silent) for (const y of this.synths.values()) y.hush() }
+  private stop() { if (!this.timer) return; clearInterval(this.timer); this.timer = 0; if (!this.silent) this.hush() }
   close() {
-    if (this.closed) return; this.closed = true; this.stop(); void this.ctx?.close(); for (const e of ['pointerdown', 'keydown']) removeEventListener(e, this.wake); document.removeEventListener('visibilitychange', this.wake)
+    if (this.closed) return; this.closed = true; this.stop(); this.hush(); void this.ctx?.close(); for (const e of ['pointerdown', 'keydown']) removeEventListener(e, this.wake); document.removeEventListener('visibilitychange', this.wake)
   }
 }

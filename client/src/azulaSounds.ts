@@ -1,5 +1,6 @@
 import { fitCoil, roots } from './azula.ts'
 import type { Band, Mode, Player, Tone, Track } from './music.ts'
+import { inheritHarmony } from './musicHarmony.ts'
 import { KIT, type Drum } from './orchestra.ts'
 
 /** Other instruments to try in the theme of Azula, on top of the score in azula.ts. The first of each is what the theme has now. */
@@ -176,5 +177,5 @@ export function dress(track: Track, sounds: Sounds): Track {
     return { band, tones: (chosen.snake === 'erhu' ? solo(all, track.tune !== 'azula') : all).sort((a, b) => a[1] - b[1]) }
   }
   const idle = made('idle'), combat = made('combat')
-  return { ...track, band: { idle: idle.band, combat: combat.band }, idle: idle.tones, combat: combat.tones }
+  return inheritHarmony({ ...track, band: { idle: idle.band, combat: combat.band }, idle: idle.tones, combat: combat.tones }, track)
 }

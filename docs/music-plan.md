@@ -23,6 +23,18 @@ In development, open `/mana-music.html?adaptive=1` or add `adaptive=1` to a PokÃ
 
 The development server supplies a match seed and confirmed winner. Cue history at the table starts with what the listener sees and survives a connection retry in the same page. A fresh page cannot reconstruct earlier turns. Full room recovery and clock alignment remain in delivery four.
 
+### Reviewing the third delivery
+
+Use the same development option for both styles. The lab displays the current handoff beside the arrangement. Omit `adaptive=1` to compare with the original player. Same-tune changes keep their position. For another tune, the [router](../shared/harmony.ts) checks the two overlapping bars and the outgoing notes still ringing at the change.
+
+- **Stagger** keeps the usual blend when both chord pairs share pitches without a semitone clash and the pickup is safe. The old bass fades at the switch.
+- **Common** releases the old pitched parts and holds a shared note over percussion. **Pulse** leaves percussion alone when no note fits, the change is too late for a sustained note, or information is missing. Pitched parts enter on the next downbeat or at the opening if that last bar needs a pickup.
+- **Replay** a saved handoff to check the route. Change the lead several times before it finishes to hear only the last destination.
+
+Run `node tools/musicTransitions.ts > transitions.csv` for the [matrix](../test/music-matrix.test.ts). Bars start at one and beats at zero. Each row tests a possible change at that beat, independently of whether live play would defer it until after combat. Filter `conflicting_midi` for outgoing notes that may clash with the original pickup. Release times conservatively include written sample envelopes. Instrument timing, sample clipping and room echo can change what is audible.
+
+For listening review, try White to Blue in calm at beats 1, 4 and 7 of the loop (common, pulse and stagger), then Grass to Fire at beat 8 (pulse). Browser rendering produced audio for both versions of these examples. A by-ear comparison is still pending. Check whether the break feels abrupt and whether the new bass arrives cleanly before enabling routing by default.
+
 ## What to keep
 
 [Score and Medley](../client/src/music.ts) already carry the melody through changes of instrumentation, blend calm and combat on the same beat, and let an attack ring out for twelve beats after the attack phase. The current handoff brings in percussion and chords, switches bass, then introduces the new lead. Keep these behaviours as the baseline.
