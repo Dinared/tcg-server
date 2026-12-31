@@ -33,20 +33,18 @@ function comparable(frame: MedleyFrame<Track>) {
   return { ...frame, old: score(old), now: score(now) }
 }
 
-const waterReview = { ...HANDHELD, previewVariations: true }
-const greenReview = { ...MANA, previewVariations: true }
 const handoffs = [
-  { style: waterReview, seed: 'transition-review-0', from: 'water', to: 'fire', beat: 69.25, arrangement: 'sparse',
+  { style: HANDHELD, seed: 'transition-review-0', from: 'water', to: 'fire', beat: 69.25, arrangement: 'sparse',
     expected: { kind: 'common', note: 71, resume: 124, conflicts: [53, 43, 55] } },
-  { style: waterReview, seed: 'transition-review-0', from: 'water', to: 'fire', beat: 123.125, arrangement: 'ending-fall',
+  { style: HANDHELD, seed: 'transition-review-0', from: 'water', to: 'fire', beat: 123.125, arrangement: 'ending-fall',
     expected: { kind: 'pulse', resume: 124, conflicts: [55] } },
-  { style: waterReview, seed: 'transition-review-0', from: 'water', to: 'fire', beat: 255.125, arrangement: 'ending-rise',
+  { style: HANDHELD, seed: 'transition-review-0', from: 'water', to: 'fire', beat: 255.125, arrangement: 'ending-rise',
     expected: { kind: 'pulse', resume: 124, conflicts: [55, 79, 67] } },
-  { style: greenReview, seed: 'transition-review-0', from: 'green', to: 'blue', beat: 65.25, arrangement: 'sparse',
+  { style: MANA, seed: 'transition-review-0', from: 'green', to: 'blue', beat: 65.25, arrangement: 'sparse',
     expected: { kind: 'pulse', resume: 124, conflicts: [60, 63, 75, 87, 72, 84, 41, 65] } },
-  { style: greenReview, seed: 'transition-review-0', from: 'green', to: 'blue', beat: 96.125, arrangement: 'ending-fall',
+  { style: MANA, seed: 'transition-review-0', from: 'green', to: 'blue', beat: 96.125, arrangement: 'ending-fall',
     expected: { kind: 'pulse', resume: 124, conflicts: [41, 65, 60, 84, 77, 72] } },
-  { style: greenReview, seed: 'transition-review-0', from: 'green', to: 'blue', beat: 252.125, arrangement: 'ending-rise',
+  { style: MANA, seed: 'transition-review-0', from: 'green', to: 'blue', beat: 252.125, arrangement: 'ending-rise',
     expected: { kind: 'pulse', resume: 124, conflicts: [63, 75, 58, 70, 82, 87, 46, 89, 60, 65, 77, 41, 72] } },
   { style: HANDHELD, seed: 'alpha', from: 'grass', to: 'fire', beat: 65, arrangement: 'sparse',
     expected: { kind: 'common', note: 71, resume: 124, conflicts: [43, 55] } },
@@ -166,24 +164,26 @@ for (const { style, from, to, part, note } of [
   })
 }
 
-test('a listener rejoining during a Grass return predicts the same handoff as the room', () => {
-  const room = new RoomMusic(pokemonTiming, 'alpha')
-  room.start(0)
-  room.update(0, input('grass'), [])
-  // Advance by the actual room deadlines, then schedule a change inside the return.
-  let snapshot = room.snapshot(0)
-  while (snapshot.position.at <= (MESH + 64) / STEP)
-    snapshot = room.snapshot(snapshot.serverTime + 0.001)
-  assert.equal(snapshot.position.medley.now?.form?.choice?.arrangement, 'sparse')
-  room.update(snapshot.serverTime, input('fire'), [])
-  const join = room.snapshot(snapshot.serverTime)
-  const listener = new MusicTiming(HANDHELD)
-  listener.restore(JSON.parse(JSON.stringify(join.position)))
-  const change = join.events[0]
-  let time = join.serverTime
-  while (listener.nextStep <= change.at) time += listener.step(join.events).second * STEP
-  const after = room.snapshot(time - 0.001)
-  assert.equal(after.position.medley.now?.theme, 'fire')
-  assert.ok(after.position.medley.route)
-  assert.deepEqual(JSON.parse(JSON.stringify(listener.save())), JSON.parse(JSON.stringify(after.position)))
-})
+for (const [theme, seed] of [['grass', 'alpha'], ['water', 'transition-review-0']]) {
+  test(`a listener rejoining during a ${theme} return predicts the same handoff as the room`, () => {
+    const room = new RoomMusic(pokemonTiming, seed)
+    room.start(0)
+    room.update(0, input(theme), [])
+    // Advance by the actual room deadlines, then schedule a change inside the return.
+    let snapshot = room.snapshot(0)
+    while (snapshot.position.at <= (MESH + 64) / STEP)
+      snapshot = room.snapshot(snapshot.serverTime + 0.001)
+    assert.equal(snapshot.position.medley.now?.form?.choice?.arrangement, 'sparse')
+    room.update(snapshot.serverTime, input('fire'), [])
+    const join = room.snapshot(snapshot.serverTime)
+    const listener = new MusicTiming(HANDHELD)
+    listener.restore(JSON.parse(JSON.stringify(join.position)))
+    const change = join.events[0]
+    let time = join.serverTime
+    while (listener.nextStep <= change.at) time += listener.step(join.events).second * STEP
+    const after = room.snapshot(time - 0.001)
+    assert.equal(after.position.medley.now?.theme, 'fire')
+    assert.ok(after.position.medley.route)
+    assert.deepEqual(JSON.parse(JSON.stringify(listener.save())), JSON.parse(JSON.stringify(after.position)))
+  })
+}

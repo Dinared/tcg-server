@@ -79,22 +79,18 @@ test('commander return adds accompaniment without moving the lead or changing te
 })
 
 for (const [style, theme] of [[pokemon, 'water'], [MANA, 'green']] as const) {
-  test(`${theme} stays in listening review even when restoring a preview in play`, () => {
-    const live = new MusicTiming(style, 'match')
-    const review = new MusicTiming({ ...style, previewVariations: true }, 'match')
-    for (const timing of [live, review]) timing.follow(board(theme), true)
-    for (let step = 0; step <= (MESH + 64) / STEP; step++) {
-      review.step()
-      assert.equal(live.step().now?.variation, undefined)
+  test(`${theme} joins adaptive playback when restoring a pre-approval save`, () => {
+    const original = new MusicTiming({ ...style, fixedArrangement: true }, 'match')
+    original.follow(board(theme), true)
+    for (let step = 0; step < (MESH + 50) / STEP; step++) original.step()
+    const live = new MusicTiming(style)
+    live.restore(original.save())
+    for (let step = 0; step <= 14 / STEP; step++) {
+      const before = original.step().now!, after = live.step().now!
+      assert.equal(before.variation, undefined)
+      assert.equal(after.beat, before.beat)
+      assert.equal(after.bpm, before.bpm)
     }
-    assert.equal(review.medley.now?.variation?.section, 2)
-    live.restore(review.save())
-    for (let step = 0; step < 64 / STEP; step++) {
-      const original = live.step().now!, preview = review.step().now!
-      assert.equal(original.variation, undefined)
-      assert.ok(preview.variation)
-      assert.equal(original.beat, preview.beat)
-      assert.equal(original.bpm, preview.bpm)
-    }
+    assert.equal(live.medley.now?.variation?.section, 2)
   })
 }
