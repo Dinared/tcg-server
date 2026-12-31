@@ -5,11 +5,11 @@ Made by `node tools/cardrules.ts` on 2026-12-31. The wordings are in [plugins/po
 
 | | Read | |
 |---|---|---|
-| **Whole cards** | 21,244 of 21,284 | 99% |
+| **Whole cards** | 21,249 of 21,284 | 99% |
 | Whole cards with regulation mark G or later | 5,072 of 5,072 | 100% |
-| Attacks | 29,250 of 29,267 | 99% |
-| Abilities, Poké-Powers and Poké-Bodies | 4,325 of 4,342 | 99% |
-| Everything else, such as Trainers | 3,224 of 3,232 | 99% |
+| Attacks | 29,253 of 29,267 | 99% |
+| Abilities, Poké-Powers and Poké-Bodies | 4,326 of 4,342 | 99% |
+| Everything else, such as Trainers | 3,225 of 3,232 | 99% |
 
 "Small print" that is not read counts as "Everything else, such as Trainers".
 
@@ -29,21 +29,16 @@ Where reading stopped, most frequent first. N is any number and [T] any type.
 | 1 | . If you do, your opponent plays that | FFI_036 |
 | 1 | a Trainer card, you may flip a coin. | N1_014 |
 | 1 | at the beginning of the game, you go | SF_048 |
-| 1 | attached to this Pokemon provide N [T] Energy, | G2_002 |
 | 1 | Defending Pokemon in play, choose N of the | P2_014 |
 | 1 | discarded. Instead, remove all damage counters, Special Conditions, | SW_010 |
 | 1 | done to you or your hand by your | FCO_037 |
 | 1 | each Basic Pokemon and Evolution card in your | DF_001 |
 | 1 | each Defending Pokemon with their Benched Pokemon. If | NP_024 |
-| 1 | either player's Pokemon to another of that player's | PRC_101 |
 | 1 | face down onto your Bench. (You can't play | G2_107 |
 | 1 | ignore the effect of this Pokemon's Lightning Storm | DS_013 |
-| 1 | is damaged, you may do N of that | G1_002 |
 | 1 | Lillie's Poke Doll from your hand as your | CEC_144 |
 | 1 | more than N Defending Pokemon, you may do | SS_099 |
 | 1 | or Evolution card from your hand face down | G2_112 |
-| 1 | or N of your non-Baby Pokemon that can | N3_062 |
-| 1 | or you may start again. Each time you | SF_021 |
 | 1 | Pokemon TCG Collection for a Pokemon, reveal it, | MEP_Museum |
 | 1 | Psychic Force is now Lightning MetalColorless. | DS_009 |
 | 1 | s up to N damage counters from their | SK_034 |
