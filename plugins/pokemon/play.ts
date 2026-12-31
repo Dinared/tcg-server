@@ -1263,7 +1263,7 @@ export function bars(seat: number, card: { name: string; fields: Record<string, 
   for (const s of t.standing()) { const f = s.effect as { rule: string; of: Kind[] }; if (f.rule === 'play no more' && s.seat === seat && f.of.some(k => fits(k, card))) return says(s.why) }
   for (const s of t.standing()) if (stops(s.effect as Lasting, s.seat)) return says(s.why)
   const energy = IS.energy(field(card, 'stage'), ''); if (to && t.shrunk(to) && IS.pokemon(field(card, 'stage'), field(card, 'hp'))) return `${plain(t, to)} was devolved this turn, so it can't evolve`
-  if (to && lasting(blankOf(to), to, t, [energy ? 'not fed' : 'not evolved']).length) return `An attack before keeps you from ${energy ? 'attaching Energy to' : 'evolving'} ${plain(t, to)}`
+  const fedBar = to && lasting(blankOf(to), to, t, [energy ? 'not fed' : 'not evolved']).find(q => q.effect.rule !== 'not fed' || fitsNow(q.effect.on as Partial<Kind>, to, t) && (!q.effect.of || q.effect.of.some(k => fits(k, card)))); if (fedBar) return `${fedBar.why} keeps you from ${energy ? 'attaching Energy to' : 'evolving'} ${plain(t, to)}`
   for (const c of t.all()) if (!c.under) for (const l of always(c, t)) if (stops(l.effect, c.holder, t.host(c)) && (!l.needs || holdsTrue({ ...blankOf(c), by: t.host(c).id }, l.needs, t)) && !l.weak?.some(w => t.has(t.host(c), w)) && !(l.ability && hushed(c, l.label, l.name, false, t))) return says(plain(t, c))
   return null
 }

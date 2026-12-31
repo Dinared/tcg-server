@@ -12,8 +12,10 @@ const CARDS: Record<string, Record<string, string>> = {
   Drift: mon('Poke-Body: Soft Step. If any basic Energy card attached to this Pokemon is the same type as any of your Pokemon, the Retreat Cost for those Pokemon is 0.', { Type: 'Colorless', 'Retreat Cost': '1' }),
   Wader: mon(undefined, { Type: 'Water', 'Retreat Cost': '2' }), Leaf: mon(undefined, { Type: 'Grass', 'Retreat Cost': '1' }), 'Water Energy': { Stage: 'Energy' }, 'Grass Energy': { Stage: 'Energy' },
   Odd: { Stage: 'Energy - Special', Text: 'Odd provides [R] Energy.' },
+  // A Poke-Body that takes an Energy away whenever a Water Energy comes to it from the hand, and that must already have one.
+  Wave: mon('Poke-Body: Clear Blood. Whenever you attach a [W] Energy card from your hand to this Pokemon, discard an Energy card attached to this Pokemon. (You can\'t attach a [W] Energy card from your hand if this Pokemon has no Energy cards attached.)', { Type: 'Water' }),
 }
-type G = ReturnType<typeof match>
+type G = ReturnType<typeof duel>
 const match = (t: Parameters<typeof duel>[0], hand: string[]) => {
   const g = duel(t, CARDS, ['Plain'], ['Other'], {}, hand), { game } = g.room
   const id = (n: string) => g.a.hand().find(c => c.front.name === n)!.id
@@ -88,4 +90,31 @@ test('without a basic Energy on Drift in the same type, nothing is free', t => {
   const g = board(t, ['Leaf', 'Drift'], ['Water Energy'])
   g.attach('Water Energy', 'Drift')
   assert.match(g.cost(), /^It takes 1 Energy/, 'the Grass Pokemon keeps its own Retreat Cost')
+})
+
+test('a Water Energy cannot be attached from the hand to Wave while it has no Energy card attached', t => {
+  const g = board(t, ['Wave'], ['Water Energy'])
+  const id = g.a.hand().find(c => c.front.name === 'Water Energy')!.id
+  g.a.do({ do: 'attach', ids: [id], to: g.card('Wave')!.id })
+  assert.match(g.notices(g.a).at(-1)!, /from attaching Energy to Wave/, 'the player is told why')
+  assert.equal(g.data.table.filter(c => c.on === g.card('Wave')!.id).length, 0, 'no Energy was attached')
+})
+test('another kind of Energy comes to Wave with nothing attached, and then a Water Energy takes one away', t => {
+  const g = board(t, ['Wave'], ['Grass Energy', 'Water Energy'])
+  const held = (n: string) => g.a.hand().find(c => c.front.name === n)!.id
+  g.a.do({ do: 'attach', ids: [held('Grass Energy')], to: g.card('Wave')!.id })
+  assert.equal(g.q(g.a), undefined, 'nothing is asked')
+  g.a.do({ do: 'allow' }); g.a.do({ do: 'attach', ids: [held('Water Energy')], to: g.card('Wave')!.id })
+  const q = g.q(g.a); assert.ok(q?.cards?.length === 2, 'the player chooses which of the two to discard')
+  answerPick(g, ['Grass Energy'])
+  assert.deepEqual(g.data.table.filter(c => c.on === g.card('Wave')!.id).map(c => g.data.prints[c.print].name), ['Water Energy'], 'the Grass Energy was discarded')
+  assert.ok(g.data.seats[0].piles.Discard.some(c => g.data.prints[c.print].name === 'Grass Energy'))
+})
+test('the Water Energy that just arrived can be the one that goes', t => {
+  const g = board(t, ['Wave'], ['Grass Energy', 'Water Energy'])
+  const held = (n: string) => g.a.hand().find(c => c.front.name === n)!.id
+  g.a.do({ do: 'attach', ids: [held('Grass Energy')], to: g.card('Wave')!.id })
+  g.a.do({ do: 'allow' }); g.a.do({ do: 'attach', ids: [held('Water Energy')], to: g.card('Wave')!.id })
+  answerPick(g, ['Water Energy'])
+  assert.deepEqual(g.data.table.filter(c => c.on === g.card('Wave')!.id).map(c => g.data.prints[c.print].name), ['Grass Energy'])
 })
