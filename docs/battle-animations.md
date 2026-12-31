@@ -1,5 +1,7 @@
 # Battle animations for Cute Bugs
 
+See the [Hammer Time and Squirtle Gang plan](battle-animation-expansion.md) for reusable parts and additional deck coverage.
+
 Give every attack and activated effect a recognizable sequence of motion, visual effects and sound. Start with Koga’s Trap and Tackle, then use Ram to prove the movement works in the actual deck. **An automatic camera transition must never cut off the action it is showing.** The server continues resolving rules and accepting input during playback.
 
 ## First playable examples
