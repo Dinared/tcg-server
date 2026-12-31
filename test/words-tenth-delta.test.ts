@@ -17,7 +17,11 @@ const CARDS: Record<string, Record<string, string>> = {
   Seeker: mon('[C] Attend: Search your deck for a Pokemon that has Delta on its card, reveal it, and put it into your hand. Shuffle your deck afterward.'),
   Recall: mon('[C] Reclaim: Search your discard pile for a Pokemon that has Delta on its card and put it into your hand.'),
   BenchCall: item('Put a Pokemon that has Delta on its card from your hand onto your Bench.'),
-  'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' },
+  Ally: mon(), 'Ally ex': mon(), Other: mon(),
+  AuraOne: mon("Poke-Body: Dual Aura. If you have Ally or Ally ex in play, the attack cost of AuraOne's Prism Rush is now Lightning MetalColorless. | [C] Nudge: 10 damage. | [L][M][C][C][C] Prism Rush: 80 damage. | [L][M][C][C][C] Second Wind: 50 damage."),
+  AuraFixed: mon("Poke-Body: Dual Aura. If you have Ally or Ally ex in play, the attack cost of AuraFixed's Shine is now Water. | [R][R][R] Shine: 60 damage."),
+  Muzzle: mon('Ability: Hush. Ignore all Poke-Powers and Poke-Bodies other than Hush. | [C] Tap: 10 damage.'),
+  'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' }, 'Lightning Energy': { Stage: 'Energy' }, 'Metal Energy': { Stage: 'Energy' },
 }
 
 const match = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => {
@@ -79,4 +83,32 @@ test('the counting attack sees every Pokemon that the body makes Delta in play, 
 
   const h = match(t, ['Circler', 'DeltaPal', 'Plain'], ['Mate'], { a: ['Fire Energy', 'Fire Energy', 'Fire Energy'] })
   h.attack('Mark Circle'); assert.equal(h.harm('Mate'), 30, 'only the printed Delta counts without the body')
+})
+
+const offered = (g: ReturnType<typeof match>) => { g.a.do({ do: 'attack' }); return (g.q()?.choices.filter(c => c.port === 'attack').map(c => c.label.replace(/ \[.*/, '')) ?? []).toSorted() }
+
+test('the cost wording is read as an alternate fixed cost for one named attack', () => {
+  for (const [name, attack, cost] of [['AuraOne', 'Prism Rush', ['L', 'M', 'C']], ['AuraFixed', 'Shine', ['W']]] as const) {
+    const lines = readPokemon({ name, text: CARDS[name].Text, hp: '200' }), line = lines.find(l => l.kind === 'ability')
+    assert.ok(line && lines.every(l => l.kind !== 'manual'), name); assert.equal(line?.kind, 'ability')
+    if (line?.kind === 'ability') {
+      assert.deepEqual(line.needs, { inPlay: 1, of: { is: 'pokemon', any: [{ is: 'pokemon', named: 'Ally' }, { is: 'pokemon', named: 'Ally ex' }] } })
+      assert.deepEqual(line.always, { rule: 'alternate cost', on: { who: 'this' }, attack, cost, fixed: true })
+    }
+  }
+})
+
+test('the alternate cost applies only with the ally in play, replaces the printed cost, and affects only that attack', t => {
+  const energy = ['Lightning Energy', 'Metal Energy', 'Lightning Energy']
+  assert.deepEqual(offered(match(t, ['AuraOne', 'Ally'], ['Plain'], { a: energy })), ['Nudge', 'Prism Rush'])
+  assert.deepEqual(offered(match(t, ['AuraOne', 'Ally ex'], ['Plain'], { a: energy })), ['Nudge', 'Prism Rush'])
+  assert.deepEqual(offered(match(t, ['AuraOne', 'Other'], ['Plain'], { a: energy })), ['Nudge'], 'the ally is not there')
+  assert.deepEqual(offered(match(t, ['AuraOne', 'Ally', 'Other'], ['Plain'], { a: energy })), ['Nudge', 'Prism Rush'])
+  assert.deepEqual(offered(match(t, ['AuraFixed', 'Ally'], ['Plain'], { a: ['Fire Energy', 'Fire Energy', 'Fire Energy'] })), [], 'the printed cost cannot be paid instead')
+  assert.deepEqual(offered(match(t, ['AuraFixed'], ['Plain'], { a: ['Fire Energy', 'Fire Energy', 'Fire Energy'] })), ['Shine'])
+})
+
+test('the alternate cost stops while the Poke-Body is silenced', t => {
+  const energy = ['Lightning Energy', 'Metal Energy', 'Lightning Energy']
+  assert.deepEqual(offered(match(t, ['AuraOne', 'Ally', 'Muzzle'], ['Plain'], { a: energy })), ['Nudge'])
 })

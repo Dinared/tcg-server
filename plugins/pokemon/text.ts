@@ -3807,9 +3807,13 @@ say('able', "if this Pokemon would be Knocked Out by damage from an attack that 
 say('able', "if an opponent's attack would Knock Out this Pokemon, flip a coin. If heads, this Pokemon isn't Knocked Out and you shuffle it and all cards attached to it into your deck.", () => ({ always: { rule: 'survives', on: ITSELF, hp: 0, coin: true, foe: true, to: 'deck' } }))
 say('limit', "this power doesn't work if this Pokemon is already Asleep, Confused, or Paralyzed.", () => ({ notSpecial: 'turned' }))
 // ---- What single attacks cost.
-g.sign('costly', /[A-Z][\w'-]*(?: [A-Z][\w'-]*)*(?= is now \[)/, m => m[0]); g.sign('costA', /[A-Z][\w'-]*(?: [A-Z][\w'-]*)*(?= (?:or|and) )/, m => m[0]); g.sign('costB', /[A-Z][\w'-]*(?:[ -][A-Za-z][\w'-]*)*?(?= attacks\b|\.)/, m => m[0])
+g.sign('costly', /[A-Z][\w'-]*(?: [A-Z][\w'-]*)*(?= is now )/, m => m[0]); g.sign('costA', /[A-Z][\w'-]*(?: [A-Z][\w'-]*)*(?= (?:or|and) )/, m => m[0]); g.sign('costB', /[A-Z][\w'-]*(?:[ -][A-Za-z][\w'-]*)*?(?= attacks\b|\.)/, m => m[0])
 const cheaper = (n: number, ...names: string[]): Slots => { const [always, ...also] = names.map(attack => ({ rule: 'cost changes', on: ITSELF, n, attack })); return { always, also } }
-say('able', "if you have {a:called} or {b:called} ex in play, the attack cost of this Pokemon's {m:costly} is now {c:glyphs}.", s => ({ needs: { inPlay: 1, of: { is: 'pokemon', any: [s.a, `${s.b} ex`].map(named => ({ is: 'pokemon', named })) } }, always: { rule: 'alternate cost', on: ITSELF, attack: s.m, cost: s.c, fixed: true } }))
+const TYPE_NAMES = 'Colorless|Lightning|Psychic|Fighting|Darkness|Grass|Water|Fire|Metal|Fairy'
+const glyphLetters = (s: string) => [...s.matchAll(new RegExp(TYPE_NAMES, 'gi'))].map(m => { const w = m[0][0].toUpperCase() + m[0].slice(1).toLowerCase(); return w === 'Colorless' ? 'C' : BASICS[w] })
+g.sign('costGlyphs', /(?:\[[A-Z]\])+/, m => [...m[0].matchAll(/\w/g)].map(q => q[0]))
+g.sign('costGlyphs', new RegExp(`(?:${TYPE_NAMES})(?: ?(?:${TYPE_NAMES}))*(?!\\w)`, 'i'), m => glyphLetters(m[0]))
+say('able', "if you have {a:called} or {b:called} ex in play, the attack cost of this Pokemon's {m:costly} is now {c:costGlyphs}.", s => ({ needs: { inPlay: 1, of: { is: 'pokemon', any: [s.a, `${s.b} ex`].map(named => ({ is: 'pokemon', named })) } }, always: { rule: 'alternate cost', on: ITSELF, attack: s.m, cost: s.c, fixed: true } }))
 say('able', "as long as your opponent has any Pokemon-ex or Stage 2 Evolved Pokemon in play, this Pokemon pays [C] less Energy to use {a:costA} or {b:costB}.", s => ({ needs: { inPlay: 1, who: 'opponent', of: { is: 'pokemon', any: [{ is: 'pokemon', tag: 'ex' }, { is: 'pokemon', stage: 'stage2' }] } }, ...cheaper(-1, s.a, s.b) }))
 say('able', "if you have more Prize cards left than your opponent, ignore all [C] Energy necessary to use this Pokemon's {a:costA} and {b:costB} attacks.", s => ({ needs: { prizes: 'you are behind' }, ...cheaper(-20, s.a, s.b) }))
 // ---- Nothing from the hand onto these.
