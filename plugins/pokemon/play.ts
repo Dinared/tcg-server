@@ -248,6 +248,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'copy': return (!!s.attack || !!s.ability) && !s.by && mon(q.from, s); case 'forbid': return !!s.attack && !s.by && single(q.on, s)
       case 'copy from hand': return !!s.attack && !s.by && known(q.of)
       case 'evolve': return (!q.of || known(q.of)) && mon(q.on, s) && (!('side' in q.on) ? !s.by : s.by ? q.on.side === 'opponent' && (q.on.pick === 1 || q.on.at === 'active') : q.on.side === 'you' && (q.on.pick === 1 || q.on.at === 'active'))
+      case 'cover': return !s.by && mon(q.on, s) && q.take.length === 1 && picks(q.take)
       case 'pick up': if (s.by) return !!s.foe && !Array.isArray(q.take) && 'side' in q.take && q.take.side === 'opponent' && q.take.pick === 1 && q.to.who === 'opponent' && q.to.zone === 'hand' && mon(q.take, s); return (q.to.who === 'you' || q.to.who === 'opponent' && (q.from ? sideOf(q.from) : !Array.isArray(q.take) && sideOf(q.take)) === 'opponent') && (q.to.zone === 'hand' || q.to.zone === 'deck' || q.to.zone === 'top' || q.to.zone === 'bottom' || q.to.zone === 'discard' && !Array.isArray(q.take)) && (!q.with || q.with.every(known)) && (Array.isArray(q.take) ? !!q.from && (source(q.from, q.take, s) || emptied(q) && mon(q.from, s)) && q.take.length === 1 && q.take[0].of.every(known) : 'who' in q.take ? ['this', 'that', 'one', 'defending'].includes(q.take.who) && mon(q.take, s) : q.take.side === (q.to.who === 'you' ? 'you' : 'opponent') && (typeof q.take.pick === 'number' || q.take.pick === 'all' || q.take.pick === 'any' || q.take.at === 'active') && mon(q.take, s))
       case 'lasting': return !s.by && lasts(q.effect, s) && !(q.effect.rule === 'lost' && q.effect.attack && !s.attack) && (stands(q.effect) || !!s.attack || 'on' in q.effect && ('who' in q.effect.on || q.effect.on.at === 'active' || typeof q.effect.on.pick === 'number'))
       case 'as basic': return !s.by
@@ -1765,6 +1766,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
       const all = goals(e, s.to, s.from, t); return q.ids || all.length <= 1 ? null : choose(q.as, 'Choose the Pokémon to move them to.', all.map(card => ({ card, ok: true })), 1, 1)
     }
     case 'evolve': { const hosts = growing(e, q, s, t); if (hosts.length > 1) return choose(q.as, 'Choose the Pokémon that evolves.', hosts.map(card => ({ card, ok: true })), 1, 1); const { all, ok } = grows(e, q, s, t), deck = s.from === 'deck'; return !(deck ? all : ok).length || !deck && ok.length === 1 ? null : choose(q.as, count(deck ? 0 : 1, Math.min(1, ok.length), `from your ${s.from}`), [...ok.map(card => ({ card, ok: true })), ...(deck ? all.filter(c => !ok.includes(c)).map(card => ({ card, ok: false })) : [])], deck ? 0 : 1, Math.min(1, ok.length)) }
+    case 'cover': { const ok = coverable(e, s, t); return ok.length <= 1 ? null : choose(q.as, count(1, 1, 'from your hand'), ok.map(card => ({ card, ok: true })), 1, 1) }
     case 'power': { const all = ready(e, t); return { seat: q.as, text: all.length > 1 ? 'Which one do you use?' : 'Do you use it?', choices: [...all.map((p, value) => ({ port: 'power', value, label: all.length > 1 ? p.line.label === STADIUM ? p.line.name : `${p.line.name} – ${placed(t, p.card)}` : 'Use it' })), { port: 'no', label: all.length > 1 ? 'None' : 'No' }] } }
     case 'retreat': { const n = fare(e, t); return { seat: q.as, text: n ? `It costs ${n} Energy. Do you want to?` : 'It costs nothing. Do you want to?', choices: [{ port: 'yes', label: 'Retreat' }, { port: 'no', label: 'No' }] } }
     case 'use': return { seat: q.as, text: 'Do you use it?', choices: [{ port: 'yes', label: 'Use it' }, { port: 'no', label: 'No' }] }
@@ -2380,6 +2382,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'opponent chooses': e.todo.unshift(...entries(opponents(e, t)[0], s.steps)); break
     case 'cure only': for (const c of on(s.on)) for (const w of s.which) if (t.has(c, w)) t.cure(c, w); break
     case 'evolve': { const [c] = growing(e, q, s, t), id = (chosen ?? grows(e, q, s, t).ok.slice(0, s.from === 'deck' ? 0 : 1).map(k => k.id))[0]; did(!!c && !!id); if (c && id) { t.evolve(as, id, c.id); e.evolved = id; e.that = id; if (e.by === c.id) e.by = id } else t.say(as, 'takes no card'); break }
+    case 'cover': { const [c] = targets(e, s.on, t), ok = coverable(e, s, t), id = (chosen ?? ok.slice(0, 1).map(k => k.id))[0]; did(!!c && !!id); if (c && id) { t.cover?.(as, id, c.id); e.that = c.id } else t.say(as, 'takes no card'); break }
     case 'exchange': { const [c] = targets(e, { who: 'this' }, t), [id] = cards(s.take[0], { zone: s.from ?? 'deck', who: 'you' }), card = id && c ? [...t.pile(as, s.from ?? 'deck')].find(q => q.id === id) : undefined; did(!!c && !!id && !!card && mayEnter(t, c!.holder, card!)); if (c && id && card && mayEnter(t, c.holder, card)) t.exchange(c, id); else t.say(as, 'takes no card'); break }
     case 'pick up': {
       if (Array.isArray(s.take)) { const to = stayPlace(s.to) ?? 'discard', o = toStrip(e, t, s.from!, s.take[0], to), [from] = targets(e, s.from!, t), ids = (from && safe(e, from, t) ? [] : chosen ?? o.ok.map(c => c.id).slice(0, o.least)).filter(id => o.ok.some(c => c.id === id)); did(ids.length > 0); e.put = ids.length; if (ids.length) { t.move(from.holder, ids, s.to.zone === 'hand' ? 'hand' : s.to.zone === 'deck' || s.to.zone === 'top' ? 'deck' : s.to.zone === 'bottom' ? 'bottom' : 'discard'); if (s.to.zone === 'deck') t.shuffle(from.holder) } break }
@@ -2894,6 +2897,7 @@ const toolPowers = (t: PlayTable, card: GameCard): Power[] => (card.on || lies(t
 }))
 const powers = (t: PlayTable, cards: GameCard[]): Power[] => cards.flatMap(card => [...text(t, card).lines.flatMap((line, i) => (usable(line) && ((line.kind === 'ability' && line.from) || null) === (card.on ? null : lies(t, card)) ? [{ card, line: line.kind === 'stadium' ? { ...line, kind: 'ability' as const, label: STADIUM, name: plain(t, card) } : line, i, text: linesOf(t, card)[i].replace(/^[^:]*: ?/, '') }] : [])), ...toolPowers(t, card)])
 /** Whether the first thing it does would do nothing, and all the rest only follows from that. */
+const coverable = (e: Effect, s: Step & { do: 'cover' }, t: PlayTable) => targets(e, s.on, t).length ? t.pile(e.seat, 'hand').filter(c => s.take[0].of.some(k => fits(k, t.print(c)))) : []
 function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
   const [s, ...rest] = steps, q: Entry = { as: e.seat, step: s }; if (!s || rest.some(r => !(r.do === 'if' && ('did' in r.test || 'used' in r.test)) && r.do !== 'shuffle' && r.do !== 'rest')) return false
   switch (s.do) {
@@ -2925,6 +2929,7 @@ function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
     case 'devolve': return !targets(e, s.on, t).some(c => t.attached(c).some(q => q.under) && !whole(t, c))
     case 'trade top': return !t.pile(e.seat, 'hand').length || !t.pile(e.seat, 'deck').length
     case 'evolve': { const hosts = growing(e, q, s, t); return !hosts.length || s.from === 'hand' && !grows(e, q, s, t).ok.length }
+    case 'cover': return !targets(e, s.on, t).length || !coverable(e, s, t).length
     default: return false
   }
 }

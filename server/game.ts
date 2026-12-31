@@ -386,7 +386,7 @@ export class Game {
       case 'pile': case 'attach': return this.mine(seat, c.ids)
       case 'place': return this.mine(seat, c.moves.map(m => m.id))
       case 'flip': case 'turn': return this.mine(seat, c.ids, TABLE)
-      case 'evolve': return this.mine(seat, [c.id])
+      case 'evolve': case 'cover': return this.mine(seat, [c.id])
       case 'devolve': return this.data.table.filter(q => q.id === c.id || q.on === c.id)
       case 'control': return this.lying(c.ids)
       case 'all': return this.data.table.filter(q => q.holder === seat)
@@ -636,7 +636,7 @@ export class Game {
       draw: (seat, n) => { if (piles(seat)[deck].length) also(seat, { do: 'draw', n }); else say(seat, 'has no cards left to draw') },
       shuffle: seat => { also(seat, { do: 'shuffle', zone: deck }) }, mill: (seat, n) => { if (piles(seat)[deck].length) also(seat, { do: 'transfer', from: deck, pick: 'top', to: key.discard, at: 'top', up: true, n }) },
       show: seat => { if (piles(seat)[HAND].length) also(seat, { do: 'show', zone: HAND, to: null }) },
-      bench: (seat, ids, up = true) => { const p = toTable(SEATS[seat], ...bench.at); also(seat, { do: 'place', moves: ids.map(id => ({ id, ...p })), up, home: true }) }, faceUp: seat => { const cards = d.table.filter(c => c.holder === seat && c.zone === TABLE && !c.up && !c.on && !c.under && slot(c) === x.bench); if (cards.length) also(seat, { do: 'flip', ids: cards.map(c => c.id) }); return cards.length }, turnCard: (c, up) => { if (c.up !== up) also(c.holder, { do: 'flip', ids: [c.id] }) }, attach: (seat, ids, to) => also(seat, { do: 'attach', ids, to }), evolve: (seat, id, on) => also(seat, { do: 'evolve', id, on }),
+      bench: (seat, ids, up = true) => { const p = toTable(SEATS[seat], ...bench.at); also(seat, { do: 'place', moves: ids.map(id => ({ id, ...p })), up, home: true }) }, faceUp: seat => { const cards = d.table.filter(c => c.holder === seat && c.zone === TABLE && !c.up && !c.on && !c.under && slot(c) === x.bench); if (cards.length) also(seat, { do: 'flip', ids: cards.map(c => c.id) }); return cards.length }, turnCard: (c, up) => { if (c.up !== up) also(c.holder, { do: 'flip', ids: [c.id] }) }, attach: (seat, ids, to) => also(seat, { do: 'attach', ids, to }), evolve: (seat, id, on) => also(seat, { do: 'evolve', id, on }), cover: (seat, id, on) => also(seat, { do: 'cover', id, on }),
       early: () => d.turn.n <= this.seats.filter(s => !d.seats[s].out).length, fresh: c => c.since === d.turn.n, shrunk: c => c.shrunk === d.turn.n, from: c => names(kindOf(ours, print(c).fields).from), before: name => this.before(name).flatMap(names),
       swap: (seat, a, b) => { this.record(d.effect, { what: 'switch', from: snapOf(a), to: snapOf(b) }); const at = { x: a.x, z: a.z }; Object.assign(a, { x: b.x, z: b.z }); Object.assign(b, at); well(a); this.arrange(a); this.arrange(b); say(seat, `: ${this.names([b])} is now Active instead of ${this.names([a])}`); this.note(o, b, 'switch'); this.notice() },
       discardStadium: () => { for (const [, z, l] of this.piles()) if (this.inPlay(z) && l.length) { const [c] = l; also(this.data.seats[c.owner] ? c.owner : this.seats[0], { do: 'pile', ids: l.map(q => q.id), zone: key.discard, at: 'top' }) } },
@@ -1347,6 +1347,23 @@ export class Game {
         d.table = [...d.table.filter(q => q !== host && q !== card), host, card]; this.arrange(card); say(`puts ${this.names([card])} on ${before}`, this.sound([card]))
         break
       }
+      case 'cover': {
+        const card = need(this.mine(seat, [c.id]))[0], to = d.table.find(q => q.id === c.on); if (!to) break
+        const host = this.root(to); if (host.holder !== seat) throw new Refused('That is not your card'); if (host === card || card.zone === TABLE) break
+        const before = this.names([host]); this.move([card], TABLE, (l, m) => l.push(...m), o, () => seat); o.moved = o.moved.filter(m => m.card !== card); card.up = true
+        // Everything that lay on it or was true of it goes over, conditions and turns in play as well.
+        for (const a of d.table) if (a.on === host.id && a !== card) a.on = card.id
+        if (d.marks) for (const m of d.marks) if (m.card === host.id) m.card = card.id
+        const moved: Partial<GameCard> = {}
+        for (const k of ['turn', 'counters', 'note', 'hover', 'still', 'since', 'spared', 'struck', 'grown', 'shrunk', 'was', 'rose', 'healed', 'laid'] as const) if (host[k] !== undefined) Object.assign(moved, { [k]: host[k] })
+        if (host.worse) moved.worse = { ...host.worse }; if (host.deep) moved.deep = { ...host.deep }
+        moved.counters = { ...host.counters }
+        Object.assign(card, { x: host.x, z: host.z }, moved)
+        for (const k of ['turn', 'counters', 'note', 'hover', 'still', 'since', 'spared', 'struck', 'grown', 'shrunk', 'was', 'rose', 'healed', 'laid', 'worse', 'deep'] as const) delete host[k]
+        Object.assign(host, { turn: 0, counters: {}, note: '', hover: false, still: false, on: card.id, under: true })
+        d.table = [...d.table.filter(q => q !== host && q !== card), host, card]; this.arrange(card); say(`${this.names([card])} is put on ${before} and takes its place`, this.sound([card]))
+        break
+      }
       case 'devolve': {
         const card = this.root(laid([c.id])[0]), below = d.table.filter(q => q.on === card.id && q.under).at(-1); if (!below) throw new Refused('There is no earlier stage under it')
         const held = this.hold(card), keep = this.code?.cards?.keeps?.(card, 'devolve', this.desk(o)) ?? []
@@ -1477,7 +1494,7 @@ export class Game {
       case 'restart': { const r = this.restart(seat); this.stopSetup(r); r.log.push({ text: 'starts again with the same deck', sound: 'shuffle' }); return r }
     }
     this.changes(o, before, c)
-    for (const { card, from } of o.moved) if (cameIntoPlay(card, from.zone)) card.since = d.turn.n
+    if (c.do !== 'cover') for (const { card, from } of o.moved) if (cameIntoPlay(card, from.zone)) card.since = d.turn.n
     this.intoPlay(o, c.do === 'place' && !!c.free); if (c.do === 'place' || c.do === 'evolve') this.arrivals(o, seat, c.do === 'place' ? 'bench' : 'evolve'); if (c.do === 'place' || c.do === 'transfer') this.carryCard(o, seat)
     return o
   }
@@ -1539,7 +1556,7 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     case 'note': return ids && text(m.text, 500) ? { do: 'note', ids, text: clean(m.text, 120) } : null
     case 'mark': return ids && (m.what === 'hover' || m.what === 'still') && flag(m.on) ? { do: 'mark', ids, what: m.what, ...(m.on === undefined ? {} : { on: m.on as boolean }) } : null
     case 'clone': { const at = parseSpots(m.at, 200); return ids && at && ids.length <= 200 ? { do: 'clone', ids, at } : null }
-    case 'evolve': return str(m.id) && str(m.on) ? { do: 'evolve', id: m.id, on: m.on } : null
+    case 'evolve': case 'cover': return str(m.id) && str(m.on) ? { do: m.do, id: m.id, on: m.on } : null
     case 'devolve': return str(m.id) ? { do: 'devolve', id: m.id } : null
     case 'attach': return ids && (m.to === null || str(m.to)) ? { do: 'attach', ids, to: m.to } : null
     case 'stat': { const q = sumOf(); return q && (m.seat === undefined || whole(m.seat, 9, 0)) ? { do: 'stat', ...q, ...(m.seat === undefined ? {} : { seat: m.seat }) } : null }

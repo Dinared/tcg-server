@@ -44,6 +44,8 @@ export type Command =
   | { do: 'attach'; ids: string[]; /** Any card on the table, or null to take them off. */ to: string | null }
   /** Puts a card on top of another one, which gives it its counters, its note and everything attached. */
   | { do: 'evolve'; id: string; on: string }
+  /** Puts a card on top of another one, which is the card from then on, and carries over all that is on it, also its conditions and turns in play. */
+  | { do: 'cover'; id: string; on: string }
   /** Takes the top card off again, to the hand. */
   | { do: 'devolve'; id: string }
   /** Damage from another player that is counted apart. */
