@@ -497,7 +497,7 @@ const converted = (t: PlayTable) => t.kept('converted-energy') as Record<string,
 const tooled = (t: PlayTable) => (t.kept('converted-tool') ?? []) as string[]
 /** Pokémon that are in play as a Stadium card, by their ids and the seat that owns them. */
 const convertedStadium = (t: PlayTable) => (t.kept('converted-stadium') ?? {}) as Record<string, number>
-const isStadium = (t: PlayTable, c: GameCard) => IS.stadium(field(t.print(c), 'stage'), '') || !!convertedStadium(t)[c.id]
+const isStadium = (t: PlayTable, c: GameCard) => IS.stadium(field(t.print(c), 'stage'), '') || c.id in convertedStadium(t)
 /** Takes a card out of the cards that count as a Stadium in play. */
 function unconvertStadium(t: PlayTable, id: string) { const all = convertedStadium(t); if (!(id in all)) return; const { [id]: _, ...rest } = all; t.keep('converted-stadium', Object.keys(rest).length ? rest : undefined) }
 const energyHosts = (e: Effect, to: Mon, t: PlayTable) => targets(e, to, t).filter(c => c.id !== e.by)
@@ -3411,7 +3411,7 @@ const STADIUM = 'Stadium', titled = (t: PlayTable, p: Power) => (p.line.label ==
 /** The Stadium in play, which everybody can use. */
 const stadium = (t: PlayTable) => t.all().filter(c => isStadium(t, c))
 /** How a card in play counts for its kind: a Pokemon that became a Stadium counts only as a Stadium. */
-const printedNow = (t: PlayTable, c: GameCard) => { const p = t.print(c); return convertedStadium(t)[c.id] ? { ...p, fields: { ...p.fields, Stage: 'Trainer - Stadium' } } : p }
+const printedNow = (t: PlayTable, c: GameCard) => { const p = t.print(c); return c.id in convertedStadium(t) ? { ...p, fields: { ...p.fields, Stage: 'Trainer - Stadium' } } : p }
 /** How many face-up cards of these kinds lie in play, of the given sides or of both. */
 function fieldCount(t: PlayTable, of: Kind[], seats?: number[]) {
   const lie = t.all().filter(c => !c.under && of.some(k => fits(k, withTraits(printedNow(t, c), c, t))) && (!seats || seats.some(s => c.holder === s || c.owner === s))), whose = t.whose()  // The cards that ask for this are from when a Supporter lay next to the Active Pokemon until the end of the turn. Here it is discarded at once.

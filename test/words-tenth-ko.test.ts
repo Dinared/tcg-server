@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { match as duel } from './duel.ts'
 import { readPokemon } from '../plugins/pokemon/text.ts'
+import { HAND } from '../shared/zones.ts'
 
 const mon = (Text = '[C] Tap: 20 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
 const CARDS: Record<string, Record<string, string>> = {
@@ -21,6 +22,10 @@ const CARDS: Record<string, Record<string, string>> = {
   Clearer: mon("Poke-Power: Clear. Once during your turn (before your attack), you may discard a Stadium card in play. | [C] Tap: 10 damage."),
   BodyClearer: mon("Poke-Body: Clear. Once during your turn, you may discard a Stadium card in play. | [C] Tap: 10 damage."),
   AbilityClearer: mon("Ability: Clear. Once during your turn, you may discard a Stadium card in play. | [C] Tap: 10 damage."),
+  Venom: mon('[C] Venom: The Defending Pokemon is now Poisoned.'),
+  Belt: { Stage: 'Trainer - Pokemon Tool', Text: 'When the Pokemon this card is attached to is Knocked Out, your opponent takes 1 more Prize card.' },
+  Spray: mon("[C] Spread: Place 2 damage counters on each of your opponent's Pokemon."),
+  'Ho-Oh': mon("Poke-Power: Phoenix Turn. Once during your opponent's turn, if Ho-Oh would be Knocked Out by damage from an attack, you may flip a coin. If heads, Ho-Oh isn't discarded. Instead, remove all damage counters, Special Conditions, and other effects from Ho-Oh. Then, discard all cards attached to Ho-Oh (except for Energy cards). This counts as Ho-Oh being Knocked Out and your opponent takes a Prize card. | [C][C][C][C] Rainbow Wing: 20x damage. This attack does 20 damage times the number of different types of basic Energy cards attached to Ho-Oh.", { HP: '90', Type: 'Fire' }),
   Double: mon("Ability: Twin. This Pokemon may attack twice a turn. (If the first attack Knocks Out your opponent's Active Pokemon, you may attack again after your opponent chooses a new Active Pokemon.) | [C] Smash: 120 damage."),
 }
 
@@ -158,3 +163,151 @@ test('it does not return to its hand for an Ability or when discarded by other m
   const b = setup(['Strong']); const id = b.data.shared['*Stadium'][0].id; b.a.do({ do: 'pile', ids: [id], zone: b.rules.discard!, at: 'top' })
   assert.ok(!b.handOf(1).includes('Nocthorn LV.X'), 'not by another reason'); assert.ok(b.discard(1).includes('Nocthorn LV.X'))
 })
+
+
+/** Bob's Active Pokemon attacks the one whose attack name starts with `name`. */
+const bobHits = (g: ReturnType<typeof match>, name: string) => {
+  g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' })
+  const q = g.q(g.b); if (q?.choices.some(c => c.port === 'attack')) { const c = q.choices.find(c => c.port === 'attack' && c.label?.startsWith(name)); assert.ok(c, `${name} offered`); g.b.do({ do: 'answer', step: q.step, port: 'attack', value: c.value }) }
+}
+/** Level up a card in play, as its owner would in their own turn. */
+const evolveTo = (g: ReturnType<typeof match>, name: string, onto: string) => { const c = g.card(onto, 0)!; c.since = 2; const h = g.a.hand().find(k => k.front.name === name)!; g.a.do({ do: 'evolve', id: h.id, on: c.id }) }
+const offersYes = (g: ReturnType<typeof match>, seat = 0) => !!g.q(seat ? g.b : g.a)?.choices.some(c => c.port === 'yes')
+
+test('Phoenix Turn heads keeps Ho-Oh in place with only its Energy, and Bob takes exactly one Prize', t => {
+  const g = match(t, ['Ho-Oh', 'Next'], ['Strong', 'Next'], { a: ['Fire Energy', 'Water Energy', 'Tool-X'], b: ['Fire Energy'] }, [], [true])
+  g.give(Array<string>(3).fill('Plain'), 1, 'Prizes'); g.card('Ho-Oh', 0)!.counters.white = 4
+  g.endTurn(); bobHits(g, 'Smash')
+  const ask = g.q(g.a); assert.ok(ask, 'the owner is asked'); assert.deepEqual(ask.choices.map(c => c.port), ['yes', 'no'])
+  assert.ok(!g.q(g.b), 'the attacker is not asked')
+  g.answer(g.a, 'yes'); g.rest()
+  assert.equal(g.slot('Ho-Oh', 0), 'active', 'it stays Active'); assert.equal(g.harm('Ho-Oh', 0), 0, 'no damage is left'); assert.equal(g.card('Ho-Oh', 0)!.turn, 0, 'its Special Condition is gone')
+  assert.deepEqual(g.attachedTo('Ho-Oh', 0), ['Fire Energy', 'Water Energy'], 'only the Energy stays'); assert.ok(g.discard(0).includes('Tool-X'))
+  assert.equal(g.prizes(1), 2, 'Bob took exactly one Prize')
+  assert.ok(!g.discard(0).includes('Ho-Oh'), 'it is not discarded')
+  assert.ok(!g.q(g.a), 'no new Active is asked for')
+})
+
+test('Phoenix Turn tails is a normal Knock Out, and the owner chooses the new Active', t => {
+  const g = match(t, ['Ho-Oh', 'Next', 'Plain'], ['Strong', 'Next'], { a: ['Fire Energy'], b: ['Fire Energy'] }, [], [false])
+  g.give(Array<string>(3).fill('Plain'), 1, 'Prizes')
+  g.endTurn(); bobHits(g, 'Smash'); g.answer(g.a, 'yes')
+  g.answer(g.a, 'out')
+  const pick = g.q(g.a); assert.ok(pick?.cards, 'Ann chooses the new Active'); g.a.do({ do: 'answer', step: pick.step, port: 'pick', ids: [pick.cards.find(c => c.front.name === 'Next')!.id] }); g.rest()
+  assert.ok(g.discard(0).includes('Ho-Oh'), 'it is discarded'); assert.equal(g.prizes(1), 2, 'Bob took a Prize')
+  assert.equal(g.slot('Next', 0), 'active')
+})
+
+test('Phoenix Turn is not offered for damage counters put by an attack', t => {
+  const g = match(t, ['Ho-Oh', 'Next'], ['Spray', 'Next'], { b: ['Fire Energy'] }, [], [true])
+  g.card('Ho-Oh', 0)!.counters.white = 8
+  g.endTurn(); bobHits(g, 'Spread')
+  assert.ok(!offersYes(g), 'the power is not offered'); g.rest()
+  assert.ok(g.discard(0).includes('Ho-Oh'), 'it is discarded as an ordinary Knock Out')
+})
+
+test('Phoenix Turn is not offered for a Knock Out by Poison', t => {
+  const g = match(t, ['Ho-Oh', 'Next'], ['Venom', 'Next'], { b: ['Fire Energy'] }, [], [true])
+  g.card('Ho-Oh', 0)!.counters.white = 8
+  g.endTurn(); bobHits(g, 'Venom')
+  for (let i = 0; i < 4 && g.card('Ho-Oh', 0); i++) { const q = g.q(g.a); if (q?.choices.some(c => c.port === 'yes')) assert.fail('the power is offered for Poison'); if (q?.choices.some(c => c.port === 'out')) g.answer(g.a, 'out'); g.rest() }
+  assert.ok(g.discard(0).includes('Ho-Oh'), 'the Poison Knock Out is an ordinary one')
+})
+
+test('Phoenix Turn works only once in a turn', t => {
+  const g = match(t, ['Ho-Oh', 'Next'], ['Double', 'Next'], { b: ['Fire Energy'] }, [], [true, true])
+  g.give(Array<string>(3).fill('Plain'), 1, 'Prizes')
+  g.endTurn(); bobHits(g, 'Smash'); g.answer(g.a, 'yes'); g.rest()
+  assert.ok(g.card('Ho-Oh', 0), 'it stayed')
+  g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); const q = g.q(g.b)
+  if (q?.choices.some(c => c.port === 'attack')) { const c = q.choices.find(c => c.port === 'attack' && c.label?.startsWith('Smash'))!; g.b.do({ do: 'answer', step: q.step, port: 'attack', value: c.value }) }
+  assert.ok(!offersYes(g), 'the power is not offered a second time in the turn'); g.rest()
+  assert.equal(g.prizes(1), 1, 'the second Knock Out takes a Prize')
+  assert.ok(g.discard(0).includes('Ho-Oh'), 'and it is discarded')
+})
+
+test('Phoenix Turn heads: a Pokemon that watches for a Knock Out still sees it, and a Prize is taken', t => {
+  const g = match(t, ['Ho-Oh', 'Grief'], ['Strong', 'Next'], { a: ['Fire Energy'], b: ['Fire Energy'] }, [], [true])
+  g.give(Array<string>(3).fill('Plain'), 1, 'Prizes'); g.give(Array<string>(5).fill('Plain'), 0, g.rules.deck!)
+  const before = g.handOf(0).length
+  g.endTurn(); bobHits(g, 'Smash'); g.answer(g.a, 'yes'); g.rest()
+  assert.equal(g.prizes(1), 2, 'a Prize card was taken')
+  assert.ok(g.handOf(0).length >= before + 2, 'the Knock Out triggered the draw')
+})
+
+test('Phoenix Turn heads: taking the last Prize card wins the game', t => {
+  const g = match(t, ['Ho-Oh', 'Next'], ['Strong', 'Next'], { a: ['Fire Energy'], b: ['Fire Energy'] }, [], [true])
+  g.give(['Plain'], 1, 'Prizes')
+  g.endTurn(); bobHits(g, 'Smash'); g.answer(g.a, 'yes'); g.rest()
+  assert.equal(g.room.game.info().music?.winner, 1, 'Bob has taken the last Prize card and wins')
+})
+
+test('Ectoplasm discards all cards of Dusknoir, including the earlier stage, and it becomes the Stadium', t => {
+  const g = match(t, ['Nocthorn', 'Next'], ['Strong', 'Next'], { a: ['Fire Energy'], b: ['Fire Energy'] }, ['Nocthorn LV.X'], [true])
+  g.give(Array<string>(3).fill('Plain'), 1, 'Prizes')
+  evolveTo(g, 'Nocthorn LV.X', 'Nocthorn')
+  g.endTurn(); bobHits(g, 'Smash'); g.answer(g.a, 'yes'); g.rest()
+  assert.deepEqual(g.discard(0).filter(n => ['Nocthorn', 'Fire Energy'].includes(n)).toSorted(), ['Fire Energy', 'Nocthorn'])
+  assert.deepEqual(g.stadium(), ['Nocthorn LV.X']); assert.equal(g.prizes(1), 2)
+})
+
+test('Ectoplasm with two Benched Pokemon: the owner chooses the new Active', t => {
+  const g = match(t, ['Nocthorn', 'Next', 'Plain'], ['Strong', 'Next'], { a: ['Fire Energy'], b: ['Fire Energy'] }, ['Nocthorn LV.X'], [true])
+  g.give(Array<string>(3).fill('Plain'), 1, 'Prizes')
+  evolveTo(g, 'Nocthorn LV.X', 'Nocthorn')
+  g.endTurn(); bobHits(g, 'Smash'); g.answer(g.a, 'yes')
+  const pick = g.q(g.a); assert.ok(pick?.cards, 'Ann chooses the new Active'); assert.ok(!g.q(g.b), 'Bob does not choose'); g.a.do({ do: 'answer', step: pick.step, port: 'pick', ids: [pick.cards!.find(c => c.front.name === 'Plain')!.id] })
+  assert.equal(g.slot('Plain', 0), 'active')
+})
+
+test('Ectoplasm with an empty Bench loses the game', t => {
+  const g = match(t, ['Nocthorn'], ['Strong', 'Next'], { a: ['Fire Energy'], b: ['Fire Energy'] }, ['Nocthorn LV.X'], [true])
+  g.give(Array<string>(3).fill('Plain'), 1, 'Prizes')
+  evolveTo(g, 'Nocthorn LV.X', 'Nocthorn')
+  g.endTurn(); bobHits(g, 'Smash'); g.answer(g.a, 'yes'); g.rest()
+  assert.equal(g.room.game.info().music?.winner, 1, 'the other player wins')
+})
+
+test('Ectoplasm is not offered for a Benched Pokemon', t => {
+  const g = match(t, ['Plain', 'Nocthorn'], ['Spray', 'Next'], { b: ['Fire Energy'] }, ['Nocthorn LV.X'], [true])
+  g.give(Array<string>(3).fill('Plain'), 1, 'Prizes')
+  evolveTo(g, 'Nocthorn LV.X', 'Nocthorn'); g.card('Nocthorn', 0)!.counters.white = 0
+  g.card('Nocthorn LV.X', 0)!.counters.white = 10
+  g.endTurn(); bobHits(g, 'Spread'); g.rest()
+  assert.ok(!offersYes(g), 'no Poke-Power is offered on the Bench'); g.rest()
+  assert.deepEqual(g.stadium(), [], 'it does not become a Stadium'); assert.ok(g.discard(0).includes('Nocthorn LV.X'))
+})
+
+test('Ectoplasm: an attached card that adds Prize cards still counts, since the Knock Out is checked before it goes', t => {
+  const g = match(t, ['Nocthorn', 'Next'], ['Strong', 'Next'], { a: ['Fire Energy', 'Belt'], b: ['Fire Energy'] }, ['Nocthorn LV.X'], [true])
+  g.give(Array<string>(3).fill('Plain'), 1, 'Prizes')
+  evolveTo(g, 'Nocthorn LV.X', 'Nocthorn')
+  g.endTurn(); bobHits(g, 'Smash'); g.answer(g.a, 'yes'); g.rest()
+  assert.equal(g.prizes(1), 1, 'Bob took the two Prize cards: one for the Knock Out and one more for the attached card')
+  assert.deepEqual(g.stadium(), ['Nocthorn LV.X'])
+})
+
+test('Ectoplasm: counters placed by an attack do not Knock Out and so do not set it off', t => {
+  const g = match(t, ['Nocthorn'], ['Spray', 'Next'], { b: ['Fire Energy'] }, ['Nocthorn LV.X'], [true])
+  g.give(Array<string>(3).fill('Plain'), 1, 'Prizes')
+  evolveTo(g, 'Nocthorn LV.X', 'Nocthorn'); g.card('Nocthorn LV.X', 0)!.counters.white = 10
+  g.endTurn(); bobHits(g, 'Spread')
+  assert.ok(!offersYes(g), 'the power is not offered for counters'); g.rest()
+  assert.deepEqual(g.stadium(), [], 'it did not become the Stadium'); assert.ok(g.discard(0).includes('Nocthorn LV.X'))
+})
+
+test('Ectoplasm: a new one replaces the old one of the same name, and the old one goes back to its owner hand', t => {
+  const g = match(t, ['Nocthorn', 'Nocthorn', 'Plain'], ['Strong', 'Next'], { a: ['Fire Energy'], b: ['Fire Energy'] }, ['Nocthorn LV.X', 'Nocthorn LV.X'], [true])
+  g.give(Array<string>(3).fill('Plain'), 1, 'Prizes')
+  evolveTo(g, 'Nocthorn LV.X', 'Nocthorn')
+  g.endTurn(); bobHits(g, 'Smash'); g.answer(g.a, 'yes')
+  const pick = g.q(g.a); assert.ok(pick?.cards, 'Ann chooses the next Active'); g.a.do({ do: 'answer', step: pick.step, port: 'pick', ids: [pick.cards!.find(c => c.front.name === 'Nocthorn')!.id] })
+  g.rest()
+  assert.deepEqual(g.stadium(), ['Nocthorn LV.X'])
+  g.a.do({ do: 'turnto', by: 1 }); g.rest(); g.b.do({ do: 'turnto', by: 1 }); g.rest()
+  evolveTo(g, 'Nocthorn LV.X', 'Nocthorn')
+  g.endTurn(); bobHits(g, 'Smash'); g.answer(g.a, 'yes'); g.rest()
+  assert.deepEqual(g.stadium(), ['Nocthorn LV.X'], 'the new one is the Stadium')
+  assert.ok(g.handOf(0).includes('Nocthorn LV.X'), 'the old one went back to its owner hand')
+})
+
