@@ -25,7 +25,7 @@ const CARDS: Cards = {
   SSH_183: Trainer('Switch your Active Pokemon with 1 of your Benched Pokemon. | You may play only 1 Supporter card during your turn.', 'Trainer - Item'),
   LOT_187: Trainer('Search your deck for a Basic [G] Pokemon or a [G] Energy card, reveal it, and put it into your hand. Then, shuffle your deck.', 'Trainer - Item'),
   Burner: mon('[C] Tackle: 10 damage.'),
-  Spark: mon('[C] Ember: 10 damage.'),
+  Spark: mon('[C] Sizzle: 10 damage.'),
   Wall: mon('[C] Tackle: 10 damage.', { Type: 'Water' }),
   Slab: mon('As long as this Pokemon is on your Bench, prevent all damage done to this Pokemon by attacks.', { Type: 'Metal' }),
   Frail: mon('', { Type: 'Grass', HP: '10' }),
@@ -156,9 +156,9 @@ test('a search of a private deck shows opponents the count, and no ids', t => {
 })
 test('an attack without a key keeps its cue and gives no action', t => {
   const g = driven(CARDS)(t, ['Spark'], ['Wall'], { a: ['Fire Energy'] }), { a, b } = three(g)
-  cuesOf(a); cuesOf(b); g.attack('Ember'); g.settle()
+  cuesOf(a); cuesOf(b); g.attack('Sizzle'); g.settle()
   assert.deepEqual(actsIn(a), [])
-  assert.deepEqual(cuesOf(a).map(c => [c.kind, c.title]), [['attack', 'Ember']])
+  assert.deepEqual(cuesOf(a).map(c => [c.kind, c.title]), [['attack', 'Sizzle']])
   assert.deepEqual(actsIn(b), [])
 })
 test('Adaptive Evolution is an ability of its own on the evolved card, and no play', t => {

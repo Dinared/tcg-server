@@ -12,7 +12,7 @@ const cuesIn = (v: Viewer): ActionCue[] => v.got.flatMap(m => (m.t === 'state' &
 
 // ---- Attacks and abilities, with the Pokémon plugin.
 const POKE: Cards = {
-  Burner: mon('[R] Ember: 30 damage. | [R][R][C] Blaze: 120 damage. Discard 2 Energy attached to this Pokemon. | [C] Gaze: Look away.'),
+  Burner: mon('[R] Sizzle: 30 damage. | [R][R][C] Blaze: 120 damage. Discard 2 Energy attached to this Pokemon. | [C] Gaze: Look away.'),
   Wall: mon('[C] Lean: 10 damage.', { Type: 'Water' }), Slab: mon('', { Type: 'Metal' }), Frail: mon('', { Type: 'Grass', HP: '30' }),
   Snare: mon('[C] Snipe: This attack does 20 damage to 1 of your opponent\'s Benched Pokemon.', { Type: 'Colorless' }),
   Peek: mon('Ability: Peek. Once during your turn, you may look at the top card of your deck.', { Type: 'Psychic' }),
@@ -25,12 +25,12 @@ test('an attack with several printed attacks is told with the one that is used, 
   g.settle()
 })
 test('an attack without prose is told by its name, cost and damage alone', t => {
-  const g = driven(POKE)(t, ['Burner'], ['Wall'], { a: ['Fire Energy'] }), { a } = g; cuesOf(a); g.attack('Ember')
-  assert.deepEqual(cuesOf(a), [{ id: g.card('Burner').id, kind: 'attack', name: 'Burner', title: 'Ember', text: '', cost: '[R]', damage: '30' }])
+  const g = driven(POKE)(t, ['Burner'], ['Wall'], { a: ['Fire Energy'] }), { a } = g; cuesOf(a); g.attack('Sizzle')
+  assert.deepEqual(cuesOf(a), [{ id: g.card('Burner').id, kind: 'attack', name: 'Burner', title: 'Sizzle', text: '', cost: '[R]', damage: '30' }])
 })
 test('an attack that misses because of Confusion is told too', t => {
   const g = driven(POKE)(t, ['Burner'], ['Wall'], { a: ['Fire Energy'], coins: [false] }), { a } = g; g.card('Burner').turn = 2; cuesOf(a)
-  g.attack('Ember'); assert.deepEqual(cuesOf(a).map(c => [c.kind, c.title]), [['attack', 'Ember']])
+  g.attack('Sizzle'); assert.deepEqual(cuesOf(a).map(c => [c.kind, c.title]), [['attack', 'Sizzle']])
 })
 test('an attack that asks a question gives exactly one cue over all messages', t => {
   const g = driven(POKE)(t, ['Snare'], ['Wall', 'Slab', 'Frail'], { a: ['Fire Energy'] }), { a } = g; cuesOf(a)
@@ -58,10 +58,10 @@ test('an evolution from hand is told as the play of the new card', t => {
 })
 test('a copied attack is told with the attack that is used, by the card that uses it', t => {
   const g = driven({ ...POKE, Mimic: mon("[C] Mimic: Choose 1 of your opponent's Active Pokemon's attacks and use it as this attack.") })(t, ['Mimic'], ['Burner'], { a: ['Fire Energy'] }), { a } = g
-  cuesOf(a); g.attack('Mimic'); const q = g.q(a)!, c = q.choices.find(c => c.label.startsWith('Ember'))!
+  cuesOf(a); g.attack('Mimic'); const q = g.q(a)!, c = q.choices.find(c => c.label.startsWith('Sizzle'))!
   a.do({ do: 'answer', step: q.step, port: c.port, value: c.value })
   // The attack is told when it is announced, and the copy is another action of its own.
-  assert.deepEqual(cuesOf(a), [{ id: g.card('Mimic').id, kind: 'attack', name: 'Mimic', title: 'Mimic', text: "Choose 1 of your opponent's Active Pokemon's attacks and use it as this attack.", cost: '[C]' }, { id: g.card('Mimic').id, kind: 'attack', name: 'Mimic', title: 'Ember', text: '', cost: '[R]', damage: '30' }])
+  assert.deepEqual(cuesOf(a), [{ id: g.card('Mimic').id, kind: 'attack', name: 'Mimic', title: 'Mimic', text: "Choose 1 of your opponent's Active Pokemon's attacks and use it as this attack.", cost: '[C]' }, { id: g.card('Mimic').id, kind: 'attack', name: 'Mimic', title: 'Sizzle', text: '', cost: '[R]', damage: '30' }])
   g.settle()
 })
 test('an attack that switches Pokemon stays on the one that attacks', t => {

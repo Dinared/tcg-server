@@ -8,7 +8,7 @@ import { CONDITION_COLOR, LOOKS } from '../client/src/battle/parts.ts'
 import { RECIPES, play } from '../client/src/battle/sounds.ts'
 import { Stage } from '../client/src/battle/stage.ts'
 import type { Cast, Motion, Prop, SoundName, Timeline } from '../client/src/battle/types.ts'
-import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, battleKey, type BattleKey } from '../shared/battle.ts'
+import { ATTACK_KEYS, EFFECT_KEYS, MOVE_KEYS, TACKLE, battleKey, type BattleKey } from '../shared/battle.ts'
 import { PRESETS } from '../client/src/battle/catalog.ts'
 import type { BattleAction, BattleOutcome, BattlePlace, Condition } from '../shared/battle.ts'
 import type { ActionCue } from '../shared/messages.ts'
@@ -21,10 +21,11 @@ import { BATTLE_KEY_FIXTURES, fixtureOf } from './battle-keys.ts'
 import { SHARED } from '../client/src/battle/authoring.ts'
 
 const UP = new Vector3(0, 1, 0)
-const KEYS: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
-const SOUNDS: SoundName[] = ['dart', 'tick', 'whoosh', 'thump', 'swish', 'shield', 'bubble', 'crunch', 'knock', 'flutter', 'pop', 'whistle', 'coil', 'gale', 'ping', 'slap', 'zip', 'hiss', 'chime', 'airbeat', 'shimmer', 'rattle', 'paper', 'tap', 'whisper', 'click', 'plume', 'rustle', 'slide', 'ratchet', 'breeze', 'trill', 'rubber', 'flick', 'snap', 'clink', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'twinkle', 'plink', 'pulse', 'chirp', 'grind', 'patter', 'whirl', 'squeeze', 'splash', 'spurt', 'rush', 'wetthud', 'roar', 'bloop', 'buzz', 'swash', 'crack', 'breaker', 'sweep', 'glassy', 'squall', 'spring', 'rise', 'cleanse', 'riffle', 'sizzle', 'plop', 'glass', 'brush', 'release', 'tinkle', 'recede', 'latch', 'slosh', 'trickle']
+const KEYS: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, ...MOVE_KEYS]
+const MOVE_SOUNDS: SoundName[] = MOVE_KEYS.map((name): SoundName => `move:${name}`)
+const SOUNDS: SoundName[] = ['dart', 'tick', 'whoosh', 'thump', 'swish', 'shield', 'bubble', 'crunch', 'knock', 'flutter', 'pop', 'whistle', 'coil', 'gale', 'ping', 'slap', 'zip', 'hiss', 'chime', 'airbeat', 'shimmer', 'rattle', 'paper', 'tap', 'whisper', 'click', 'plume', 'rustle', 'slide', 'ratchet', 'breeze', 'trill', 'rubber', 'flick', 'snap', 'clink', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'twinkle', 'plink', 'pulse', 'chirp', 'grind', 'patter', 'whirl', 'squeeze', 'splash', 'spurt', 'rush', 'wetthud', 'roar', 'bloop', 'buzz', 'swash', 'crack', 'breaker', 'sweep', 'glassy', 'squall', 'spring', 'rise', 'cleanse', 'riffle', 'sizzle', 'plop', 'glass', 'brush', 'release', 'tinkle', 'recede', 'latch', 'slosh', 'trickle', ...MOVE_SOUNDS]
 /** The sounds that mean contact with something. A miss has none of them. */
-const CONTACT_SOUNDS: SoundName[] = ['thump', 'knock', 'tick', 'slap', 'crunch', 'shield', 'trill', 'rubber', 'snap', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'plink', 'pulse', 'grind', 'whirl', 'splash', 'spurt', 'rush', 'wetthud', 'roar', 'buzz', 'swash', 'crack', 'breaker']
+const CONTACT_SOUNDS: SoundName[] = ['thump', 'knock', 'tick', 'slap', 'crunch', 'shield', 'trill', 'rubber', 'snap', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'plink', 'pulse', 'grind', 'whirl', 'splash', 'spurt', 'rush', 'wetthud', 'roar', 'buzz', 'swash', 'crack', 'breaker', ...MOVE_SOUNDS]
 const front = { name: 'Test card', text: '', url: '' } as unknown as CardFront
 const CONDITION_ORDER: Condition[] = ['poisoned', 'confused', 'burned', 'asleep', 'paralyzed']
 
@@ -75,15 +76,20 @@ function gapAlong(a: CardPose, b: CardPose, u: { x: number; z: number }): number
 const burstAt = (tl: Timeline, p: CardPose) => tl.markers.filter(m => m.burst && near(new Vector3(m.burst.pose.p.x, 0, m.burst.pose.p.z), new Vector3(p.p.x, 0, p.p.z)))
 const motionOf = (tl: Timeline, id: string): Motion | undefined => tl.motions.find(m => m.id === id)
 
-test('the registry reaches exactly 74 keys, and every fixture printing and line maps back through battleKey', () => {
+test('the registry reaches exactly 303 keys, and every fixture printing and line maps back through battleKey', () => {
   assert.equal(ATTACK_KEYS.length, 43)
   assert.equal(EFFECT_KEYS.length, 30)
-  assert.equal(KEYS.length, 74)
+  assert.equal(MOVE_KEYS.length, 230)
+  assert.equal(KEYS.length, 303)
   for (const entry of BATTLE_KEY_FIXTURES) {
     if (entry.category === 'tackle') {
       assert.equal(battleKey({ faces: ['Any card'] }, 'Tackle'), entry.key)
     } else if (entry.category === 'attack' || entry.category === 'ability') {
       assert.equal(battleKey({ faces: [entry.printing] }, entry.line), entry.key, `${entry.printing} / ${entry.line}`)
+    } else if (entry.category === 'move') {
+      assert.ok(entry.line)
+      assert.equal(entry.key, entry.line)
+      assert.equal(battleKey({ faces: [entry.printing] }, entry.line), entry.key, entry.line)
     } else {
       assert.equal(battleKey({ faces: [entry.printing] }), entry.key, entry.printing)
       assert.equal(entry.line, undefined)
@@ -101,10 +107,12 @@ test('every key has a definition, a printing and line fixture, and calm and main
     assert.ok(Array.isArray(entry.outcomes), entry.key)
     if (entry.category === 'tackle') { assert.equal(entry.key, TACKLE); assert.equal(entry.line, 'Tackle') }
     else if (entry.category === 'attack' || entry.category === 'ability') { assert.ok(entry.line, entry.key); assert.equal(entry.key, `${entry.printing}/${entry.line}`) }
+    else if (entry.category === 'move') { assert.ok(entry.line, entry.key); assert.equal(entry.key, entry.line) }
     else { assert.equal(entry.line, undefined, entry.key); assert.equal(entry.key, entry.printing) }
   }
   assert.equal(new Set(ATTACK_KEYS.map(k => MAIN[k])).size, ATTACK_KEYS.length)
   assert.equal(new Set(EFFECT_KEYS.map(k => MAIN[k])).size, EFFECT_KEYS.length)
+  assert.equal(new Set([...ATTACK_KEYS, ...MOVE_KEYS].map(k => MAIN[k])).size, ATTACK_KEYS.length + MOVE_KEYS.length)
   assert.equal(MAIN[TACKLE], 'thump')
   for (const k of KEYS) assert.ok(SOUNDS.includes(MAIN[k]), k)
 })
@@ -496,4 +504,49 @@ test('Surf keys use the breaking-wave silhouette with a foam rim and the stage d
   stage.show(tl, before, tl.length + 500)
   assert.equal(stage.count, 0)
   stage.dispose()
+})
+
+test('a shared move key resolves by name, while tuned printing keys and printing-only effects still win', () => {
+  assert.equal(battleKey({ faces: ['ZZZ_001'] }, 'Water Gun'), 'Water Gun')
+  assert.equal(battleKey({ faces: ['PGO_015'] }, 'Water Gun'), 'PGO_015/Water Gun')
+  assert.equal(battleKey({ faces: ['Tackle'] }, 'Tackle'), TACKLE)
+  assert.equal(battleKey({ faces: ['ZZZ_001'] }, 'Not a printed move'), null)
+  assert.equal(battleKey({ faces: ['SSH_165'] }, 'Rest'), 'SSH_165')
+  assert.equal(battleKey({ faces: ['SSH_183'] }), 'SSH_183')
+  assert.equal(battleKey({ faces: ['ZZZ_001'] }), null)
+})
+
+test('Take Down marks self-damage only for a source hit, and Flamethrower drops a chip only for a detach', () => {
+  const takeDown: BattleKey = 'Take Down', withSelf = animate(fakeCast(takeDown, outcomesOf(takeDown)))
+  assert.ok(withSelf.markers.some(m => m.sound === 'thump'), 'self-damage sound on the return')
+  assert.ok(withSelf.props.some(p => p.look === 'ring' && p.color === '#b7826b'), 'self-damage ring from the palette')
+  const noSelf = animate(fakeCast(takeDown, outcomesOf(takeDown).filter(o => !(o.what === 'hit' && o.target.at === 'card' && o.target.id === 'src'))))
+  assert.equal(noSelf.markers.some(m => m.sound === 'thump'), false, 'no self-damage sound without a source hit')
+
+  const flamethrower: BattleKey = 'Flamethrower', withDetach = animate(fakeCast(flamethrower, outcomesOf(flamethrower)))
+  assert.ok(withDetach.props.filter(p => p.look === 'leaf').length > 0, 'falling chip on detach')
+  const noDetach = animate(fakeCast(flamethrower, outcomesOf(flamethrower).filter(o => o.what !== 'detach')))
+  assert.equal(noDetach.props.filter(p => p.look === 'leaf').length, 0, 'no chip without a detach')
+  assert.ok(noDetach.markers.some(m => m.sound === 'move:Flamethrower'), 'keeps its own hit sound')
+})
+
+test('shared attacks draw cards, Bench placements and healing only from their outcomes', () => {
+  const call = animate(fakeCast('Call for Family', outcomesOf('Call for Family')))
+  assert.ok(call.props.some(p => p.look === 'ring'), 'landing ring on the new Bench spot')
+  const callEmpty = animate(fakeCast('Call for Family', []))
+  assert.equal(callEmpty.props.length, 0, 'no Bench marks for an empty search')
+  assert.ok(callEmpty.markers.length > 0, 'still has its launch sound')
+
+  const collect = animate(fakeCast('Collect', outcomesOf('Collect')))
+  assert.equal(collect.props.filter(p => p.look === 'cardback').length, 1)
+  const collectEmpty = animate(fakeCast('Collect', []))
+  assert.equal(collectEmpty.props.filter(p => p.look === 'cardback').length, 0, 'no cards flow without a cards outcome')
+
+  const absorb: BattleKey = 'Absorb', healed = animate(fakeCast(absorb, outcomesOf(absorb)))
+  assert.ok(healed.props.some(p => p.look === 'glow'), 'healing glow for restored HP')
+  const noHeal = animate(fakeCast(absorb, outcomesOf(absorb).filter(o => o.what !== 'recovery')))
+  assert.equal(noHeal.props.some(p => p.look === 'glow'), false, 'no healing glow without a recovery')
+  assert.ok(noHeal.markers.some(m => m.sound === 'move:Absorb'), 'keeps its own hit sound')
+  const cureOnly = animate(fakeCast(absorb, [...outcomesOf(absorb).filter(o => o.what !== 'recovery'), { what: 'recovery', target: tgt(), healed: 0, cured: [] }]))
+  assert.equal(cureOnly.props.some(p => p.look === 'glow'), false, 'no healing glow for zero healing')
 })

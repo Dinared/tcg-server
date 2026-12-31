@@ -1,3 +1,4 @@
+import { MOVE_KEYS, type MoveName } from '../../../shared/battle.ts'
 import { build } from './catalog.ts'
 
 export { FAIRY_MIST_EXAMPLE, MIST_POISON, varyMist } from './presets.ts'
@@ -5,6 +6,8 @@ export { buildMist, mist } from './builders.ts'
 
 /** Lift, settle, pull back, charge, one thump at contact, then bounce back to the slot. Any card. */
 export const tackle = build('Tackle')
+/** Every shared attack name, each with its own family, palette and sound. */
+export const MOVES = Object.fromEntries(MOVE_KEYS.map(name => [name, build(name)])) as Record<MoveName, ReturnType<typeof build>>
 /** The attacks of the deck, by key. */
 export const ATTACKS = {
   'RCL_001/Gnaw': build('RCL_001/Gnaw'), 'RCL_002/Ram': build('RCL_002/Ram'), 'FST_003/Gust': build('FST_003/Gust'), 'RCL_003/Panic Poison': build('RCL_003/Panic Poison'),

@@ -1,5 +1,6 @@
-import { TACKLE, type BattleKey, type BattleOutcome, type BattlePlace, type Condition } from '../shared/battle.ts'
+import { MOVE_KEYS, TACKLE, type BattleKey, type BattleOutcome, type BattlePlace, type Condition } from '../shared/battle.ts'
 import type { CardFront } from '../shared/types.ts'
+import { MOVE_SPECS } from '../client/src/battle/moveCatalog.ts'
 
 /** Checked-in printing, line and outcome fixture for every battle animation key, independent of the local card database. */
 export const FIXTURE_FRONT: CardFront = { name: 'Fixture card', text: '', url: '' }
@@ -20,7 +21,7 @@ export const benchOutcome = (card: BattlePlace, from?: BattlePlace): BattleOutco
 export const evolveOutcome = (from: BattlePlace, to: BattlePlace, pile?: BattlePlace): BattleOutcome => ({ what: 'evolve', from, to, ...(pile ? { pile } : {}) })
 export const swap = (from: BattlePlace = src(), to: BattlePlace = bench(0)): BattleOutcome => ({ what: 'switch', from, to })
 
-export type FixtureCategory = 'attack' | 'ability' | 'trainer' | 'stadium' | 'energy' | 'tackle'
+export type FixtureCategory = 'attack' | 'ability' | 'trainer' | 'stadium' | 'energy' | 'tackle' | 'move'
 export interface KeyFixture {
   readonly key: BattleKey
   readonly printing: string
@@ -129,6 +130,23 @@ export const BATTLE_KEY_FIXTURES: readonly KeyFixture[] = [
   trainer('BST_129', 'Level Ball', [cards('deck', 'hand', 1)]),
   trainer('RCL_156', 'Capacious Bucket', [cards('deck', 'hand', 3)]),
   stadium('GRI_120', 'Brooklet Hill', [benchOutcome(bench(0), zone('deck'))]),
+  ...MOVE_KEYS.filter(name => name !== TACKLE).map((name): KeyFixture => {
+    const spec = MOVE_SPECS[name]
+    const outcomes: BattleOutcome[] = []
+    if (spec.family === 'cards') outcomes.push(cards('deck', 'hand', 1))
+    else if (spec.family === 'search') outcomes.push(cards('deck', 'hand', 1, [FIXTURE_FRONT]))
+    else if (spec.family === 'bench') outcomes.push(benchOutcome(bench(0), zone('deck')))
+    else if (spec.family === 'recover') outcomes.push(recovery(src(), 30))
+    else if (spec.family === 'status') { if (spec.targeted && spec.condition) outcomes.push(condition(spec.condition)) }
+    else if (spec.family === 'drain') outcomes.push(hit(tgt(), 20), recovery(src(), 10))
+    else {
+      outcomes.push(hit(tgt(), 30))
+      if (spec.condition) outcomes.push(condition(spec.condition))
+      if (spec.self) outcomes.push(hit(src(), 10))
+      if (spec.detach) outcomes.push(detach(tgt(), 1))
+    }
+    return { key: name as BattleKey, printing: 'MOVE', line: name, card: 'Fixture creature', category: 'move', outcomes }
+  }),
   { key: TACKLE, printing: 'Tackle', line: 'Tackle', card: 'Any card with Tackle', category: 'tackle', outcomes: [hit(tgt(), 10)] },
 ]
 

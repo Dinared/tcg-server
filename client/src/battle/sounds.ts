@@ -1,5 +1,7 @@
+import { MOVE_KEYS, type MoveName } from '../../../shared/battle.ts'
 import { options } from '../options.ts'
-import type { SoundName } from './types.ts'
+import { moveTimbre } from './moveCatalog.ts'
+import type { MoveSound, SoundName } from './types.ts'
 
 /** One voice of a sound. A tone glides from `from` to `to` Hz; noise (`wave: 'noise'`) is passed through a filter at `from` Hz, which glides to `to`. Its envelope rises over `attack` and falls over `decay`, both in seconds, from `at`. */
 export interface Voice { wave: 'sine' | 'triangle' | 'square' | 'sawtooth' | 'noise'; from: number; to?: number; gain: number; at?: number; attack?: number; decay: number; filter?: BiquadFilterType; q?: number }
@@ -8,6 +10,11 @@ export type Recipe = Voice[]
 
 const N = (filter: BiquadFilterType, from: number, gain: number, decay: number, extra: Partial<Voice> = {}): Voice => ({ wave: 'noise', filter, from, gain, decay, ...extra })
 const T = (wave: Voice['wave'], from: number, gain: number, decay: number, extra: Partial<Voice> = {}): Voice => ({ wave, from, gain, decay, ...extra })
+/** One own sound for each shared attack name, from its family timbre and name. */
+const MOVE_RECIPES = Object.fromEntries(MOVE_KEYS.map((name: MoveName): [MoveSound, Recipe] => {
+  const t = moveTimbre(name)
+  return [`move:${name}`, [T(t.wave, t.from, 0.36, t.decay, { to: t.to, attack: 0.005 }), N(t.filter, t.noiseFrom, 0.3, t.noiseDecay, { to: t.noiseTo, q: t.q, attack: 0.004 })]]
+})) as Record<MoveSound, Recipe>
 /** Every sound of the battle animations, made here: nothing is loaded. */
 export const RECIPES: Record<SoundName, Recipe> = {
   dart: [N('bandpass', 3000, 0.25, 0.22, { to: 1800, q: 4 }), T('sine', 900, 0.08, 0.12, { to: 1600 })],
@@ -90,6 +97,7 @@ export const RECIPES: Record<SoundName, Recipe> = {
   latch: [T('square', 900, 0.18, 0.04, { attack: 0.001 }), N('highpass', 3200, 0.4, 0.05, { attack: 0.001 }), T('sine', 1400, 0.14, 0.06, { at: 0.02 }), N('bandpass', 1800, 0.2, 0.04, { at: 0.12, q: 4 }), T('square', 600, 0.14, 0.05, { at: 0.12 })],
   slosh: [N('lowpass', 520, 0.3, 0.5, { to: 200, q: 2, attack: 0.06 }), T('sine', 170, 0.26, 0.26, { to: 95, attack: 0.02 }), T('sine', 150, 0.16, 0.24, { to: 85, at: 0.18, attack: 0.02 }), N('bandpass', 900, 0.12, 0.2, { to: 500, q: 1.5, at: 0.12 })],
   trickle: [N('bandpass', 2400, 0.22, 0.38, { to: 1500, q: 3, attack: 0.04 }), T('sine', 700, 0.12, 0.08, { to: 980, at: 0.02 }), T('sine', 820, 0.1, 0.08, { to: 1120, at: 0.12 }), T('sine', 960, 0.08, 0.08, { to: 1280, at: 0.22 }), N('bandpass', 3200, 0.1, 0.12, { at: 0.3, q: 4 })],
+  ...MOVE_RECIPES,
 }
 
 type Ctor = new () => AudioContext

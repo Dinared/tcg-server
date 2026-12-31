@@ -10,10 +10,10 @@ import { FAIRY_MIST_EXAMPLE, GNAW, GUST_FST, MIST_POISON, varyMist, type MistPre
 import { Stage } from '../client/src/battle/stage.ts'
 import type { BuiltDefinition, Cast, Timeline } from '../client/src/battle/types.ts'
 import { BURNS, BURST, Particles, scatter, type Particle } from '../client/src/effects.ts'
-import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, type BattleKey } from '../shared/battle.ts'
+import { ATTACK_KEYS, EFFECT_KEYS, MOVE_KEYS, type BattleKey } from '../shared/battle.ts'
 import { fakeCast, hit, outcomesOf, snapshotTimeline, pose, tgt } from './battle-casts.ts'
 
-const KEYS: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
+const KEYS: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, ...MOVE_KEYS]
 const contactAt = (tl: Timeline) => { const hit = tl.markers.filter(m => m.sound === 'tick' && m.burst); assert.equal(hit.length, 1, 'one contact marker'); return hit[0].at }
 const launchAt = (tl: Timeline) => tl.markers.find(m => m.burst && m.sound === 'hiss')!
 const poisonCast = (o: Parameters<typeof fakeCast>[2] = {}): Cast => fakeCast('UNB_011/Poison Powder', [hit()], o)
