@@ -154,3 +154,21 @@ test('a wall leaves an attack condition while it only prevents damage, but preve
   assert.equal(under.harm('Wall', 0), 0, 'three Energy cards would not stop damage, but the Basic under it stops all effects')
   assert.notEqual(under.card('Wall', 0)!.turn, 1, 'the Paralysis is prevented')
 })
+
+const SHIFTY = {
+  ...CARDS,
+  Shift: mon("Ability: Trade. As long as this Pokemon is in the Active Spot, each Supporter card in your opponent's hand has the effect ''Draw 3 cards.'' (This happens instead of the card's usual effect.) | [C] Tap: 10 damage."),
+  Gift: { Stage: 'Trainer - Supporter', Text: 'Draw 2 cards.' },
+}
+test('an ability makes each Supporter card in the opponent hand draw 3 instead of its own effect', t => {
+  const dealt = (bobs: string[]) => {
+    const g = duel(t, SHIFTY, ['Plain'], bobs, {}, ['Gift']), deck = g.room.game.rules.deck!
+    g.room.game.add(0, Array.from({ length: 6 }, () => ({ plugin: 'pokemon', name: 'Striker', set: '', faces: ['x'], fields: CARDS.Striker })), deck, 'x')
+    const before = g.data.seats[0].piles[deck].length
+    g.put(g.a, 'Gift', 1.32, -0.72, true)
+    return before - g.data.seats[0].piles[deck].length
+  }
+  assert.equal(dealt(['Shift']), 3, 'the ability is in the Active Spot')
+  assert.equal(dealt(['Plain', 'Shift']), 2, 'on the Bench the Supporter draws as usual')
+  assert.equal(dealt(['Plain']), 2, 'without the ability it draws as usual')
+})
