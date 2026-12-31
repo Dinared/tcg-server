@@ -1311,6 +1311,15 @@ export const starts = (card: { name: string; fields: Record<string, string> }, s
   }
   return said ? [] : null
 }
+/** Whether the Active Pokemon of its player goes first at the beginning of the game. */
+export const goesFirst = (card: { name: string; fields: Record<string, string> }): boolean => textOf(card).lines.some(l => l.kind === 'ability' && l.goesFirst)
+/** What a card of the opening hand may do before the coin for who begins, and how many of it; null if its text does not say so or is not all read. */
+export const beforeCoin = (card: { name: string; fields: Record<string, string> }): { only: number } | null => {
+  const lines = textOf(card).lines
+  if (lines.some(l => l.kind === 'manual')) return null
+  const opens = lines.filter(l => l.kind === 'opening')
+  return opens.length === 1 ? { only: opens[0].only } : null
+}
 /** What a price on an attached line needs, other than the card being attached from the hand. */
 function attachPrice(steps: Step[], seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable): string | null {
   let skipped = false
