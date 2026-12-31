@@ -16,6 +16,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Dashing: mon('[C] Dash: 10 damage. Switch this Pokemon with 1 of your Benched Pokemon.'),
   Berry: mon("Odd Berry: If Berry is damaged by an attack from your opponent's [F] Pokemon, remove 4 damage counters at the end of that turn. | [C] Hit: 10 damage.", { Type: 'Water' }),
   Puncher: mon('[C] Punch: 60 damage.', { Type: 'Fighting' }), Splasher: mon('[C] Splash: 60 damage.', { Type: 'Water' }), Nudger: mon('[C] Nudge: 30 damage.', { Type: 'Fighting' }),
+  Arena: stadium(`Whenever a player attacks with a Pokemon with Bolt in its name, they may flip a coin. If heads, and if that Pokemon's attack does damage to the Defending Pokemon (after applying Weakness and Resistance), that attack does 10 more damage to the Defending Pokemon. If tails, the attacking Pokemon does 10 damage to itself in addition to whatever its attack usually does. | ${STADIUM_RULE}`),
+  'Bolt Buddy': mon('[C] Zap: 30 damage.'), WeakFire: mon('[C] Nip: 10 damage.', { Type: 'Water', Weakness: 'Fire x2' }), HardFire: mon('[C] Zap: 30 damage.', { Type: 'Water', Resistance: 'Fire -30' }),
 }
 
 const game = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => {
@@ -60,4 +62,28 @@ test('a bare ability line reacts to an attack from the named type, and heals its
   const bold = hit(['Puncher'], 'Berry', 60); assert.equal(bold.harm('Berry', 0), 20, '4 damage counters went away at the end of that turn'); assert.equal(bold.data.turn.seat, 0)
   assert.equal(hit(['Splasher'], 'Berry', 60).harm('Berry', 0), 60, 'not from a [W] Pokemon')
   assert.equal(hit(['Nudger'], 'Berry', 30).harm('Berry', 0), 0, 'fewer counters than that, all of them go')
+})
+
+test('a Stadium asks the attacking player to flip for a named attack, and the extra damage comes after Weakness and Resistance', t => {
+  const swing = (g: ReturnType<typeof game>, v: typeof g.a, yes: boolean | null) => {
+    v.do({ do: 'allow' }); v.do({ do: 'attack' })
+    let q = g.q(v)
+    if (q?.choices.some(c => c.port === 'attack')) { const c = q.choices.find(c => c.port === 'attack')!; v.do({ do: 'answer', step: q.step, port: c.port, value: c.value }); q = g.q(v) }
+    if (q && yes !== null) { const c = q.choices.find(c => c.port === (yes ? 'yes' : 'no'))!; v.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) }
+    return q
+  }
+  const run = (foe: string, heads: boolean, yes: boolean | null, stadium = true, name = 'Bolt Buddy') => {
+    const g = game(t, [name], [foe], { a: name === 'Bolt Buddy' ? ['Fire Energy'] : ['Fire Energy'] }, [stadium ? 'Arena' : 'Swap']); if (stadium) g.lay('Arena'); g.room.game.coin = () => heads
+    const q = swing(g, g.a, yes)
+    return { g, q }
+  }
+  const heads = run('WeakFire', true, true); assert.ok(heads.q?.choices.some(c => c.port === 'yes'), 'the attacker is asked'); assert.equal(heads.g.harm('WeakFire', 1), 70, '60 from double Weakness and 10 after it'); assert.equal(heads.g.harm('Bolt Buddy', 0), 0)
+  const tails = run('WeakFire', false, true); assert.equal(tails.g.harm('WeakFire', 1), 60); assert.equal(tails.g.harm('Bolt Buddy', 0), 10)
+  const decline = run('WeakFire', true, false); assert.equal(decline.g.harm('WeakFire', 1), 60); assert.equal(decline.g.harm('Bolt Buddy', 0), 0)
+  assert.equal(run('HardFire', true, true).g.harm('HardFire', 1), 0, 'no damage to add to after Resistance')
+  const other = run('WeakFire', true, true, true, 'Plain'); assert.ok(!other.q?.choices.some(c => c.port === 'yes'), 'not another name'); assert.equal(other.g.harm('WeakFire', 1), 100, '50 doubled, and nothing more')
+  assert.ok(!run('WeakFire', true, true, false).q?.choices.some(c => c.port === 'yes'), 'not without that Stadium')
+  // Bob attacks too, and Bob is the one asked.
+  const g = game(t, ['WeakFire'], ['Bolt Buddy'], { b: ['Fire Energy'] }, ['Arena']); g.lay('Arena'); g.room.game.coin = () => true; g.a.do({ do: 'turnto', by: 1 })
+  g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); const qb = g.q(g.b); assert.ok(qb); assert.equal(g.q(g.a), null); g.b.do({ do: 'answer', step: qb!.step, port: 'attack', value: 0 }); const may = g.q(g.b)!; assert.equal(may.choices[0].port, 'yes'); g.b.do({ do: 'answer', step: may.step, port: 'yes' }); assert.equal(g.harm('WeakFire', 0), 70)
 })
