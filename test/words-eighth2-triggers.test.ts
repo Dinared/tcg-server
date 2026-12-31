@@ -17,6 +17,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Berry: mon("Odd Berry: If Berry is damaged by an attack from your opponent's [F] Pokemon, remove 4 damage counters at the end of that turn. | [C] Hit: 10 damage.", { Type: 'Water' }),
   Puncher: mon('[C] Punch: 60 damage.', { Type: 'Fighting' }), Splasher: mon('[C] Splash: 60 damage.', { Type: 'Water' }), Nudger: mon('[C] Nudge: 30 damage.', { Type: 'Fighting' }),
   Arena: stadium(`Whenever a player attacks with a Pokemon with Bolt in its name, they may flip a coin. If heads, and if that Pokemon's attack does damage to the Defending Pokemon (after applying Weakness and Resistance), that attack does 10 more damage to the Defending Pokemon. If tails, the attacking Pokemon does 10 damage to itself in addition to whatever its attack usually does. | ${STADIUM_RULE}`),
+  Oops: { Stage: 'Trainer - Pokemon Tool', Text: "Attach a Pokemon Tool to 1 of your Pokemon that doesn't already have a Pokemon Tool attached. | If the Pokemon this card is attached to uses an attack, if you flip any coins for the damage or effect of that attack, and if any of them are tails, draw 3 cards at the end of your turn. | You may play any number of Item cards during your turn." },
+  Tosser: mon('[C] Toss: 10 damage. Flip a coin. If heads, this attack does 20 more damage.'), Mixer: mon('[C] Mix: Flip 2 coins. This attack does 10 damage times the number of heads.'),
   'Bolt Buddy': mon('[C] Zap: 30 damage.'), WeakFire: mon('[C] Nip: 10 damage.', { Type: 'Water', Weakness: 'Fire x2' }), HardFire: mon('[C] Zap: 30 damage.', { Type: 'Water', Resistance: 'Fire -30' }),
 }
 
@@ -86,4 +88,15 @@ test('a Stadium asks the attacking player to flip for a named attack, and the ex
   // Bob attacks too, and Bob is the one asked.
   const g = game(t, ['WeakFire'], ['Bolt Buddy'], { b: ['Fire Energy'] }, ['Arena']); g.lay('Arena'); g.room.game.coin = () => true; g.a.do({ do: 'turnto', by: 1 })
   g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); const qb = g.q(g.b); assert.ok(qb); assert.equal(g.q(g.a), null); g.b.do({ do: 'answer', step: qb!.step, port: 'attack', value: 0 }); const may = g.q(g.b)!; assert.equal(may.choices[0].port, 'yes'); g.b.do({ do: 'answer', step: may.step, port: 'yes' }); assert.equal(g.harm('WeakFire', 0), 70)
+})
+
+test('a Tool draws for tails flipped for its own Pokemon attack, at the end of the turn', t => {
+  const run = (attacker: string, coins: boolean[], tool = true, deck = 5) => {
+    const g = game(t, [attacker], ['Plain'], { a: ['Fire Energy', ...(tool ? ['Oops'] : [])] }); let i = 0; g.room.game.coin = () => coins[Math.min(i++, coins.length - 1)]; const deckKey = g.room.game.rules.deck!; g.room.game.add(0, Array.from({ length: deck }, () => ({ plugin: 'pokemon', name: 'Plain', set: '', faces: ['x'], fields: CARDS.Plain })), deckKey, 'x')
+    g.lines(g.a); const before = g.data.seats[0].piles[HAND]!.length; g.hit(); return { g, drew: g.data.seats[0].piles[HAND]!.length - before }
+  }
+  assert.equal(run('Tosser', [false]).drew, 3, 'a tail draws'); assert.equal(run('Tosser', [true]).drew, 0, 'heads do not')
+  assert.equal(run('Mixer', [false]).drew, 3, 'one tail among the coins is enough'); assert.equal(run('Mixer', [true, true]).drew, 0)
+  assert.equal(run('Plain', [false], true).drew, 0, 'no coins were flipped for it')
+  assert.equal(run('Tosser', [false], false).drew, 0, 'no such Tool')
 })
