@@ -2566,6 +2566,15 @@ say('thrown', '{t:type} Energy< card|>< in this way|>', s => s.t); say('block', 
 step(['<move|take|choose> {take:energies} <attached to|from> 1 of {side:side} <{b:benched}|>Pokemon <to|and attach it to> another of <{to:side}|their> Pokemon< of your choice|>'], s => (s.take[0].n !== 1 || (s.to ?? 'opponent') !== s.side ? undefined : { do: 'move energy', take: s.take, from: some({ ...s, p: {} }, { pick: 1 }), to: { side: s.side, pick: 1, other: true } }))
 step("move {take:energies} <attached to|from> 1 of your opponent's Benched Pokemon to their Active Pokemon", s => (s.take[0].n === 1 ? { do: 'move energy', take: s.take, from: { side: 'opponent', at: 'bench', pick: 1 }, to: { side: 'opponent', at: 'active' } } : undefined))
 step("move {take:energies} <attached to|from> {from:foeOne} to <another of <your opponent's|their> Pokemon|1 of their Benched Pokemon>", s => ({ do: 'move energy', take: s.take, from: s.from, to: { side: 'opponent', at: 'bench', pick: 1 } })); say('block', "choose {take:energies} attached to {from:foeOne} and 1 of your opponent's Benched Pokemon. Attach that Energy card to that Pokemon.", s => [{ do: 'move energy', take: s.take, from: s.from, to: { side: 'opponent', at: 'bench', pick: 1 } }])
+step("move a Pokemon Tool card attached to 1 of either player's Pokemon to another of that player's Pokemon that <doesn't|does not> already have a Pokemon Tool< card|> attached to it. If there is no Pokemon to move the Pokemon Tool card to, this attack does nothing", (): Step => {
+  const valid = (side: 'you' | 'opponent'): Test => {
+    const test = (tooled: boolean): Test => ({ inPlay: 1, ...(side === 'opponent' ? { who: 'opponent' as const } : {}), of: { is: 'pokemon', tooled } })
+    return { both: [test(true), test(false)] }
+  }
+  const mine = valid('you'), theirs = valid('opponent')
+  const move = (side: 'you' | 'opponent'): Step => ({ do: 'move energy', take: [{ n: 1, of: [{ is: 'tool' }] }], from: { side, pick: 1, tooled: true }, to: { side, pick: 1, other: true, tooled: false } })
+  return { do: 'if', test: { not: { both: [{ not: mine }, { not: theirs }] } }, steps: [{ do: 'choose', n: 1, names: ['Your Pokemon', "Your opponent's Pokemon"], open: [mine, theirs], of: [[move('you')], [move('opponent')]] }] }
+})
 say('block', "if {h:has}, choose 1 of them. If your opponent has any Benched Pokemon, choose 1 of them and attach that Energy card to it.", s => (one(s.h.on) ? [{ do: 'move energy', take: oneOf(s.h.k), from: s.h.on, to: { side: 'opponent', at: 'bench', pick: 1 } }] : undefined))
 const BENCH: Mon = { side: 'you', at: 'bench', pick: 1 }, SHARED: Mon = { side: 'you', at: 'bench', spread: true }
 say('block', 'if you have any Benched Pokemon and if there are any {k:energy} attached to this Pokemon, take 1 of those Energy cards and attach it to 1 of those Pokemon.', s => [{ do: 'move energy', take: oneOf(s.k), from: { who: 'this' }, to: BENCH }])
