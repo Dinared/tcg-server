@@ -306,6 +306,8 @@ export interface BattleAction {
   /** Who did it. */ seat: number
   /** What the panel of the Action Cam says. */ cue: ActionCue
   /** The card that did it, or the zone of a Stadium. */ source: BattlePlace
+  /** An opaque token for the source card's printed type accent, when the plugin supplies one and the card is face up to this viewer. */
+  accent?: string
   /** Missed by a coin that Confusion or another effect asked for. Nothing reached the opponent then. */ missed?: true
   outcomes: BattleOutcome[]
 }

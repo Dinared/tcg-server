@@ -333,6 +333,14 @@ test('a zero-damage hit is still a hit, without prevention', t => {
   const x = oneForAll({ a, b, s })
   assert.deepEqual(x.outcomes.map(o => (o.what === 'hit' ? [o.damage, o.prevented] : o.what)), [[0, undefined]], 'zero damage is still a hit, not prevented')
 })
+test('a completed action carries the source card\'s printed type accent, first type when dual', t => {
+  const g = driven({ ...CARDS, Dual: mon('[C] Tackle: 10 damage.', { Type: 'Water/Metal' }) })(t, ['Dual'], ['Wall'], { a: ['Fire Energy'] }), { a, b, s } = three(g)
+  g.attack('Tackle'); g.settle()
+  assert.equal(oneForAll({ a, b, s }).accent, 'W', 'first printed type of a dual-type source')
+  const h = driven({ ...CARDS, Untyped: mon('[C] Tackle: 10 damage.', { Type: '' }) })(t, ['Untyped'], ['Wall'], { a: ['Fire Energy'] }), { a: ha, b: hb, s: hs } = three(h)
+  h.attack('Tackle'); h.settle()
+  assert.equal('accent' in oneForAll({ a: ha, b: hb, s: hs }), false, 'no accent token for a card with no printed type')
+})
 test('a turn-ending ability emits one action for all three and still ends the turn', t => {
   const Rest = mon('Ability: Rest. Once during your turn, you may draw 2 cards. If you use this Ability, your turn ends. | [C] Tackle: 10 damage.')
   const g = driven({ ...CARDS, SSH_165: Rest })(t, ['SSH_165'], ['Wall'], { a: [], deck: ['Spark', 'Spark'] }), { a, b, s } = three(g)
