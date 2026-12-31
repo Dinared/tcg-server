@@ -3,7 +3,7 @@ import { action, parseLine, type Context as Lines, type Local } from '../../shar
 import { CARD_H, CARD_T, CARD_W, HOME, seats as makeSeats, toSeat, toTable, type Seat } from '../../shared/layout.ts'
 import type { BattleAction, BattlePlace } from '../../shared/battle.ts'
 import { type Button, asideOf, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, PLAIN, pileButtons, press, vitalsOf } from '../../shared/ours.ts'
-import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToClient, ToServer } from '../../shared/messages.ts'
+import type { MusicPong, MusicSnapshot, PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToClient, ToServer } from '../../shared/messages.ts'
 import { lifeStat, lostLife, unnamed, WATCHERS } from '../../shared/messages.ts'
 import type { CardView, Gaze } from '../../shared/types.ts'
 import { HAND, seatOf, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
@@ -32,7 +32,8 @@ import { openLibrary, type Page } from './library.ts'
 import { remember } from './lobby.ts'
 import { Marks } from './marks.ts'
 import { detailed, options, setOption, sound, soundsOf } from './options.ts'
-import { mood, Music } from './music.ts'
+import { MusicConnection } from './musicSync.ts'
+import { HANDHELD, mood, Music, type Track } from './music.ts'
 import { PokemonMusic } from '../../plugins/pokemon/music.ts'
 import { NEUTRAL, themeAgainst, tuneOf } from './themes.ts'
 import { profileForm, readPicture, sharePicture } from './profile.ts'
@@ -62,6 +63,7 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
   const models = loadModels(); models.catch(e => { console.error(e); banner('The table could not be loaded. Reload the page to try again.') })
   let started: ReturnType<typeof start> | null = null, begun = false, seated = !!savedKey(id)
   const waiting: (() => void)[] = [], later = (f: () => void) => { if (started) f(); else waiting.push(f) }
+  const adaptive = import.meta.env.DEV && new URLSearchParams(location.search).get('adaptive') === '1'
   const game: RemoteGame = new RemoteGame(id, profile, watch, {
     async welcome(room, you) {
       if (!seated && you !== null) { seated = true; for (const k of ['portrait', 'mat'] as const) if (readPicture(k)) share(id, k) }
@@ -70,7 +72,7 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
       if (begun) return later(() => started!.again())
       begun = true; soundsOf(room.plugin); remember(id, room.plugin); if (location.search.includes('sit')) history.replaceState(null, '', `/t/${id}`)
       const back = await loadTexture(room.back).catch(() => paint(315, 440, g => { g.fillStyle = '#5b2333'; g.fillRect(0, 0, 315, 440) })); await models
-      started = start(game, room, back); for (const f of waiting.splice(0)) f()
+      started = start(game, room, back, adaptive); for (const f of waiting.splice(0)) f()
     },
     change: c => later(() => started!.change(c)),
     players: () => later(() => started!.players()),
@@ -78,6 +80,7 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
     gaze: (seat, g) => later(() => started!.gaze(seat, g)),
     reach: (seat, at) => later(() => started!.reach(seat, at)),
     bump: (seats, hard) => later(() => started!.bump(seats, hard)),
+    music: (message, received) => { if (adaptive) later(() => started!.soundtrack(message, received)) },
     voice: m => later(() => started!.voice(m)),
     signal: (from, data) => later(() => started!.signal(from, data)),
     roll: (seat, text, r) => later(() => started!.roll(seat, text, r)),
@@ -93,12 +96,12 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
     browse: (zone, cards, part) => later(() => started!.browse(zone, cards, part)),
     left: picturesLeft,
     notice: text => { log(text); sound('error') },
-    offline: (text, trying) => { banner(text); if (!trying) { started?.gone(); $('banner').append(' ', el('a', { href: '/' }, 'To the start page')) } },
+    offline: (text, trying) => { banner(text); if (trying) later(() => started!.disconnectMusic()); else { started?.gone(); $('banner').append(' ', el('a', { href: '/' }, 'To the start page')) } },
     online: () => banner(null),
   })
 }
 
-function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof loadTexture>>) {
+function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof loadTexture>>, adaptive: boolean) {
   const canvas = $('table') as HTMLCanvasElement, me = game.me, watching = me < 0
   const gl = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   gl.shadowMap.enabled = true; gl.shadowMap.type = PCFShadowMap; 
@@ -162,9 +165,27 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   let heard: { seat: number; theme: string } | null = null
   /** What each player had in front last: in a fight that is still heard after it is beaten, until the next one comes. */
   const fronts = new Map<number, string>()
-  const pilot = import.meta.env.DEV && new URLSearchParams(location.search).get('adaptive') === '1' ? new PokemonMusic() : null
+  const pilot = adaptive ? new PokemonMusic() : null
+  let connection: MusicConnection<Track> | undefined
+  function disconnectMusic() {
+    if (!connection) return
+    // Keep playing the last known timeline during a connection retry.
+    connection.close()
+  }
+  function soundtrack(message: MusicSnapshot | MusicPong, received: number) {
+    if (!info.ours?.themes || !linked) return
+    if (message.t === 'music') {
+      if (message.version !== 1 || message.position.version !== 1) return
+      if (!connection) {
+        connection = new MusicConnection(HANDHELD, request => game.send(request))
+        music.useSync(connection.sync)
+      }
+    }
+    connection?.receive(message, received)
+    music.updateSync()
+  }
   const music = new Music(), hum = () => {
-    if (!info.ours?.themes) return
+    if (!info.ours?.themes || connection) return
     const cues = pilot?.update(game.info, game.players, tuneOf) ?? []
     for (const cue of cues) {
       if (cue.kind === 'reset') { fronts.clear(); heard = null; music.reset(cue.game) }
@@ -514,6 +535,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   document.addEventListener('visibilitychange', () => { if (document.hidden) playback.stop() })
 
   return {
+    soundtrack, disconnectMusic,
     players() { hum(); void players() },
     change(c: Change) { hum(); cards.sync(game.views(), c); if (c.instant) playback.stop(); if (c.actions?.length && !document.hidden) playback.offer(c.actions, performance.now()); if (c.cue && !document.hidden) playback.cue(c.cue, performance.now()); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); if (c.cries) void cry(game.room!.plugin, c.cries); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
     table() { hum(); drawTurn(); drawStats(); drawMarks(); void players(); redraw() },
@@ -531,7 +553,14 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     signal(from: string, data: string) { voice.signal(from, data) },
     speak(seat: number, text: string, lang?: string) { if (!quiet.has(whose(seat))) speech.say(seat, text, lang) },
     /** Connected again. The server forgot where you look and reach, and tells who else does. */
-    again() { told = ''; reached = 'null'; linked = true; figures.letGo(); shine(); voice.again(); playback.stop() }, gone() { linked = false; redraw(); voice.gone(); music.close(); playback.stop() },
+    again() {
+      if (connection) {
+        connection = undefined
+        music.useSync(null)
+      }
+      told = ''; reached = 'null'; linked = true; figures.letGo(); shine(); voice.again(); playback.stop()
+    },
+    gone() { linked = false; redraw(); voice.gone(); connection?.close(); music.close(); playback.stop() },
     roll(seat: number, text: string, r: Parameters<Dice['play']>[0]) { dice.play(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie'); redraw() },
     browse(zone: string, list: Parameters<typeof pileWindow>[2], part: boolean) { const z = game.zone(zone)!, name = zone === HAND ? 'your hand' : z.shared ? `the ${sharedName(z)}` : `your ${z.label}`; pileWindow(game, part ? `The top of ${name}` : name.replace(/^./, c => c.toUpperCase()), list, zone, put, part) },
   }
