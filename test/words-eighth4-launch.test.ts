@@ -88,3 +88,18 @@ test('a Stadium that adds 10 on heads still adds it, and a normal attack with ta
   assert.equal(h.harm('Foe', 1), 20, 'tails: the attack is not changed')
   assert.equal(h.harm('Zog Pal', 0), 10, 'tails: 10 to itself')
 })
+
+test('the Hidden Power base damage set by a coin keeps the 10 more damage of two heads from its Poke-Body', t => {
+  const g = start(t, ['Zog X'], ['Foe'], { a: ['Psychic Energy'] }, [], [true, true, false, true], false)
+  g.attack(g.a, 'Hidden')
+  assert.equal(g.harm('Foe', 1), 50, 'two heads from the Poke-Body add 20 to the base damage of 30')
+  const h = start(t, ['Zog X'], ['Foe'], { a: ['Psychic Energy'] }, [], [true, true, false, false], false)
+  h.attack(h.a, 'Hidden')
+  assert.equal(h.harm('Foe', 1), 0, 'the attack does nothing on tails')
+})
+
+test('the Hidden Power attack that does nothing still does nothing with heads from the Poke-Body', t => {
+  const g = start(t, ['Zog X'], ['Foe'], { a: ['Psychic Energy'] }, [], [true, true, false], false)
+  g.attack(g.a, 'Hidden')
+  assert.equal(g.harm('Foe', 1), 0, 'the attack does nothing')
+})
