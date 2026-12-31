@@ -31,22 +31,23 @@ export interface Emitter {
   solid: number
 }
 /** What can be set about a burst. 1 leaves it as it was made. */
-export interface BurstTune { amount: number; size: number; height: number; spread: number; length: number }
-export const BURST: BurstTune = { amount: 1, size: 1, height: 1, spread: 1, length: 1 }
+export interface BurstTune { amount: number; size: number; height: number; spread: number; length: number; rate: number }
+export const BURST: BurstTune = { amount: 1, size: 1, height: 1, spread: 1, length: 1, rate: 1 }
 
 /** One particle, seen from the middle of its card, in the order the buffers have it. Its path is worked out by the graphics card. */
-export interface Particle { at: [number, number, number]; wait: number; speed: [number, number, number]; life: number; size: [number, number]; shape: number; seed: number; drag: number; lift: number; sway: number; solid: number; young: string; old: string }
+export interface Particle { at: [number, number, number]; wait: number; speed: [number, number, number]; life: number; size: [number, number]; shape: number; seed: number; drag: number; lift: number; sway: number; solid: number; young: string; old: string; rate: number }
 
 /** The particles of a burst. `marker` is where that lies on the card, from its middle. */
 export function scatter(look: Emitter[], tune: BurstTune, marker: [x: number, z: number], random = Math.random): Particle[] {
   const between = ([a, b]: [number, number]) => a + (b - a) * random()
+  const rate = Number.isFinite(tune.rate) && tune.rate > 0 ? tune.rate : 1
   return look.flatMap(e => Array.from({ length: Math.round(e.n * tune.amount) }, (_, i, all = Math.round(e.n * tune.amount)) => {
     const turn = random() * 2 * Math.PI, far = Math.sqrt(random()) * 0.07 * tune.spread
     const [x, z] = e.from === 'marker' ? [marker[0] + Math.cos(turn) * far, marker[1] + Math.sin(turn) * far] : e.from === 'card' ? [(random() - 0.5) * CARD_W * 0.8, (random() - 0.5) * CARD_H * 0.8] : border((i + random() * 0.6) / all)
     const out = e.out * tune.spread * (0.3 + 0.7 * random())
     return {
       at: [x, 0.01, z], wait: ((e.wait ?? 0) + e.over * (e.from === 'border' ? i / all : random())) * tune.length, speed: [Math.cos(turn) * out, between(e.up) * tune.height, Math.sin(turn) * out], life: between(e.life) * tune.length,
-      size: [e.size[0] * tune.size, e.size[1] * tune.size].map(s => s * (0.75 + 0.5 * random())) as [number, number], shape: SHAPES.indexOf(e.shape), seed: random(), drag: e.drag, lift: e.lift * tune.height, sway: e.sway * tune.spread, solid: e.solid, young: e.young, old: e.old,
+      size: [e.size[0] * tune.size, e.size[1] * tune.size].map(s => s * (0.75 + 0.5 * random())) as [number, number], shape: SHAPES.indexOf(e.shape), seed: random(), drag: e.drag, lift: e.lift * tune.height, sway: e.sway * tune.spread, solid: e.solid, young: e.young, old: e.old, rate,
     }
   }))
 }
@@ -59,15 +60,15 @@ export function border(k: number): [x: number, z: number] {
 }
 
 const particleVertex = /* glsl */`
-  attribute vec4 origin, motion, form, drift; attribute vec3 young, old; uniform float time;
+  attribute vec4 origin, motion, form, drift; attribute vec3 young, old; attribute float rate; uniform float time;
   varying vec2 at; varying vec3 first, last; varying float age, seed, solid; flat varying int shape;
   void main() {
-    float t = time - origin.w, k = t / motion.w; at = position.xy * 2.0; age = k; seed = form.w; shape = int(form.z + 0.5); solid = drift.w; first = young; last = old;
+    float t = (time - origin.w) * rate, k = t / motion.w; at = position.xy * 2.0; age = k; seed = form.w; shape = int(form.z + 0.5); solid = drift.w; first = young; last = old;
     if (k < 0.0 || k >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
     vec3 p = origin.xyz + motion.xyz * (1.0 - exp(-drift.x * t)) / drift.x; p.y = max(p.y + 0.5 * drift.y * t * t, 0.012);
     float swing = seed * 6.2832; p.xz += vec2(sin(t * 5.0 + swing) - sin(swing), cos(t * 4.0 + swing) - cos(swing)) * drift.z;
     float size = mix(form.x, form.y, k); vec4 m = modelViewMatrix * vec4(p, 1.0);
-    // Flames stand on their foot. All come a bit nearer, so the card does not cut them.
+    // Flames stand on their foot. All come a bit nearer, so that the card does not cut them.
     m.xy += (position.xy + (shape == 1 || shape == 2 ? vec2(0.0, 0.4) : vec2(0.0))) * size; m.z += size * 0.5;
     gl_Position = projectionMatrix * m;
   }`
@@ -100,23 +101,24 @@ const particleFragment = /* glsl */`
 /** All particles of the table, drawn at once. When there is no room left, the oldest give way. */
 export class Particles {
   private time = 0; private next = 0; private until = 0; private room: number
-  private parts: Record<'origin' | 'motion' | 'form' | 'drift' | 'young' | 'old', InstancedBufferAttribute>
+  private parts: Record<'origin' | 'motion' | 'form' | 'drift' | 'young' | 'old' | 'rate', InstancedBufferAttribute>
   private mesh: Mesh<InstancedBufferGeometry, ShaderMaterial>
   constructor(scene: Scene, room = 2048) {
     this.room = room; const g = new InstancedBufferGeometry(), quad = new PlaneGeometry(1, 1), make = (n: number) => new InstancedBufferAttribute(new Float32Array(room * n), n).setUsage(DynamicDrawUsage)
     g.index = quad.index; g.setAttribute('position', quad.getAttribute('position')); g.instanceCount = room
-    this.parts = { origin: make(4), motion: make(4), form: make(4), drift: make(4), young: make(3), old: make(3) }; for (const [k, a] of Object.entries(this.parts)) g.setAttribute(k, a)
+    this.parts = { origin: make(4), motion: make(4), form: make(4), drift: make(4), young: make(3), old: make(3), rate: make(1) }; for (const [k, a] of Object.entries(this.parts)) g.setAttribute(k, a)
     this.mesh = new Mesh(g, new ShaderMaterial({ ...BLEND, vertexShader: particleVertex, fragmentShader: particleFragment, uniforms: { time: { value: 0 } } }))
     this.mesh.frustumCulled = this.mesh.visible = false; this.mesh.renderOrder = 5; this.mesh.raycast = () => {}; scene.add(this.mesh)
   }
   /** Starts them around a card that lies at `p` with this turn. */
   add(list: Particle[], p: Vector3, yaw: number) {
-    const { origin, motion, form, drift, young, old } = this.parts, cos = Math.cos(yaw), sin = Math.sin(yaw), c = new Color()
+    const { origin, motion, form, drift, young, old, rate } = this.parts, cos = Math.cos(yaw), sin = Math.sin(yaw), c = new Color()
     for (const q of list.slice(-this.room)) {
-      const i = this.next, [x, y, z] = q.at, [u, v, w] = q.speed; this.next = (i + 1) % this.room
-      origin.setXYZW(i, p.x + x * cos + z * sin, p.y + y, p.z - x * sin + z * cos, this.time + q.wait); motion.setXYZW(i, u * cos + w * sin, v, w * cos - u * sin, q.life)
-      form.setXYZW(i, ...q.size, q.shape, q.seed); drift.setXYZW(i, q.drag, q.lift, q.sway, q.solid); c.set(q.young).toArray(young.array, i * 3); c.set(q.old).toArray(old.array, i * 3)
-      this.until = Math.max(this.until, this.time + q.wait + q.life)
+      const i = this.next, [x, y, z] = q.at, [u, v, w] = q.speed, r = Number.isFinite(q.rate) && q.rate > 0 ? q.rate : 1
+      this.next = (i + 1) % this.room
+      origin.setXYZW(i, p.x + x * cos + z * sin, p.y + y, p.z - x * sin + z * cos, this.time + q.wait / r); motion.setXYZW(i, u * cos + w * sin, v, w * cos - u * sin, q.life)
+      form.setXYZW(i, ...q.size, q.shape, q.seed); drift.setXYZW(i, q.drag, q.lift, q.sway, q.solid); rate.setX(i, r); c.set(q.young).toArray(young.array, i * 3); c.set(q.old).toArray(old.array, i * 3)
+      this.until = Math.max(this.until, this.time + q.wait / r + q.life / r)
     }
     for (const a of Object.values(this.parts)) a.needsUpdate = true
   }

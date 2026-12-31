@@ -13,7 +13,7 @@ interface Drawing { root: Group; mats: MeshBasicMaterial[]; look: Prop['look'] }
 interface Showing { shown: Map<Prop, Drawing> }
 
 const FLAT = -Math.PI / 2
-/** The lighter edge round a card back. */
+/** The lighter edge round a card back, unless the prop gives its own. */
 const RIM = '#9a5566'
 /** A flat shape from rows of points: each row goes across, and each point has how much of it can be seen, 0 to 1. */
 function sheet(rows: number, across: number, at: (i: number, j: number) => [x: number, z: number, alpha: number]): BufferGeometry {
@@ -76,7 +76,7 @@ export class Stage implements BattleStage {
     if (ms >= before) for (const m of line.markers) {
       if (!(before < m.at && m.at <= ms)) continue
       if (m.sound && !mute) play(m.sound)
-      if (m.burst) this.effects.at(m.burst.pose, m.burst.look, { ...BURST, ...m.burst.tune })
+      if (m.burst) this.effects.at(m.burst.pose, m.burst.look, { ...BURST, ...m.burst.tune, rate: m.burst.rate ?? m.burst.tune?.rate ?? BURST.rate })
     }
     if (!rec) return
     if (ms >= line.length) { this.release(rec); this.live.delete(line); return }
@@ -88,7 +88,7 @@ export class Stage implements BattleStage {
       const k = p.to > p.from ? Math.min(1, Math.max(0, (ms - p.from) / (p.to - p.from))) : 1
       const r = p.sample(k, this.pose), opacity = r?.opacity ?? 1
       d.root.position.copy(this.pose.p); d.root.quaternion.copy(this.pose.q); d.root.scale.setScalar(this.pose.s); d.root.visible = true
-      d.mats.forEach((m, i) => { m.color.set(d.look === 'cardback' && i === 0 ? RIM : p.color); m.opacity = opacity })
+      d.mats.forEach((m, i) => { m.color.set(d.look === 'cardback' && i === 0 ? (p.rim ?? RIM) : p.color); m.opacity = opacity })
     }
   }
   /** Takes away every prop of every timeline, and ends the sounds. */

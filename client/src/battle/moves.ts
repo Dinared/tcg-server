@@ -30,6 +30,52 @@ export const RECOIL = 350, GAP = 0.03
 export const LIFT = 0.3
 const UP = new Vector3(0, 1, 0)
 
+/** The separate stages of a charge: approach, wind-up, strike, bounce and return, with the miss path's times. */
+export interface LungeTiming {
+  readonly approach: { readonly settleMs: number; readonly holdMs: number }
+  readonly windUp: { readonly durationMs: number; readonly pull: number }
+  readonly strike: { readonly durationMs: number }
+  readonly bounce: { readonly durationMs: number; readonly amount: number }
+  readonly ret: { readonly durationMs: number }
+  readonly miss: { readonly farMs: number; readonly liftEndMs: number; readonly returnStartMs: number; readonly endMs: number }
+}
+/** The default charge timings: contact at 650 ms, bounce at 800 ms, back at 1200 ms. */
+export const LUNGE: LungeTiming = {
+  approach: { settleMs: 250, holdMs: 150 },
+  windUp: { durationMs: 100, pull: 0.12 },
+  strike: { durationMs: 150 },
+  bounce: { durationMs: 150, amount: 0.12 },
+  ret: { durationMs: 400 },
+  miss: { farMs: 900, liftEndMs: 1000, returnStartMs: 1100, endMs: 1200 },
+}
+/** The named times of a charge, from the launch of the approach through to the end of the return. */
+export function lungeTimes(t: LungeTiming = LUNGE) {
+  const approachEnd = t.approach.settleMs + t.approach.holdMs
+  const windUpEnd = approachEnd + t.windUp.durationMs
+  const contact = windUpEnd + t.strike.durationMs
+  const bounceEnd = contact + t.bounce.durationMs
+  const end = bounceEnd + t.ret.durationMs
+  return { launch: 0, settle: t.approach.settleMs, approachEnd, windUpEnd, contact, bounceEnd, end }
+}
+/** The along-charge path of a hit: approach, wind-up, strike, bounce and return. */
+export function hitPath(t: LungeTiming, settle: number, pull: number, reachTo: number): { along: Point[]; end: number } {
+  const times = lungeTimes(t), bounce = t.bounce.amount
+  return {
+    end: times.end,
+    along: [[0, 0], [times.settle, settle], [times.approachEnd, settle], [times.windUpEnd, pull], [times.contact, reachTo, speedUp], [times.bounceEnd, reachTo - bounce, slowDown], [times.end, 0]],
+  }
+}
+/** The along, across and rise paths of a miss: it veers past the target without touching it. */
+export function missPath(t: LungeTiming, settle: number, pull: number, lift: number, far: number, side: number): { along: Point[]; across: Point[]; rise: Point[]; end: number } {
+  const times = lungeTimes(t), m = t.miss
+  return {
+    end: m.endMs,
+    along: [[0, 0], [times.settle, settle], [times.approachEnd, settle], [times.windUpEnd, pull], [times.contact, pull], [m.farMs, far], [m.returnStartMs, 0], [m.endMs, 0]],
+    across: [[0, 0], [times.windUpEnd, 0], [times.contact, side], [m.returnStartMs, side], [m.endMs, 0]],
+    rise: [[0, 0], [times.settle, lift], [m.liftEndMs, lift], [m.endMs, 0]],
+  }
+}
+
 /** How far the card reaches from its middle along a flat direction (x, z), in world units. Uses the real corners, so a turned card reaches further on some sides. */
 export function reach(pose: CardPose, x: number, z: number): number {
   const ex = new Vector3(1, 0, 0).applyQuaternion(pose.q), ez = new Vector3(0, 0, 1).applyQuaternion(pose.q)
@@ -48,21 +94,22 @@ export interface LungeOptions {
   missed?: boolean
   /** How high the card lifts on its way, in world units. */
   lift?: number
+  /** The separate stages of the charge. Left out, the default timings. */
+  timing?: LungeTiming
 }
 /** The charge of an attacking card at `target`. It starts and ends at exactly the pose of the source. On a miss it veers to the side of the defender, without ever overlapping its corners. */
 export function lunge(cast: Cast, target: CardPose, o: LungeOptions = {}): Motion {
-  const src = cast.source, { x, z, len } = flat(src, target), n = { x: -z, z: x }, lift = o.lift ?? LIFT
+  const src = cast.source, { x, z, len } = flat(src, target), n = { x: -z, z: x }, lift = o.lift ?? LIFT, t = o.timing ?? LUNGE
   // The travel: until the two cards are a gap apart, along the axis.
-  const C = Math.max(0, len - (reach(src, x, z) + reach(target, x, z) + GAP)), settle = Math.max(0, C - 0.3), pull = Math.max(0, settle - 0.12)
-  const bounce = o.missed ? 0 : 0.12, far = C + reach(src, x, z) + reach(target, x, z) + 0.3, side = reach(src, n.x, n.z) + reach(target, n.x, n.z) + 0.1
-  const along: Point[] = o.missed
-    ? [[0, 0], [250, settle], [400, settle], [500, pull], [650, pull], [900, far], [1100, 0], [1200, 0]]
-    : [[0, 0], [250, settle], [400, settle], [500, pull], [650, C, speedUp], [800, C - bounce, slowDown], [1200, 0]]
-  const across: Point[] = o.missed ? [[0, 0], [500, 0], [650, side], [1100, side], [1200, 0]] : [[0, 0], [1200, 0]]
-  const rise: Point[] = o.missed ? [[0, 0], [250, lift], [1000, lift], [END, 0]] : [[0, 0], [250, lift], [CONTACT, 0, speedUp], [END, 0]]
-  const axis = new Vector3(n.x, 0, n.z), turn = new Quaternion()
+  const C = Math.max(0, len - (reach(src, x, z) + reach(target, x, z) + GAP)), settle = Math.max(0, C - 0.3), pull = Math.max(0, settle - t.windUp.pull)
+  const bounce = o.missed ? 0 : t.bounce.amount, far = C + reach(src, x, z) + reach(target, x, z) + 0.3, side = reach(src, n.x, n.z) + reach(target, n.x, n.z) + 0.1
+  const hit = hitPath(t, settle, pull, C), miss = missPath(t, settle, pull, lift, far, side)
+  const along: Point[] = o.missed ? miss.along : hit.along
+  const across: Point[] = o.missed ? miss.across : [[0, 0], [hit.end, 0]]
+  const rise: Point[] = o.missed ? miss.rise : [[0, 0], [t.approach.settleMs, lift], [lungeTimes(t).contact, 0, speedUp], [hit.end, 0]]
+  const axis = new Vector3(n.x, 0, n.z), turn = new Quaternion(), end = o.missed ? miss.end : hit.end
   return {
-    id: cardOf(cast.action.source), from: 0, to: END,
+    id: cardOf(cast.action.source), from: 0, to: end,
     sample(ms, out) {
       const s = track(along, ms), lat = track(across, ms), h = track(rise, ms)
       out.p.set(src.p.x + x * s + n.x * lat, src.p.y + h, src.p.z + z * s + n.z * lat)
@@ -75,24 +122,24 @@ export function lunge(cast: Cast, target: CardPose, o: LungeOptions = {}): Motio
 }
 
 /** A small push of a defender along `push` after contact, back to exactly where it was. */
-export function recoil(id: string, target: CardPose, push: { x: number; z: number }, at: number, amount = 0.12): Motion {
+export function recoil(id: string, target: CardPose, push: { x: number; z: number }, at: number, amount = 0.12, span = RECOIL): Motion {
   return {
-    id, from: at, to: at + RECOIL,
+    id, from: at, to: at + span,
     sample(ms, out) {
-      const k = (ms - at) / RECOIL, d = ms <= at || ms >= at + RECOIL ? 0 : amount * Math.sin(Math.PI * k)
+      const k = (ms - at) / span, d = ms <= at || ms >= at + span ? 0 : amount * Math.sin(Math.PI * k)
       out.p.set(target.p.x + push.x * d, target.p.y, target.p.z + push.z * d); out.q.copy(target.q); out.s = target.s
     },
   }
 }
 
 /** A card that tumbles once in the air, on an arc from `from` to `to`, and rests at the end. */
-export function hop(id: string, from: CardPose, to: CardPose, at: number, span: number, height: number): Motion {
+export function hop(id: string, from: CardPose, to: CardPose, at: number, span: number, height: number, turns = 1): Motion {
   return {
     id, from: at, to: at + span,
     sample(ms, out) {
       const k = Math.min(1, Math.max(0, (ms - at) / span))
       if (k <= 0) { out.p.copy(from.p); out.q.copy(from.q); out.s = from.s; return }
-      out.p.lerpVectors(from.p, to.p, k); out.p.y += height * Math.sin(Math.PI * k); out.q.copy(from.q).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), k < 1 ? k * 2 * Math.PI : 0)); out.s = from.s
+      out.p.lerpVectors(from.p, to.p, k); out.p.y += height * Math.sin(Math.PI * k); out.q.copy(from.q).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), k < 1 ? k * turns * 2 * Math.PI : 0)); out.s = from.s
       if (k >= 1) out.p.copy(to.p)
     },
   }
