@@ -56,15 +56,42 @@ test('a special Energy attached to the Active Pokemon searches up to two Basic P
   assert.ok(g.data.seats[0].piles[g.room.game.rules.deck!].length >= 1, 'the deck was shuffled back')
 })
 
-test('declining or taking no Basic Pokemon does not end the turn', t => {
+/** Answers the search with no card taken, or with the choice that stands for taking none. */
+const takeNone = (g: ReturnType<typeof duel>) => {
+  for (let i = 0; i < 4 && g.q(g.a); i++) {
+    const q = g.q(g.a)!
+    if (q.choices?.length && q.cards?.length) g.a.do({ do: 'answer', step: q.step, port: q.choices[0].port, value: q.choices[0].value })
+    else if (q.cards) g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [] })
+    else g.answer(g.a)
+  }
+}
+test('declining does not end the turn, but saying yes and taking no Basic Pokemon still shuffles and ends it', t => {
   const g = duel(t, CARDS, ['Stamp'], ['Foe'], { a: ['Relay Energy'] })
   g.room.game.add(0, ['A', 'B'].map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), g.room.game.rules.deck!, 'x')
   g.a.do({ do: 'ability', id: g.card('Stamp', 0)!.id }); const no = g.q(g.a)!; const c = no.choices.find(x => x.port === 'no')!; assert.ok(c, 'the use can be declined')
   g.a.do({ do: 'answer', step: no.step, port: 'no', ...(c.value === undefined ? {} : { value: c.value }) })
   assert.equal(g.data.turn.seat, 0, 'declining ends nothing'); assert.ok(!g.q(g.a))
-  usePower(g); const pick = g.q(g.a)!; assert.ok(pick.cards); g.a.do({ do: 'answer', step: pick.step, port: 'pick', ids: [] })
-  assert.equal(g.data.turn.seat, 0, 'taking none ends nothing')
-  assert.equal(g.data.table.filter(c => c.holder === 0 && c.zone !== 'hand' && g.data.prints[c.print].name === 'A').length, 0)
+  usePower(g); takeNone(g)
+  assert.equal(g.data.turn.seat, 1, 'taking none still ends the turn')
+  assert.ok(g.data.seats[0].piles[g.room.game.rules.deck!].length >= 2, 'the deck was shuffled')
+})
+
+test('the Energy ability is offered with a full Bench, and then the turn ends with nothing put down', t => {
+  const g = duel(t, CARDS, ['Stamp', 'Pad', 'Pad', 'Pad', 'Pad', 'Pad'], ['Foe'], { a: ['Relay Energy'] })
+  g.room.game.add(0, ['A', 'B'].map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), g.room.game.rules.deck!, 'x')
+  g.a.do({ do: 'ability', id: g.card('Stamp', 0)!.id }); assert.ok(g.q(g.a)?.choices.some(c => c.port === 'power'), 'offered with a full Bench')
+  g.a.do({ do: 'answer', step: g.q(g.a)!.step, port: 'power', value: g.q(g.a)!.choices.find(c => c.port === 'power')!.value })
+  takeNone(g)
+  assert.equal(g.data.table.filter(c => c.holder === 0 && (g.data.prints[c.print].name === 'A' || g.data.prints[c.print].name === 'B')).length, 0, 'nothing is put down')
+  assert.equal(g.data.turn.seat, 1, 'the turn ends')
+})
+
+test('the Energy ability is still offered with no Basic Pokemon in the deck, and the turn ends', t => {
+  const g = duel(t, CARDS, ['Stamp'], ['Foe'], { a: ['Relay Energy'] })
+  g.a.do({ do: 'ability', id: g.card('Stamp', 0)!.id }); assert.ok(g.q(g.a)?.choices.some(c => c.port === 'power'), 'offered')
+  g.a.do({ do: 'answer', step: g.q(g.a)!.step, port: 'power', value: g.q(g.a)!.choices.find(c => c.port === 'power')!.value })
+  takeNone(g)
+  assert.equal(g.data.turn.seat, 1, 'the turn ends')
 })
 
 test('the special Energy ability is only offered while it is attached to the Active Pokemon and only once a turn', t => {
