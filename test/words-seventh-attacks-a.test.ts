@@ -15,6 +15,7 @@ const CARDS: Record<string, Record<string, string>> = {
   // A type painted onto the Defending Pokemon, with a counter that says which.
   Painter: mon('[C] Paint: Flip a coin. If heads, choose a type (other than Colorless) and put a Coloring counter on the Defending Pokemon. That Pokemon is now the type you chose. If it already had a Coloring counter, remove the old one. If tails, this attack does nothing.', { Type: 'Colorless', Weakness: 'Fire x2' }),
   Target: mon('[C] Sling: 40 damage.', { Type: 'Water' }),
+  'Target Top': mon('[C] Sling: 40 damage.', { Stage: 'Stage 1 - Target', Type: 'Water' }),
   // Energy from the discard pile of the opponent, and damage for what went onto each Pokemon.
   Snatcher: mon("[-] Snatch: Search your opponent's discard pile for up to 2 Energy cards and attach them to any of your opponent's Pokemon in any way you like. For each Energy card attached in this way, this attack does 20 damage to that Pokemon. (Don't apply Weakness and Resistance for Benched Pokemon.)", { Type: 'Colorless' }),
   Guard: mon(undefined, { Type: 'Water', Resistance: 'Colorless -30' }),
@@ -136,8 +137,34 @@ test('a chosen type is painted onto the Defending Pokemon, and tails does nothin
   assert.equal(again.harm('Painter', 0), 80)
   again.attack('Paint'); again.choose('Grass')
   assert.equal(again.marks('Target', 1, 'marker').length, 1, 'the old Coloring counter is gone and a new one is there')
+  assert.equal(again.marks('Target', 1, 'types').length, 1, 'and the old type is gone with it, so only the new one is left')
   again.attack('Sling', 1)
   assert.equal(again.harm('Painter', 0), 120, 'Grass is not the type Painter is weak to, so 40 more')
+})
+
+test('a painted Pokemon keeps its counter and its type when it goes to the Bench and comes back', t => {
+  const g = match(t, { anns: ['Painter'], bobs: ['Target', 'Pad'], on: { a: ['Fire Energy'] }, coins: [true] })
+  g.attack('Paint'); g.choose('Fire')
+  g.retreat(1); g.pass(1); g.pass(0)
+  assert.equal(g.slot('Target', 1), 'bench')
+  assert.equal(g.marks('Target', 1, 'marker').length, 1, 'the Coloring counter is still there on the Bench')
+  assert.equal(g.marks('Target', 1, 'types').length, 1, 'and so is the type it was given')
+  g.retreat(1)
+  assert.equal(g.slot('Target', 1), 'active')
+  g.attack('Sling', 1)
+  assert.equal(g.harm('Painter', 0), 80, 'still Fire, so the Weakness of Painter counts')
+})
+
+test('a painted Pokemon that evolves loses its counter and its type, and the evolution has its printed type', t => {
+  const g = match(t, { anns: ['Painter'], bobs: ['Target'], on: { a: ['Fire Energy'] }, coins: [true] })
+  g.give(1, 'Target Top')
+  g.attack('Paint'); g.choose('Fire')
+  g.evolve(1, 'Target Top', 'Target')
+  assert.equal(g.marks('Target Top', 1, 'marker').length, 0, 'the counter does not go on to the evolution')
+  assert.equal(g.marks('Target Top', 1, 'types').length, 0, 'and neither does the type')
+  assert.equal((g.data.marks ?? []).filter(m => ['marker', 'types'].includes((m.effect as { rule?: string }).rule ?? '')).length, 0, 'nothing is left behind')
+  g.attack('Sling', 1)
+  assert.equal(g.harm('Painter', 0), 40, 'the evolution is Water, so Painter is not weak to it')
 })
 
 test("Energy of the opponent's discard pile goes onto their Pokemon, and each one takes 20 for what went onto it", t => {

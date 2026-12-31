@@ -2250,7 +2250,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       for (const c of on(f.on)) {
       if (safe(e, c, t)) { t.say(c.holder, `: ${plain(t, c)} is not affected`); continue }
       // Two turns on it is the turn of the same player again.
-      t.mark(c, after, { ...effect, on: { who: 'this' } }, 'marker' in effect && effect.marker ? 'evolves' : s.follows); t.say(c.holder, `: ${plain(t, c)} ${SAYS(effect as Lasting)} ${s.until === 'it leaves' ? 'until it leaves its place' : s.until === 'end of turn' ? 'this turn' : s.until === 'your next turn' ? 'in the next turn of whoever attacked' : 'in the next turn'}`)
+      t.mark(c, after, { ...effect, on: { who: 'this' } }, s.follows === 'bench' ? 'bench' : 'marker' in effect && effect.marker ? 'evolves' : s.follows); t.say(c.holder, `: ${plain(t, c)} ${SAYS(effect as Lasting)} ${s.until === 'it leaves' ? (s.follows === 'bench' ? 'until it evolves or leaves play' : 'until it leaves its place') : s.until === 'end of turn' ? 'this turn' : s.until === 'your next turn' ? 'in the next turn of whoever attacked' : 'in the next turn'}`)
       } break
     }
     case 'clear effects': {
