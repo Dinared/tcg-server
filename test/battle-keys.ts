@@ -84,6 +84,24 @@ export const BATTLE_KEY_FIXTURES: readonly KeyFixture[] = [
   attack('EVS_025', 'Surf', 'Golduck', [hit(tgt(), 70)]),
   attack('PGO_023', 'Ice Beam', 'Lapras', [hit(tgt(), 20), condition('paralyzed')]),
   attack('PGO_023', 'Surf', 'Lapras', [hit(tgt(), 110)]),
+  attack('OBF_157', 'Tail Snap', 'Dratini', [hit(tgt(), 20)]),
+  attack('ASC_151', 'Tail Snap', 'Dragonair', [hit(tgt(), 60)]),
+  attack('SIT_131', 'Energy Hurricane', 'Dragonite', [
+    hit(tgt(), 180),
+    attach(bench(0), [cardPlace('energy1', { seat: 0, x: 2.2, z: -1.5, turn: 0 })], zone('deck')),
+  ]),
+  attack('UNM_151', 'Dragon Impact', 'Dragonite', [hit(tgt(), 170), detach(src(), 3)]),
+  attack('PGO_049', 'Buster Tail', 'Dragonite V', [hit(tgt(), 160)]),
+  attack('SSP_134', 'Humming Charge', 'Altaria', [
+    attach(bench(0), [
+      cardPlace('energy1', { seat: 0, x: 2.2, z: -1.5, turn: 0 }),
+      cardPlace('energy2', { seat: 0, x: 2.4, z: -1.5, turn: 0 }),
+    ], zone('deck')),
+  ]),
+  attack('SSP_134', 'Cotton Wings', 'Altaria', [hit(tgt(), 100)]),
+  attack('MEW_131', 'Hop on My Back', 'Lapras', [cards('deck', 'hand', 2, [FIXTURE_FRONT, FIXTURE_FRONT])]),
+  attack('MEW_131', 'Aqua Edge', 'Lapras', [hit(tgt(), 90)]),
+  attack('SSP_148', 'Disarming Voice', 'Swablu', [hit(tgt(), 10), condition('confused')]),
   ability('RCL_001', 'Adaptive Evolution', 'Caterpie', []),
   ability('RCL_002', 'Adaptive Evolution', 'Metapod', []),
   ability('FST_003', 'Tricolored Scales', 'Butterfree', [condition('burned'), condition('confused'), condition('poisoned')]),
@@ -130,6 +148,16 @@ export const BATTLE_KEY_FIXTURES: readonly KeyFixture[] = [
   trainer('BST_129', 'Level Ball', [cards('deck', 'hand', 1)]),
   trainer('RCL_156', 'Capacious Bucket', [cards('deck', 'hand', 3)]),
   stadium('GRI_120', 'Brooklet Hill', [benchOutcome(bench(0), zone('deck'))]),
+  ability('ASC_151', 'Evolutionary Guidance', 'Dragonair', [cards('deck', 'hand', 1, [FIXTURE_FRONT])]),
+  ability('EVS_106', 'Tempting Tune', 'Altaria', []),
+  ability('UNM_151', 'Hurricane Charge', 'Dragonite', [
+    attach(cardPlace('own', { seat: 0, x: 1, z: 1, turn: 0 }), [
+      cardPlace('energy1', { seat: 0, x: 1.2, z: 1.1, turn: 0 }),
+      cardPlace('energy2', { seat: 0, x: 1.4, z: 1.1, turn: 0 }),
+    ], zone('hand')),
+  ]),
+  trainer('SIT_159', 'Lance', [cards('deck', 'hand', 3, [FIXTURE_FRONT, FIXTURE_FRONT, FIXTURE_FRONT])]),
+  stadium('EVS_144', 'Crystal Cave', [recovery(tgt(), 30), recovery(src(), 30)]),
   ...MOVE_KEYS.filter(name => name !== TACKLE).map((name): KeyFixture => {
     const spec = MOVE_SPECS[name]
     const outcomes: BattleOutcome[] = []

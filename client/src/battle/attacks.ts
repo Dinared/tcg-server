@@ -24,4 +24,8 @@ export const ATTACKS = {
   'PGO_015/Water Gun': build('PGO_015/Water Gun'), 'PGO_016/Water Gun': build('PGO_016/Water Gun'), 'PGO_016/Hydro Pump': build('PGO_016/Hydro Pump'),
   'TEU_025/Hydro Tackle': build('TEU_025/Hydro Tackle'), 'PGO_017/Hydro Pump': build('PGO_017/Hydro Pump'), 'ASR_028/Spacing Out': build('ASR_028/Spacing Out'),
   'EVS_025/Psybeam': build('EVS_025/Psybeam'), 'EVS_025/Surf': build('EVS_025/Surf'), 'PGO_023/Ice Beam': build('PGO_023/Ice Beam'), 'PGO_023/Surf': build('PGO_023/Surf'),
+  'OBF_157/Tail Snap': build('OBF_157/Tail Snap'), 'ASC_151/Tail Snap': build('ASC_151/Tail Snap'), 'SIT_131/Energy Hurricane': build('SIT_131/Energy Hurricane'),
+  'UNM_151/Dragon Impact': build('UNM_151/Dragon Impact'), 'PGO_049/Buster Tail': build('PGO_049/Buster Tail'), 'SSP_134/Humming Charge': build('SSP_134/Humming Charge'),
+  'SSP_134/Cotton Wings': build('SSP_134/Cotton Wings'), 'MEW_131/Hop on My Back': build('MEW_131/Hop on My Back'), 'MEW_131/Aqua Edge': build('MEW_131/Aqua Edge'),
+  'SSP_148/Disarming Voice': build('SSP_148/Disarming Voice'),
 }

@@ -6,13 +6,13 @@ import { vary } from '../client/src/battle/authoring.ts'
 import { build, PRESETS } from '../client/src/battle/catalog.ts'
 import { Stage } from '../client/src/battle/stage.ts'
 import type { Prop, Timeline } from '../client/src/battle/types.ts'
-import type { BattleKey, BattleOutcome } from '../shared/battle.ts'
+import type { RegistryKey, BattleOutcome } from '../shared/battle.ts'
 import { fakeCast, tgt } from './battle-casts.ts'
 import {
   FIXTURE_FRONT, attach, bench, cardPlace, cards, fixtureOf, recovery, src, zone,
 } from './battle-keys.ts'
 
-const NEW_KEYS: BattleKey[] = [
+const NEW_KEYS: RegistryKey[] = [
   'PAL_105/Gather Materials', 'VIV_064/Lunar Blessing', 'TEU_025/Powerful Squall', 'PGO_017/Vitality Spring',
   'CRZ_141', 'RCL_159', 'SVI_175', 'SCR_133', 'TEF_144', 'CRE_140', 'PAL_171', 'PAL_193',
   'ASR_147', 'CRZ_136', 'BST_129', 'RCL_156', 'GRI_120',
@@ -21,10 +21,10 @@ const CONTACT_SOUNDS = ['thump', 'knock', 'tick', 'slap', 'crunch', 'shield', 't
 const out = () => ({ p: new Vector3(), q: new Quaternion(), s: 1 })
 const at = (p: Prop, k: number) => { const o = out(); const r = p.sample(k, o); return { ...o, opacity: r?.opacity ?? 1 } }
 const xz = (p: Vector3, q: Vector3) => Math.hypot(p.x - q.x, p.z - q.z)
-const idx = <T extends object>(key: BattleKey): T => PRESETS[key] as unknown as T
+const idx = <T extends object>(key: RegistryKey): T => PRESETS[key] as unknown as T
 
 test('Lunar Blessing separates healing light from cleared-condition wisps and shows neither when absent', () => {
-  const key: BattleKey = 'VIV_064/Lunar Blessing'
+  const key: RegistryKey = 'VIV_064/Lunar Blessing'
   const P = idx<{ heal: { color: string }; cure: { color: string }; crescent: { color: string } }>(key)
   const full = animate(fakeCast(key, [recovery(src(), 30, ['poisoned'])]))
   assert.ok(full.props.some(p => p.look === 'crescent' && p.rim === (PRESETS[key] as unknown as { crescent: { rim: string } }).crescent.rim), 'crescent with rim')
@@ -42,7 +42,7 @@ test('Lunar Blessing separates healing light from cleared-condition wisps and sh
 })
 
 test('Gather Materials sweeps the discard cost and drums out the draws', () => {
-  const key: BattleKey = 'PAL_105/Gather Materials', sample = fixtureOf(key).outcomes
+  const key: RegistryKey = 'PAL_105/Gather Materials', sample = fixtureOf(key).outcomes
   const tl = animate(fakeCast(key, [...sample]))
   assert.equal(tl.props.filter(p => p.look === 'sweep').length, 1, 'one discard sweep')
   assert.ok(tl.markers.some(m => m.sound === 'sweep'), 'sweep sound')
@@ -56,7 +56,7 @@ test('Gather Materials sweeps the discard cost and drums out the draws', () => {
 test('Powerful Squall and Vitality Spring use ordered attach recipients and counts', () => {
   const host = cardPlace('own', { seat: 0, x: 1, z: 1, turn: 0 })
   const energy = [cardPlace('energy1', { seat: 0, x: 1.2, z: 1.1, turn: 0 }), cardPlace('energy2', { seat: 0, x: 1.4, z: 1.1, turn: 0 })]
-  const sqKey: BattleKey = 'TEU_025/Powerful Squall'
+  const sqKey: RegistryKey = 'TEU_025/Powerful Squall'
   const sqCast = fakeCast(sqKey, [attach(host, energy, zone('deck'))]), sq = animate(sqCast)
   assert.equal(sq.props.filter(p => p.look === 'spiral' || p.look === 'cloud').length, 4, 'rain swirl above the deck')
   const drops = sq.props.filter(p => p.look === 'bubble')
@@ -71,7 +71,7 @@ test('Powerful Squall and Vitality Spring use ordered attach recipients and coun
   assert.ok(ring && xz(at(ring, 0.5).p, sqCast.at(host).p) < 1e-6, 'landing ring on the host outcome, not the guessed board')
   assert.notEqual(Math.hypot(sqCast.at(host).p.x - sqCast.at(tgt()).p.x, sqCast.at(host).p.z - sqCast.at(tgt()).p.z) < 1e-6, true)
 
-  const vsKey: BattleKey = 'PGO_017/Vitality Spring'
+  const vsKey: RegistryKey = 'PGO_017/Vitality Spring'
   const vsCast = fakeCast(vsKey, [attach(host, energy, zone('hand'))]), vs = animate(vsCast)
   const arcs = vs.props.filter(p => p.look === 'trail')
   assert.equal(arcs.length, 2, 'one fountain arc per attached card')
@@ -85,7 +85,7 @@ test('Powerful Squall and Vitality Spring use ordered attach recipients and coun
 })
 
 test('Crispin splits sparks toward the hand and the attachment host', () => {
-  const key: BattleKey = 'SCR_133', cast = fakeCast(key, [...fixtureOf(key).outcomes]), tl = animate(cast)
+  const key: RegistryKey = 'SCR_133', cast = fakeCast(key, [...fixtureOf(key).outcomes]), tl = animate(cast)
   const trails = tl.props.filter(p => p.look === 'trail')
   assert.equal(trails.length, 2, 'two split branches')
   const hand = cast.at(zone('hand')).p, host = cast.at(tgt()).p
@@ -99,7 +99,7 @@ test('Crispin splits sparks toward the hand and the attachment host', () => {
 })
 
 test('Poffin, Artazon and Brooklet Hill mark their ordered Bench destinations', () => {
-  for (const key of ['TEF_144', 'PAL_171', 'GRI_120'] as BattleKey[]) {
+  for (const key of ['TEF_144', 'PAL_171', 'GRI_120'] as RegistryKey[]) {
     const sample = fixtureOf(key).outcomes, cast = fakeCast(key, [...sample]), tl = animate(cast)
     const spots = sample.flatMap(o => (o.what === 'bench' ? [o.card] : [])).map(p => cast.at(p))
     const rings = tl.props.filter(p => p.look === 'ring')
@@ -115,7 +115,7 @@ test('Poffin, Artazon and Brooklet Hill mark their ordered Bench destinations', 
 })
 
 test('Rare Candy shows its two bands and pile trail only with an evolve outcome', () => {
-  const key: BattleKey = 'CRZ_141'
+  const key: RegistryKey = 'CRZ_141'
   const P = PRESETS[key] as unknown as { bands: readonly { color: string }[] }
   const tl = animate(fakeCast(key, [...fixtureOf(key).outcomes]))
   const spirals = tl.props.filter(p => p.look === 'spiral')
@@ -129,7 +129,7 @@ test('Rare Candy shows its two bands and pile trail only with an evolve outcome'
 })
 
 test('Full Heal and Therapeutic Energy are cure-only and do not add healing light or repeat marks', () => {
-  const fhKey: BattleKey = 'RCL_159'
+  const fhKey: RegistryKey = 'RCL_159'
   const FH = PRESETS[fhKey] as unknown as { heal: { color: string }; cure: { color: string } }
   const fh = animate(fakeCast(fhKey, [...fixtureOf(fhKey).outcomes]))
   assert.ok(fh.props.some(p => p.look === 'cloud' && p.color === FH.cure.color), 'cure wisps')
@@ -140,7 +140,7 @@ test('Full Heal and Therapeutic Energy are cure-only and do not add healing ligh
   assert.equal(fhEmpty.props.some(p => p.look === 'sweep' || p.color === FH.cure.color), false, 'no marks when nothing was cured')
   assert.ok(fhEmpty.markers.some(m => m.sound === 'cleanse'))
 
-  const thKey: BattleKey = 'PAL_193'
+  const thKey: RegistryKey = 'PAL_193'
   const TH = PRESETS[thKey] as unknown as { heal: { color: string }; cure: { color: string } }
   const th = animate(fakeCast(thKey, [...fixtureOf(thKey).outcomes]))
   assert.ok(th.props.some(p => p.look === 'ring'), 'unwind rings around the host')
@@ -153,7 +153,7 @@ test('Full Heal and Therapeutic Energy are cure-only and do not add healing ligh
 })
 
 test('Irida and Jacq gate ribbons and sparkles on public fronts, and Nessa pulls discard to hand', () => {
-  const irKey: BattleKey = 'ASR_147'
+  const irKey: RegistryKey = 'ASR_147'
   const publicFind = animate(fakeCast(irKey, [cards('deck', 'hand', 1, [FIXTURE_FRONT])]))
   assert.ok(publicFind.props.some(p => p.look === 'sweep'), 'blue ribbon around a public find')
   assert.ok(publicFind.props.some(p => p.look === 'star'), 'icy sparkle')
@@ -162,7 +162,7 @@ test('Irida and Jacq gate ribbons and sparkles on public fronts, and Nessa pulls
   assert.equal(hidden.props.filter(p => p.look === 'cardback').length, 1, 'card back still travels')
   assert.ok(publicFind.markers.some(m => m.sound === 'tinkle'))
 
-  const jacKey: BattleKey = 'SVI_175'
+  const jacKey: RegistryKey = 'SVI_175'
   const fanCount = (PRESETS[jacKey] as unknown as { fan: { count: number } }).fan.count
   const jac = animate(fakeCast(jacKey, [...fixtureOf(jacKey).outcomes]))
   assert.ok(jac.props.filter(p => p.look === 'cardback').length >= fanCount + 2, 'fan silhouettes plus two cards')
@@ -171,7 +171,7 @@ test('Irida and Jacq gate ribbons and sparkles on public fronts, and Nessa pulls
   assert.equal(jacHidden.props.some(p => p.look === 'star'), false, 'no sparkle without fronts')
   assert.ok(jac.markers.some(m => m.sound === 'riffle'))
 
-  const nessKey: BattleKey = 'CRZ_136', nessCast = fakeCast(nessKey, [...fixtureOf(nessKey).outcomes]), ness = animate(nessCast)
+  const nessKey: RegistryKey = 'CRZ_136', nessCast = fakeCast(nessKey, [...fixtureOf(nessKey).outcomes]), ness = animate(nessCast)
   const wash = ness.props.find(p => p.look === 'wave')!
   assert.ok(wash && wash.rim, 'receding wash')
   assert.ok(xz(at(wash, 0).p, nessCast.at(zone('discard')).p) < 1e-6, 'wash starts at discard')
@@ -181,7 +181,7 @@ test('Irida and Jacq gate ribbons and sparkles on public fronts, and Nessa pulls
 })
 
 test('Fog Crystal, Level Ball and Capacious Bucket build their simple card flows', () => {
-  const fogKey: BattleKey = 'CRE_140'
+  const fogKey: RegistryKey = 'CRE_140'
   const fog = animate(fakeCast(fogKey, [...fixtureOf(fogKey).outcomes]))
   const prism = fog.props.find(p => p.look === 'prism')
   assert.ok(prism && prism.rim, 'prism with rim')
@@ -190,7 +190,7 @@ test('Fog Crystal, Level Ball and Capacious Bucket build their simple card flows
   assert.equal(fog.props.filter(p => p.look === 'cardback').length, 1)
   assert.ok(fog.markers.some(m => m.sound === 'glass'))
 
-  const levelKey: BattleKey = 'BST_129'
+  const levelKey: RegistryKey = 'BST_129'
   const level = animate(fakeCast(levelKey, [...fixtureOf(levelKey).outcomes]))
   const ring = level.props.find(p => p.look === 'ring')!
   assert.ok(ring, 'measuring ring')
@@ -198,7 +198,7 @@ test('Fog Crystal, Level Ball and Capacious Bucket build their simple card flows
   assert.equal(level.props.filter(p => p.look === 'cardback').length, 1)
   assert.ok(level.markers.some(m => m.sound === 'latch'))
 
-  const bucketKey: BattleKey = 'RCL_156'
+  const bucketKey: RegistryKey = 'RCL_156'
   const bucket = animate(fakeCast(bucketKey, [...fixtureOf(bucketKey).outcomes]))
   const dropCount = (PRESETS[bucketKey] as unknown as { droplets: { count: number } }).droplets.count
   assert.equal(bucket.props.filter(p => p.look === 'bubble').length, dropCount, 'droplets tipped toward the hand')
@@ -207,7 +207,7 @@ test('Fog Crystal, Level Ball and Capacious Bucket build their simple card flows
 })
 
 test('the new effects keep empty-outcome fallbacks and calm and miss policies', () => {
-  const sample = (key: BattleKey): BattleOutcome[] => [...fixtureOf(key).outcomes]
+  const sample = (key: RegistryKey): BattleOutcome[] => [...fixtureOf(key).outcomes]
   for (const key of NEW_KEYS) {
     const empty = animate(fakeCast(key, []))
     assert.ok(empty.length >= 1000 && empty.length <= 2600, `${key} empty length ${empty.length}`)
@@ -226,7 +226,7 @@ test('the new effects keep empty-outcome fallbacks and calm and miss policies', 
 })
 
 test('the stage draws the new crescent and prism shapes with their rims and leaves nothing behind', () => {
-  for (const key of ['VIV_064/Lunar Blessing', 'CRE_140'] as BattleKey[]) {
+  for (const key of ['VIV_064/Lunar Blessing', 'CRE_140'] as RegistryKey[]) {
     const scene = new ThreeScene(), stage = new Stage(scene, { at: () => {} })
     const tl = animate(fakeCast(key, [...fixtureOf(key).outcomes]))
     stage.show(tl, -1, tl.length / 2)
@@ -247,7 +247,7 @@ test('new effect presets accept per-part overrides and reset without mutating de
     assert.equal(typeof build(key, blank), 'function')
     assert.equal(JSON.stringify(preset), before)
   }
-  const key: BattleKey = 'VIV_064/Lunar Blessing'
+  const key: RegistryKey = 'VIV_064/Lunar Blessing'
   type Moon = { crescent: { color: string }; heal: { color: string }; cure: { color: string } }
   const base = PRESETS[key] as unknown as Moon, before = JSON.stringify(PRESETS[key])
   const varied = vary(base as object, { crescent: { color: '#123456' } }) as unknown as Moon
@@ -263,7 +263,7 @@ test('new effect presets accept per-part overrides and reset without mutating de
 test('new effect presets use the reusable builders and attach sample outcomes do not touch board places', () => {
   const host = cardPlace('far', { seat: 0, x: -2, z: 2, turn: 0 })
   const card = cardPlace('far2', { seat: 0, x: -1.8, z: 2, turn: 0 })
-  for (const key of ['TEU_025/Powerful Squall', 'PGO_017/Vitality Spring'] as BattleKey[]) {
+  for (const key of ['TEU_025/Powerful Squall', 'PGO_017/Vitality Spring'] as RegistryKey[]) {
     const cast = fakeCast(key, [attach(host, [card], zone('deck'))]), tl = animate(cast)
     const rings = tl.props.filter(p => p.look === 'ring')
     assert.equal(rings.length, 1, key)

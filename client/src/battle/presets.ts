@@ -1159,6 +1159,118 @@ export const BROOKLET_HILL: StadiumBenchPreset = {
   land: { color: '#8ff0ff', fromMs: 700, spanMs: 460, rate: 1, r0: 0.16, r1: 0.62, height: 0.04, opacityPeak: 0.9, opacityRate: 1 },
 }
 
+/** Gentle Dragons: existing attack and effect builders reused with retuned palettes. */
+/** Dratini's Tail Snap: one quick dragon-coloured blade sweep. */
+export const TAIL_SNAP_OBF: CuttingPreset = {
+  sounds: { launch: { sound: 'whoosh', atMs: 0 }, contact: { sound: 'tick', atMs: 240 } },
+  blades: [{ color: '#9fe6d8', fromMs: 0, spanMs: 460, rate: 1, size: 0.6, acrossW: 0.9, depthW: 0.55, height: 0.11, yawForward: 2.4, yawSide: 1.1, fadeInMs: 46, fadeOutMs: 414 }],
+}
+
+/** Dragonair's Tail Snap: a wider gold-edged sweep. */
+export const TAIL_SNAP_ASC: CuttingPreset = vary(TAIL_SNAP_OBF, {
+  sounds: { contact: { sound: 'dart', atMs: 260 } },
+  blades: [{ color: '#ffd27a', size: 0.7, acrossW: 1.0 }],
+})
+
+/** Energy Hurricane: a teal and gold gust sweeping the target. */
+export const ENERGY_HURRICANE: GustPreset = vary(GUST_FST, {
+  sounds: { launch: { sound: 'whoosh', atMs: 0 }, contact: { sound: 'squall', atMs: 620 } },
+  leaves: each(6, i => ({ color: i % 2 ? '#e6c97a' : '#9fe6d8' })),
+  spiral: { color: '#c8f4e4' },
+})
+
+/** Dragon Impact: dragon-coloured jaws with a falling gold chip when Energy is discarded. */
+export const DRAGON_IMPACT: JawsPreset = vary(CRUNCH, {
+  launch: { sound: 'whoosh', atMs: 0 },
+  jaws: each(2, i => ({ color: i ? '#e6c97a' : '#9a7cff' })),
+  contact: { atMs: 320, sound: 'rattle', conditionsAtMs: 420, conditionsSpanMs: 700 },
+  chip: { color: '#e6c97a' },
+})
+
+/** Buster Tail: two big dragon-coloured blades with a heavier sweep. */
+export const BUSTER_TAIL: CuttingPreset = vary(CUTTING_WIND, {
+  sounds: { launch: { sound: 'whoosh', atMs: 0 }, contact: { sound: 'sweep', atMs: 300 } },
+  blades: each(2, i => ({ color: i ? '#e6c97a' : '#9a7cff', size: i ? 0.85 : 0.9, acrossW: 1.25, depthW: 0.8, height: i ? 0.16 : 0.14 })),
+})
+
+/** Humming Charge: existing energy rain and drops retuned to green and gold energy. */
+export const HUMMING_CHARGE: AttachPreset = vary(POWERFUL_SQUALL, {
+  sounds: { launch: { sound: 'plume', atMs: 0 } },
+  rain: { color: '#a8ffd8' },
+  drops: { color: '#ffe9a8' },
+  land: { color: '#8fd4f4' },
+})
+
+/** Cotton Wings: a pale cotton and pink gust with a breeze. */
+export const COTTON_WINGS: GustPreset = vary(GUST_FST, {
+  sounds: { launch: { sound: 'whoosh', atMs: 0 }, contact: { sound: 'breeze', atMs: 560 } },
+  leaves: each(6, i => ({ color: i % 2 ? '#ffd6ef' : '#f4fbff' })),
+  spiral: { color: '#ffe4f2' },
+})
+
+/** Hop on My Back: the turquoise search scan over the deck. */
+export const HOP_ON_MY_BACK: ScanSearchPreset = vary(FIND_A_FRIEND, {
+  launch: { sound: 'rustle', atMs: 0 },
+  scan: { color: '#7fd8ff' },
+  ring: { color: '#d8f4ff' },
+  sparkle: { color: '#e8fbff' },
+})
+
+/** Aqua Edge: a wider aqua jet with a splash. */
+export const AQUA_EDGE: WaterJetPreset = vary(WATER_GUN_SQUIRTLE, {
+  jets: [{ color: '#7fd8ff', size0: 0.62, sizeGrow: 0.2 }],
+  spray: each(3, i => ({ color: ['#d8f4ff', '#7fd8ff', '#e8fbff'][i] as HexColor })),
+})
+
+/** Disarming Voice: a targeted pink swirl and ring that shows Confusion when applied. */
+export const DISARMING_VOICE: StatusPreset = {
+  color: '#ffc8e8',
+  rim: '#e0b3ff',
+  targeted: true,
+  sounds: { launch: { sound: 'whoosh', atMs: 0 } },
+  swirl: { color: '#ffc8e8', fromMs: 100, spanMs: 620, rate: 1, size0: 0.3, sizeGrow: 0.22, height: 0.14, spinRate: 3, opacityPeak: 0.9, opacityRate: 1 },
+  ring: { color: '#e0b3ff', fromMs: 180, spanMs: 460, rate: 1, r0: 0.2, r1: 0.8, height: 0.05, opacityPeak: 0.8, opacityRate: 1 },
+  glow: { color: '#ffc8e8', fromMs: 60, spanMs: 520, rate: 1, size0: 0.5, sizeGrow: 0.25, height: 0.1, opacityPeak: 0.8, opacityRate: 1 },
+  contact: { atMs: 360, sound: 'whisper', conditionsAtMs: 460, conditionsSpanMs: 600 },
+}
+
+/** Evolutionary Guidance: the search scan retuned to teal and gold. */
+export const EVOLUTIONARY_GUIDANCE: ScanSearchPreset = vary(FIND_A_FRIEND, {
+  launch: { sound: 'chirp', atMs: 0 },
+  scan: { color: '#9fe6d8' },
+  ring: { color: '#e6c97a' },
+  sparkle: { color: '#fff3c8' },
+})
+
+/** Tempting Tune: the incense plume in pink and gold with a whistling tune. */
+export const TEMPTING_TUNE: IncensePreset = vary(EVOLUTION_INCENSE, {
+  launch: { sound: 'whistle', atMs: 0 },
+  clouds: each(5, i => ({ color: i % 2 ? '#ffd6ef' : '#e6c97a' })),
+})
+
+/** Hurricane Charge: fountain arcs of water and lightning energy. */
+export const HURRICANE_CHARGE: AttachPreset = vary(VITALITY_SPRING, {
+  sounds: { launch: { sound: 'gale', atMs: 0 } },
+  arcs: { color: '#8fd4ff' },
+  pops: { color: '#ffe06a' },
+  land: { color: '#bfe8ff' },
+})
+
+/** Lance: the card fan in dark dragon purple with a gold rim. */
+export const LANCE: FanFlowPreset = vary(JACQ, {
+  sounds: { launch: { sound: 'chime', atMs: 0 } },
+  fan: { color: '#3a2440', rim: '#e6c97a' },
+  sparkle: { color: '#fff3c8' },
+})
+
+/** Crystal Cave: the healing sweep and light in crystal blue. */
+export const CRYSTAL_CAVE: RecoveryPreset = vary(FULL_HEAL, {
+  sounds: { launch: { sound: 'twinkle', atMs: 0 } },
+  sweep: { color: '#d8f8ff' },
+  heal: { color: '#9fe8ff', size0: 0.3, sizeGrow: 0.3 },
+  cure: { color: '#e2f8ff' },
+})
+
 export const PRESETS = deepFreeze({
   'RCL_001/Gnaw': GNAW,
   'RCL_002/Ram': CHARGE_RAM,
@@ -1217,6 +1329,21 @@ export const PRESETS = deepFreeze({
   'EVS_025/Surf': SURF_GOLDUCK,
   'PGO_023/Ice Beam': ICE_BEAM_LAPRAS,
   'PGO_023/Surf': SURF_LAPRAS,
+  'OBF_157/Tail Snap': TAIL_SNAP_OBF,
+  'ASC_151/Tail Snap': TAIL_SNAP_ASC,
+  'SIT_131/Energy Hurricane': ENERGY_HURRICANE,
+  'UNM_151/Dragon Impact': DRAGON_IMPACT,
+  'PGO_049/Buster Tail': BUSTER_TAIL,
+  'SSP_134/Humming Charge': HUMMING_CHARGE,
+  'SSP_134/Cotton Wings': COTTON_WINGS,
+  'MEW_131/Hop on My Back': HOP_ON_MY_BACK,
+  'MEW_131/Aqua Edge': AQUA_EDGE,
+  'SSP_148/Disarming Voice': DISARMING_VOICE,
+  'ASC_151/Evolutionary Guidance': EVOLUTIONARY_GUIDANCE,
+  'EVS_106/Tempting Tune': TEMPTING_TUNE,
+  'UNM_151/Hurricane Charge': HURRICANE_CHARGE,
+  'SIT_159': LANCE,
+  'EVS_144': CRYSTAL_CAVE,
   'PAL_105/Gather Materials': GATHER_MATERIALS,
   'VIV_064/Lunar Blessing': LUNAR_BLESSING,
   'TEU_025/Powerful Squall': POWERFUL_SQUALL,

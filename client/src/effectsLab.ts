@@ -1,7 +1,7 @@
 import { DoubleSide, MathUtils, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Quaternion, Texture, Vector3, WebGLRenderer } from 'three'
 import { CARD_H, CARD_W, seats as makeSeats } from '../../shared/layout.ts'
 import type { Ours } from '../../shared/ours.ts'
-import { ATTACK_KEYS, EFFECT_KEYS, MOVE_KEYS, type BattleKey, type BattleOutcome, type BattlePlace, type Condition } from '../../shared/battle.ts'
+import { ATTACK_KEYS, EFFECT_KEYS, MOVE_KEYS, type RegistryKey, type BattleOutcome, type BattlePlace, type Condition } from '../../shared/battle.ts'
 import type { ActionCue } from '../../shared/messages.ts'
 import type { CardFront, CardView, SpritePair } from '../../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../../shared/zones.ts'
@@ -70,9 +70,9 @@ cards.raise = 0.75
 loadTexture(new URL('./wood.jpg', import.meta.url).href).then(t => setGrain(t), e => console.warn('wood', e)); loadSurroundings().then(m => room.surround(m), e => console.warn('surroundings', e))
 
 // ---- Battle: the timelines that the game plays, for one action, outcome and seat chosen here. Cards are plain, drawn with their painted fronts.
-const FLOWS: BattleKey[] = ['UNB_009/Radar Eyes', 'SSH_178', 'SSH_165', 'LOT_187', 'SSH_171', 'TWM_143', 'SSH_163', 'RCL_170', 'UNB_176']
+const FLOWS: RegistryKey[] = ['UNB_009/Radar Eyes', 'SSH_178', 'SSH_165', 'LOT_187', 'SSH_171', 'TWM_143', 'SSH_163', 'RCL_170', 'UNB_176']
 const OUTCOMES: [id: string, title: string][] = [['hit', 'Hit'], ['miss', 'Miss'], ['prevented', 'Prevented'], ['zero', 'Zero damage'], ['none', 'No outcome'], ['ko', 'Knocked out'], ['poisoned', 'Poisoned'], ['burned', 'Burned'], ['confused', 'Confused'], ['asleep', 'Asleep'], ['paralyzed', 'Paralyzed'], ['rotated', 'Rotated defender'], ['bench', 'Bench target'], ['cards', 'Cards: deck to hand'], ['cards-revealed', 'Cards: deck to hand (revealed)'], ['cards-discard', 'Cards: discard to hand (revealed)'], ['gather', 'Cards: discard cost then draw'], ['split', 'Cards to hand + attach to host'], ['switch', 'Hit + switch'], ['detach', 'Hit + detach'], ['bench-put', 'Cards: put on Bench'], ['attach', 'Attach cards'], ['evolve', 'Evolve card'], ['recovery', 'Heal and cure'], ['recovery-none', 'Cure without healing'], ['double-hit', 'Hit + self-damage'], ['asleep-only', 'Asleep only (no hit)'], ['bonus', 'Bonus damage (60)'], ['huge', 'Huge damage (300)']]
-const DEFAULT_OUTCOME: Partial<Record<BattleKey, string>> = {
+const DEFAULT_OUTCOME: Partial<Record<RegistryKey, string>> = {
   'PAL_100/Collect': 'cards', 'PAL_101/Scrap Pickup': 'cards-discard', 'SSH_129/Find a Friend': 'cards-revealed', 'PAF_036/Minor Errand-Running': 'cards-revealed',
   'RCL_074/Shining Fingers': 'asleep-only', 'PAR_085/Crushing Blow': 'detach', 'SSH_129/Crunch': 'detach', 'PAF_036/Spin Turn': 'switch',
   'TEU_025/Hydro Tackle': 'double-hit', 'ASR_028/Spacing Out': 'recovery', 'EVS_025/Psybeam': 'confused', 'PGO_023/Ice Beam': 'paralyzed',
@@ -81,12 +81,12 @@ const DEFAULT_OUTCOME: Partial<Record<BattleKey, string>> = {
   'PAL_171': 'bench-put', 'PAL_193': 'recovery-none', 'ASR_147': 'cards-revealed', 'CRZ_136': 'cards-discard', 'BST_129': 'cards', 'RCL_156': 'cards', 'GRI_120': 'bench-put',
 }
 const CONDITION_OF: Record<string, Condition> = { poisoned: 'poisoned', burned: 'burned', confused: 'confused', asleep: 'asleep', paralyzed: 'paralyzed' }
-const ALL_BATTLE: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, ...MOVE_KEYS]
+const ALL_BATTLE: RegistryKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, ...MOVE_KEYS]
 const UP = new Vector3(0, 1, 0)
-let battle = false, bkey: BattleKey = ALL_BATTLE[0], boutcome = 'hit', bfar = false, tl: Timeline | null = null, btime = 0, bdone = -1, muteUntil = 0
+let battle = false, bkey: RegistryKey = ALL_BATTLE[0], boutcome = 'hit', bfar = false, tl: Timeline | null = null, btime = 0, bdone = -1, muteUntil = 0
 /** Temporary per-key presets, cloned from the defaults so that no default is ever changed. */
-const battleModels = new Map<BattleKey, Record<string, unknown>>()
-const battleModel = (key: BattleKey): Record<string, unknown> => {
+const battleModels = new Map<RegistryKey, Record<string, unknown>>()
+const battleModel = (key: RegistryKey): Record<string, unknown> => {
   let model = battleModels.get(key)
   if (!model) { model = clone(PRESETS[key]) as unknown as Record<string, unknown>; battleModels.set(key, model) }
   return model
@@ -157,7 +157,7 @@ const moving: Mesh[] = []
 const stage = new Stage(room.scene, effects)
 
 /** The same cast the game builds: the source in front of its seat, the defender across the mat, and the Bench card to one side. */
-function battleCast(key: BattleKey, outcome: string, far: boolean) {
+function battleCast(key: RegistryKey, outcome: string, far: boolean) {
   const yaw = far ? Math.PI : 0, turn = outcome === 'rotated' ? 1 : 0
   const seat = (x: number, z: number) => new Vector3(x * Math.cos(yaw) + z * Math.sin(yaw), 0.01, -x * Math.sin(yaw) + z * Math.cos(yaw))
   const pose = (x: number, z: number, t: number): CardPose => ({ p: seat(x, z), q: new Quaternion().setFromAxisAngle(UP, yaw + t * Math.PI / 2), s: 1 })
@@ -236,7 +236,7 @@ function battleStep(dt: number) {
 }
 $<HTMLSelectElement>('bkey').replaceChildren(...ALL_BATTLE.map(k => new Option(k, k)))
 $<HTMLSelectElement>('boutcome').replaceChildren(...OUTCOMES.map(([id, title]) => new Option(title, id)))
-$<HTMLSelectElement>('bkey').onchange = e => { bkey = (e.target as HTMLSelectElement).value as BattleKey; boutcome = DEFAULT_OUTCOME[bkey] ?? 'hit'; $<HTMLSelectElement>('boutcome').value = boutcome; $('battleError').textContent = ''; renderBattleOverrides(); startBattle() }
+$<HTMLSelectElement>('bkey').onchange = e => { bkey = (e.target as HTMLSelectElement).value as RegistryKey; boutcome = DEFAULT_OUTCOME[bkey] ?? 'hit'; $<HTMLSelectElement>('boutcome').value = boutcome; $('battleError').textContent = ''; renderBattleOverrides(); startBattle() }
 $<HTMLSelectElement>('boutcome').onchange = e => { boutcome = (e.target as HTMLSelectElement).value; startBattle() }
 $<HTMLSelectElement>('bseat').onchange = e => { bfar = (e.target as HTMLSelectElement).value === 'far'; startBattle() }
 $<HTMLInputElement>('scrub').oninput = e => { btime = Number((e.target as HTMLInputElement).value); muteUntil = performance.now() + 200; drawBattle(btime, true) }
@@ -360,4 +360,4 @@ function frame(t: number) {
 }
 requestAnimationFrame(frame)
 /** For looking at one moment: `__lab.at('aura', 1.2)` stops there. */
-if (import.meta.env?.DEV) Object.assign(window, { __lab: { show, choose, sprites(yaw: number, pitch: number, turn: number) { if (!sprite) openSprites(); setSprites(yaw, pitch, turn); cards.update(0); return Object.fromEntries(spritesFrame()) }, battle(k: BattleKey, outcome: string, ms: number, far = false) { openBattle(); bkey = k; boutcome = outcome; bfar = far; startBattle(); pace = 0; btime = ms; drawBattle(ms, true) }, at(k: Kind, seconds: number, one = false) { only = one; pace = 0; show(k); for (let t = 0; t < seconds; t += 1 / 60) { clock += 1 / 60; cards.update(1 / 60); if (!lit && clock >= (k === 'burn' ? LANDS : 0.15)) light(); effects.update(1 / 60) } } } })
+if (import.meta.env?.DEV) Object.assign(window, { __lab: { show, choose, sprites(yaw: number, pitch: number, turn: number) { if (!sprite) openSprites(); setSprites(yaw, pitch, turn); cards.update(0); return Object.fromEntries(spritesFrame()) }, battle(k: RegistryKey, outcome: string, ms: number, far = false) { openBattle(); bkey = k; boutcome = outcome; bfar = far; startBattle(); pace = 0; btime = ms; drawBattle(ms, true) }, at(k: Kind, seconds: number, one = false) { only = one; pace = 0; show(k); for (let t = 0; t < seconds; t += 1 / 60) { clock += 1 / 60; cards.update(1 / 60); if (!lit && clock >= (k === 'burn' ? LANDS : 0.15)) light(); effects.update(1 / 60) } } } })

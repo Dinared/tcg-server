@@ -10,6 +10,8 @@ export const ATTACK_KEYS = [
   'RCL_074/Magical Shot', 'VIV_064/Magical Shot', 'SSH_129/Find a Friend', 'SSH_129/Crunch', 'PAF_036/Minor Errand-Running', 'PAF_036/Spin Turn', 'ASR_028/Ram',
   'PGO_015/Water Gun', 'PGO_016/Water Gun', 'PGO_016/Hydro Pump', 'TEU_025/Hydro Tackle', 'PGO_017/Hydro Pump', 'ASR_028/Spacing Out',
   'EVS_025/Psybeam', 'EVS_025/Surf', 'PGO_023/Ice Beam', 'PGO_023/Surf',
+  'OBF_157/Tail Snap', 'ASC_151/Tail Snap', 'SIT_131/Energy Hurricane', 'UNM_151/Dragon Impact', 'PGO_049/Buster Tail',
+  'SSP_134/Humming Charge', 'SSP_134/Cotton Wings', 'MEW_131/Hop on My Back', 'MEW_131/Aqua Edge', 'SSP_148/Disarming Voice',
 ] as const
 /** Abilities, Trainers and Stadiums. Those without a named line go by their printing alone. */
 export const EFFECT_KEYS = [
@@ -18,6 +20,7 @@ export const EFFECT_KEYS = [
   'PAL_105/Gather Materials', 'VIV_064/Lunar Blessing', 'TEU_025/Powerful Squall', 'PGO_017/Vitality Spring',
   'CRZ_141', 'RCL_159', 'SVI_175', 'SCR_133', 'TEF_144', 'CRE_140', 'PAL_171', 'PAL_193',
   'ASR_147', 'CRZ_136', 'BST_129', 'RCL_156', 'GRI_120',
+  'ASC_151/Evolutionary Guidance', 'EVS_106/Tempting Tune', 'UNM_151/Hurricane Charge', 'SIT_159', 'EVS_144',
 ] as const
 export const MOVE_KEYS = [
   'Tackle',
@@ -256,21 +259,25 @@ export const MOVE_KEYS = [
 export const TACKLE = 'Tackle'
 /** Any attack name that has a shared animation. */
 export type MoveName = typeof MOVE_KEYS[number]
-export type BattleKey = typeof ATTACK_KEYS[number] | typeof EFFECT_KEYS[number] | MoveName
+/** A card line with no tuned or shared animation of its own: the client picks an existing one to reuse. */
+export const FALLBACK = '*'
+export type BattleKey = typeof ATTACK_KEYS[number] | typeof EFFECT_KEYS[number] | MoveName | typeof FALLBACK
+/** The keys that have their own tuned animation. */
+export type RegistryKey = Exclude<BattleKey, typeof FALLBACK>
 const NAMED: ReadonlySet<string> = new Set<string>([...ATTACK_KEYS, ...EFFECT_KEYS])
 const MOVES: ReadonlySet<string> = new Set<string>(MOVE_KEYS)
 const PLAIN: ReadonlySet<string> = new Set<string>(EFFECT_KEYS)
 
-/** The animation for a printed line, or null if it has none and keeps the ordinary close look. `line` is left out for a Trainer or a Stadium. */
-export function battleKey(print: { faces: string[] }, line?: string): BattleKey | null {
+/** The animation for a printed line, or the fallback that reuses an existing one when it has none. `line` is left out for a Trainer or a Stadium. */
+export function battleKey(print: { faces: string[] }, line?: string): BattleKey {
   if (line !== undefined) {
     const exact = `${print.faces[0]}/${line}`
     if (NAMED.has(exact)) return exact as BattleKey
     if (PLAIN.has(print.faces[0])) return print.faces[0] as BattleKey
     if (MOVES.has(line)) return line as MoveName
-    return null
+    return FALLBACK
   }
-  return PLAIN.has(print.faces[0]) ? print.faces[0] as BattleKey : null
+  return PLAIN.has(print.faces[0]) ? print.faces[0] as BattleKey : FALLBACK
 }
 
 export type Condition = 'poisoned' | 'burned' | 'confused' | 'asleep' | 'paralyzed'
