@@ -109,7 +109,8 @@ LASTS.push('retreat costs', 'adds damage', 'afflicts', 'gx again', 'no abilities
 /** Steps of Trainers, and more that can be done with the others. */
 function more(q: Step, s: Scene): boolean {
   switch (q.do) {
-    case 'heal up to': case 'back to basics': return !s.by && mon(q.on, s) && ('who' in q.on || q.on.pick === 1 && (q.do !== 'back to basics' || q.on.side === 'you'))
+    case 'heal up to': return !s.by && (!q.by || q.by === 'opponent') && mon(q.on, s) && ('who' in q.on || q.on.pick === 1 || q.on.at === 'active' && q.on.side !== 'both')
+    case 'back to basics': return !s.by && mon(q.on, s) && ('who' in q.on || q.on.pick === 1 && q.on.side === 'you')
     case 'cure these': return mon(q.on, s) && !('side' in q.on && typeof q.on.pick === 'number' && q.on.pick !== 1)
     case 'clear field': return !s.by && q.take.of.every(k => known(k) && (k.is === 'tool' || k.is === 'energy' || k.is === 'stadium' || k.is === 'card' && k.trait === 'Technical Machine')) && (q.whose === 'opponent' || q.whose === 'both' || q.whose === 'you' && !!q.own)
     case 'plant': return !s.by && picks(q.take) && q.take.length === 1
@@ -1837,10 +1838,11 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
       return q.ids || !active || all.length <= 1 ? null : choose(by, side === by ? 'Choose the new Active Pokémon.' : 'Choose the new Active Pokémon of your opponent.', all.map(m => ({ card: m.card, ok: true })), 1, 1)
     }
     case 'heal up to': {
-      const first = on(s.on); if (first) return first
+      const seat = s.by === 'opponent' ? opponents(e, t)[0] ?? q.as : q.as
+      const first = on(s.on); if (first) return s.by === 'opponent' ? { ...first, seat } : first
       const n = counters(e, q, s, t), any = s.n === 'any'
       if (!n) return null
-      return any ? { seat: q.as, text: 'How many damage counters?', choices: Array.from({ length: n + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) } : n > 1 ? { seat: q.as, text: 'How many damage counters?', choices: Array.from({ length: n }, (_, i) => ({ port: 'n', value: i + 1, label: String(i + 1) })) } : null
+      return any || s.optional ? { seat, text: 'How many damage counters?', choices: Array.from({ length: n + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) } : n > 1 ? { seat, text: 'How many damage counters?', choices: Array.from({ length: n }, (_, i) => ({ port: 'n', value: i + 1, label: String(i + 1) })) } : null
     }
     case 'cure these': case 'back to basics': return on(s.on)
     case 'clear field': { const { ok, least, most } = clearable(e, s, t); return least === ok.length ? null : choose(q.as, count(least, most, s.lost ? 'for the Lost Zone' : 'to discard'), ok.map(card => ({ card, ok: true, ...(card.on ? { on: placed(t, t.host(card)) } : {}) })), least, most) }
@@ -1996,7 +1998,7 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
     first.step = { ...s, take: [{ ...pick, n: a.value! }] }
   }
   else if (s.do === 'mill' && s.upTo) { const { upTo: _, ...rest } = s; first.step = { ...rest, n: a.value! } }
-  else if (s.do === 'heal up to') { e.spent = a.value!; first.step = { do: 'heal', n: a.value! * 10, on: s.on } }
+  else if (s.do === 'heal up to') { e.spent = a.value!; if (a.value) first.step = { do: 'heal', n: a.value! * 10, on: s.on }; else { e.todo.shift(); e.did = false } }
   else if (s.do === 'cure') { e.todo.shift(); if (s.keep) e.kept = SPECIAL[a.value!]; for (const c of targets(e, s.on, t)) t.cure(c, SPECIAL[a.value!]) }
   else if (s.do === 'condition') first.step = { ...s, which: [SPECIAL[a.value!]] }
   else if (s.do === 'copy' || s.do === 'forbid') { e.todo.shift(); pickMove(e, s, a.value!, t) }
