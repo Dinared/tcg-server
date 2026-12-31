@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { seats, toTable } from '../shared/layout.ts'
+import { HAND } from '../shared/zones.ts'
+import { match as duel } from './duel.ts'
+
+const mon = (Text = '[C] Tap: 10 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '120', Type: 'Fire', Text, ...more })
+const energy = { Stage: 'Energy' }
+const CARDS: Record<string, Record<string, string>> = {
+  Plain: mon(), Foe: mon(), 'Fire Energy': energy, 'Water Energy': energy, 'Psychic Energy': energy,
+  Striker: mon('[C] Smash: 30 damage. The Defending Pokemon is now Confused.', { Type: 'Water' }),
+  Ring: { Stage: 'Trainer - Stadium', Text: "Prevent all effects of an attack, including damage done by either player's Active Pokemon. If an Active Pokemon uses an attack, that attack ends, and discard this card." },
+  Gym: { Stage: 'Trainer - Stadium', Text: "Whenever a player attacks with a Pokemon with Zog in its name, they may flip a coin. If heads, and if that Pokemon's attack does damage to the Defending Pokemon (after applying Weakness and Resistance), that attack does 10 more damage to the Defending Pokemon. If tails, the attacking Pokemon does 10 damage to itself in addition to whatever its attack usually does." },
+  'Zog Pal': mon('[C] Tap: 20 damage.'),
+  'Zog Missy': mon('[C] Whiff: 20 damage. Flip a coin. If tails, this attack does nothing.'),
+  'Zog Flailer': mon('[C] Flail: 10x damage. This attack does 10 damage times the number of damage counters on this Pokemon.'),
+  'Zog X': mon("Pokemon Power: Surge. Whenever 1 of your Pokemon with Zog in its name uses its Hidden Power attack, flip a coin until you get tails. That attack does 10 more damage for each heads. If you have more than 1 this Pokemon in play, use only 1 [Surge] each turn. | [P] Hidden Power: 10 damage. You may flip a coin. If tails, this attack does nothing. If heads, this attack's base damage is 30.", { Type: 'Psychic' }),
+  Zing: mon('[C] First Shot: 20 damage. | [C] Second Shot: 30 damage.'),
+  'Zing LV.X': mon("Poke-Body: Relay. Once during your turn, when you put Zing LV.X onto Zing and use First Shot, you may use another attack of Zing afterward. This power can't be used if Zing is affected by a Special Condition. | [C] First Shot: 20 damage. | [C] Second Shot: 30 damage. | Put this card onto your Active Zing. Zing LV.X can use any attack, Poke-Power, or Poke-Body from its previous Level.", { Stage: 'Level-Up - Zing' }),
+  Thorny: mon("Poke-Body: Thorn. If this Pokemon is in the Active Spot and is damaged by an attack from your opponent's Pokemon (even if this Pokemon is Knocked Out), the Attacking Pokemon is now Confused."),
+  Smoker: mon("[C] Smoke: 10 damage. If the Defending Pokemon tries to attack during your opponent's next turn, your opponent flips a coin. If tails, that attack does nothing."),
+  Will: { Stage: 'Trainer', Text: 'The next time you flip any number of coins for the effect of an attack, Ability, or Trainer card this turn, choose heads or tails for the first coin flip.' },
+}
+
+/** Coins come from `seq` first, then from `then`. */
+const start = (t: Parameters<typeof duel>[0], anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = [], seq: boolean[] = [], then = true) => {
+  const g = duel(t, CARDS, anns, bobs, on, hand), { game } = g.room, { data } = game, flips = { n: 0 }
+  game.coin = () => { flips.n++; return seq.length ? seq.shift()! : then }
+  const add = (seat: number, names: string[], zone = HAND) => { game.add(seat, names.map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), zone, 'x') }
+  const playTrainer = (seat: number, name: string) => {
+    const v = seat ? g.b : g.a, c = data.seats[seat].piles[HAND].find(q => data.prints[q.print].name === name)
+    assert.ok(c, `${name} is in the hand of seat ${seat}`)
+    v.do({ do: 'place', moves: [{ id: c.id, ...toTable(seats(2)[seat], 1.32, -0.72) }], up: true })
+  }
+  const attack = (v = g.a, label = 'Smash') => {
+    v.do({ do: 'allow' }); v.do({ do: 'attack' }); const q = g.q(v)
+    if (q?.choices?.some(c => c.port === 'attack')) { const c = q.choices.find(c => c.label.startsWith(label))!; v.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) }
+    for (let i = 0; g.q(v) && i < 8; i++) g.answer(v)
+  }
+  return { ...g, game, data, add, playTrainer, attack, flips }
+}
+
+test('a Stadium that ends an attack ends it before the Confusion coin, with no damage and no coin', t => {
+  const g = start(t, ['Striker'], ['Foe'], { a: ['Water Energy'] }, [], [], false)
+  g.add(0, ['Ring']); g.playTrainer(0, 'Ring')
+  g.card('Striker', 0)!.turn = 2
+  g.attack(g.a)
+  assert.equal(g.flips.n, 0, 'no coin is flipped at all')
+  assert.equal(g.harm('Striker', 0), 0, 'the Confused attacker takes no damage')
+  assert.equal(g.harm('Foe', 1), 0, 'no damage to the Defending Pokemon')
+  assert.deepEqual(g.data.shared['*Stadium'] ?? [], [], 'the Stadium is discarded')
+  assert.equal(g.data.turn.n, 4, 'the turn goes on to its end as after an attack')
+})
+
+test('without that Stadium a Confused attacker flips for Confusion and takes 30 on tails', t => {
+  const h = start(t, ['Striker'], ['Foe'], { a: ['Water Energy'] }, [], [false], false)
+  h.card('Striker', 0)!.turn = 2
+  h.attack(h.a)
+  assert.equal(h.flips.n, 1, 'the Confusion coin is flipped')
+  assert.equal(h.harm('Striker', 0), 30, 'Confused and tails: 30 to itself')
+  assert.equal(h.harm('Foe', 1), 0)
+})

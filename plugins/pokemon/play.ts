@@ -2894,6 +2894,21 @@ function launch(e: Effect, a: Mine, t: PlayTable) {
   if (a.by) { e.by = a.by; e.card = a.by }
   const [by] = targets(e, { who: 'this' }, t), plan = planned(a); e.hit!.cost = a.cost; if (by) { e.hit!.units = unitsOn(t, by); e.hit!.print = by.print } Object.assign(e, { attacked: true, ends: true })
   t.say(e.seat, `: ${plain(t, by)} uses ${a.name}`); announce(e, a, t); begins(e, a, t)
+  t.use(`${by.id} attacks`); const was = { seat: e.seat, card: e.card, name: e.name, power: e.power, attacker: e.attacker, took: e.took }
+  const startsWith = (first: boolean) => t.all().filter(c => !c.under).flatMap(c => always(c, t).flatMap((l): Entry[] => {
+    const f = l.effect; if (f.rule !== 'attack start' || !!f.first !== first || f.attack && f.attack !== a.name) return []
+    const host = t.host(c); if (l.ability && hushed(c, l.label, l.name, false, t) || l.weak?.some(w => t.has(host, w)) || l.needs && !holdsTrue({ ...blankOf(c), by: host.id }, l.needs, t)) return []
+    if (f.onceTurn) { const key = `${e.seat} ${f.onceTurn} attack start`; if (t.used(key)) return []; t.use(key) }
+    if (c.on) {
+      if (!('who' in f.on) || f.on.who !== 'attached' || t.mons(host.holder).find(m => m.card.id === host.id)?.slot !== 'active' || !!f.foe !== (by.holder !== host.holder)) return []
+      t.say(host.holder, `: ${plain(t, c)}`)
+      return [{ as: host.holder, step: { do: 'source', card: host.id, seat: host.holder, name: plain(t, c) } }, ...entries(host.holder, f.steps), { as: was.seat, step: { do: 'source', card: was.card, seat: was.seat, ...(was.power ? { power: true as const } : {}), ...(was.attacker ? { attacker: was.attacker } : {}), ...(was.took !== undefined ? { took: was.took } : {}), name: was.name } } as Entry]
+    }
+    if (!targets(e, f.on, t).some(q => q.id === by.id)) return []
+    t.say(e.seat, `: ${plain(t, c)}`); return entries(e.seat, f.steps)
+  }))
+  // What is first ends the attack before any coin of it.
+  const ends = startsWith(true); if (ends.length) { e.todo = ends; return }
   if (a.damage && a.damage.op !== 'x') for (const { effect: f } of lasting(e, by, t, ['base is'])) if (f.rule === 'base is' && f.attack === a.name) e.hit!.n = f.double ? 2 * a.damage.n : f.n
   const twice = lasting(e, by, t, ['attacks twice']).map(q => q.effect).filter(f => f.rule === 'attacks twice' && (!f.attack || f.attack === a.name)), any = twice.some(f => f.rule === 'attacks twice' && f.any)
   if (!t.used(`${e.seat} twice`) && twice.length) { t.use(`${e.seat} twice`); t.use(`${e.seat} twice ${any ? '*' : a.name}`); e.again = true; t.say(e.seat, `: ${plain(t, by)} may ${any ? 'attack' : `use ${a.name}`} once more. Attack again, or go on with the next phase`) }
@@ -2904,19 +2919,7 @@ function launch(e: Effect, a: Mine, t: PlayTable) {
   for (const { effect: f } of lasting(e, by, t)) if (f.rule === 'attacks need all heads' && toss(t, e.seat, f.flips, a.name).heads < f.flips) { t.missed(e); t.say(e.seat, `: ${a.name} does nothing`); return }
   // Those that cannot follow themselves ask for it two turns later.
   if (JSON.stringify(a.line).includes('"before":true')) t.stand(e.seat, 2, { rule: 'was used', attack: a.name }, a.name)
-  t.use(`${by.id} attacks`); const was = { seat: e.seat, card: e.card, name: e.name, power: e.power, attacker: e.attacker, took: e.took }
-  const starting = t.all().filter(c => !c.under).flatMap(c => always(c, t).flatMap((l): Entry[] => {
-    const f = l.effect; if (f.rule !== 'attack start' || f.attack && f.attack !== a.name) return []
-    const host = t.host(c); if (l.ability && hushed(c, l.label, l.name, false, t) || l.weak?.some(w => t.has(host, w)) || l.needs && !holdsTrue({ ...blankOf(c), by: host.id }, l.needs, t)) return []
-    if (f.onceTurn) { const key = `${e.seat} ${f.onceTurn} attack start`; if (t.used(key)) return []; t.use(key) }
-    if (c.on) {
-      if (!('who' in f.on) || f.on.who !== 'attached' || t.mons(host.holder).find(m => m.card.id === host.id)?.slot !== 'active' || !!f.foe !== (by.holder !== host.holder)) return []
-      t.say(host.holder, `: ${plain(t, c)}`)
-      return [{ as: host.holder, step: { do: 'source', card: host.id, seat: host.holder, name: plain(t, c) } }, ...entries(host.holder, f.steps), { as: was.seat, step: { do: 'source', card: was.card, seat: was.seat, ...(was.power ? { power: true as const } : {}), ...(was.attacker ? { attacker: was.attacker } : {}), ...(was.took !== undefined ? { took: was.took } : {}), name: was.name } } as Entry]
-    }
-    if (!targets(e, f.on, t).some(q => q.id === by.id)) return []
-    t.say(e.seat, `: ${plain(t, c)}`); return entries(e.seat, f.steps)
-  })); e.todo = [...starting, ...plan.steps.flatMap(q => entries(e.seat, [q as Step]))]
+  e.todo = [...startsWith(false), ...plan.steps.flatMap(q => entries(e.seat, [q as Step]))]
 }
 
 // ---- Abilities.
