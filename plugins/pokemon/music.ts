@@ -1,3 +1,4 @@
+import { outgoingTrack } from '../../client/src/musicVariation.ts'
 import type { GameMusic } from '../../server/music.ts'
 import { NEUTRAL, themeAgainst, trackNamed, tuneOf } from '../../client/src/themes.ts'
 import type { PlayerInfo, TableCard, TableInfo } from '../../shared/messages.ts'
@@ -94,7 +95,7 @@ function find(theme: string) {
   if (tracks.size > 64) tracks.delete(tracks.keys().next().value!)
   return track
 }
-export const pokemonTiming = { waiting: NEUTRAL, find, tuneOf }
+export const pokemonTiming = { outgoingTrack, waiting: NEUTRAL, find, tuneOf }
 
 export interface PokemonMusicInputPosition {
   observer: PokemonMusicPosition

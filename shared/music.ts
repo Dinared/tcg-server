@@ -38,8 +38,10 @@ export interface TimingStyle<T extends TrackTiming> {
   /** A new tune can begin its handoff during combat. */
   atOnce?: true
   waiting?: string
-  /** Include arrangements under review only when playing the listening previews. */
-  previewVariations?: boolean
+  /** Keep the original form while comparing seeded playback in the listening review. */
+  fixedArrangement?: boolean
+  /** Resolve the envelopes of the arrangement that was sounding before a change. */
+  outgoingTrack?(track: T, choice: Variation): T
 }
 
 /** Events arrive in public order. The date is the step before which to apply the input. */
@@ -177,17 +179,17 @@ export class ScoreTiming<T extends TrackTiming> {
   beat: number
 
   private seed?: string
-  private readonly previewVariations: boolean
+  private readonly fixedArrangement: boolean
   private form?: FormPosition
   get variation() { return this.form?.choice }
 
-  constructor(track: T, beat = 0, seed?: string, previewVariations = false) {
-    this.previewVariations = previewVariations
+  constructor(track: T, beat = 0, seed?: string, fixedArrangement = false) {
+    this.fixedArrangement = fixedArrangement
     this.track = track
     this.beat = beat
     this.seed = seed
     // The last two bars on entry are a pickup, outside the first full cycle.
-    if (seed !== undefined) this.form = { cycle: beat > 0 ? -1 : 0, active: 0 }
+    if (seed !== undefined && !fixedArrangement) this.form = { cycle: beat > 0 ? -1 : 0, active: 0 }
   }
 
   save(): ScorePosition {
@@ -197,9 +199,9 @@ export class ScoreTiming<T extends TrackTiming> {
 
   restore(position: ScorePosition) {
     const { beat, fighting, heat, low, mix, tail, pace, fear } = position
-    if (position.form) {
+    if (position.form && !this.fixedArrangement) {
       this.form = { ...position.form }
-      if (this.form.choice && !hasVariations(this.form.choice.tune, this.previewVariations)) this.form.choice = undefined
+      if (this.form.choice && !hasVariations(this.form.choice.tune)) this.form.choice = undefined
     }
     Object.assign(this, { beat, fighting, heat, low, mix, tail, pace, fear })
   }
@@ -229,7 +231,7 @@ export class ScoreTiming<T extends TrackTiming> {
       const index = form.cycle * FORM.length + section
       if (index >= 0 && index !== form.section) {
         form.section = index
-        form.choice = variation(this.seed!, track.tune ?? '', index, form.choice, form.active >= SECTION, this.previewVariations)
+        form.choice = variation(this.seed!, track.tune ?? '', index, form.choice, form.active >= SECTION)
       }
       form.active = !over || this.heat >= 0.5 ? Math.min(SECTION, form.active + STEP) : 0
       if (this.beat === 0) form.cycle++
@@ -257,7 +259,7 @@ export class MedleyTiming<T extends TrackTiming, S extends ScoreTiming<T> = Scor
   get busy() { return this.progress < 1 }
   goesOn(track: T | null) { return !!track?.tune && track.tune === this.now?.track.tune }
 
-  cross(track: T | null, theme: string | null = null, adaptive = false) {
+  cross(track: T | null, theme: string | null = null, adaptive = false, outgoingTrack?: TimingStyle<T>['outgoingTrack']) {
     const beat = this.now?.beat ?? 0
     this.old = this.now
     this.oldTheme = this.nowTheme
@@ -266,9 +268,14 @@ export class MedleyTiming<T extends TrackTiming, S extends ScoreTiming<T> = Scor
     this.same = this.goesOn(track)
     this.now = track && this.score(track, this.same ? beat : track.len - this.length)
     this.nowTheme = theme
-    this.route = adaptive && !this.same && this.old && this.now
-      ? routeHandoff(this.old.track, this.now.track, beat, this.now.beat, this.old.mix)
-      : undefined
+    this.route = undefined
+    if (adaptive && !this.same && this.old && this.now) {
+      // The last rendered step owns the releases, even on a section boundary.
+      // The new tune starts with its original pickup before choosing a section.
+      const { track, variation, mix } = this.old
+      const outgoing = variation && outgoingTrack ? outgoingTrack(track, variation) : track
+      this.route = routeHandoff(outgoing, this.now.track, beat, this.now.beat, mix)
+    }
     if (this.same) this.now!.restore(this.old!.save())
   }
 
@@ -335,7 +342,7 @@ export class MusicTiming<T extends TrackTiming> {
   private memory?: MusicMemory
   private callback?: Callback & { start: number }
   private ended = false
-  readonly medley = new MedleyTiming<T>((track, beat) => new ScoreTiming(track, beat, this.seed, this.style.previewVariations))
+  readonly medley = new MedleyTiming<T>((track, beat) => new ScoreTiming(track, beat, this.seed, this.style.fixedArrangement))
 
   constructor(style: TimingStyle<T>, seed?: string) {
     this.style = style
@@ -407,7 +414,7 @@ export class MusicTiming<T extends TrackTiming> {
     if (ready && (medley.busy || (medley.now && !medley.now.over && !medley.goesOn(pending.track) && !this.style.atOnce) || !ready(pending.track))) return
     this.pending = null
     this.playing = pending.theme
-    medley.cross(pending.track, pending.theme, this.seed !== undefined)
+    medley.cross(pending.track, pending.theme, this.seed !== undefined, this.style.outgoingTrack)
     if (!this.ended) this.tell()
   }
 

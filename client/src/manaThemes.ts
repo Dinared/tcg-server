@@ -1,3 +1,4 @@
+import { outgoingTrack } from './musicVariation.ts'
 import { substitute } from './manaInstruments.ts'
 import { ozai } from './ozai.ts'
 import { fireTheme, fitCoil } from './azula.ts'
@@ -248,4 +249,4 @@ export function themeFor(mine: string[], foes: string[] = []): string {
 }
 const tracks = new Map<string, Track | null>()
 /** The music of Magic. */
-export const MANA: Style = { tuneOf, find(theme) { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }, instruments: (c, out, track, routed) => new Orchestra(c, out, track, routed), ready, atOnce: true }
+export const MANA: Style = { outgoingTrack, tuneOf, find(theme) { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }, instruments: (c, out, track, routed) => new Orchestra(c, out, track, routed), ready, atOnce: true }
