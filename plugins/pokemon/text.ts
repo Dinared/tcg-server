@@ -2793,8 +2793,8 @@ say('able', '{w:start}, you may search your deck for a Stage 1 Pokemon that evol
 say('able', '{w:start}, if {needs:test}, you may search your deck for <a |an |>{by:names} and put it onto this Pokemon to evolve it. Then, shuffle your deck.', s => ({ ...s.w, needs: s.needs, steps: [{ do: 'may', steps: [{ do: 'evolve', on: { who: 'this' }, from: 'deck', named: s.by }, { do: 'shuffle', who: 'you' }] }] }))
 
 say('able', `<once during your turn${early}, |>when you <play|put> this Pokemon from your hand onto your Bench< during your turn${early}|>, {d:doing}`, s => ({ when: 'bench', ...s.d }))
-const hurt = (s: Slots, needs?: Test, more: object = {}): Slots => ({ when: 'damaged', ...yes(needs, { needs }), ...more, steps: s.b }), hurtBy = (s: Slots): Slots => ({ when: 'damaged', ...(s.h?.from ? { attacker: s.h.from } : {}), ...(s.h?.foe ? { foe: true } : {}), steps: s.b })
-say('able', 'if this Pokemon is damaged by {h:hitBy}, {b:text}', s => hurtBy(s))
+const hurt = (s: Slots, needs?: Test, more: object = {}): Slots => ({ when: 'damaged', ...yes(needs, { needs }), ...more, steps: s.b })
+say('able', "if this Pokemon is damaged by an attack from your opponent's {k:pks}, {b:text}", s => ({ when: 'damaged', attacker: s.k, steps: s.b }))
 say('able', "if this Pokemon is <your Active Pokemon|in the Active Spot> and is damaged by {h:hitBy}<{z:evenIf}|>, {b:text}", s => hurt(s, { on: { who: 'this' }, at: 'active' }))
 say('able', "if this Pokemon is <your Active Pokemon|in the Active Spot> and is damaged but not Knocked Out by {h:hitBy}, {b:text}", s => hurt(s, { on: { who: 'this' }, at: 'active' }, { notBeaten: true }))
 say('able', "if this Pokemon is <your Active Pokemon|in the Active Spot> and gets damaged<{z:evenIf}|>, {b:text}", s => hurt(s, { on: { who: 'this' }, at: 'active' }))
