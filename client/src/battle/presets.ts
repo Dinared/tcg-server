@@ -19,6 +19,8 @@ export interface MistPreset extends WithShared {
   readonly glitter?: GlitterSetting
 }
 
+/** A self-damage mark on the attacker, drawn only when the source card was hit. */
+export interface SelfSetting { readonly atMs: number; readonly sound: SoundName; readonly ring: { readonly color: HexColor; readonly durationMs: number; readonly r0: number; readonly r1: number; readonly height: number }; readonly scale: { readonly base: number; readonly perDamage: number; readonly cap: number } }
 /** Tackle and Ram: one charge with approach, wind-up, strike, bounce and return. */
 export interface ChargePreset extends WithShared {
   readonly move: { readonly lift: number; readonly timing: LungeTiming }
@@ -31,6 +33,7 @@ export interface ChargePreset extends WithShared {
     readonly ring: { readonly color: HexColor; readonly durationMs: number; readonly r0: number; readonly r1: number }
   }
   readonly miss: { readonly sound: SoundName; readonly atMs: number }
+  readonly self?: SelfSetting
 }
 
 export interface ArcSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly closeMs: number; readonly spread: number; readonly height: number; readonly size: number; readonly fade: Fade }
@@ -338,6 +341,7 @@ export interface RayPreset extends WithShared {
   readonly strands?: readonly StrandSetting[]
   readonly shards?: readonly RayShardSetting[]
   readonly tint?: RayTintSetting
+  readonly heal?: RecoveryHealSetting
   readonly contact: ContactSetting
 }
 
@@ -451,7 +455,82 @@ export interface StadiumBenchPreset extends WithShared {
   readonly land: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
 }
 
-export type Preset = MistPreset | ChargePreset | GnawPreset | GustPreset | PanicPreset | CuttingPreset | DizzyingPreset | BlastingPreset | RadarPreset | FlopPreset | AssassinPreset | MiraclePreset | GustSitPreset | LeafCurlPreset | ShellSplitPreset | TricoloredPreset | KogaPreset | ProfessorPreset | HoppingPreset | JaninePreset | NetBallPreset | IncensePreset | BugCatchingPreset | SwitchPreset | RodPreset | TurffieldPreset | CardLiftPreset | ScanSearchPreset | HammerSwingPreset | HammerPressPreset | StarShotPreset | JawsPreset | DustBumpPreset | HelixJabPreset | SpinTurnPreset | WaterJetPreset | WavePreset | HydroTacklePreset | SpacingOutPreset | RayPreset | RecoveryPreset | AttachPreset | CardFlowPreset | GatherPreset | FanFlowPreset | PrismGatherPreset | RibbonFlowPreset | SplitSparksPreset | BenchBouncePreset | EvolveBandsPreset | StadiumBenchPreset
+/** A burst of fire petals, a pressure ring and smoke at the target. */
+export interface FireBurstPreset extends WithShared {
+  readonly color: HexColor
+  readonly rim: HexColor
+  readonly launch: SoundAt
+  readonly burst: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly count: number; readonly size0: number; readonly sizeGrow: number; readonly spread: number; readonly height: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly ring: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly smoke?: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly count: number; readonly size0: number; readonly sizeGrow: number; readonly spread: number; readonly height: number; readonly rise: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly contact: ContactSetting
+}
+
+/** A sustained flame column from the source to the target, with spray and an optional detach chip. */
+export interface FlameJetPreset extends WithShared {
+  readonly color: HexColor
+  readonly rim: HexColor
+  readonly sounds: { readonly launch: SoundAt }
+  readonly jet: { readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly arcHeight: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly spray?: readonly SpraySetting[]
+  readonly contact: ContactSetting
+  readonly chip?: ChipSetting
+}
+
+/** A weighty downward press of the card onto the target with a ring. */
+export interface PressPreset extends WithShared {
+  readonly color: HexColor
+  readonly rim: HexColor
+  readonly launch: SoundAt
+  readonly press: { readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly lift: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly ring: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly contact: ContactSetting
+}
+
+/** A short pointed jab from the source to the target with a tip trail. */
+export interface JabPreset extends WithShared {
+  readonly color: HexColor
+  readonly rim: HexColor
+  readonly launch: SoundAt
+  readonly stab: { readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly travelW: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly contact: ContactSetting
+}
+
+/** A rolling charge with a spinning ring at contact. */
+export interface RollPreset extends WithShared {
+  readonly color: HexColor
+  readonly rim: HexColor
+  readonly move: { readonly lift: number; readonly timing: LungeTiming }
+  readonly launch: SoundAt
+  readonly spin: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly hit: { readonly sound: SoundName; readonly look: EmitterSpec; readonly push: number; readonly recoil: { readonly amount: number; readonly durationMs: number }; readonly ring: { readonly color: HexColor; readonly durationMs: number; readonly r0: number; readonly r1: number } }
+  readonly miss: { readonly sound: SoundName; readonly atMs: number }
+}
+
+/** A gathering orb that travels to the target inside a halo, scaling with resolved damage. */
+export interface OrbPreset extends WithShared {
+  readonly color: HexColor
+  readonly rim: HexColor
+  readonly sounds: { readonly launch: SoundAt }
+  readonly orb: { readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly arcHeight: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly halo: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly contact: ContactSetting
+  readonly scale?: { readonly base: number; readonly perDamage: number; readonly cap: number }
+}
+
+/** A status move: a swirl and ring on the defender, or a glow on the source when it only shapes the user. */
+export interface StatusPreset extends WithShared {
+  readonly color: HexColor
+  readonly rim: HexColor
+  readonly targeted: boolean
+  readonly sounds: { readonly launch: SoundAt }
+  readonly swirl: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly ring: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly glow: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly contact: ContactSetting
+}
+
+export type Preset = MistPreset | ChargePreset | GnawPreset | GustPreset | PanicPreset | CuttingPreset | DizzyingPreset | BlastingPreset | RadarPreset | FlopPreset | AssassinPreset | MiraclePreset | GustSitPreset | LeafCurlPreset | ShellSplitPreset | TricoloredPreset | KogaPreset | ProfessorPreset | HoppingPreset | JaninePreset | NetBallPreset | IncensePreset | BugCatchingPreset | SwitchPreset | RodPreset | TurffieldPreset | CardLiftPreset | ScanSearchPreset | HammerSwingPreset | HammerPressPreset | StarShotPreset | JawsPreset | DustBumpPreset | HelixJabPreset | SpinTurnPreset | WaterJetPreset | WavePreset | HydroTacklePreset | SpacingOutPreset | RayPreset | RecoveryPreset | AttachPreset | CardFlowPreset | GatherPreset | FanFlowPreset | PrismGatherPreset | RibbonFlowPreset | SplitSparksPreset | BenchBouncePreset | EvolveBandsPreset | StadiumBenchPreset | FireBurstPreset | FlameJetPreset | PressPreset | JabPreset | RollPreset | OrbPreset | StatusPreset
 
 const each = <T>(n: number, make: (i: number) => T): readonly T[] => Array.from({ length: n }, (_, i) => make(i))
 

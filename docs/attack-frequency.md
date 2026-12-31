@@ -1,6 +1,6 @@
 # Pokémon attack frequency
 
-[Full sortable table of all 7,518 attack names](attack-frequency.csv) · [Battle animation plan](battle-animation-expansion.md)
+[Full sortable table of all 7,518 attack names](attack-frequency.csv) · [Battle animation plan](battle-animation-expansion.md) · [Animations and sounds for attacks over 80 printings](common-attack-animations.md)
 
 Across 18,106 cards with attacks, **3,723 attack names appear on multiple printings**. Of those, 3,432 repeat within at least one card type. Filter the CSV by **Largest same-type group** ≥ 2 to see those moves, or by **Distinct card names** ≥ 2 to exclude moves limited to reprints and variants of one name.
 

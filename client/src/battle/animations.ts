@@ -1,18 +1,18 @@
 import type { CardPose } from '../actionCam.ts'
 import { ABILITIES } from './abilities.ts'
-import { ATTACKS, tackle } from './attacks.ts'
+import { ATTACKS, MOVES, tackle } from './attacks.ts'
 import { SHARED } from './authoring.ts'
 import { bounds } from './moves.ts'
 import { burstEnd, prop, put, Scene, targets } from './parts.ts'
-import { TACKLE, type BattleKey } from '../../../shared/battle.ts'
+import { MOVE_KEYS, TACKLE, type BattleKey, type MoveName } from '../../../shared/battle.ts'
 import type { BuiltDefinition, Cast, Definition, SharedDefaults, SoundName, Timeline } from './types.ts'
 
 /** The sound that says what an animation is: played at its moment of contact, or its start. Each is different within attacks, and within abilities. */
+const MOVE_MAIN = Object.fromEntries(MOVE_KEYS.map(name => [name, name === TACKLE ? 'thump' : `move:${name}`])) as Record<MoveName, SoundName>
 export const MAIN: Record<BattleKey, SoundName> = {
   'RCL_001/Gnaw': 'crunch', 'RCL_002/Ram': 'knock', 'FST_003/Gust': 'flutter', 'RCL_003/Panic Poison': 'pop', 'RCL_003/Cutting Wind': 'whistle', 'DAA_001/Dizzying Poison': 'bubble', 'DAA_001/Blasting Wind': 'gale',
   'UNB_009/Radar Eyes': 'ping', 'UNB_009/Flop': 'slap', 'UNB_011/Assassin Flight': 'zip', 'UNB_011/Poison Powder': 'hiss', 'SIT_002/Miracle Powder': 'chime', 'SIT_002/Gust': 'airbeat',
   'RCL_001/Adaptive Evolution': 'shimmer', 'RCL_002/Adaptive Evolution': 'pop', 'FST_003/Tricolored Scales': 'rattle', 'UNB_177': 'dart', 'SSH_178': 'paper', 'SSH_165': 'tap', 'UNB_176': 'whisper', 'LOT_187': 'click', 'SSH_163': 'plume', 'TWM_143': 'rustle', 'SSH_183': 'slide', 'SSH_171': 'ratchet', 'RCL_170': 'breeze',
-  [TACKLE]: 'thump',
   'PAL_101/Fairy Wind': 'trill', 'ASR_028/Ram': 'rubber',
   'PAL_100/Collect': 'flick', 'PAL_100/Corkscrew Punch': 'snap', 'PAL_101/Scrap Pickup': 'clink', 'PAR_084/Alloy Aswing': 'clang',
   'PAL_104/Play Rough': 'bump', 'PAL_104/Pulverizing Press': 'smack', 'PAL_105/Special Hammer': 'bell', 'PAR_085/Crushing Blow': 'clank',
@@ -24,9 +24,10 @@ export const MAIN: Record<BattleKey, SoundName> = {
   'PAL_105/Gather Materials': 'sweep', 'VIV_064/Lunar Blessing': 'glassy', 'TEU_025/Powerful Squall': 'squall', 'PGO_017/Vitality Spring': 'spring',
   'CRZ_141': 'rise', 'RCL_159': 'cleanse', 'SVI_175': 'riffle', 'SCR_133': 'sizzle', 'TEF_144': 'plop', 'CRE_140': 'glass',
   'PAL_171': 'brush', 'PAL_193': 'release', 'ASR_147': 'tinkle', 'CRZ_136': 'recede', 'BST_129': 'latch', 'RCL_156': 'slosh', 'GRI_120': 'trickle',
+  ...MOVE_MAIN,
 }
 /** Every key with its own definition. */
-export const ANIMATIONS: Record<BattleKey, Definition> = { ...ATTACKS, ...ABILITIES, [TACKLE]: tackle }
+export const ANIMATIONS: Record<BattleKey, Definition> = { ...ATTACKS, ...MOVES, ...ABILITIES, [TACKLE]: tackle }
 /** How long the calm highlight lasts. */
 export const CALM_MS = SHARED.calm.ms
 

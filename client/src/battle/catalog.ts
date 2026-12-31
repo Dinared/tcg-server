@@ -1,10 +1,12 @@
 import type { BattleKey } from '../../../shared/battle.ts'
+import { deepFreeze } from './authoring.ts'
 import {
   assassin, attachFlow, benchBounce, blasting, bugCatching, cardFlow, cardLift, charge, cutting, dizzying, dustBump, evolveBands, fanFlow, flop, gather, gnaw, gust, gustSit, hammerPress,
   hammerSwing, helixJab, hopping, hydroTackle, incense, janine, jaws, koga, leafCurl, miracle, mist, netBall, panic, prismGather, professor, radar, ray, recovery, ribbonFlow, rod,
   scanSearch, shellSplit, spacingOut, spinTurn, splitSparks, stadiumBench, starShot, surfWave, switchTrails, tricolored, turffield, waterJet,
 } from './builders.ts'
-import { PRESETS } from './presets.ts'
+import { MOVE_BUILDERS, MOVE_PRESETS } from './movePresets.ts'
+import { PRESETS as BASE_PRESETS } from './presets.ts'
 import type { BuiltDefinition } from './types.ts'
 
 type AnyBuilder = (preset: never) => BuiltDefinition
@@ -15,7 +17,7 @@ export const BUILDERS: Record<BattleKey, AnyBuilder> = {
   'UNB_011/Assassin Flight': assassin, 'UNB_011/Poison Powder': mist, 'SIT_002/Miracle Powder': miracle, 'SIT_002/Gust': gustSit,
   'RCL_001/Adaptive Evolution': leafCurl, 'RCL_002/Adaptive Evolution': shellSplit, 'FST_003/Tricolored Scales': tricolored, 'UNB_177': koga,
   'SSH_178': professor, 'SSH_165': hopping, 'UNB_176': janine, 'LOT_187': netBall, 'SSH_163': incense, 'TWM_143': bugCatching,
-  'SSH_183': switchTrails, 'SSH_171': rod, 'RCL_170': turffield, Tackle: charge,
+  'SSH_183': switchTrails, 'SSH_171': rod, 'RCL_170': turffield,
   'PAL_100/Collect': cardLift, 'PAL_100/Corkscrew Punch': helixJab, 'PAL_101/Scrap Pickup': cardLift, 'PAL_101/Fairy Wind': mist, 'PAR_084/Alloy Aswing': hammerSwing,
   'PAL_104/Play Rough': dustBump, 'PAL_104/Pulverizing Press': hammerPress, 'PAL_105/Special Hammer': hammerPress, 'PAR_085/Crushing Blow': hammerPress,
   'PAR_085/Alloyed Hammer': hammerSwing, 'PAL_240/Big Hammer': hammerPress, 'PAL_240/Pulverizing Press': hammerPress, 'RCL_074/Shining Fingers': starShot,
@@ -27,9 +29,10 @@ export const BUILDERS: Record<BattleKey, AnyBuilder> = {
   'PAL_105/Gather Materials': gather, 'VIV_064/Lunar Blessing': recovery, 'TEU_025/Powerful Squall': attachFlow, 'PGO_017/Vitality Spring': attachFlow,
   'CRZ_141': evolveBands, 'RCL_159': recovery, 'SVI_175': fanFlow, 'SCR_133': splitSparks, 'TEF_144': benchBounce, 'CRE_140': prismGather,
   'PAL_171': stadiumBench, 'PAL_193': recovery, 'ASR_147': ribbonFlow, 'CRZ_136': cardFlow, 'BST_129': cardFlow, 'RCL_156': cardFlow, 'GRI_120': stadiumBench,
+  ...MOVE_BUILDERS,
 }
 /** The preset of each key, already frozen. */
-export { PRESETS }
+export const PRESETS: Record<BattleKey, object> = deepFreeze({ ...BASE_PRESETS, ...MOVE_PRESETS })
 /** Builds the definition of a key, with the default preset or a temporary override. */
 export function build(key: BattleKey, preset: object = PRESETS[key]): BuiltDefinition {
   const builder = BUILDERS[key]

@@ -1,7 +1,7 @@
 import { DoubleSide, MathUtils, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Quaternion, Texture, Vector3, WebGLRenderer } from 'three'
 import { CARD_H, CARD_W, seats as makeSeats } from '../../shared/layout.ts'
 import type { Ours } from '../../shared/ours.ts'
-import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, type BattleKey, type BattleOutcome, type BattlePlace, type Condition } from '../../shared/battle.ts'
+import { ATTACK_KEYS, EFFECT_KEYS, MOVE_KEYS, type BattleKey, type BattleOutcome, type BattlePlace, type Condition } from '../../shared/battle.ts'
 import type { ActionCue } from '../../shared/messages.ts'
 import type { CardFront, CardView, SpritePair } from '../../shared/types.ts'
 import { HAND, TABLE, type Zone } from '../../shared/zones.ts'
@@ -81,7 +81,7 @@ const DEFAULT_OUTCOME: Partial<Record<BattleKey, string>> = {
   'PAL_171': 'bench-put', 'PAL_193': 'recovery-none', 'ASR_147': 'cards-revealed', 'CRZ_136': 'cards-discard', 'BST_129': 'cards', 'RCL_156': 'cards', 'GRI_120': 'bench-put',
 }
 const CONDITION_OF: Record<string, Condition> = { poisoned: 'poisoned', burned: 'burned', confused: 'confused', asleep: 'asleep', paralyzed: 'paralyzed' }
-const ALL_BATTLE: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
+const ALL_BATTLE: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, ...MOVE_KEYS]
 const UP = new Vector3(0, 1, 0)
 let battle = false, bkey: BattleKey = ALL_BATTLE[0], boutcome = 'hit', bfar = false, tl: Timeline | null = null, btime = 0, bdone = -1, muteUntil = 0
 /** Temporary per-key presets, cloned from the defaults so that no default is ever changed. */

@@ -7,10 +7,10 @@ import { cardOf, flat, hop, lunge, lungeTimes } from './moves.ts'
 import { LOOKS, Scene, ahead, curve, heading, lifted, prop, put, ring, targets, wobble } from './parts.ts'
 import type {
   AssassinPreset, AttachPreset, BeatSetting, BenchBouncePreset, BlastingPreset, BugCatchingPreset, CardFlowPreset, CardLiftPreset, ChargePreset, ChipSetting, CuttingPreset, DizzyingPreset,
-  DustBumpPreset, EvolveBandsPreset, FanFlowPreset, FlopPreset, GatherPreset, GnawPreset, GustPreset, GustSitPreset, HammerPressPreset, HammerSwingPreset, HelixJabPreset, HoppingPreset,
-  HydroTacklePreset, IncensePreset, JaninePreset, JawsPreset, JetSetting, JetSpiralSetting, KogaPreset, LeafCurlPreset, MiraclePreset, MistPreset, NetBallPreset, PanicPreset,
-  PrismGatherPreset, ProfessorPreset, RadarPreset, RayPreset, RaySetting, RayShardSetting, RecoveryPreset, RibbonFlowPreset, RodPreset, ScanSearchPreset, ShellSplitPreset,
-  SpacingOutPreset, SpraySetting, SpinTurnPreset, SplitSparksPreset, StadiumBenchPreset, StarShotPreset, StrandSetting, SwitchPreset, TricoloredPreset, TurffieldPreset, WavePreset,
+  DustBumpPreset, EvolveBandsPreset, FanFlowPreset, FireBurstPreset, FlameJetPreset, FlopPreset, GatherPreset, GnawPreset, GustPreset, GustSitPreset, HammerPressPreset, HammerSwingPreset, HelixJabPreset, HoppingPreset,
+  HydroTacklePreset, IncensePreset, JabPreset, JaninePreset, JawsPreset, JetSetting, JetSpiralSetting, KogaPreset, LeafCurlPreset, MiraclePreset, MistPreset, NetBallPreset, OrbPreset, PanicPreset,
+  PressPreset, PrismGatherPreset, ProfessorPreset, RadarPreset, RayPreset, RaySetting, RayShardSetting, RecoveryPreset, RibbonFlowPreset, RodPreset, RollPreset, ScanSearchPreset, ShellSplitPreset,
+  SpacingOutPreset, SpraySetting, SpinTurnPreset, SplitSparksPreset, StadiumBenchPreset, StarShotPreset, StatusPreset, StrandSetting, SwitchPreset, TricoloredPreset, TurffieldPreset, WavePreset,
   WaveSetting, WaterJetPreset, WithShared,
 } from './presets.ts'
 import type { BuiltDefinition, Cast, SharedDefaults, SoundName, Timeline } from './types.ts'
@@ -92,6 +92,15 @@ export const charge = make<ChargePreset>('charge', (cast, preset, shared) => {
   } else {
     const r = preset.hit.ring
     s.add(ring(r.color, { x: pose.p.x, y: pose.p.y + 0.03, z: pose.p.z }, times.contact, times.contact + r.durationMs, r.r0, r.r1))
+  }
+  if (preset.self) {
+    const source = cast.action.source
+    const selfHit = cast.action.outcomes.find(o => o.what === 'hit' && source.at === 'card' && o.target.at === 'card' && o.target.id === source.id)
+    if (selfHit && selfHit.what === 'hit') {
+      const cfg = preset.self, factor = Math.max(0, Math.min(cfg.scale.cap, cfg.scale.base + cfg.scale.perDamage * selfHit.damage)), c = cast.source.p, r = cfg.ring
+      s.mark(cfg.atMs, cfg.sound)
+      s.add(prop('ring', r.color, cfg.atMs, cfg.atMs + r.durationMs, (k, out) => { put(out, c.x, c.y + r.height, c.z, (r.r0 + (r.r1 - r.r0) * k) * factor); return 1 - k }))
+    }
   }
   return s.seal()
 })
@@ -1043,6 +1052,13 @@ export const ray = make<RayPreset>('ray', (cast, preset, shared) => {
       }))
     }
   }
+  if (preset.heal) for (const o of cast.action.outcomes) if (o.what === 'recovery' && o.healed > 0) {
+    const target = s.see(cast.at(o.target)), h = preset.heal, clock = partClock(h.fromMs, h.spanMs, h.rate, 'ray.heal')
+    s.add(prop('glow', h.color, clock.from, clock.to, (k, out) => {
+      put(out, target.p.x, target.p.y + h.height, target.p.z, h.size0 + h.sizeGrow * k)
+      return sineOpacity(k, h.opacityPeak, h.opacityRate)
+    }))
+  }
   return s.seal()
 }, preset => {
   if (!preset.rays.length) throw new Error('ray: at least one ray is required')
@@ -1515,4 +1531,160 @@ export const stadiumBench = make<StadiumBenchPreset>('stadiumBench', (cast, pres
   return s.seal()
 }, preset => {
   if (!(preset.trail.spanMs > 0) || !(preset.land.spanMs > 0)) throw new Error('stadiumBench: trail and land spanMs must be above 0')
+})
+
+/** Shared-attack builders: one generic shape per family, with every colour, time and rate in its preset. */
+
+/** A fire burst: ember petals, a pressure ring and optional smoke open around the struck target. */
+export const fireBurst = make<FireBurstPreset>('fireBurst', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), c = pose.p
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.launch.atMs, preset.launch.sound)
+  const b = preset.burst, bc = partClock(b.fromMs, b.spanMs, b.rate, 'fireBurst.burst')
+  for (let i = 0; i < b.count; i++) {
+    const a = wobble(i) * Math.PI * 2, r = b.spread * (0.35 + 0.65 * wobble(i + 3))
+    s.add(prop('starburst', b.color, bc.from, bc.to, (k, out) => {
+      put(out, c.x + Math.cos(a) * r * k, c.y + b.height + 0.1 * Math.sin(Math.PI * k), c.z + Math.sin(a) * r * k, b.size0 + b.sizeGrow * k, k * b.spinRate * Math.PI)
+      return sineOpacity(k, b.opacityPeak, b.opacityRate)
+    }))
+  }
+  const r = preset.ring, rc = partClock(r.fromMs, r.spanMs, r.rate, 'fireBurst.ring')
+  s.add(prop('ring', r.color, rc.from, rc.to, (k, out) => { put(out, c.x, c.y + r.height, c.z, r.r0 + (r.r1 - r.r0) * k); return sineOpacity(k, r.opacityPeak, r.opacityRate) }))
+  if (preset.smoke) {
+    const sm = preset.smoke, sc = partClock(sm.fromMs, sm.spanMs, sm.rate, 'fireBurst.smoke')
+    for (let i = 0; i < sm.count; i++) {
+      const a = wobble(i + 5) * Math.PI * 2, r2 = sm.spread * (0.4 + 0.6 * wobble(i + 4))
+      s.add(prop('cloud', sm.color, sc.from, sc.to, (k, out) => {
+        put(out, c.x + Math.cos(a) * r2 * k, c.y + sm.height + sm.rise * k, c.z + Math.sin(a) * r2 * k, sm.size0 + sm.sizeGrow * k)
+        return sineOpacity(k, sm.opacityPeak, sm.opacityRate)
+      }))
+    }
+  }
+  strike(s, list, preset.contact)
+  return s.seal()
+}, preset => {
+  if (!(preset.burst.spanMs > 0) || !(preset.ring.spanMs > 0)) throw new Error('fireBurst: burst and ring spanMs must be above 0')
+})
+
+/** A sustained flame column from the source to the target, with spray and an optional detach chip. */
+export const flameJet = make<FlameJetPreset>('flameJet', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), srcPose = cast.source, u = flat(srcPose, pose)
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const j = preset.jet, jc = partClock(j.fromMs, j.spanMs, j.rate, 'flameJet.jet')
+  s.add(prop('cloud', preset.color, jc.from, jc.to, (k, out) => {
+    const t = jc.local(k) / jc.durationMs, along = u.len * Math.min(1, t)
+    put(out, srcPose.p.x + u.x * along, srcPose.p.y + j.height + j.arcHeight * Math.sin(Math.PI * k), srcPose.p.z + u.z * along, j.size0 + j.sizeGrow * k, heading(u.x, u.z))
+    return sineOpacity(k, j.opacityPeak, j.opacityRate)
+  }, preset.rim))
+  if (preset.spray) sprays(s, pose, preset.spray)
+  if (preset.chip) chips(s, cast, preset.chip)
+  strike(s, list, preset.contact)
+  return s.seal()
+}, preset => {
+  if (!(preset.jet.spanMs > 0)) throw new Error('flameJet: jet spanMs must be above 0')
+})
+
+/** A weighty downward press of the card onto the target, with a ring at contact. */
+export const press = make<PressPreset>('press', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), c = pose.p
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.launch.atMs, preset.launch.sound)
+  const p = preset.press, pc = partClock(p.fromMs, p.spanMs, p.rate, 'press.press')
+  s.add(prop('star', preset.color, pc.from, pc.to, (k, out) => {
+    put(out, c.x, c.y + p.height + p.lift * (1 - k), c.z, p.size0 + p.sizeGrow * k, k * p.spinRate * Math.PI)
+    return sineOpacity(k, p.opacityPeak, p.opacityRate)
+  }, preset.rim))
+  const r = preset.ring, rc = partClock(r.fromMs, r.spanMs, r.rate, 'press.ring')
+  s.add(prop('ring', r.color, rc.from, rc.to, (k, out) => { put(out, c.x, c.y + r.height, c.z, r.r0 + (r.r1 - r.r0) * k); return sineOpacity(k, r.opacityPeak, r.opacityRate) }))
+  strike(s, list, preset.contact)
+  return s.seal()
+}, preset => {
+  if (!(preset.press.spanMs > 0) || !(preset.ring.spanMs > 0)) throw new Error('press: press and ring spanMs must be above 0')
+})
+
+/** A short pointed jab from the source to the target with a tip trail. */
+export const jab = make<JabPreset>('jab', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), src = cast.source, u = flat(src, pose)
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.launch.atMs, preset.launch.sound)
+  const st = preset.stab, clock = partClock(st.fromMs, st.spanMs, st.rate, 'jab.stab'), reach = u.len * st.travelW
+  s.add(prop('dart', preset.color, clock.from, clock.to, (k, out) => {
+    const along = reach * k
+    put(out, src.p.x + u.x * along, src.p.y + st.height, src.p.z + u.z * along, st.size0 + st.sizeGrow * k, heading(u.x, u.z))
+    return sineOpacity(k, st.opacityPeak, st.opacityRate)
+  }, preset.rim))
+  strike(s, list, preset.contact)
+  return s.seal()
+}, preset => {
+  if (!(preset.stab.spanMs > 0)) throw new Error('jab: stab spanMs must be above 0')
+})
+
+/** A rolling charge with a spinning ring at contact. */
+export const roll = make<RollPreset>('roll', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), missed = !!cast.action.missed, times = lungeTimes(preset.move.timing)
+  s.see(pose)
+  s.move(lunge(cast, pose, { missed, lift: preset.move.lift, timing: preset.move.timing }))
+  s.mark(times.windUpEnd, preset.launch.sound)
+  if (missed) { s.mark(preset.miss.atMs, preset.miss.sound); return s.seal() }
+  const sp = preset.spin, sc = partClock(sp.fromMs, sp.spanMs, sp.rate, 'roll.spin')
+  s.add(prop('ring', sp.color, sc.from, sc.to, (k, out) => { put(out, pose.p.x, pose.p.y + sp.height, pose.p.z, sp.size0 + sp.sizeGrow * k, k * sp.spinRate * Math.PI); return sineOpacity(k, sp.opacityPeak, sp.opacityRate) }))
+  const t = list[0]
+  if (t) {
+    const u = flat(cast.source, pose), push = { x: u.x * preset.hit.push, z: u.z * preset.hit.push }
+    s.contact(t, times.contact, { sound: preset.hit.sound, look: emitterLook(LOOKS.dust[0], preset.hit.look, 'roll.hit.look'), push, recoil: preset.hit.recoil })
+  } else {
+    const r = preset.hit.ring
+    s.add(ring(r.color, { x: pose.p.x, y: pose.p.y + 0.03, z: pose.p.z }, times.contact, times.contact + r.durationMs, r.r0, r.r1))
+  }
+  return s.seal()
+})
+
+/** A gathering orb that travels to the target inside a halo, scaling with resolved damage. */
+export const orb = make<OrbPreset>('orb', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), src = cast.source
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const damage = list.find(t => t.hit)?.damage ?? 0
+  const factor = preset.scale ? Math.max(0, Math.min(preset.scale.cap, preset.scale.base + preset.scale.perDamage * damage)) : 1
+  const o = preset.orb, clock = partClock(o.fromMs, o.spanMs, o.rate, 'orb.orb')
+  s.add(prop('bubble', preset.color, clock.from, clock.to, (k, out) => {
+    const x = src.p.x + (pose.p.x - src.p.x) * k, z = src.p.z + (pose.p.z - src.p.z) * k
+    put(out, x, src.p.y + o.height + o.arcHeight * Math.sin(Math.PI * k) + (pose.p.y - src.p.y) * k, z, (o.size0 + o.sizeGrow * k) * factor, k * o.spinRate * Math.PI)
+    return sineOpacity(k, o.opacityPeak, o.opacityRate)
+  }, preset.rim))
+  const h = preset.halo, hc = partClock(h.fromMs, h.spanMs, h.rate, 'orb.halo')
+  s.add(prop('ring', h.color, hc.from, hc.to, (k, out) => { put(out, pose.p.x, pose.p.y + h.height, pose.p.z, h.r0 + (h.r1 - h.r0) * k); return sineOpacity(k, h.opacityPeak, h.opacityRate) }))
+  strike(s, list, preset.contact)
+  return s.seal()
+}, preset => {
+  if (!(preset.orb.spanMs > 0) || !(preset.halo.spanMs > 0)) throw new Error('orb: orb and halo spanMs must be above 0')
+})
+
+/** A status move: a swirl and ring on the defender, or a glow on the source when it only shapes the user. */
+export const status = make<StatusPreset>('status', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), c = cast.source.p
+  s.see(cast.source)
+  if (cast.action.missed) return s.seal()
+  if (!preset.targeted) {
+    s.mark(preset.contact.atMs, preset.contact.sound)
+    const g = preset.glow, gc = partClock(g.fromMs, g.spanMs, g.rate, 'status.glow')
+    s.add(prop('glow', g.color, gc.from, gc.to, (k, out) => { put(out, c.x, c.y + g.height, c.z, g.size0 + g.sizeGrow * k); return sineOpacity(k, g.opacityPeak, g.opacityRate) }))
+    return s.seal()
+  }
+  s.see(pose)
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const sw = preset.swirl, sc = partClock(sw.fromMs, sw.spanMs, sw.rate, 'status.swirl')
+  s.add(prop('spiral', sw.color, sc.from, sc.to, (k, out) => { put(out, pose.p.x, pose.p.y + sw.height, pose.p.z, sw.size0 + sw.sizeGrow * k, k * sw.spinRate * Math.PI); return sineOpacity(k, sw.opacityPeak, sw.opacityRate) }))
+  const r = preset.ring, rc = partClock(r.fromMs, r.spanMs, r.rate, 'status.ring')
+  s.add(prop('ring', r.color, rc.from, rc.to, (k, out) => { put(out, pose.p.x, pose.p.y + r.height, pose.p.z, r.r0 + (r.r1 - r.r0) * k); return sineOpacity(k, r.opacityPeak, r.opacityRate) }))
+  strike(s, list, preset.contact)
+  return s.seal()
+}, preset => {
+  if (!(preset.swirl.spanMs > 0) || !(preset.ring.spanMs > 0) || !(preset.glow.spanMs > 0)) throw new Error('status: swirl, ring and glow spanMs must be above 0')
 })
