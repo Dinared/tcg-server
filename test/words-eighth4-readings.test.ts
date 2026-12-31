@@ -58,3 +58,19 @@ test('A Supporter reads any Spark by its name in them, from the deck, and keeps 
   assert.ok(h.card('Fire Spark', 0), 'with no card taken the old Spark stays')
   assert.equal(h.card('Fire Spark', 0)!.counters.white, 2)
 })
+
+test('Mass Barrage counts only its own 3 markers, not an Ember marker put on the Pokemon before', t => {
+  const g = match(t, ['Burner'], ['Plain'], { a: ['Water Energy', 'Water Energy'] })
+  g.a.do({ do: 'ability', id: g.card('Burner')!.id })
+  for (let i = 0; i < 8 && g.q(g.a); i++) {
+    const question = g.q(g.a)!, pick = question.cards?.find(c => c.ok && c.front.name === 'Plain')
+    if (question.cards) { g.a.do({ do: 'answer', step: question.step, port: 'pick', ids: pick ? [pick.id] : [] }); continue }
+    const c = question.choices.find(c => c.port === 'power') ?? question.choices[0]
+    g.a.do({ do: 'answer', step: question.step, port: c.port, value: c.value })
+  }
+  assert.ok(g.card('Plain', 1), 'the Ember marker is on the Defending Pokemon')
+  g.strike()
+  assert.equal(g.harm('Plain', 1), 30, 'three markers of this attack, 10 each, and not the Ember marker too')
+  const plain = match(t, ['Burner'], ['Plain'], { a: ['Water Energy', 'Water Energy'] }); plain.strike()
+  assert.equal(plain.harm('Plain', 1), 30, 'without a marker from before, it is still 30')
+})

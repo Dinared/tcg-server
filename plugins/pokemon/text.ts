@@ -4082,7 +4082,7 @@ atkWhole("if you have {n:n} {x:selfName} in play and each of them is a different
 // Markers that the opponent puts on their Pokemon, and damage for each one, then nothing more this turn.
 atkWhole("your opponent puts {n:n} markers onto their Pokemon (divided as they chooses). (More than 1 marker can be put on the same Pokemon.) Then, this attack does {d:n} damage to each Pokemon for each marker on it. Don't apply Weakness and Resistance. Remove the markers at the end of the turn.", s => [
   { do: 'markers', n: s.n, marker: 'turn', on: { side: 'opponent', spread: true }, by: 'opponent' } as Step,
-  { do: 'each', on: { side: 'opponent', pick: 'all' }, steps: [{ do: 'damage', n: { each: s.d, per: { count: 'markers', on: { who: 'that' } } }, to: { who: 'that' }, through: true } as Step] } as Step,
+  { do: 'each', on: { side: 'opponent', pick: 'all' }, steps: [{ do: 'damage', n: { each: s.d, per: { count: 'markers', on: { who: 'that' }, marker: 'turn' } }, to: { who: 'that' }, through: true } as Step] } as Step,
 ])
 // Both players may each evolve one of their Pokemon from the deck, and only those who searched shuffle.
 atkWhole('your opponent may choose 1 of their Pokemon and search their deck for a card that evolves from that Pokemon. Your opponent attaches that card to that Pokemon. This counts as evolving that Pokemon. Either way, you may do the same, and then each player who searched shuffles their deck.', () => {
