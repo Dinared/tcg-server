@@ -60,3 +60,31 @@ test('without that Stadium a Confused attacker flips for Confusion and takes 30 
   assert.equal(h.harm('Striker', 0), 30, 'Confused and tails: 30 to itself')
   assert.equal(h.harm('Foe', 1), 0)
 })
+
+test('the 10 damage to itself from a Stadium comes after the attack, so an attack counting counters does 0 first', t => {
+  const g = start(t, ['Zog Flailer'], ['Foe'], { a: ['Water Energy'] }, [], [false], false)
+  g.add(0, ['Gym']); g.playTrainer(0, 'Gym')
+  g.attack(g.a, 'Flail')
+  assert.equal(g.harm('Foe', 1), 0, 'the attack with no counters does nothing')
+  assert.equal(g.harm('Zog Flailer', 0), 10, 'the 10 damage to itself still comes')
+})
+
+test('the damage to itself still comes when the attack does nothing to the opponent', t => {
+  const g = start(t, ['Zog Missy'], ['Foe'], { a: ['Water Energy'] }, [], [false, false], false)
+  g.add(0, ['Gym']); g.playTrainer(0, 'Gym')
+  g.attack(g.a, 'Whiff')
+  assert.equal(g.harm('Foe', 1), 0)
+  assert.equal(g.harm('Zog Missy', 0), 10, 'tails from the Stadium still does 10 to itself')
+})
+
+test('a Stadium that adds 10 on heads still adds it, and a normal attack with tails still takes 10 to itself', t => {
+  const g = start(t, ['Zog Pal'], ['Foe'], { a: ['Water Energy'] }, [], [true], false)
+  g.add(0, ['Gym']); g.playTrainer(0, 'Gym')
+  g.attack(g.a, 'Tap')
+  assert.equal(g.harm('Foe', 1), 30, 'heads: 20 plus 10')
+  const h = start(t, ['Zog Pal'], ['Foe'], { a: ['Water Energy'] }, [], [false], false)
+  h.add(0, ['Gym']); h.playTrainer(0, 'Gym')
+  h.attack(h.a, 'Tap')
+  assert.equal(h.harm('Foe', 1), 20, 'tails: the attack is not changed')
+  assert.equal(h.harm('Zog Pal', 0), 10, 'tails: 10 to itself')
+})

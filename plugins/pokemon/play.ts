@@ -10,7 +10,7 @@ import { USED, type Amount, type Attack, BASICS, cardName, linesIn, type Count, 
  * for as long as it takes. A card with a single step that is not known here is left to the players as a whole: half a card is worse than none.
  */
 type Todo = Step | { /** The attack that was chosen, once what comes before it is paid. */ do: 'launch'; name: string; by?: string } | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string } | { do: 'leap'; id: string; early?: true } | { /** The Energy card that was switched, once another came for it. */ do: 'swap out'; id: string; to: 'deck' | 'discard' } | { /** Attacks of the cards revealed on top of a deck. */ do: 'copied'; ids: string[]; of: Kind; from: Place } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { /** Changes which card is saying what follows, after one effect has set off another. */ do: 'source'; card: string; seat: number; power?: true; name: string; attacker?: string; took?: number } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom'; every?: true }
-interface Entry { /** Who does it. */ as: number; step: Todo; /** Pokémon that were chosen for it. */ ids?: string[]; /** It belongs to the one before: "if you do" is about both. */ more?: true; /** It may be done for less, or not at all. */ free?: true; /** What comes before an attack's damage already did its part. */ prepped?: true }
+interface Entry { /** Who does it. */ as: number; step: Todo; /** Pokémon that were chosen for it. */ ids?: string[]; /** It belongs to the one before: "if you do" is about both. */ more?: true; /** It may be done for less, or not at all. */ free?: true; /** What comes before an attack's damage already did its part. */ prepped?: true; /** Comes once the attack is done, and stays when it does nothing. */ after?: true }
 /** What was moved or paid while it is carried out. */
 export interface Effect { /** How many cards were just moved. */ put?: number; /** The Special Condition removed by a cure that keeps it, for the next condition. */ kept?: string; /** What can be paid on top was paid. */ paid?: boolean; /** What was just put onto the Bench. */ benched?: string; /** The cards just put onto the Bench, for what follows. */ justBenched?: string[]; /** The card was played from the hand of its player, not with an effect. */ fromHand?: boolean }
 /** Saved with the table while a card is being carried out. */
@@ -2343,12 +2343,14 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       did(!!active && !!to); if (active && to) { e.moved = active.card.id; t.swap(side, active.card, to.card); if (e.attacked && e.hit?.to === active.card.id) e.hit.to = to.card.id; if (s.retreat) t.note(side, { retreated: active.card.id }); for (const [w, n] of passes) if (!immune(e, to.card, w, t)) t.afflict(to.card, w, n)
       } else if (guarded) t.say(side, `: ${plain(t, guarded)} is not affected`); break
     }
+    // Put at the end, so that it comes after all the attack does.
+    case 'damage after': e.todo.push({ as, step: { do: 'damage', n: s.n, to: { who: 'this' } }, after: true }); break
     case 'base': e.hit!.n = s.double ? e.hit!.n * 2 : number(e, s.n, t); break
     case 'more': e.hit!.n += Math.min(s.most ?? Infinity, number(e, s.n, t)); break
     case 'less': e.hit!.n = Math.max(0, e.hit!.n - number(e, s.n, t)); break
     case 'reduce': { const n = s.n === undefined ? 0 : number(e, s.n, t); did(n > 0); if (n) { e.cut = (e.cut ?? 0) + n; e.cutWhy = e.name } break }
     case 'protect': { const active = t.mons(as).find(m => m.slot === 'active')?.card?.id, ids = [e.hit?.to, active].filter((x): x is string => !!x); e.protect = [...new Set([...(e.protect ?? []), ...ids])]; did(e.protect.length > 0); break }
-    case 'nothing': e.todo = []; t.say(as, `: ${e.name} does nothing`); if (e.attacked) t.missed(e); break
+    case 'nothing': e.todo = e.todo.filter(q => q.after); t.say(as, `: ${e.name} does nothing`); if (e.attacked) t.missed(e); break
     case 'prevent power': {
       e.cancelled = true; if (s.mark) t.use(s.mark)
       if (s.card && s.seat !== undefined) { const c = t.pile(s.seat, 'hand').find(q => q.id === s.card); if (c) { t.say(s.seat, `: plays ${plain(t, c)}`); t.move(s.seat, [s.card], 'discard', true) } }
