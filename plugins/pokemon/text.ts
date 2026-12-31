@@ -3161,7 +3161,7 @@ const knockTails = (v: any): any => {
 /** The name of the card itself, where it stands among other names. */
 const christen = (v: any, name: string): any => (Array.isArray(v) ? v.map(q => christen(q, name)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, q]) => [k, k === 'named' && typeof q === 'string' && q.includes(SELF) ? q.replaceAll(SELF, name) : (k === 'evolvedFrom' || k === 'titled') && q === SELF ? name : christen(q, name)])) : v)
 /** Whether everything that is spoken of in the data exists: coins that were flipped, players, attacks of this card. */
-function sound(v: Slots, names: Set<string>, printed: number | undefined): boolean {
+function sound(v: Slots, names: Set<string>, printed: number | undefined, paid = false): boolean {
   const heads = holds(v, o => o.count === 'heads' || typeof o.heads === 'number' || typeof o.coins === 'string')
   if (heads && !holds(v, o => o.do === 'flip')) return false
   if (holds(v, o => o.nth !== undefined) && !holds(v, o => o.do === 'flip' && (o.coins === 1 || o.coins === 'until tails' || o.coins === 'until heads'))) return false
@@ -3185,7 +3185,7 @@ function sound(v: Slots, names: Set<string>, printed: number | undefined): boole
   if (holds(v, o => o.who === 'those' || o.who === 'thoseCards') || holds(v, o => !!o.burnt) && !holds(v, o => o.do === 'strip')) return false
   if (holds(v, o => o.who === 'new' || !!o.instead && o.do !== 'damage') || holds(v.steps, o => o.who === 'it')) return false
   if (holds(v, o => o.count === 'discarded') && !holds(v, o => o.do === 'strip' || o.do === 'discard' || o.do === 'mill' || o.do === 'lose' || o.do === 'lose top' || o.do === 'clear field' || o.do === 'sift' && o.to === 'discard' || o.do === 'pick up' && o.to?.zone === 'lost') || holds(v, o => o.count === 'found') && !holds(v, o => o.do === 'reveal' && o.hand === 'opponent' || o.do === 'by' && o.who === 'opponent' && holds(o.steps, q => q.do === 'reveal'))) return false
-  if (holds(v, o => o.count === 'put') && !holds(v, o => ['take', 'stack', 'shuffle in', 'discard', 'add prize', 'take prizes', 'return prizes', 'strip', 'pick up', 'move energy', 'attach'].includes(o.do)) || holds(v, o => !!o.threw || !!o.gone) && !holds(v, o => ['discard', 'strip', 'discard stadium', 'discard hand'].includes(o.do))) return false
+  if (holds(v, o => o.count === 'put') && !holds(v, o => ['take', 'stack', 'shuffle in', 'discard', 'add prize', 'take prizes', 'return prizes', 'strip', 'pick up', 'move energy', 'attach'].includes(o.do)) || !paid && holds(v, o => !!o.threw || !!o.gone) && !holds(v, o => ['discard', 'strip', 'discard stadium', 'discard hand'].includes(o.do))) return false
   if (holds(v, o => !!o.turned || o.count === 'turned') && !holds(v, o => o.do === 'turn prize') || holds(v, o => !!o.picked) && !holds(v, o => o.do === 'show hand card')) return false
   // "Each player shuffles. Then, draw 6 cards. Your opponent draws 3" does not say that each player draws 6.
   if (Array.isArray(v.steps) && v.steps.some((q: any, i: number) => q.do === 'by' && q.who === 'each' && holds(q.steps, o => o.do === 'draw') && v.steps[i + 1]?.do === 'by' && v.steps[i + 1].who === 'opponent')) return false
@@ -3562,7 +3562,7 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
   const word = own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), tied = !card.hp && new RegExp(`(?<![\\w-])${word} (is attached|is next to your|provides|can be attached|can only be attached|counts as)|Attach ${word} to|discard ${word}\\.`, 'i').test(card.text), call = new RegExp(`(?<![\\w-])${word}(?![\\w-])`, 'gi'), called = (s: string) => (tied ? s.replace(call, (m, at: number, all: string) => (/provides\s+(?:only\s+)?(?:\d+\s+)?$/i.test(all.slice(0, at)) ? m : 'this card')) : s)
   const self = (/\s+LV\.?\s*X$/i.test(own) ? `${own.replace(/\s+LV\.?\s*X$/i, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s+LV\\.?\\s*X)?` : own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   const itself = new RegExp(`(?<![\\w-])(?<!M )(?<!Mega )${self}(?![\\w-])(?! ex\\b| V\\b)`, 'g'), activeHit = new RegExp(`\\byour Active ${own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?= is damaged)`, 'gi'), body = (raw: string, s = called(raw).replace(/ \((Pokemon|Radiant)[^()]*(have|has|with) Rule Box(es)?\.?\)/, '').replace(/ \(This includes (new |all )?Pokemon that come into play[^()]*\)/, '')) => plain(card.hp ? s.replace(activeHit, 'this Pokemon is your Active Pokemon and').replace(itself, 'this Pokemon').replace(/this Pokemon$/, 'this Pokemon.').replace(/\bthis this Pokemon/g, 'this Pokemon').replace(/''[^']*this Pokemon[^']*''/g, q => q.replace('this Pokemon', own)) : s.replace(new RegExp(`\\bthis ${word}(?![\\w-])`, 'g'), 'this card'))
-  return halves(raw.map((text, i): Line => {
+  const each = (text: string, i: number, price: boolean): Line => {
     const line = lines[i], head = HEAD.exec(line), held = !head && card.hp ? HELD.exec(line) : null, able = head ? null : ABILITY.exec(line) ?? (held && ['', 'Held item', held[1], held[2]]), safe = able && own && able[2] !== own && able[2].includes(own) ? able[3].split(able[2]).join('\u0001') : null, rest = (safe ? body(able![3], safe) : body(head ? head[5] : able ? able[3] : line)).replace(/\u0001/g, able?.[2] ?? ''), turn = head || able || card.hp ? null : yours(rest), n = head?.[3] ? Number(head[3]) : undefined, op = head?.[4]
     const manual = (why: 'unknown' | 'ambiguous' | 'odd', from: string): Line => ({ kind: 'manual', text, why, rest: from })
     if (!head && !able && /^\[[^\]]*\]\[|^(Ability|Poke-|Pokemon Power|Ancient Trait)/.test(line)) return manual('odd', text)
@@ -3582,7 +3582,7 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
     r.value = selves(r.value, own)
     // "You can't use this attack if your Bench is full" is a condition on the attack, wherever it is printed.
     if (head && /\(You can't use this attack if your Bench is full\.\)/i.test(rest)) { const needs = (r.value as Slots).needs as Test | undefined, bench: Test = { freePlaces: 'you' }; r.value = { ...(r.value as Slots), needs: needs ? { both: [needs, bench] } : bench } }
-    const v = knockTails(handGuard((holds(r.value, o => o.do === 'reveal') ? shown : (q: any) => q)(resolve(noted(head ? gathered(r.value, rest) : r.value))))) as Slots; if (!sound(v, names, n) || holds(v, o => typeof o.short === 'string' && !own.startsWith(`${o.short} `)) || turn && holds(v, o => o.who === 'this')) return manual('odd', rest)
+    const v = knockTails(handGuard((holds(r.value, o => o.do === 'reveal') ? shown : (q: any) => q)(resolve(noted(head ? gathered(r.value, rest) : r.value))))) as Slots; if (!sound(v, names, n, price && !head) || holds(v, o => typeof o.short === 'string' && !own.startsWith(`${o.short} `)) || turn && holds(v, o => o.who === 'this')) return manual('odd', rest)
     if (!head && !able && v.kind === 'play' && /\(you can't play [^()]* if your Bench is full\.\)/i.test(rest)) v.needs = v.needs ? { both: [v.needs, { freePlaces: 'you' }] } : { freePlaces: 'you' }
     if (able) { if (v.when === 'flip' && holds(v.steps, o => o.do === 'reroll')) { if ([v.limit, v.stack].some(q => q !== undefined && q !== able[2])) return manual('odd', rest); return clean({ kind: 'reroll', ability: { label: able[1], name: able[2] }, ...yes(v.limit, { limit: v.limit, oncePerName: true }) }) } if ([v.limit, v.stack].some(q => q !== undefined && q !== able[2])) return manual('odd', rest); if (v.shares && !able[2].includes(v.shares)) return manual('odd', rest); const { limit, stack, ...more } = v; return clean({ kind: 'ability', label: able[1], name: able[2], ...more, ...yes(limit ?? stack ?? v.shares, { oncePerName: true }) }) }
     if (!head) return clean(v)
@@ -3595,7 +3595,11 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
     // Whoever attacks is never on the Bench: a name there is that of another one like it.
     if (!/this Pokemon is on your Bench/.test(line)) v.steps = twins(v.steps, own)
     return clean({ kind: 'attack', name: head[2], cost: [...head[1].matchAll(/\[(\w)\]/g)].map(m => m[1]), ...yes(n !== undefined, { damage: { n, ...yes(op, { op }) } }), ...v })
-  }))
+  }
+  const once = raw.map((text, i) => each(text, i, false))
+  // What is paid by discarding can stand in a line of its own: the lines that count on it come after the price.
+  const price = once.some(l => l.kind === 'play' && !!l.cost?.some(q => q.do === 'discard'))
+  return halves(price ? raw.map((text, i) => (once[i].kind === 'manual' && once[i].why === 'odd' ? each(text, i, true) : once[i])) : once)
 }
 /** An attack as printed. `line` is what its text was read as. */
 export interface Attack { name: string; cost: string[]; /** Printed separately from the Energy required to use the attack. */ costMarks?: string; damage?: { n: number; op?: '+' | 'x' | '-' }; text: string; line: Line }
