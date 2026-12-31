@@ -27,7 +27,7 @@ export interface GameCard {
   counters: Record<string, number>; note: string; hover: boolean; still: boolean
   /** The turn in which it came into play or evolved. */
   since?: number
-  /** Attached, but a Pokemon attached after it to the same one is the one that counts: set when it is attached to, cleared when it is attached. */
+  /** Attached, but another card that was attached after it is the one that counts. */
   spent?: true
   /** With so much damage its player said that it is not beaten. */
   spared?: number
