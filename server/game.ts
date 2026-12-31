@@ -623,7 +623,7 @@ export class Game {
     let desk: PlayTable
     const placed = (seat: number) => d.table.filter(c => c.holder === seat && !c.on && slot(c) === x.bench).length, room = (seat: number) => Math.max(0, (this.code?.cards?.bench?.(seat, desk) ?? bench.max) - placed(seat))
     desk = {
-      whose: () => d.turn.seat, seats: () => clockwise(this.seats).filter(s => !d.seats[s].out), pile: (seat, zone) => piles(seat)[key[zone]], print, mons, say, win: seat => { this.victory(seat); say(seat, 'wins the game') }, stadium: () => this.piles().some(([, z, l]) => this.inPlay(z) && l.length > 0),
+      whose: () => d.turn.seat, seats: () => clockwise(this.seats).filter(s => !d.seats[s].out), pile: (seat, zone) => piles(seat)[key[zone]], print, prints: () => d.prints, mons, say, win: seat => { this.victory(seat); say(seat, 'wins the game') }, stadium: () => this.piles().some(([, z, l]) => this.inPlay(z) && l.length > 0),
       benchMax: () => bench.max, room,
       anotherTurn: skipBetween => { if (d.turn.seat !== null) d.extraTurn = { seat: d.turn.seat, ...(skipBetween ? { skipBetween: true as const } : {}) } },
       skipDraw: seat => { d.skipDraw = [...new Set([...(d.skipDraw ?? []), seat])] },

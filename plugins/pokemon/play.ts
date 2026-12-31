@@ -74,8 +74,16 @@ function spotOf(c: GameCard, t: PlayTable): 'deck' | 'hand' | 'discard' | 'play'
   if (t.seats().includes(c.holder)) for (const z of ['deck', 'hand', 'discard'] as const) if (t.pile(c.holder, z).some(q => q.id === c.id)) return z
   return t.all().some(q => q.id === c.id) ? 'play' : null
 }
+const written = new WeakMap<object, { n: number; rules: Map<string, boolean> }>()
+/** Whether any card of this game has a text with this rule, wherever the card is. Without one there is nothing to look for in play. */
+function inGame(t: PlayTable, rule: Lasting['rule']): boolean {
+  const prints = t.prints(); let known = written.get(prints); if (known?.n !== prints.length) written.set(prints, known = { n: prints.length, rules: new Map() })
+  let has = known.rules.get(rule); if (has === undefined) known.rules.set(rule, has = prints.some(p => JSON.stringify(textOf(p).lines).includes(`"rule":"${rule}"`)))
+  return has
+}
 /** Traits that texts give cards of that player in the place where this card lies. */
 function zoneTraits(c: GameCard, t: PlayTable): string[] {
+  if (!inGame(t, 'traits in zones')) return []
   const out: string[] = [], here = spotOf(c, t); if (!here) return out
   for (const from of t.all()) {
     if (from.under || from.holder === undefined) continue
@@ -453,7 +461,7 @@ let unbecoming = false
 const copies = new Map<string, Read>()
 /** The card it copies, and what is written on it. */
 function becomeOf(t: PlayTable, c: GameCard): { effect: Extract<Lasting, { rule: 'becomes' }>; print: { name: string; fields: Record<string, string> } } | undefined {
-  if (unbecoming) return undefined
+  if (unbecoming || !inGame(t, 'becomes')) return undefined
   const was = unbecoming; unbecoming = true
   try {
     for (const { effect } of lasting(blankOf(c), c, t, ['becomes'])) if (effect.rule === 'becomes') { const print = copyFrom(t, c, effect); if (print) return { effect, print } }
