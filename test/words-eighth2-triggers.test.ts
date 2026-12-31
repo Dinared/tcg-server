@@ -14,6 +14,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Dusty: stadium(`Whenever either player switches their Poisoned Active Pokemon with 1 of their Benched Pokemon with the effect of a Trainer card, the new Active Pokemon is now affected by that Special Condition. | ${STADIUM_RULE}`),
   Swap: item('Switch your Active Pokemon with 1 of your Benched Pokemon.'), Pull: item("Switch 1 of your opponent's Benched Pokemon with their Active Pokemon."),
   Dashing: mon('[C] Dash: 10 damage. Switch this Pokemon with 1 of your Benched Pokemon.'),
+  Berry: mon("Odd Berry: If Berry is damaged by an attack from your opponent's [F] Pokemon, remove 4 damage counters at the end of that turn. | [C] Hit: 10 damage.", { Type: 'Water' }),
+  Puncher: mon('[C] Punch: 60 damage.', { Type: 'Fighting' }), Splasher: mon('[C] Splash: 60 damage.', { Type: 'Water' }), Nudger: mon('[C] Nudge: 30 damage.', { Type: 'Fighting' }),
 }
 
 const game = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => {
@@ -48,4 +50,14 @@ test('without that Stadium, a Trainer switch carries no condition, and neither d
   const foe = game(t, ['Plain', 'Next'], ['Foe', 'FoeNext'], {}, ['Dusty', 'Pull']); foe.lay('Dusty'); foe.card('Foe', 1).counters.blue = 1; foe.play('Pull'); accept(foe); assert.equal(foe.slot('FoeNext', 1), 'active'); assert.equal(foe.card('FoeNext', 1).counters.blue, undefined, 'an opponent Trainer does not do this')
   const away = game(t, ['Plain', 'Next'], ['Foe', 'FoeNext'], {}, ['Dusty']); away.lay('Dusty'); away.card('Plain').counters.blue = 1; away.a.do({ do: 'retreat' }); accept(away); assert.equal(away.slot('Next'), 'active'); assert.equal(away.card('Next').counters.blue, undefined, 'retreating does not do this')
   const dash = game(t, ['Dashing', 'Next'], ['Foe'], { a: ['Fire Energy'] }, ['Dusty']); dash.lay('Dusty'); dash.card('Dashing').counters.blue = 1; dash.a.do({ do: 'allow' }); dash.a.do({ do: 'attack' }); accept(dash); assert.equal(dash.slot('Next'), 'active'); assert.equal(dash.card('Next').counters.blue, undefined, 'an attack does not do this')
+})
+
+test('a bare ability line reacts to an attack from the named type, and heals its counters at the end of that turn', t => {
+  const hit = (bobs: string[], foe: string, dmg: number) => {
+    const g = game(t, [foe], bobs, { b: ['Fire Energy'] }); g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' }); accept(g, g.b)
+    return g
+  }
+  const bold = hit(['Puncher'], 'Berry', 60); assert.equal(bold.harm('Berry', 0), 20, '4 damage counters went away at the end of that turn'); assert.equal(bold.data.turn.seat, 0)
+  assert.equal(hit(['Splasher'], 'Berry', 60).harm('Berry', 0), 60, 'not from a [W] Pokemon')
+  assert.equal(hit(['Nudger'], 'Berry', 30).harm('Berry', 0), 0, 'fewer counters than that, all of them go')
 })
