@@ -103,6 +103,11 @@ const many = (n: number) => (n === 1 ? 'a card' : `${n} cards`)
 const clamp = (n: number, most: number) => Math.max(-most, Math.min(most, n))
 const sum = (old: number, op: string, n: number) => clamp(Math.trunc(op === '=' ? n : op === '+' ? old + n : op === '-' ? old - n : old * n), 999_999)
 const seatName = (n: number) => `\u0001${n}\u0001`
+/** Whether two origins of an outcome are the same pile or card. */
+const samePlace = (a: PileSnap | CardSnap | undefined, b: PileSnap | CardSnap | undefined) =>
+  !a || !b ? !a && !b : 'id' in a && 'id' in b ? a.id === b.id : !('id' in a) && !('id' in b) && a.seat === b.seat && a.zone === b.zone
+/** The conditions of a game, in a fixed order. */
+const CONDITIONS: readonly Condition[] = ['poisoned', 'burned', 'confused', 'asleep', 'paralyzed']
 /** Puts names in the place of seat numbers. The marks around them cannot occur in card names or chat. */
 export const withNames = (text: string, name: (seat: number) => string) => text.replace(/\u0001(\d+)\u0001/g, (_, n: string) => name(Number(n)))
 export class Refused extends Error {}
@@ -364,6 +369,8 @@ export class Game {
   /** The name of a card, for the log. The next line that is written knows which cards it names. */
   private tell(c: GameCard) { const p = this.data.prints[c.print]; this.told.push(p); return p.name }
   private told: Print[] = []
+  /** Cards attached to hosts during the command being resolved, for the printing-only effect of a card that cures conditions where it is attached. */
+  private justAttached = new Set<string>()
   /** While a card is put away when its text is done: that is not an action of its own. */
   private quiet = false
   /** How deep commands of the game itself are nested. What a player does by hand is at 0, and no card that waits for an answer is the cause of that. */
@@ -382,7 +389,19 @@ export class Game {
   /** Notes in `o` what happened to a card, if the Action Cam should hear of it. */
   private note(o: Outcome, card: GameCard, kind: ActionKind) { const cues = this.cue(card, kind, true); if (cues.length) (o.cues ??= []).push(...cues) }
   /** Adds what an effect did to its action, if it is one that is told. */
-  private record(e: Carried | undefined, what: DraftOutcome) { if (e?.action) e.action.outcomes.push(what) }
+  private record(e: Carried | ActionDraft | undefined, what: DraftOutcome) {
+    const a = e && ('outcomes' in e ? e : e.action); if (!a) return
+    // Repeated attachments to the same host and from the same place are one outcome, in the order they happened.
+    if (what.what === 'attach') {
+      const last = a.outcomes.at(-1)
+      if (last?.what === 'attach' && last.host.id === what.host.id && samePlace(last.from, what.from)) {
+        last.cards.push(...what.cards); last.n += what.n; return
+      }
+    }
+    a.outcomes.push(what)
+  }
+  /** Where a card lies right now, as a pile that says nothing about what is in it. */
+  private pileSnap(c: GameCard): PileSnap { return { seat: c.holder, zone: c.zone } }
   /** Moves that an action has already, as one command can be part of another. */
   private counted = new WeakSet<Outcome['moved'][number]>()
   /** What cards that an effect moved between piles did, for its action. Moves on the table, and the card itself, are not told. Counts always show, prints only where they are public. */
@@ -658,8 +677,26 @@ export class Game {
       early: () => d.turn.n <= this.seats.filter(s => !d.seats[s].out).length, fresh: c => c.since === d.turn.n, shrunk: c => c.shrunk === d.turn.n, from: c => names(kindOf(ours, print(c).fields).from), before: name => this.before(name).flatMap(names), evolves: name => this.evolves(name),
       swap: (seat, a, b) => { this.record(d.effect, { what: 'switch', from: snapOf(a), to: snapOf(b) }); const at = { x: a.x, z: a.z }; Object.assign(a, { x: b.x, z: b.z }); Object.assign(b, at); well(a); this.arrange(a); this.arrange(b); say(seat, `: ${this.names([b])} is now Active instead of ${this.names([a])}`); this.note(o, b, 'switch'); this.notice() },
       discardStadium: () => { for (const [, z, l] of this.piles()) if (this.inPlay(z) && l.length) { const [c] = l; also(this.data.seats[c.owner] ? c.owner : this.seats[0], { do: 'pile', ids: l.map(q => q.id), zone: key.discard, at: 'top' }) } },
-      heal: (c, n) => { const worth = this.rules.worth[x.damage] ?? 1, old = c.counters[x.damage] ?? 0, now = n === 'all' ? 0 : Math.max(0, old - Math.round(n / worth)); if (now < old) c.healed = d.turn.n; if (now) c.counters[x.damage] = now; else delete c.counters[x.damage]; say(c.holder, `: ${this.names([c])} is healed of ${(old - now) * worth} damage and has ${now * worth} left`) },
-      cure: (c, w) => { if (w) { const by = x[w as keyof typeof x]; if (typeof by === 'number') c.turn = 0; else delete c.counters[by]; return say(c.holder, `: ${this.names([c])} is not ${w[0].toUpperCase()}${w.slice(1)} any more`) } say(c.holder, well(c) ? `: ${this.names([c])} recovers from its conditions` : `: ${this.names([c])} has no conditions`) },
+      heal: (c, n) => { const worth = this.rules.worth[x.damage] ?? 1, old = c.counters[x.damage] ?? 0, now = n === 'all' ? 0 : Math.max(0, old - Math.round(n / worth)); if (now < old) { c.healed = d.turn.n; this.record(d.effect, { what: 'recovery', target: snapOf(c), healed: (old - now) * worth, cured: [] }) } if (now) c.counters[x.damage] = now; else delete c.counters[x.damage]; say(c.holder, `: ${this.names([c])} is healed of ${(old - now) * worth} damage and has ${now * worth} left`) },
+      cure: (c, w, by) => {
+        const present = (key: Condition) => { const tags = x[key]; return typeof tags === 'number' ? c.turn === tags : !!c.counters[tags] }
+        const before = CONDITIONS.filter(present), removed = (w && CONDITIONS.includes(w as Condition) && present(w as Condition) ? [w as Condition] : []) as Condition[]
+        if (w) {
+          const tag = x[w as keyof typeof x]; if (typeof tag === 'number') c.turn = 0; else delete c.counters[tag]
+          say(c.holder, `: ${this.names([c])} is not ${w[0].toUpperCase()}${w.slice(1)} any more`)
+        } else { removed.push(...before); say(c.holder, well(c) ? `: ${this.names([c])} recovers from its conditions` : `: ${this.names([c])} has no conditions`) }
+        if (!removed.length) return
+        const what: DraftOutcome = { what: 'recovery', target: snapOf(c), healed: 0, cured: removed }
+        if (d.effect?.action) { this.record(d.effect, what); return }
+        // A recovery that is already part of an animated action belongs to that action.
+        if (o.actions?.length) { this.record(o.actions.at(-1), what); return }
+        // A card that cures where it is attached is an effect of its printing alone, once, when the attachment clears a condition.
+        if (!by || !this.justAttached.has(by.id) || by.on !== c.id || by.under) return
+        const p = print(by), key = battleKey(p)
+        if (!key) return
+        o.actions = [...o.actions ?? [], { id: randomUUID(), key, seat: by.holder, cue: { id: by.id, kind: 'play', name: p.name, text: field(p, 'text').split(' | ')[0] }, source: snapOf(by), outcomes: [what] }]
+        o.cues = o.cues?.filter(q => q.card !== by || !(q.kind === 'play' || q.kind === 'attach' || q.kind === 'move'))
+      },
       hurts: (c, w) => { const by = x[w as keyof typeof x]; return typeof by === 'string' ? c.worse?.[by] : undefined },
       afflict: (c, w, n, coins, ko) => { this.record(d.effect, { what: 'condition', target: snapOf(c), which: w as Condition }); const by = x[w as keyof typeof x]; if (typeof by === 'number') { c.turn = by; delete c.deep; if (coins || n || ko) c.deep = { turn: by, ...(coins ? { coins } : {}), ...(n ? { hurt: n } : {}), ...(ko ? { ko: true } : {}) } } else { c.counters[by] = 1; if (c.worse) delete c.worse[by]; if (n) (c.worse ??= {})[by] = n } say(c.holder, `: ${this.names([c])} is now ${w[0].toUpperCase()}${w.slice(1)}`) },
       tradePrize: (seat, at) => {
@@ -1190,7 +1227,7 @@ export class Game {
 
   /** Carries out what a player asked for, or throws `Refused` without changing anything. */
   act(seat: number, c: Command, answered = false): Outcome {
-    const setup = !!this.data.setup; this.quiet = false
+    const setup = !!this.data.setup; this.quiet = false; this.justAttached = new Set()
     const d = this.data; delete d.spared
     const cmd = d.seats[seat] && this.books.play.rules.length ? this.gather(seat, c) : c, { all, why } = this.against(seat, cmd)
     // An answer is all it takes, so no exception is made for that.
@@ -1247,14 +1284,36 @@ export class Game {
     const seen = (s: CardSnap) => s.zone !== TABLE || (s.up && (!this.data.seats[s.holder]?.hidden || viewer === s.holder))
     const card = (s: CardSnap): BattlePlace => (s.zone === TABLE ? { at: 'card', id: s.id, seat: s.holder, x: s.x, z: s.z, turn: s.turn, front: front(this.data.prints[s.print], true) } : { at: 'zone', seat: s.holder, zone: s.zone })
     const pile = (p: PileSnap): BattlePlace => ({ at: 'zone', seat: p.seat, zone: p.zone })
+    /** A pile anchor, or a card pose only when this viewer may see the card. */
+    const place = (s: PileSnap | CardSnap): BattlePlace | undefined => ('id' in s ? (seen(s) ? card(s) : undefined) : pile(s))
+    const places = (l: CardSnap[]) => l.filter(seen).map(card)
     return (o.actions ?? []).flatMap((a): BattleAction[] => {
       if (!seen(a.source)) return []
       const outcomes = a.outcomes.flatMap((q): BattleOutcome[] => {
         switch (q.what) {
           case 'hit': return seen(q.target) ? [{ what: 'hit', target: card(q.target), damage: q.damage, ...(q.prevented ? { prevented: true as const } : {}) }] : []
           case 'condition': return seen(q.target) ? [{ what: 'condition', target: card(q.target), which: q.which }] : []
+          case 'recovery': return seen(q.target) ? [{ what: 'recovery', target: card(q.target), healed: q.healed, cured: [...q.cured] }] : []
           case 'switch': return seen(q.from) && seen(q.to) ? [{ what: 'switch', from: card(q.from), to: card(q.to) }] : []
           case 'cards': return [{ what: 'cards', from: pile(q.from), to: pile(q.to), n: q.n, ...(q.prints ? { fronts: q.prints.map(p => front(this.data.prints[p], false)) } : {}) }]
+          case 'attach': {
+            if (!seen(q.host)) return []
+            const from = q.from ? place(q.from) : undefined
+            return [{ what: 'attach', host: card(q.host), cards: places(q.cards), n: q.n, ...(from ? { from } : {}) }]
+          }
+          case 'detach': {
+            if (!seen(q.host)) return []
+            return [{ what: 'detach', host: card(q.host), cards: places(q.cards), n: q.n, ...(q.to ? { to: pile(q.to) } : {}) }]
+          }
+          case 'bench': {
+            if (!seen(q.card)) return []
+            const from = q.from ? place(q.from) : undefined
+            return [{ what: 'bench', card: card(q.card), ...(from ? { from } : {}) }]
+          }
+          case 'evolve': {
+            if (!seen(q.from) || !seen(q.to)) return []
+            return [{ what: 'evolve', from: card(q.from), to: card(q.to), ...(q.pile ? { pile: pile(q.pile) } : {}) }]
+          }
         }
       })
       return [{ id: a.id, key: a.key, seat: a.seat, cue: a.cue, source: card(a.source), ...(a.missed ? { missed: true as const } : {}), outcomes }]
@@ -1312,8 +1371,23 @@ export class Game {
           if (stay.length) say(`leaves ${this.names(stay)} in place, because tokens and cards of others do not go to ${label(c.zone)}`)
           cards = cards.filter(q => !stay.includes(q)); if (!cards.length) break
         }
+        const draft = this.data.effect?.action
+        const attached = draft ? cards.flatMap(q => {
+          if (q.zone !== TABLE || !q.on || q.under) return []
+          const host = d.table.find(h => h.id === q.on)
+          return host ? [{ q, host: snapOf(host), hostId: host.id }] : []
+        }) : []
         const seen = cards.map(q => this.open(q)), from = new Set(cards.map(q => q.zone)), names = c.reveal && !from.has(c.zone) ? reveal(cards, places(cards)) : ''
         this.move(cards, c.zone, (l, m) => l.splice(c.at === 'top' ? l.length : c.at === 'bottom' ? 0 : Math.min(c.at, l.length), 0, ...m), o, this.home(c.zone)); if (whole && half) { half.on = whole.id; half.under = true }
+        if (draft && attached.length) {
+          const groups = new Map<string, { host: CardSnap; to: Map<string, { to?: PileSnap; cards: CardSnap[] }> }>()
+          for (const { q, host, hostId } of attached) {
+            const dest = q.zone === TABLE ? undefined : this.pileSnap(q), g = groups.get(hostId) ?? { host, to: new Map() }; groups.set(hostId, g)
+            const gk = dest ? `${dest.seat}/${dest.zone}` : '', d = g.to.get(gk) ?? { ...(dest ? { to: dest } : {}), cards: [] as CardSnap[] }
+            d.cards.push(snapOf(q)); g.to.set(gk, d)
+          }
+          for (const g of groups.values()) for (const d of g.to.values()) this.record(draft, { what: 'detach', host: g.host, cards: d.cards, n: d.cards.length, ...(d.to ? { to: d.to } : {}) })
+        }
         if (from.size > 1 || !from.has(c.zone)) {
           const where = from.size === 1 && !from.has(TABLE) ? ` from ${label([...from][0])}` : ''
           say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`}${where} to ${c.zone === this.rules.deck && typeof c.at === 'string' ? `the ${c.at} of ` : ''}${label(c.zone)}`, this.sound(cards))
@@ -1348,12 +1422,26 @@ export class Game {
         const at = new Map(c.moves.map(m => { const q = this.find(seat, m.id); return [q && this.upper(q), m] })); at.delete(undefined)
         let cards = [...at.keys()] as GameCard[]; if (!cards.length) break
         const fresh = cards.filter(q => q.zone !== TABLE), origin = places(fresh), seen = fresh.map(q => this.open(q)), turned = cards.filter(q => q.zone === TABLE && c.up !== undefined && q.up !== c.up), names = c.reveal && fresh.length ? reveal(fresh, origin) : ''
+        const draft = this.data.effect?.action
+        const pre = draft ? cards.map(q => {
+          const host = q.zone === TABLE && q.on ? d.table.find(h => h.id === q.on) : undefined
+          return { q, host: host ? snapOf(host) : undefined, stays: host ? cards.some(h => h.id === q.on) : false, from: q.zone === TABLE ? undefined : this.pileSnap(q), card: q.zone === TABLE ? snapOf(q) : undefined }
+        }) : []
         // Dragged away from its host, a card comes off; moved together with it, it stays.
         for (const q of cards) if (q.on && !cards.some(h => h.id === q.on)) { q.on = null; q.under = false; delete q.cover }
         cards = cards.filter(q => !q.on)
         this.move(cards, TABLE, (l, m) => l.push(...m), o, () => seat)
         const to = cards.map(q => at.get(q)); this.put(cards, c.home ? this.homes(seat, cards, c.up, to, o) : to); for (const q of cards) q.up = c.up ?? q.up
         for (const q of cards) if (!q.on) this.arrange(q)
+        if (draft) {
+          for (const p of pre) if (p.host && !p.stays && cards.includes(p.q) && !p.q.on) this.record(draft, { what: 'detach', host: p.host, cards: [snapOf(p.q)], n: 1 })
+          const { ours } = this.rules, bench = ours?.texts?.bench
+          if (ours && bench) for (const q of cards) {
+            if (slotOf({ ours, me: q.holder, seat: SEATS[q.holder] }, q) !== bench) continue
+            const p = pre.find(x => x.q === q), from = p?.from ?? p?.card
+            this.record(draft, { what: 'bench', card: snapOf(q), ...(from ? { from } : {}) })
+          }
+        }
         if (fresh.length) say(`${names ? `reveals and puts ${names}` : `puts ${this.names(fresh, seen)}`} from ${origin} on the table${side(fresh[0].up, ' face down')}`, this.sound(fresh))
         else if (turned.length) say(`turns over ${this.names(turned)}`, 'cardflip')
         break
@@ -1401,31 +1489,61 @@ export class Game {
       }
       case 'attach': {
         const cards = c.to === null ? laid(c.ids) : need(this.mine(seat, c.ids))
-        if (c.to === null) { const hosts = cards.map(q => this.root(q)); for (const q of cards) { q.on = null; q.under = false; delete q.cover; this.put([q], [{ x: q.x + 0.35, z: q.z }]) } for (const h of hosts) this.arrange(h); break }
+        const draft = this.data.effect?.action
+        if (c.to === null) {
+          const hosts = cards.map(q => this.root(q)), before = hosts.map(q => snapOf(q))
+          for (const q of cards) { q.on = null; q.under = false; delete q.cover; this.put([q], [{ x: q.x + 0.35, z: q.z }]) }
+          for (const h of hosts) this.arrange(h)
+          if (draft) {
+            const groups = new Map<string, { host: CardSnap; cards: CardSnap[] }>()
+            cards.forEach((q, i) => { const h = hosts[i]!, g = groups.get(h.id) ?? { host: before[i]!, cards: [] }; g.cards.push(snapOf(q)); groups.set(h.id, g) })
+            for (const g of groups.values()) this.record(draft, { what: 'detach', host: g.host, cards: g.cards, n: g.cards.length })
+          }
+          break
+        }
         const to = d.table.find(q => q.id === c.to); if (!to) break
         const host = this.root(to), own = cards.filter(q => q !== host); if (!own.length) break
+        const pre = draft ? own.map(q => {
+          const old = q.zone === TABLE && q.on ? d.table.find(h => h.id === q.on) : undefined
+          return { q, from: q.zone === TABLE ? (old ? snapOf(old) : undefined) : this.pileSnap(q) }
+        }) : []
         const fresh = own.filter(q => q.zone !== TABLE); if (fresh.length) { this.move(fresh, TABLE, (l, m) => l.push(...m), o, () => seat); for (const q of fresh) q.up = true }
         // Whatever hangs on a card that gets attached moves along to the new host.
         for (const q of own) { for (const a of d.table) if (a.on === q.id) { a.on = host.id; a.under = false; delete a.cover } q.on = host.id; q.under = false; delete q.cover; q.turn = 0 }
         d.table = [...own, ...d.table.filter(q => !own.includes(q))]
-        this.arrange(host); say(`attaches ${this.names(own)} to ${this.names([host])}`)
+        this.arrange(host)
+        for (const q of own) this.justAttached.add(q.id)
+        if (draft) {
+          const hostSnap = snapOf(host), groups = new Map<string, { from?: PileSnap | CardSnap; cards: CardSnap[] }>()
+          for (const { q, from } of pre) {
+            const k = from ? ('id' in from ? `c:${from.id}` : `p:${from.seat}/${from.zone}`) : ''
+            const g = groups.get(k) ?? { ...(from ? { from } : {}), cards: [] as CardSnap[] }
+            g.cards.push(snapOf(q)); groups.set(k, g)
+          }
+          for (const g of groups.values()) this.record(draft, { what: 'attach', host: hostSnap, cards: g.cards, n: g.cards.length, ...(g.from ? { from: g.from } : {}) })
+        }
+        say(`attaches ${this.names(own)} to ${this.names([host])}`)
         break
       }
       case 'evolve': {
         const card = need(this.mine(seat, [c.id]))[0], to = d.table.find(q => q.id === c.on); if (!to) break
         const host = this.root(to); if (host.holder !== seat) throw new Refused('That is not your card'); if (host === card) break
         if (this.code?.cards?.beforeChange && this.code.cards.beforeChange(host, 'evolve', this.desk(o)) === false) break
+        const draft = this.data.effect?.action, fromSnap = draft ? snapOf(host) : undefined, pile = draft && card.zone !== TABLE ? this.pileSnap(card) : undefined
         const held = this.hold(host), keep = this.code?.cards?.keeps?.(host, 'evolve', this.desk(o)) ?? []
         const before = this.names([host]); if (card.zone !== TABLE) this.move([card], TABLE, (l, m) => l.push(...m), o, () => seat)
         this.pass(host, card); card.up = true; for (const k of ['was', 'rose', 'healed', 'struck'] as const) if (host[k] !== undefined) Object.assign(card, { [k]: host[k] }); this.restore(card, held, keep); this.remark(host.id, card.id); delete host.deep; delete host.worse
         card.grown = d.turn.n; Object.assign(host, { on: card.id, under: true })
         // The stage just covered comes first below the new one.
-        d.table = [...d.table.filter(q => q !== host && q !== card), host, card]; this.arrange(card); say(`puts ${this.names([card])} on ${before}`, this.sound([card]))
+        d.table = [...d.table.filter(q => q !== host && q !== card), host, card]; this.arrange(card)
+        if (draft && fromSnap) this.record(draft, { what: 'evolve', from: fromSnap, to: snapOf(card), ...(pile ? { pile } : {}) })
+        say(`puts ${this.names([card])} on ${before}`, this.sound([card]))
         break
       }
       case 'cover': {
         const card = need(this.mine(seat, [c.id]))[0], to = d.table.find(q => q.id === c.on); if (!to) break
         const host = this.root(to); if (host.holder !== seat) throw new Refused('That is not your card'); if (host === card || card.zone === TABLE) break
+        const draft = this.data.effect?.action, fromSnap = draft ? snapOf(host) : undefined, pile = draft ? this.pileSnap(card) : undefined
         const before = this.names([host]); this.move([card], TABLE, (l, m) => l.push(...m), o, () => seat); o.moved = o.moved.filter(m => m.card !== card); card.up = true
         // Everything that lay on it or was true of it goes over, conditions and turns in play as well.
         for (const a of d.table) if (a.on === host.id && a !== card) a.on = card.id
@@ -1437,7 +1555,9 @@ export class Game {
         Object.assign(card, { x: host.x, z: host.z }, moved)
         for (const k of ['turn', 'counters', 'note', 'hover', 'still', 'since', 'spared', 'struck', 'grown', 'shrunk', 'was', 'rose', 'healed', 'laid', 'worse', 'deep'] as const) delete host[k]
         Object.assign(host, { turn: 0, counters: {}, note: '', hover: false, still: false, on: card.id, under: true, cover: true })
-        d.table = [...d.table.filter(q => q !== host && q !== card), host, card]; this.arrange(card); say(`${this.names([card])} is put on ${before} and takes its place`, this.sound([card]))
+        d.table = [...d.table.filter(q => q !== host && q !== card), host, card]; this.arrange(card)
+        if (draft && fromSnap) this.record(draft, { what: 'evolve', from: fromSnap, to: snapOf(card), ...(pile ? { pile } : {}) })
+        say(`${this.names([card])} is put on ${before} and takes its place`, this.sound([card]))
         break
       }
       case 'devolve': {

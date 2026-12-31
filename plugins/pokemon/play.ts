@@ -1480,7 +1480,12 @@ export function tidy(t: PlayTable): Effect | void {
     if (!f || f.rule !== 'becomes' || !f.drop || !hushed(c, l.label, l.name, false, t)) continue
     for (const q of t.attached(c).filter(q => !q.under && q.on === c.id && f.drop!.some(k => fits(k, t.print(q))))) { t.say(q.holder, `: ${plain(t, q)} is discarded`); shed(q.id, t) }
   }
-  for (const { card: c } of t.seats().flatMap(s => t.mons(s))) if (SPECIAL.some(w => t.has(c, w))) { const l = rules(c, t, 'no conditions').flatMap(f => (f.rule === 'no conditions' && f.cure ? [f] : [])); if (l.some(f => !f.which)) t.cure(c); else for (const w of SPECIAL) if (t.has(c, w) && l.some(f => f.which!.includes(w))) t.cure(c, w) }
+  for (const { card: c } of t.seats().flatMap(s => t.mons(s))) if (SPECIAL.some(w => t.has(c, w))) {
+    const l = lasting(blankOf(c), c, t, ['no conditions']).filter((q): q is Lasts & { effect: Lasting & { rule: 'no conditions'; which?: Special[]; cure?: true } } => q.effect.rule === 'no conditions' && q.effect.cure === true)
+    const source = (w?: Special) => l.find(q => q.card && (!w || !q.effect.which || q.effect.which.includes(w)))?.card
+    if (l.some(q => !q.effect.which)) t.cure(c, undefined, t.all().find(q => q.id === source()))
+    else for (const w of SPECIAL) if (t.has(c, w) && l.some(q => q.effect.which!.includes(w))) t.cure(c, w, t.all().find(q => q.id === source(w)))
+  }
   const conv = convertedStadium(t)
   if (Object.keys(conv).length) {
     const inPlay = new Set(stadium(t).map(c => c.id)), next: Record<string, number> = {}
@@ -1683,12 +1688,13 @@ function movable(e: Effect, s: Extract<Step, { do: 'redirect' }>, t: PlayTable):
 /** Damage from this attack to one card. */
 function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness and Resistance count on the Bench too. */ apply = false, /** They do not count at all. */ through = false): number {
   if (to.zone === 'table' && isDown(t, to) && !revealDown(to, t)) return 0
-  const by = attackerOf(e, t), slot = t.mons(to.holder).find(m => m.card.id === to.id)?.slot, cutting = e.cut && (e.cutFor === undefined || e.cutFor === to.id) ? e.cut : 0, cutWhy = e.cutWhy; delete e.cut; delete e.cutWhy; delete e.cutFor; if (!by || n <= 0) return 0
+  const by = attackerOf(e, t), slot = t.mons(to.holder).find(m => m.card.id === to.id)?.slot, cutting = e.cut && (e.cutFor === undefined || e.cutFor === to.id) ? e.cut : 0, cutWhy = e.cutWhy; delete e.cut; delete e.cutWhy; delete e.cutFor; if (!by) return 0
+  if (n <= 0) { if (e.hit && by.id !== to.id && to.holder !== by.holder) t.struck(e, to, 0); return 0 }
   const pre = prepare(e, to, n, t, by, apply, through), { ignore, mine, theirs } = pre; n = pre.n
   // What it does to itself is not changed by anything.
   if (by.id === to.id) {
     if (rules(to, t, 'no own damage').length) { t.say(to.holder, `: ${plain(t, to)} takes no damage from its own attack`); return 0 }
-    const half = lasting(e, to, t).find(q => q.effect.rule === 'halved')?.effect, had = harm(t, to), cap = capacity(to, t), more = n + selfMore(e, to, t), self = half?.rule === 'halved' ? halve(more, half.up) : more; if (!self) return 0; t.hurt(to, self); if (cap && had < cap && had + self >= cap) fell(to, by, had, true, t); return self
+    const half = lasting(e, to, t).find(q => q.effect.rule === 'halved')?.effect, had = harm(t, to), cap = capacity(to, t), more = n + selfMore(e, to, t), self = half?.rule === 'halved' ? halve(more, half.up) : more; if (!self) return 0; if (e.hit) t.struck(e, to, self); t.hurt(to, self); if (cap && had < cap && had + self >= cap) fell(to, by, had, true, t); return self
   }
   const active = slot === 'active' && to.holder !== by.holder
   if (pre.safe) { t.struck(e, to, 0, true); t.say(to.holder, `: ${plain(t, to)} takes no damage on the Bench`); return 0 }
