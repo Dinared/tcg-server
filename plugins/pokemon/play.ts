@@ -175,7 +175,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'mill bottom': case 'leave on top': case 'step down': return true
       case 'clear effects': return !s.by && (!q.on || mon(q.on, s))
       case 'swap energy': return !s.by && sideOf(q.on) === 'you' && known(q.of) && known(q.for) && (single(q.on, s) || 'side' in q.on && q.on.pick === 1 && mon(q.on, s))
-      case 'turn prize': return s.by ? q.who === 'them' : q.who === 'you' || q.who === 'opponent'
+      case 'turn prize': return s.by ? q.who === 'them' : q.who === 'you' || q.who === 'opponent' || q.who === 'both'
       case 'top to bottom': case 'trade prize': return !s.by && (q.who === 'you' || q.who === 'opponent')
       case 'sink': return !s.by && live(s) && !s.tied
       case 'keep benched': return !s.by || q.shuffleRest === 'opponent'
@@ -1458,7 +1458,7 @@ function react(hurt: GameCard, by: GameCard, t: PlayTable, n = 0, on?: Effect) {
 
 /** Cards of the opponent that can be put on their Bench or into their hand. */
 /** Supporter cards whose text can be used. */
-const helpers = (e: Effect, s: Step & { do: 'use supporter' }, t: PlayTable) => t.pile(s.from === 'your hand' ? e.seat : opponents(e, t)[0], s.from === 'their discard' ? 'discard' : 'hand').filter(c => fits({ is: 'supporter' }, t.print(c)))
+const helpers = (e: Effect, s: Step & { do: 'use supporter' }, t: PlayTable) => s.from === 'turned' ? t.seats().flatMap(seat => t.lying(seat, PRIZES)).filter(c => !!c.up && c.id === e.turned?.at(-1)) : t.pile(s.from === 'your hand' ? e.seat : opponents(e, t)[0], s.from === 'their discard' ? 'discard' : 'hand').filter(c => fits({ is: 'supporter' }, t.print(c)))
 /** Who can leave the Active Spot by it, and who can come there. */
 function swaps(e: Effect, s: Step & { do: 'switch' }, t: PlayTable) {
   const goal = s.up && targets(e, s.up, t).map(c => c.id), mons = t.mons(s.who === 'you' ? e.seat : opponents(e, t)[0]), me = t.all().find(c => c.id === e.by), can = (c: GameCard) => s.who === 'you' || !safe(e, c, t), front = mons.find(m => m.slot === 'active' && (!s.out || fitsNow(s.out, m.card, t)))
@@ -1578,14 +1578,18 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     }
     case 'turn prize': {
       if (s.n === 'all') return null
-      const seat = prizeSeat(s.who, q.as, e, t), l = t.lying(seat, PRIZES), at = s.at ?? [], limit = typeof s.n === 'number' ? s.n : Infinity
-      const down = l.map((card, i) => ({ card, i })).filter(({ card, i }) => !card.up && !at.includes(i))
+      const foe = opponents(e, t)[0], seats = s.who === 'both' ? [q.as, ...(foe === undefined ? [] : [foe])] : [prizeSeat(s.who, q.as, e, t)]
+      const l = seats.flatMap(seat => t.lying(seat, PRIZES).map((card, i) => ({ card, i, seat }))), at = s.at ?? [], limit = typeof s.n === 'number' ? s.n : Infinity
+      const down = l.map((w, k) => ({ ...w, k })).filter(({ card, k }) => !card.up && !at.includes(k))
       if (!down.length || s.done || at.length >= limit) return null
       const exact = typeof s.n === 'number' && !s.upTo
       if (exact && down.length <= limit - at.length) return null
-      const choices: PlayQuestion['choices'] = down.map(({ i }) => ({ port: 'n', value: i, label: String(i + 1) }))
+      const choices: PlayQuestion['choices'] = down.map(({ i, k, seat }) => ({ port: 'n', value: k, label: s.who === 'both' ? `${seat === q.as ? 'Yours' : "Opponent's"} ${i + 1}` : String(i + 1) }))
       if (!exact) choices.push({ port: 'done', label: 'Done' })
       return { seat: q.as, text: 'Which Prize card?', choices }
+    }
+    case 'swap prize': {
+      const hand = s.hand ? t.pile(q.as, 'hand') : []; return q.ids || hand.length <= 1 ? null : choose(q.as, 'Choose the card from your hand to switch with the Prize card.', hand.map(card => ({ card, ok: true })), 1, 1)
     }
     case 'choose': {
       const parts = e.text.split(/(?:^|[.:]) - /).slice(1), name = (i: number) => (s.names?.[i] ? s.names[i] : parts.length === s.of.length ? parts[i].replace(/\.$/, '') : `Choice ${i + 1}`), seat = s.by === 'opponent' ? opponents(e, t)[0] : q.as
@@ -2407,8 +2411,9 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       break
     }
     case 'swap prize': {
-      const seat = s.who === 'you' ? as : opponents(e, t)[0], l = t.lying(seat, PRIZES), id = e.turned?.at(-1), at = id ? l.findIndex(c => c.id === id) : -1
-      const got = at >= 0 && e.picked ? t.swapPrize(seat, at, e.picked, s.up) : false; did(got); break
+      const seat = s.who === 'you' ? as : opponents(e, t)[0], l = t.lying(seat, PRIZES), id = s.looked ? e.looked?.at(-1) : e.turned?.at(-1), at = id ? l.findIndex(c => c.id === id) : -1
+      const hand = s.hand ? t.pile(as, 'hand') : [], pick = s.hand ? q.ids?.[0] ?? (hand.length === 1 ? hand[0].id : undefined) : e.picked
+      const got = at >= 0 && pick ? t.swapPrize(seat, at, pick, s.up) : false; did(got); break
     }
     case 'hide coin': {
       if (s.guess === undefined || s.heads === undefined) { e.guessed = false; did(false); break }
@@ -2435,9 +2440,10 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     }
     case 'shuffle prizes': { const seat = s.who === 'opponent' ? opponents(e, t)[0] : as; t.shufflePrizes(seat); break }
     case 'turn prize': {
-      const seat = prizeSeat(s.who, as, e, t), l = t.lying(seat, PRIZES), down = l.map((card, i) => ({ card, i })).filter(({ card }) => !card.up), limit = typeof s.n === 'number' ? s.n : Infinity
-      const at = s.n === 'all' ? down.map(({ i }) => i) : s.at?.length ? s.at : s.done || s.n === 'any' || s.upTo ? [] : down.slice(0, limit).map(({ i }) => i)
-      const ids = at.flatMap(i => l[i] && !l[i].up ? [l[i].id] : []), turned = t.turnUp(seat, PRIZES, ids)
+      const seats = s.who === 'both' ? [as, ...opponents(e, t)] : [prizeSeat(s.who, as, e, t)]
+      const l = seats.flatMap(seat => t.lying(seat, PRIZES).map(card => ({ card, seat }))), down = l.filter(({ card }) => !card.up), limit = typeof s.n === 'number' ? s.n : Infinity
+      const at = s.n === 'all' ? down.map(({ card }) => card.id) : s.at?.length ? s.at.flatMap(i => l[i] && !l[i].card.up ? [l[i].card.id] : []) : s.done || s.n === 'any' || s.upTo ? [] : down.slice(0, limit).map(({ card }) => card.id)
+      const turned = seats.flatMap(seat => t.turnUp(seat, PRIZES, at))
       e.turned = turned.map(c => c.id); did(turned.length > 0)
       if (turned.length) t.say(as, `: turns ${turned.map(c => plain(t, c)).join(', ')} face up`)
       break
@@ -2763,7 +2769,7 @@ function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
     case 'guess hand': return !guessPool(e.seat, s, t).some(c => c.id !== e.card)
     case 'trade prize': { const who = s.who === 'you' ? e.seat : opponents(e, t)[0]; return !t.lying(who, PRIZES).some(c => !c.up) || !t.pile(who, 'deck').length }
     case 'discard prize': case 'take prizes': case 'return prizes': return !t.prizes(s.who === 'opponent' ? opponents(e, t)[0] : e.seat).left
-    case 'turn prize': { const seat = prizeSeat(s.who, e.seat, e, t); return !t.lying(seat, PRIZES).some(c => !c.up) }
+    case 'turn prize': { const seats = s.who === 'both' ? [e.seat, ...opponents(e, t)] : [prizeSeat(s.who, e.seat, e, t)]; return !seats.some(seat => t.lying(seat, PRIZES).some(c => !c.up)) }
     case 'discard': return s.from.who === 'you' && !s.random && options(e, q, s.take[0], s.from, t).ok.length < (typeof s.take[0].n === 'number' && !s.take[0].upTo ? s.take[0].n : 1)
     case 'heal': return !targets(e, s.on, t).some(c => harm(t, c) > 0)
     case 'strip': case 'move energy': { const to: StayTo = s.do === 'move energy' ? 'move' : s.into === 'hand' ? 'hand' : 'discard'; return !toStrip(e, t, s.from, s.take[0], to).ok.length || s.do === 'move energy' && !targets(e, s.to, t).length }
