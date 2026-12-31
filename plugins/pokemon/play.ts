@@ -435,7 +435,13 @@ function ownGiven(t: PlayTable, c: GameCard): ReturnType<typeof provides> {
   const r = text(t, c), says = r.lines.flatMap(l => (l.kind === 'provides' ? [l] : [])), p = t.print(c)
   if (!c.on || !says.length || r.lines.some((l, i) => l.kind === 'manual' && /\bprovides?\b/i.test(r.texts[i])) || !says.every(l => !l.needs || tests(l.needs, { ability: true }))) return provides(p)
   const was = [weighing, asPrinted]; if (weighing) asPrinted = true; weighing = true
-  try { const units = says.findLast(l => !l.needs || holdsTrue(tie(c, t), l.needs, t))?.units ?? []; return { units, most: units, sure: true } } finally { [weighing, asPrinted] = was }
+  try { const last = says.findLast(l => !l.needs || holdsTrue(tie(c, t), l.needs, t)), units = last?.fuel === 'basic' ? basicOn(t, t.host(c), last.units) : last?.units ?? []; return { units, most: units, sure: true } } finally { [weighing, asPrinted] = was }
+}
+/** One unit whose letters are the types of the basic Energy cards on that Pokemon, or `fallback` when there are none. */
+function basicOn(t: PlayTable, host: GameCard, fallback: string[]): string[] {
+  const kinds = new Set(energy(t, host).filter(q => fits({ is: 'energy', basic: true }, t.print(q))).flatMap(q => provides(t.print(q)).units.flatMap(u => (u === '*' ? [] : [...u]))))
+  const types = Object.keys(TYPES).filter(k => kinds.has(k)).join('')
+  return types ? [types] : fallback
 }
 /** What it provides after lasting changes to Energy on the Pokémon it is attached to. */
 function given(t: PlayTable, c: GameCard): ReturnType<typeof provides> {
@@ -455,7 +461,7 @@ function instead(t: PlayTable, c: GameCard, base: string[]): string[] | null {
     let units = [...base], changed = false
     for (const { effect: f } of lasting(blankOf(host), host, t, ['energy gives'])) {
       if (f.rule !== 'energy gives' || !fitsOn(f.of, c, t) || f.least !== undefined && base.length < f.least || f.only && !(base.length && base.every(u => u === f.only))) continue
-      units = f.keep ? units.map(() => f.units[0]) : [...f.units]; changed = true
+      units = f.plus ? units.slice(0, f.most ?? units.length).map(u => (u === '*' || u.includes(f.plus!) ? u : u + f.plus)) : f.keep ? units.map(() => f.units[0]) : [...f.units]; changed = true
     }
     return changed ? units : null
   } finally { [weighing, asPrinted] = was }
