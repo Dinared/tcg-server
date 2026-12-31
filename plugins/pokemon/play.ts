@@ -3160,6 +3160,11 @@ function powerCancels(e: Effect, t: PlayTable): CancelOpt[] {
   }
   return out
 }
+/** What a Poke-Power still does when it is prevented: its own Pokémon is Knocked Out first, and its turn ends if it says so when it is used. */
+const prevented = (steps: Step[]): Step[] => {
+  const [first] = steps, last = steps.at(-1), kills = first?.do === 'knock out' && 'who' in first.on && first.on.who === 'this' ? [first] : []
+  return [...kills, ...(last && last !== first && last.do === 'if' && 'did' in last.test ? last.steps.filter(s => s.do === 'end turn') : [])]
+}
 function employ(e: Effect, p: Power, t: PlayTable) {
   const { line: l, card } = p, name = plain(t, card); Object.assign(e, { by: card.id, card: card.id, name: l.name, text: p.text, did: true, ...(l.label === STADIUM ? {} : { power: true, ...(/^Pok[ée]mon Power|^Poke-Power/.test(l.label) ? { pokePower: true } : {}) }), ...(l.endsTurn && !turnGoesOn(l.name, e.seat, t) ? { ends: true } : {}) })
   if (l.use === 'once') t.use(once(p)); if (l.oncePerName) t.use(sort(e, p)); if (l.perGame) t.mean(e.seat, l.perGame)
@@ -3168,7 +3173,7 @@ function employ(e: Effect, p: Power, t: PlayTable) {
   if (cancels.length) {
     const other = opponents(e, t)[0]; let branch: Step[] = []
     for (const opt of [...cancels].reverse()) branch = [{ do: 'may', text: opt.text, steps: [...opt.cost, { do: 'prevent power', name: opt.name, ...(opt.mark ? { mark: opt.mark } : {}), ...(opt.play ? { card: opt.card, seat: opt.seat } : {}) }], otherwise: branch } as Step]
-    e.todo.unshift(...entries(e.seat, l.cost ?? []), ...entries(other, branch), { as: e.seat, step: { do: 'if', test: { not: { cancelled: true } } as Test, steps } })
+    e.todo.unshift(...entries(e.seat, l.cost ?? []), ...entries(other, branch), { as: e.seat, step: { do: 'if', test: { not: { cancelled: true } } as Test, steps, else: prevented(steps) } })
   } else e.todo.unshift(...entries(e.seat, l.cost ?? []), ...entries(e.seat, steps))
   if (l.label !== 'Poke-Power') return
   // Poke-Bodies and Abilities that happen after an opponent's Poke-Power are done once it has done its part.

@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { HAND } from '../shared/zones.ts'
+import { match as duel } from './duel.ts'
+
+const mon = (Text = '[C] Tap: 10 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '100', Type: 'Fire', Text, ...more })
+const CARDS: Record<string, Record<string, string>> = {
+  Plain: mon(), Next: mon(), Foe: mon(), Fodder: mon('[C] Tap: 10 damage.'),
+  'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' }, 'Lightning Energy': { Stage: 'Energy' },
+  Cancelor: mon("Poke-Power: Cancel. Once during your opponent's turn, when your opponent's Pokemon uses any Poke-Power, you may discard 2 cards from your hand and prevent all effects of that Poke-Power. (This counts as that Pokemon using its Poke-Power.) This power can't be used if Cancelor is affected by a Special Condition. | [C] Tap: 10 damage."),
+  Sprayer: { Stage: 'Trainer', Text: "You may play this card during your opponent's turn when your opponent's Pokemon uses any Poke-Power. Prevent all effects of that Poke-Power. (This counts as that Pokemon using its Poke-Power.) If you have 2 or less Pokemon SP in play, you can't play this card." },
+  Sleepy: mon("Poke-Power: Nap. Once during your turn (before your attack), you may draw a card. If you do, your turn ends. This power can't be used if Sleepy is affected by a Special Condition. | [C] Tap: 10 damage."),
+  Spinner: mon("Poke-Power: Spin. Once during your turn (before your attack), you may have your opponent flip 2 coins. If both of them are heads, your turn ends. This power can't be used if Spinner is affected by a Special Condition. | [C] Tap: 10 damage."),
+  Blaster: mon("Poke-Power: Blast. Once during your turn (before your attack), you may use this power. If you do, Blaster is Knocked Out. Draw a card. This power can't be used if Blaster is affected by a Special Condition. | [C] Tap: 10 damage."),
+  Sacrificer: mon("Poke-Power: Sacrifice. Once during your turn (before your attack), you may choose 1 of your Pokemon in play and that Pokemon is Knocked Out. This power can't be used if Sacrificer is affected by a Special Condition. | [C] Tap: 10 damage."),
+  Gazer: mon("Poke-Power: Gaze. Once during each player's turn, you may draw a card. | [C] Tap: 10 damage."),
+  Shifter: mon("Ability: Swap Shift. As long as this Pokemon is in the Active Spot, each Supporter card in your opponent's hand has the effect ''Draw 3 cards.'' (This happens instead of the card's usual effect.)"),
+  PriceSup: { Stage: 'Trainer - Supporter', Text: 'You can play this card only if you discard another card from your hand. | Draw 5 cards.' },
+  NeedSup: { Stage: 'Trainer - Supporter', Text: 'You can use this card only if you go second, and only on your first turn. | Draw 6 cards.' },
+  Hydrant: mon('Pokemon Power: Gush. You may make Spray do 10 more damage for each [W] Energy attached to this Pokemon, but not used to pay for Spray\'s Energy cost. | [L] Spray: 20 damage.'),
+  Tentacler: mon('[W][C] Dark Tentacle: 30 damage. During your opponent\'s next turn, the Defending Pokemon can\'t evolve except from effects of attacks or Pokemon Powers. (Benching that Pokemon ends this effect.)', { Type: 'Water' }),
+  'Stage 1 - Foe': mon('[C] Tap: 20 damage.', { Stage: 'Stage 1 - Foe' }),
+  'Stage 1 - Shifter Foe': mon('[C] Tap: 20 damage.', { Stage: 'Stage 1 - Shifter Foe' }),
+  'Stage 1 - Quick Foe': mon('[C] Tap: 20 damage.', { Stage: 'Stage 1 - Quick Foe' }),
+  'Stage 1 - Grow Foe': mon('[C] Tap: 20 damage.', { Stage: 'Stage 1 - Grow Foe' }),
+  'Shifter Foe': mon("Poke-Power: Shift. Once during your turn (before your attack), you may search your deck for a card that evolves from this Pokemon and put it onto this Pokemon to evolve it. | [C] Tap: 10 damage."),
+  'Quick Foe': mon('Poke-Power: Quick. Once during your turn (before your attack), you may put any Pokemon card from your hand onto this Pokemon to evolve it. | [C] Tap: 10 damage.'),
+  'Grow Foe': mon('[C] Grow: 10 damage. Search your deck for a card that evolves from this Pokemon and put it onto this Pokemon to evolve it.'),
+  'Sp One': mon('[C] Tap: 10 damage.', { Stage: 'Basic (SP)' }), 'Sp Two': mon('[C] Tap: 10 damage.', { Stage: 'Basic (SP)' }), 'Sp Three': mon('[C] Tap: 10 damage.', { Stage: 'Basic (SP)' }),
+  'Sweet Drop': { Stage: 'Trainer', Text: 'Choose 1 of your Basic Pokemon in play. If you have a Stage 1 or Stage 2 card that evolves from that Pokemon in your hand, put that card on the Basic Pokemon. (This counts as evolving that Pokemon.)' },
+}
+const game = (t: Parameters<typeof duel>[0], anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => {
+  const g = duel(t, CARDS, anns, bobs, on, hand), { room } = g, { data } = room.game, discard = room.game.rules.discard!
+  const deck = room.game.rules.deck!
+  const pile = (seat: number, zone = discard) => data.seats[seat].piles[zone].map((c: { print: number }) => data.prints[c.print].name)
+  return { ...g, data, discard, deck, pile }
+}
+const feed = (g: ReturnType<typeof game>, seat: number, n = 1) => g.room.game.add(seat, Array.from({ length: n }, () => ({ plugin: 'pokemon', name: 'Fodder', set: '', faces: ['x'], fields: CARDS.Fodder })), g.deck, 'x')
+const toHand = (g: ReturnType<typeof game>, seat: number, names: string[]) => g.room.game.add(seat, names.map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), HAND, 'x')
+const powerUse = (g: ReturnType<typeof game>, name: string, seat = 1) => {
+  const v = seat ? g.b : g.a, card = g.card(name, seat)!
+  v.do({ do: 'ability', id: card.id })
+  const q = g.q(v)
+  if (q?.choices?.some(c => c.port === 'power')) { const c = q.choices.find(c => c.port === 'power')!; v.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) }
+}
+const pickCards = (g: ReturnType<typeof game>, v: ReturnType<typeof game>['a'], names: string[]) => {
+  const q = g.q(v)!; const left = q.cards!.filter(c => c.ok); const ids = names.map(n => { const i = left.findIndex(c => c.front.name === n)!; return left.splice(i, 1)[0].id })
+  v.do({ do: 'answer', step: q.step, port: 'pick', ids })
+}
+const finish = (g: ReturnType<typeof game>) => { for (let i = 0; i < 6; i++) { if (g.q(g.a)) g.answer(g.a); else if (g.q(g.b)) g.answer(g.b); else break } }
+
+test('a cancelled Poke-Power that ends the turn still ends it', t => {
+  const g = game(t, ['Plain', 'Cancelor'], ['Sleepy'], {}, ['Fodder', 'Fodder', 'Fodder']); feed(g, 1, 2)
+  g.a.do({ do: 'turnto', by: 1 }); assert.equal(g.data.turn.seat, 1)
+  powerUse(g, 'Sleepy')
+  const q = g.q(g.a)!; assert.equal(q.hint, 'Use Cancel of Cancelor?')
+  g.a.do({ do: 'answer', step: q.step, port: 'yes' }); pickCards(g, g.a, ['Fodder', 'Fodder'])
+  finish(g)
+  assert.equal(g.data.turn.seat, 0, 'the turn ends although the power was prevented')
+
+  const h = game(t, ['Plain', 'Cancelor'], ['Sleepy'], {}, ['Fodder', 'Fodder', 'Fodder']); feed(h, 1, 2)
+  h.a.do({ do: 'turnto', by: 1 }); powerUse(h, 'Sleepy')
+  const hq = h.q(h.a)!; h.a.do({ do: 'answer', step: hq.step, port: 'no' })
+  finish(h)
+  assert.equal(h.data.turn.seat, 0, 'the normal case still ends the turn')
+})
+
+test('a cancelled Poke-Power that Knocks Out its own Pokemon still does so, and draws nothing', t => {
+  const g = game(t, ['Plain', 'Cancelor'], ['Blaster', 'Next'], {}, ['Fodder', 'Fodder', 'Fodder']); feed(g, 1, 2)
+  g.a.do({ do: 'turnto', by: 1 }); const b0 = g.b.hand().length
+  powerUse(g, 'Blaster')
+  const q = g.q(g.a)!; g.a.do({ do: 'answer', step: q.step, port: 'yes' }); pickCards(g, g.a, ['Fodder', 'Fodder'])
+  finish(g)
+  assert.ok(g.pile(1).includes('Blaster'), 'Blaster is Knocked Out')
+  assert.equal(g.b.hand().length, b0, 'no card is drawn')
+})
+
+test('a cancelled Poke-Power does not Knock Out a chosen Pokemon, nor end a turn that depends on a coin', t => {
+  const g = game(t, ['Plain', 'Cancelor'], ['Sacrificer', 'Next'], {}, ['Fodder', 'Fodder', 'Fodder'])
+  g.a.do({ do: 'turnto', by: 1 })
+  powerUse(g, 'Sacrificer')
+  const q = g.q(g.a)!; g.a.do({ do: 'answer', step: q.step, port: 'yes' }); pickCards(g, g.a, ['Fodder', 'Fodder'])
+  finish(g)
+  assert.ok(g.card('Sacrificer', 1), 'nothing is Knocked Out')
+  assert.ok(g.card('Next', 1), 'the chosen Pokemon stays')
+
+  const s = game(t, ['Plain', 'Cancelor'], ['Spinner'], {}, ['Fodder', 'Fodder', 'Fodder'])
+  s.room.game.coin = () => true
+  s.a.do({ do: 'turnto', by: 1 }); powerUse(s, 'Spinner')
+  const sq = s.q(s.a)!; s.a.do({ do: 'answer', step: sq.step, port: 'yes' }); pickCards(s, s.a, ['Fodder', 'Fodder'])
+  finish(s)
+  assert.equal(s.data.turn.seat, 1, 'the turn does not end: the coins were never flipped')
+
+  const u = game(t, ['Plain'], ['Spinner'], {})
+  u.room.game.coin = () => true
+  u.a.do({ do: 'turnto', by: 1 }); powerUse(u, 'Spinner'); finish(u)
+  assert.equal(u.data.turn.seat, 0, 'the normal case with two heads still ends the turn')
+})
+
