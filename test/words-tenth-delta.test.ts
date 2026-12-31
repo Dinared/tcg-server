@@ -21,6 +21,11 @@ const CARDS: Record<string, Record<string, string>> = {
   AuraOne: mon("Poke-Body: Dual Aura. If you have Ally or Ally ex in play, the attack cost of AuraOne's Prism Rush is now Lightning MetalColorless. | [C] Nudge: 10 damage. | [L][M][C][C][C] Prism Rush: 80 damage. | [L][M][C][C][C] Second Wind: 50 damage."),
   AuraFixed: mon("Poke-Body: Dual Aura. If you have Ally or Ally ex in play, the attack cost of AuraFixed's Shine is now Water. | [R][R][R] Shine: 60 damage."),
   Muzzle: mon('Ability: Hush. Ignore all Poke-Powers and Poke-Bodies other than Hush. | [C] Tap: 10 damage.'),
+  GuardOne: mon("Poke-Body: Ward. As long as GuardOne has any Quux Energy cards attached to it, ignore the effect of GuardOne's Storm Burst attack. | [C][C] Storm Burst: 70 damage. Put 7 damage counters on GuardOne. | [C] Calm Wave: 10 damage. Put 1 damage counter on GuardOne."),
+  GuardTwo: mon('[C][C] Storm Burst: 70 damage. Put 7 damage counters on GuardTwo.'),
+  'Quux Energy AB': { Stage: 'Energy - Special', Text: 'Quux Energy AB provides [C] Energy.' },
+  'Quux Energy CD': { Stage: 'Energy - Special', Text: 'Quux Energy CD provides [C] Energy.' },
+  'Quux Orb': { Stage: 'Energy - Special', Text: 'Quux Orb provides [C] Energy.' },
   'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' }, 'Lightning Energy': { Stage: 'Energy' }, 'Metal Energy': { Stage: 'Energy' },
 }
 
@@ -31,13 +36,13 @@ const match = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[
   const pick = (...want: string[]) => {
     const qq = q(); assert.ok(qq?.cards, 'a card choice is asked')
     const ids: string[] = []
-    for (const n of want) { const c = qq.cards.find(o => o.ok && o.front.name === n && !ids.includes(o.id)); assert.ok(c, `${n} can be chosen among ${qq.cards.filter(o => o.ok).map(o => o.front.name)}`); ids.push(c.id) }
+    for (const n of want) { const c: { id: string; ok: boolean; front: { name: string } } | undefined = qq.cards.find(o => o.ok && o.front.name === n && !ids.includes(o.id)); assert.ok(c, `${n} can be chosen among ${qq.cards.filter(o => o.ok).map(o => o.front.name)}`); ids.push(c.id) }
     g.a.do({ do: 'answer', step: qq.step, port: 'pick', ids })
   }
   const attack = (name: string, seat = 0) => {
-    const v = seat ? g.b : g.a; v.do({ do: 'allow' }); v.do({ do: 'attack' })
+    const v = seat ? g.b : g.a; v.do({ do: 'attack' })
     const qq = q(seat); assert.ok(qq, 'an attack is offered')
-    const c = qq.choices.find(o => o.port === 'attack' && o.label.startsWith(name)); assert.ok(c, `${name} is offered`); v.do({ do: 'answer', step: qq.step, port: 'attack', value: c.value })
+    const c: { port: string; value?: number; label: string } | undefined = qq.choices.find(o => o.port === 'attack' && o.label.startsWith(name)); assert.ok(c, `${name} is offered`); v.do({ do: 'answer', step: qq.step, port: 'attack', value: c.value })
   }
   const play = (name: string) => g.put(g.a, name, 1.32, -0.72, true)
   const handOf = (seat = 0) => g.data.seats[seat].piles[HAND].map(c => g.data.prints[c.print].name)
@@ -111,4 +116,33 @@ test('the alternate cost applies only with the ally in play, replaces the printe
 test('the alternate cost stops while the Poke-Body is silenced', t => {
   const energy = ['Lightning Energy', 'Metal Energy', 'Lightning Energy']
   assert.deepEqual(offered(match(t, ['AuraOne', 'Ally', 'Muzzle'], ['Plain'], { a: energy })), ['Nudge'])
+})
+
+const harmOf = (g: ReturnType<typeof match>, name: string, seat = 0) => (g.data.table.find(c => c.holder === seat && g.data.prints[c.print].name === name)?.counters.white ?? 0) * 10
+
+test('the attack-effect wording is read with the named Energy cards and attack', () => {
+  const lines = readPokemon({ name: 'GuardOne', text: CARDS.GuardOne.Text, hp: '200' }), line = lines.find(l => l.kind === 'ability')
+  assert.ok(line && lines.every(l => l.kind !== 'manual'))
+  if (line?.kind === 'ability') {
+    assert.deepEqual(line.needs, { on: { who: 'this' }, stuckLike: 'Quux Energy' })
+    assert.deepEqual(line.always, { rule: 'ignore attack effect', on: { who: 'this' }, attack: 'Storm Burst' })
+  }
+})
+
+test('the effect of the named attack is ignored while the named Energy is attached, but its damage is done', t => {
+  const withEnergy = match(t, ['GuardOne'], ['Plain'], { a: ['Quux Energy AB', 'Lightning Energy'] })
+  withEnergy.attack('Storm Burst'); assert.equal(withEnergy.harm('Plain'), 70); assert.equal(harmOf(withEnergy, 'GuardOne'), 0, 'the counters are not put on it')
+  const other = match(t, ['GuardOne'], ['Plain'], { a: ['Quux Energy CD', 'Lightning Energy'] })
+  other.attack('Storm Burst'); assert.equal(other.harm('Plain'), 70); assert.equal(harmOf(other, 'GuardOne'), 0, 'any card whose name begins so')
+  const plain = match(t, ['GuardOne'], ['Plain'], { a: ['Lightning Energy', 'Lightning Energy'] })
+  plain.attack('Storm Burst'); assert.equal(plain.harm('Plain'), 70); assert.equal(harmOf(plain, 'GuardOne'), 70, 'without it the effect happens')
+  const wrong = match(t, ['GuardOne'], ['Plain'], { a: ['Quux Orb', 'Lightning Energy'] })
+  wrong.attack('Storm Burst'); assert.equal(wrong.harm('Plain'), 70); assert.equal(harmOf(wrong, 'GuardOne'), 70, 'a name that only begins with the first word does not count')
+})
+
+test('only the named attack of that card has its effect ignored', t => {
+  const calm = match(t, ['GuardOne'], ['Plain'], { a: ['Quux Energy AB', 'Lightning Energy'] })
+  calm.attack('Calm Wave'); assert.equal(calm.harm('Plain'), 10); assert.equal(harmOf(calm, 'GuardOne'), 10)
+  const other = match(t, ['GuardTwo'], ['Plain'], { a: ['Quux Energy AB', 'Lightning Energy'] })
+  other.attack('Storm Burst'); assert.equal(other.harm('Plain'), 70); assert.equal(harmOf(other, 'GuardTwo'), 70)
 })

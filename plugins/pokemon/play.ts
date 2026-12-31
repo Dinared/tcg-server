@@ -55,7 +55,7 @@ export function fits(k: Partial<Kind>, p: { name: string; fields: Record<string,
 }
 /** Where a card lies, among the places where a text can give traits to cards. */
 function spotOf(c: GameCard, t: PlayTable): 'deck' | 'hand' | 'discard' | 'play' | null {
-  for (const z of ['deck', 'hand', 'discard'] as const) if (t.pile(c.holder, z).some(q => q.id === c.id)) return z
+  if (t.seats().includes(c.holder)) for (const z of ['deck', 'hand', 'discard'] as const) if (t.pile(c.holder, z).some(q => q.id === c.id)) return z
   return t.all().some(q => q.id === c.id) ? 'play' : null
 }
 /** Traits that texts give cards of that player in the place where this card lies. */
@@ -64,10 +64,10 @@ function zoneTraits(c: GameCard, t: PlayTable): string[] {
   for (const from of t.all()) {
     if (from.under || from.holder === undefined) continue
     for (const l of always(from, t)) {
-      const f = l.effect
-      if (f.rule !== 'traits in zones' || !f.places.includes(here) || f.who !== 'both' && (f.who === 'you') !== (c.holder === from.holder)) continue
+      const f = l.effect, seat = t.seats().includes(from.holder) ? from.holder : from.owner
+      if (f.rule !== 'traits in zones' || !f.places.includes(here) || f.who !== 'both' && (f.who === 'you') !== (c.holder === seat)) continue
       if (l.ability && hushed(from, l.label, l.name, false, t) || l.weak?.some(w => t.has(t.host(from), w))) continue
-      if (f.of && !f.of.some(k => fits(k, t.print(c))) || l.needs && !holdsTrue({ ...blankOf(from), seat: from.holder, by: from.id }, l.needs, t)) continue
+      if (f.of && !f.of.some(k => fits(k, t.print(c))) || l.needs && !holdsTrue({ ...blankOf(from), seat, by: from.id }, l.needs, t)) continue
       out.push(...f.traits)
     }
   }
@@ -1062,7 +1062,7 @@ const auto = (s: Step): boolean => s.do === 'mill' || s.do === 'draw' || s.do ==
 const lastsHere = (e: Lasting, s: Scene) => e.rule === 'traits in zones' ? (e.who === 'you' || e.who === 'opponent' || e.who === 'both') && e.places.length > 0 && e.traits.length > 0 && (!e.of || e.of.every(known)) : e.rule === 'returns energy' ? true : e.rule === 'hand shown' ? true : e.rule === 'plays need heads' || e.rule === 'plays are discarded' || e.rule === 'passes on switch' ? (e.rule === 'passes on switch' ? e.which.length > 0 : e.of.every(known)) : e.rule === 'attack start' ? e.steps.length > 0 : e.rule === 'choose coin' ? true : e.rule === 'cards stay' ? ('on' in e ? mon(e.on, s) && (!e.of || e.of.every(known)) : true) && (!e.from || e.from.every(known)) : e.rule === 'when knocks out' ? e.steps.every(auto) && mon(e.on, s) : e.rule === 'no tools' ? (!('on' in e) || mon(e.on, s)) && (!('but' in e) || e.but!.every(known)) : e.rule === 'bench limit' ? (!e.having || known(e.having)) && (!e.only || known(e.only)) : e.rule === 'cannot evolve' || e.rule === 'treat as tails' ? true : e.rule === 'cannot play' || e.rule === 'cannot attach' || e.rule === 'play price' ? e.of.every(known) : e.rule === 'play limit' ? e.of.every(known) && e.n > 0 && (e.who === 'you' || e.who === 'opponent' || e.who === 'both') : e.rule === 'turn goes on' ? mon(e.on, s) : e.rule === 'discards held' ? mon(e.on, s) && e.of.every(known) : 'on' in e && mon(e.on, s) && !('side' in e.on && typeof e.on.pick === 'number') && (!('n' in e) || e.n === 'none' || amount(e.n, s)) && !(e.rule === 'hp like' && !mon(e.like, s)) && !(e.rule === 'borrows' ? !e.from.every(m => mon(m, s)) || !!e.pile?.some(k => !known(k)) : 'from' in e && typeof e.from !== 'string' && e.from && !e.from.every(known)) && !((e.rule === 'deals more' || e.rule === 'deals less') && e.to && !mon(e.to, s))
 /** Lines of a card that always count and can be worked out here. */
 const ALWAYS: Lasting['rule'][] = ['supporter effect', 'traits', 'traits in zones', 'bench counts', 'may run away', 'takes less', 'deals less', 'deals more', 'prevent', 'prevent on heads', 'no healing', 'no weakness', 'no conditions', 'no retreat', 'no attack', 'no switch', 'free retreat', 'retreat costs', 'retreat changes', 'hp changes', 'hp becomes', 'hp like', 'survives', 'lost', 'prizes', 'when knocks out', 'no abilities', 'no ability effects', 'types', 'weakness is', 'energy is', 'alternate cost', 'cost changes', 'ignores effects', 'strikes back', 'cannot play', 'play price', 'play limit', 'turn goes on', 'when benched', 'attacks twice', 'attacks need heads', 'attacks at once', 'costs nothing', 'tools', 'no card effects', 'cards stay', 'borrows', 'evolves from hand', 'evolves at once', 'no tools', 'no resistance', 'hits through', 'weak times', 'resistance counts', 'energy gives', 'cannot attach', 'cannot evolve', 'comes only by', 'treat as tails', 'bench limit', 'takes machines', 'discards held', 'keeps conditions', 'condition coins', 'condition recovery', 'retreat trigger', 'retreat needs heads', 'no stadium effects'], HP: Lasting['rule'][] = ['hp changes', 'hp becomes', 'hp like'], /** Only looked at when asked for. */ ASIDE: Lasting['rule'][] = ['supporter effect', ...HP, 'cards stay', 'lost', 'prizes', 'when knocks out', 'no abilities', 'no ability effects', 'types', 'energy is', 'alternate cost', 'cost changes', 'strikes back', 'hurts later', 'attacks twice', 'attacks at once', 'costs nothing', 'tools', 'no card effects', 'borrows', 'evolves from hand', 'evolves at once', 'energy gives', 'comes only by', 'base is', 'not fed', 'not evolved', 'bites when fed', 'pays back', 'takes along', 'falls when hit', 'befalls', 'treat as tails', 'keeps conditions', 'condition coins', 'condition recovery', 'retreat trigger', 'retreat needs heads', 'turn goes on', 'when benched', 'no stadium effects'], TURNED: Special[] = ['asleep', 'confused', 'paralyzed']
-ALWAYS.push('attack price', 'slips away', 'names the next')
+ALWAYS.push('attack price', 'slips away', 'names the next', 'ignore attack effect')
 ALWAYS.push('adds damage', 'no resistance', 'ignores resistance', 'prize goes', 'plays are discarded', 'passes on switch', 'attack start', 'tails draw', 'power cancel')
 interface Always { effect: Lasting; needs?: Test; /** It does not count while its Pokémon has one of these. */ weak?: Special[]; /** Counts only once, however many there are. */ once?: string; ability: boolean; label: string; name: string; text: number; /** Which half of a Stadium that faces one way. */ half?: 1 | 2 }
 function always(c: GameCard, t: PlayTable): Always[] {
@@ -2909,7 +2909,7 @@ function mimics(e: Effect, s: Step & { do: 'mimic' }, i: number, t: PlayTable) {
   // Two that copy each other would never end.
   e.copies = (e.copies ?? 0) + 1; t.say(e.seat, `: uses ${m.a.name} of ${m.of} as this attack`); if (e.copies > 5 || !allowed(e, m.a, t, !!s.free)) return t.say(e.seat, `: ${m.a.name} does nothing`)
   announce(e, m.a, t)
-  const steps = planned(m.a).steps.filter(q => !(s.free && q.do === 'strip' && q.cost)); begins(e, m.a, t); e.todo.unshift(...steps.flatMap(q => entries(e.seat, [q as Step])))
+  const steps = planFor(e, m.a, t).steps.filter(q => !(s.free && q.do === 'strip' && q.cost)); begins(e, m.a, t); e.todo.unshift(...steps.flatMap(q => entries(e.seat, [q as Step])))
 }
 function pickMove(e: Effect, s: Step & { do: 'copy' | 'forbid' }, i: number, t: PlayTable) {
   const m = moves(e, s.do === 'copy' ? s.from : s.on, t)[i]; if (!m) return t.say(e.seat, `: there is no attack to choose for ${e.name}`)
@@ -2927,7 +2927,7 @@ function reuse(e: Effect, m: { c: GameCard; a: Attack } | undefined, t: PlayTabl
   e.copies = (e.copies ?? 0) + 1; if (e.copies > 5) return t.say(e.seat, `: ${e.name} only leads to itself, so it does nothing`)
   t.say(e.seat, opts.quiet ? ': uses an attack as this attack' : `: uses ${m.a.name} of ${plain(t, m.c)} as this attack`); if (!allowed(e, m.a, t)) return t.say(e.seat, `: ${m.a.name} does nothing`)
   if (!opts.quiet) announce(e, m.a, t, m.c)
-  begins(e, m.a, t); e.todo.unshift(...planned(m.a).steps.flatMap(q => entries(e.seat, [q as Step])))
+  begins(e, m.a, t); e.todo.unshift(...planFor(e, m.a, t).steps.flatMap(q => entries(e.seat, [q as Step])))
 }
 /** From here on it is this attack, with nothing counted yet. */
 function begins(e: Effect, a: Attack, t: PlayTable) {
@@ -2994,9 +2994,19 @@ function announce(e: Effect, a: Attack, t: PlayTable, c?: GameCard) {
 const PRICE = 'attack price'
 /** How many cards of the hand it costs to attack now, before anything of the attack happens. Only the first attack of a turn. */
 const attackPrice = (e: Effect, t: PlayTable): number => { const [c] = targets(e, { who: 'this' }, t); return !c || t.used(PRICE) ? 0 : Math.max(0, ...lasting(e, c, t, ['attack price']).map(q => (q.effect.rule === 'attack price' ? q.effect.discard : 0))) }
+/** Whether the effect of this attack is ignored by a lasting rule on the card that uses it. */
+const noEffect = (e: Effect, a: Attack, t: PlayTable, by?: GameCard): boolean => {
+  const c = by ?? targets(e, { who: 'this' }, t)[0]
+  return !!c && lasting(e, c, t, ['ignore attack effect']).some(q => q.effect.rule === 'ignore attack effect' && q.effect.attack === a.name)
+}
+/** What the attack does, leaving out its effect when that is ignored; its damage still happens. */
+const planFor = (e: Effect, a: Attack, t: PlayTable, by?: GameCard) => {
+  const plan = planned(a)
+  return noEffect(e, a, t, by) ? { ...plan, steps: plan.steps.filter(q => q.do === 'hit') } : plan
+}
 function launch(e: Effect, a: Mine, t: PlayTable, chosen?: 'heads' | 'tails') {
   if (a.by) { e.by = a.by; e.card = a.by }
-  const [by] = targets(e, { who: 'this' }, t), plan = planned(a); e.hit!.cost = a.cost; if (by) { e.hit!.units = unitsOn(t, by); e.hit!.print = by.print } Object.assign(e, { attacked: true, ends: true })
+  const [by] = targets(e, { who: 'this' }, t), plan = planFor(e, a, t, by); e.hit!.cost = a.cost; if (by) { e.hit!.units = unitsOn(t, by); e.hit!.print = by.print } Object.assign(e, { attacked: true, ends: true })
   t.say(e.seat, `: ${plain(t, by)} uses ${a.name}`); announce(e, a, t); begins(e, a, t)
   t.use(`${by.id} attacks`); const was = { seat: e.seat, card: e.card, name: e.name, power: e.power, attacker: e.attacker, took: e.took }
   const startsWith = (first: boolean) => t.all().filter(c => !c.under).flatMap(c => always(c, t).flatMap((l): Entry[] => {
