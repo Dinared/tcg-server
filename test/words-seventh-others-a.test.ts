@@ -134,9 +134,10 @@ test('one of the two effects is chosen, moving an Energy or switching with the c
 
   const switched = setup(['Next', 'Other', 'Third'])
   switched.g.a.do({ do: 'answer', step: switched.q.step, port: 'choose', value: 2 })
-  const ask = switched.g.q(switched.g.b)!; assert.ok(ask.cards, 'the opponent chooses which Benched Pokemon comes up')
-  switched.g.b.do({ do: 'answer', step: ask.step, port: 'pick', ids: [switched.g.card('Other', 1)!.id] })
-  assert.equal(switched.g.slot('Other', 1), 'active'); assert.equal(switched.g.slot('Next', 1), 'bench')
+  const ask = switched.g.q(switched.g.a)!; assert.ok(ask.cards, 'you choose which of the opponent\'s Benched Pokemon comes up')
+  assert.ok(!switched.g.q(switched.g.b), 'the opponent is not asked')
+  switched.g.a.do({ do: 'answer', step: ask.step, port: 'pick', ids: [switched.g.card('Third', 1)!.id] })
+  assert.equal(switched.g.slot('Third', 1), 'active'); assert.equal(switched.g.slot('Next', 1), 'bench'); assert.equal(switched.g.slot('Other', 1), 'bench')
 })
 
 test('moving an Energy is not possible when the opponent has no other Pokemon, and the card is still used up', t => {

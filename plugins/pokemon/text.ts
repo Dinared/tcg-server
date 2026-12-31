@@ -3814,7 +3814,7 @@ say('line', "your opponent may choose {p:pick} in their discard pile. (if your o
 say('line', "move 1 energy card attached to the defending pokemon to another of your opponent's pokemon. or, switch 1 of your opponent's benched pokemon with 1 of the defending pokemon. your opponent chooses the defending pokemon to switch.", () => ({
   kind: 'play', steps: [{ do: 'choose', n: 1, names: ['Move an Energy card', 'Switch the Defending Pokemon'], of: [
     [{ do: 'move energy', take: [{ n: 1, of: [{ is: 'energy' }] }], from: { side: 'opponent', at: 'active' }, to: { side: 'opponent', pick: 1, other: true } }],
-    [{ do: 'switch', who: 'opponent', by: 'opponent' }],
+    [{ do: 'switch', who: 'opponent', by: 'you' }],
   ] }],
 }))
 say('line', "attach this card to 1 of your {k:pk} with {w:titleWord} in its name. at the end of your turn, discard this card. if that pokemon uses <and|an> attack that involves flipping coins, this card lets you re-flip those coins once. if you do, re-flip all the coins.", s => ({
