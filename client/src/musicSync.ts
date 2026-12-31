@@ -1,6 +1,7 @@
 import type { MusicPong, MusicRequest, MusicSnapshot } from '../../shared/messages.ts'
 import { BAR, MusicTiming, STEP, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
 import { MusicClock, type MusicAudioAnchor } from './musicClock.ts'
+import { validTraceEpoch, type MusicTrace } from './musicTrace.ts'
 
 /** All deadlines are seconds. Keep the next audio deadline separate from
  * server time so adjusting the clock never replays a scheduled note. */
@@ -14,11 +15,13 @@ export class MusicSync<T extends TrackTiming> {
   private joining = true
   private waiting = false
   private previousGame?: string
+  private trace?: { capture: MusicTrace; connection: number; stream: number; recoveryStep?: number; epoch?: string }
   get recovering() { return this.joining }
 
-  constructor(style: TimingStyle<T>, request: () => void) {
+  constructor(style: TimingStyle<T>, request: () => void, trace?: MusicTrace) {
     this.timing = new MusicTiming(style)
     this.request = request
+    if (trace) this.trace = { capture: trace, connection: trace.connect(), stream: 0 }
   }
 
   observe(pong: MusicPong, localReceived: number) {
@@ -48,6 +51,12 @@ export class MusicSync<T extends TrackTiming> {
       // confirmation in case a missed change was already in the audio buffer.
       if (snapshot.seq > last.seq + 1) this.request()
     }
+    const trace = this.trace
+    if (trace && (!last || last.game !== snapshot.game || last.traceId !== snapshot.traceId)) {
+      trace.stream++
+      trace.recoveryStep = undefined
+      trace.epoch = validTraceEpoch(snapshot.traceId) ? snapshot.traceId : undefined
+    }
     const resume = this.timing.nextStep
     this.latest = snapshot
     this.waiting = false
@@ -65,6 +74,7 @@ export class MusicSync<T extends TrackTiming> {
   }
 
   recover() {
+    if (this.trace) this.trace.recoveryStep = undefined
     this.deadline = undefined
     this.joining = true
     if (this.latest) this.restore(this.latest)
@@ -108,7 +118,12 @@ export class MusicSync<T extends TrackTiming> {
       const current = !frame.now || ready(frame.now.track)
       const outgoing = !frame.old || ready(frame.old.track)
       const loaded = current && outgoing
-      if (!loaded || at < anchor.audioTime + 0.01 || this.joining && (frame.now?.beat ?? frame.old?.beat ?? 0) % BAR !== 0) {
+      const trace = this.trace
+      const score = frame.now ?? frame.old
+      const downbeat = (score?.beat ?? 0) % BAR === 0
+      const usable = loaded && at >= anchor.audioTime + 0.01
+      if (trace?.epoch && this.joining && usable) trace.recoveryStep ??= frame.at
+      if (!usable || this.joining && !downbeat) {
         this.joining = true
         this.deadline = undefined
         continue
@@ -116,6 +131,18 @@ export class MusicSync<T extends TrackTiming> {
       const fade = this.joining
       this.joining = false
       this.deadline = at + STEP * frame.second
+      if (trace?.epoch && score && downbeat) {
+        // The arranger supplies this public tune label when it resolves a track.
+        const theme = score.track.tune
+        const recoveryStep = trace.recoveryStep
+        trace.capture.record({
+          connection: trace.connection, stream: trace.stream, epoch: trace.epoch,
+          step: frame.at, serverDeadline: this.latest.serverTime + (at - base), fade,
+          ...(theme && { theme: theme.slice(0, 64) }),
+          ...(fade && recoveryStep !== undefined && { recoveryBars: (frame.at - recoveryStep) * STEP / BAR }),
+        })
+      }
+      if (trace && fade) trace.recoveryStep = undefined
       return { frame, at, fade, busy: this.timing.medley.busy }
     }
   }
@@ -130,13 +157,13 @@ export class MusicConnection<T extends TrackTiming> {
   private sent = 0
   private closed = false
 
-  constructor(style: TimingStyle<T>, send: (request: MusicRequest) => void) {
+  constructor(style: TimingStyle<T>, send: (request: MusicRequest) => void, trace?: MusicTrace) {
     this.send = send
     this.sync = new MusicSync(style, () => {
       if (this.closed) return
       send({ do: 'musicSnapshot' })
       this.restart()
-    })
+    }, trace)
   }
 
   private restart() {

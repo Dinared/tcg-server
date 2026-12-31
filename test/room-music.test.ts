@@ -91,6 +91,8 @@ test('players and anonymous listeners share music and recover it after the room 
   assert.deepEqual(last(viewer), last(ann))
   assert.ok(last(viewer).position.at > 0)
   const before = last(viewer)
+  assert.ok(before.traceId)
+  assert.notEqual(before.traceId, before.game)
   room.leave(viewer.c!)
   room.leave(ann.c!)
   now += 500_000
@@ -98,6 +100,8 @@ test('players and anonymous listeners share music and recover it after the room 
   const late = new Viewer(reopened, null)
   const after = last(late)
   assert.equal(after.game, before.game)
+  assert.ok(after.traceId)
+  assert.notEqual(after.traceId, before.traceId)
   assert.equal(after.seq, before.seq)
   assert.deepEqual(after.position, before.position)
   assert.ok(after.serverTime >= now / 1000 && after.serverTime < now / 1000 + 0.1)
@@ -110,6 +114,7 @@ test('players and anonymous listeners share music and recover it after the room 
   const loaded = last(host)
   host.do({ do: 'propose', what: 'new-game' })
   assert.notEqual(last(host).game, loaded.game)
+  assert.notEqual(last(host).traceId, loaded.traceId)
   assert.equal(last(host).seq, 1)
 })
 

@@ -45,6 +45,24 @@ Start the development server and open the same Pokémon table with `?adaptive=1`
 
 The [ten-minute simulation](../test/music-sync.test.ts) uses two players, a late spectator, independent clock drift and round trips of 120–150 ms. The 95th-percentile spread of scheduled downbeats was 25.8 ms for Pokémon and 25.9 ms for the Magic lab. Both listeners joining or recovering from suspension returned within two bars. These measurements exclude speaker latency. A longer listening session across physical devices is still needed before rollout.
 
+### Comparing live listeners
+
+Run `npm run dev` for a local check. For separate devices on a trusted network, set `HOST` to the computer’s LAN address before starting the development server. On each device open the same Pokémon table with `?adaptive=1&musicTrace=1`. Interact with the page, enable music and keep the tab open. Have a spectator join late. Include an attack, mute and unmute, a connection retry and a suspended tab. Before closing or reloading each page, choose **Menu → Download music trace** and give each file a distinct name.
+
+```sh
+node tools/compareMusic.ts player1.json player2.json spectator.json
+```
+
+The [comparison](../tools/compareMusic.ts) groups listeners by a random identifier for the live score. A rematch or restored score gets a fresh identifier. Compare files in pairs to examine the time before a third listener joined.
+
+- **Coverage** counts steps where any listener scheduled a downbeat. Check missing steps inside the overlap separately from late joins and early exits. A downbeat skipped by everyone is invisible. Duplicates are counted and excluded from the spread.
+- **Spread** measures the range of scheduled deadlines for the same step, projected onto the room clock using each listener’s estimate. A biased clock estimate can conceal skew. These numbers cannot establish the 50 ms target on physical devices. Measure speaker output separately.
+- **Fades** include the initial entrance. Recovery bars count from the first ready, unexpired score step to the scheduled entrance. Time spent waiting for samples or a usable clock is excluded. A recovery that never reaches a downbeat contributes no fade.
+
+The [capture](../client/src/musicTrace.ts) stays in memory and keeps the last 4,096 downbeats. The file contains timing, public tune labels and anonymous stream and connection markers. It omits names, room addresses, match seeds, board state and audio. Older servers without trace identifiers still play but produce no records.
+
+For [the device review](https://github.com/Dinared/tcg-server/issues/165), record browser, output type, audible skew, missed or doubled entrances and recovery bars. During a longer match, also note the first distracting repetition and whether the returning lead was recognizable. Keep listener notes separate from timing measurements.
+
 ## What to keep
 
 [Score and Medley](../client/src/music.ts) already carry the melody through changes of instrumentation, blend calm and combat on the same beat, and let an attack ring out for twelve beats after the attack phase. The current handoff brings in percussion and chords, switches bass, then introduces the new lead. Keep these behaviours as the baseline.

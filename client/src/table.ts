@@ -33,6 +33,7 @@ import { remember } from './lobby.ts'
 import { Marks } from './marks.ts'
 import { detailed, options, setOption, sound, soundsOf } from './options.ts'
 import { MusicConnection } from './musicSync.ts'
+import { MusicTrace } from './musicTrace.ts'
 import { HANDHELD, mood, Music, type Track } from './music.ts'
 import { PokemonMusic } from '../../plugins/pokemon/music.ts'
 import { NEUTRAL, themeAgainst, tuneOf } from './themes.ts'
@@ -63,7 +64,9 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
   const models = loadModels(); models.catch(e => { console.error(e); banner('The table could not be loaded. Reload the page to try again.') })
   let started: ReturnType<typeof start> | null = null, begun = false, seated = !!savedKey(id)
   const waiting: (() => void)[] = [], later = (f: () => void) => { if (started) f(); else waiting.push(f) }
-  const adaptive = import.meta.env.DEV && new URLSearchParams(location.search).get('adaptive') === '1'
+  const query = new URLSearchParams(location.search)
+  const adaptive = import.meta.env.DEV && query.get('adaptive') === '1'
+  const captureMusic = adaptive && query.get('musicTrace') === '1'
   const game: RemoteGame = new RemoteGame(id, profile, watch, {
     async welcome(room, you) {
       if (!seated && you !== null) { seated = true; for (const k of ['portrait', 'mat'] as const) if (readPicture(k)) share(id, k) }
@@ -72,7 +75,7 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
       if (begun) return later(() => started!.again())
       begun = true; soundsOf(room.plugin); remember(id, room.plugin); if (location.search.includes('sit')) history.replaceState(null, '', `/t/${id}`)
       const back = await loadTexture(room.back).catch(() => paint(315, 440, g => { g.fillStyle = '#5b2333'; g.fillRect(0, 0, 315, 440) })); await models
-      started = start(game, room, back, adaptive); for (const f of waiting.splice(0)) f()
+      started = start(game, room, back, adaptive, captureMusic && room.ours?.themes ? new MusicTrace() : undefined); for (const f of waiting.splice(0)) f()
     },
     change: c => later(() => started!.change(c)),
     players: () => later(() => started!.players()),
@@ -101,7 +104,7 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
   })
 }
 
-function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof loadTexture>>, adaptive: boolean) {
+function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof loadTexture>>, adaptive: boolean, trace?: MusicTrace) {
   const canvas = $('table') as HTMLCanvasElement, me = game.me, watching = me < 0
   const gl = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   gl.shadowMap.enabled = true; gl.shadowMap.type = PCFShadowMap; 
@@ -166,6 +169,15 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   /** What each player had in front last: in a fight that is still heard after it is beaten, until the next one comes. */
   const fronts = new Map<number, string>()
   const pilot = adaptive ? new PokemonMusic() : null
+  function downloadTrace() {
+    if (!trace) return
+    const capture = trace.export()
+    if (!capture.downbeats.length) return log('No shared downbeats yet. Start music and wait a few bars before downloading.')
+    const blob = new Blob([JSON.stringify(capture)], { type: 'application/json' })
+    const link = el('a', { href: URL.createObjectURL(blob), download: 'music-trace.json' })
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  }
   let connection: MusicConnection<Track> | undefined
   function disconnectMusic() {
     if (!connection) return
@@ -177,7 +189,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     if (message.t === 'music') {
       if (message.version !== 1 || message.position.version !== 1) return
       if (!connection) {
-        connection = new MusicConnection(HANDHELD, request => game.send(request))
+        connection = new MusicConnection(HANDHELD, request => game.send(request), trace)
         music.useSync(connection.sync)
       }
     }
@@ -424,6 +436,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       ...(watching && game.head === null ? [] : voice.on ? [options.mic === 'push' ? [voice.muted ? 'Hold V to talk' : 'Talking', () => voice.mute()] : [voice.muted ? 'Unmute' : 'Mute', () => voice.mute(), 'V'], [options.mic === 'push' ? 'Use open mic' : 'Use push to talk', () => { setOption('mic', options.mic === 'push' ? 'open' : 'push'); voice.mode() }], [watching ? 'Stop talking' : 'Leave voice', () => voice.stop()]] : [[`${watching ? 'Talk' : 'Voice'}${voice.talkers ? ` (${voice.talkers} talking)` : ''}`, () => void voice.start()]]) as MenuItem[],
       ...(game.players.length < 2 ? [['Invite', () => void invite()] as MenuItem] : []),
       ['Menu', [['Cards and deck editor', () => library(), 'L'], ['Booster packs', () => library('packs')], ['Invite others', () => void invite()], ...(watching ? [] : [['Saved games', () => game.send({ do: 'saves' })]] as MenuItem[]), ...(game.host === me && !watching ? [[game.locked ? 'Change the password' : 'Set a password', () => passwordWindow(game)], [game.playersOnly ? 'Let people watch again' : 'Players only: nobody may watch', () => game.send({ do: 'playersonly', on: !game.playersOnly })]] as MenuItem[] : []),
+        ...(trace ? [['Download music trace', downloadTrace] as MenuItem] : []),
         ...(heads.length + nameless.length ? [['People watching…', [...heads.map((w): MenuItem => [w.name, personMenu(w.seat)]), ...nameless.map((u): MenuItem => [unnamed(u.n), [sendAway(unnamed(u.n), u.id)]])]]] as MenuItem[] : []), ...(watching && game.head === null ? [] : [[watching ? 'You: name, portrait' : 'You: name, portrait, playmat', you]] as MenuItem[]), [watching ? 'Options' : 'Options and chat buttons', () => optionsWindow(game, drawCanned, look, voice, speech, music)], ['Help', () => toggleHelp(watching ? flying : help)]]],
     ])
     $('bar').querySelectorAll('button').forEach(b => { if (b.textContent === 'Load a deck' || b.textContent === 'Unmute' || b.textContent === 'Talking') b.classList.add('main') })
