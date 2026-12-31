@@ -5,7 +5,7 @@ import { planned } from '../plugins/pokemon/play.ts'
 import { readAttacks } from '../plugins/pokemon/text.ts'
 import { seats } from '../shared/layout.ts'
 import { slotOf } from '../shared/ours.ts'
-import { ACTIVE, BENCH, plugins, table } from './course.ts'
+import { ACTIVE, BENCH, NO_AUTO, plugins, table } from './course.ts'
 import type { Viewer } from './room.ts'
 
 const mon = (Text: string, Type = 'Fire', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type, Text, ...more }), energy = (Text: string) => ({ Stage: 'Energy - Special', Text })
@@ -22,7 +22,7 @@ const CARDS: Record<string, Record<string, string>> = {
 }
 /** Ann's third turn. Each has these Pokémon, the first one Active, and Ann's has this Energy. */
 function match(t: TestContext, anns: string[], bobs: string[], on: string[] = [], coins: boolean[] = []) {
-  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game
+  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, NO_AUTO, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game
   const lay = (v: Viewer, names: string[], more: string[]) => { const n: Record<string, number> = {}; for (const c of [...names, ...more]) n[c] = (n[c] ?? 0) + 1; load(v, n); v.do({ do: 'draw', n: 60 }); names.forEach((c, i) => put(v, c, i ? BENCH[0] + (i - 1) * 0.66 : ACTIVE[0], i ? BENCH[1] : ACTIVE[1], true)) }
   lay(a, anns, [...on, ...Array(6).fill('Water Energy')]); lay(b, bobs, Array(8).fill('Water Energy')); for (const v of [a, b]) for (const c of v.hand().filter(c => c.front.name === 'Water Energy').slice(0, 6)) v.do({ do: 'pile', ids: [c.id], zone: 'Deck', at: 'top' })
   const card = (n: string) => data.table.find(c => data.prints[c.print].name === n)!; for (const e of on) a.do({ do: 'attach', ids: [a.hand().find(c => c.front.name === e)!.id], to: card(anns[0]).id })

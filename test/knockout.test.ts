@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { seats } from '../shared/layout.ts'
 import { slotOf } from '../shared/ours.ts'
-import { ACTIVE, BENCH, plugins, table } from './course.ts'
+import { ACTIVE, BENCH, NO_AUTO, plugins, table } from './course.ts'
 import { Viewer } from './room.ts'
 
 const mon = (HP: string, Text = '') => ({ Stage: 'Basic', HP, Type: 'Grass', Text }), CARDS: Record<string, Record<string, string>> = {
@@ -10,7 +10,7 @@ const mon = (HP: string, Text = '') => ({ Stage: 'Basic', HP, Type: 'Grass', Tex
 }
 /** Ann's turn; Bob has these Pokémon, the first one Active, and each has three prizes. */
 function match(t: TestContext, bobs: string[], prizes = 3) {
-  const g = table(t, 'pokemon', ['Draw', 'Play', 'Checkup'], undefined, undefined, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game, lay = (v: Viewer, names: string[]) => names.forEach((n, i) => put(v, n, i ? BENCH[0] + (i - 1) * 0.66 : ACTIVE[0], i ? BENCH[1] : ACTIVE[1], true))
+  const g = table(t, 'pokemon', ['Draw', 'Play', 'Checkup'], undefined, NO_AUTO, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game, lay = (v: Viewer, names: string[]) => names.forEach((n, i) => put(v, n, i ? BENCH[0] + (i - 1) * 0.66 : ACTIVE[0], i ? BENCH[1] : ACTIVE[1], true))
   load(a, { Bug: 20 }); a.do({ do: 'draw', n: 3 }); lay(a, ['Bug', 'Bug']); const count: Record<string, number> = { 'Grass Energy': 3 }; for (const n of bobs) count[n] = (count[n] ?? 0) + 1; load(b, count); b.do({ do: 'draw', n: 30 }); lay(b, bobs); for (let i = 0; i < 3; i++) b.do({ do: 'pile', ids: [b.hand()[0].id], zone: 'Deck', at: 'top' })
   if (prizes) a.do({ do: 'transfer', from: 'Deck', pick: 'top', to: 'Prizes', at: 'top', up: false, n: prizes }); a.do({ do: 'turnto', by: 1 }); g.lines(a); g.lines(b)
   const on = (n: string, seat = 1) => data.table.find(c => c.holder === seat && data.prints[c.print].name === n)!, hurt = (n: string, by: number) => b.do({ do: 'counter', ids: [on(n).id], color: 'white', by }), slot = () => data.table.filter(c => c.holder === 1 && !c.on && slotOf({ ours: plugins.get('pokemon')!, me: 1, seat: seats(2)[1] }, c) === 'active').map(c => data.prints[c.print].name)

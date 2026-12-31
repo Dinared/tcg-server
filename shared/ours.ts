@@ -80,7 +80,7 @@ export interface LimitRules {
   evolve?: { early: string }
 }
 /** How a game is set up with questions to the players, with one card in front and prizes. */
-export interface SetupRules { hand: number; /** Fits the cards one can begin with. */ basic: Record<string, string>; active: string; prizes: { zone: string; n: number } }
+export interface SetupRules { hand: number; /** Fits the cards one can begin with. */ basic: Record<string, string>; active: string; prizes: { zone: string; n: number }; /** A new game begins by itself once every player at the table has loaded a deck, and whenever a deck is loaded. */ auto?: true }
 /** One of OUR plugins: what it adds to a plugin of Lackey. */
 export interface Ours {
   extends: string

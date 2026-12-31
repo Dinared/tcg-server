@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { checkCourse } from '../shared/ours.ts'
-import { ACTIVE, BENCH, plugins, table } from './course.ts'
+import { ACTIVE, BENCH, NO_AUTO, plugins, table } from './course.ts'
 import type { Viewer } from './room.ts'
 
 const mon = (Stage: string, Text = '') => ({ Stage, HP: '60', Type: 'Grass', Text }), only = (Stage: string, Text = 'Dance.') => ({ Stage, Text })
@@ -12,7 +12,7 @@ const CARDS: Record<string, Record<string, string>> = {
 }
 /** Ann's turn with one or more of these cards in her hand. */
 function turn(t: TestContext, hand: Record<string, number>, n = 5) {
-  const g = table(t, 'pokemon', ['Draw', 'Play'], undefined, undefined, CARDS), { room, all: [a, b], load } = g, { data } = room.game; load(a, hand); a.do({ do: 'draw', n: 60 }); load(b, { Bug: 20 }); b.do({ do: 'draw', n: 3 }); a.do({ do: 'turnto', by: 1 }); data.turn.n = n
+  const g = table(t, 'pokemon', ['Draw', 'Play'], undefined, NO_AUTO, CARDS), { room, all: [a, b], load } = g, { data } = room.game; load(a, hand); a.do({ do: 'draw', n: 60 }); load(b, { Bug: 20 }); b.do({ do: 'draw', n: 3 }); a.do({ do: 'turnto', by: 1 }); data.turn.n = n
   const card = (v: Viewer, name: string) => v.hand().find(c => c.front.name === name)!.id, on = (name: string) => data.table.find(c => data.prints[c.print].name === name)!, why = (f: () => void, v = a) => { v.got = []; const before = JSON.stringify(data); f(); const w = g.notices(v)[0] ?? null; if (w) assert.equal(JSON.stringify(data), before, 'nothing changes'); return w?.split('. If a card')[0] ?? null }
   let x = 0; const bench = (name: string, v = a) => why(() => v.do({ do: 'place', moves: [{ id: card(v, name), x: x++ * 0.7 - 3, z: v === a ? 2 : -2 }], up: true }), v), attach = (name: string, to: string) => why(() => a.do({ do: 'attach', ids: [card(a, name)], to: on(to).id })), evolve = (name: string, to: string) => why(() => a.do({ do: 'evolve', id: card(a, name), on: on(to).id }))
   const share = (name: string) => why(() => a.do({ do: 'pile', ids: [card(a, name)], zone: '*Stadium', at: 'top', ...(data.shared['*Stadium'].length ? { old: 'Discard' } : {}) }))
@@ -44,7 +44,7 @@ test('evolving takes time, and the right card', t => {
 })
 test('six Pokémon in play, only in your own turn, and nothing is checked before the game begins', t => {
   const g = turn(t, { Bug: 7 }); for (let i = 0; i < 6; i++) assert.equal(g.bench('Bug'), null); assert.equal(g.bench('Bug'), 'There is no room left on your Bench'); assert.equal(g.bench('Bug', g.b), 'It is not your turn')
-  const free = table(t, 'pokemon', ['Draw', 'Play'], undefined, undefined, CARDS), [a] = free.all; free.load(a, { Tim: 2 }); a.do({ do: 'draw', n: 2 }); free.put(a, 'Tim', ...ACTIVE, true); free.put(a, 'Tim', ...BENCH, true); assert.equal(free.room.game.data.table.length, 2)
+  const free = table(t, 'pokemon', ['Draw', 'Play'], undefined, NO_AUTO, CARDS), [a] = free.all; free.load(a, { Tim: 2 }); a.do({ do: 'draw', n: 2 }); free.put(a, 'Tim', ...ACTIVE, true); free.put(a, 'Tim', ...BENCH, true); assert.equal(free.room.game.data.table.length, 2)
 })
 test('/allow lets one card through, and everybody is told', t => {
   const g = turn(t, { Tim: 4 }); g.bench('Tim'); g.lines(g.b); g.a.do({ do: 'allow' }); assert.ok(g.lines(g.b).includes('Ann may play one card more than the rules allow')); assert.equal(g.bench('Tim'), null); assert.ok(g.lines(g.b).includes('Ann plays one card more than the rules allow')); assert.match(g.bench('Tim')!, /already/)

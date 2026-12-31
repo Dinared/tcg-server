@@ -77,7 +77,7 @@ test('what a player moves by hand while a card waits for an answer is not blamed
 test('setting up a game gives no cue', t => {
   const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup']), { room, all, last, answer, load } = g, { data } = room.game
   for (const v of all) load(v, { Basic: 30, Card: 10 })
-  all[0].do({ do: 'propose', what: 'new-game' }); for (const v of all.slice(1)) v.do({ do: 'agree', yes: true }); assert.ok(data.setup)
+  assert.ok(data.setup)
   for (let n = 0; data.setup; n++) { assert.ok(n < 300, 'comes to an end'); for (const v of all) { const q = last(v)?.question; if (!q) continue; if (q.title === 'Put down your Pokémon') g.put(v, 'Basic', ...ACTIVE); answer(v, q.choices[0].port === 'n' ? 1 : undefined) } }
   assert.deepEqual(all.flatMap(cuesIn), [])
 })

@@ -5,12 +5,15 @@ import { readOurs } from '../server/ours.ts'
 import { seats, toTable } from '../shared/layout.ts'
 import type { Asked } from '../shared/messages.ts'
 import type { Ours } from '../shared/ours.ts'
-import { setup, Viewer } from './room.ts'
+import { setup as setupRoom, Viewer } from './room.ts'
 
 export const plugins = readOurs('plugins'); const SEATS = seats(10)
+const { auto: _, ...setup } = plugins.get('pokemon')!.setup!
+/** A table where loading a deck does not begin a new game by itself, to build a board by hand. */
+export const NO_AUTO: Partial<Ours> = { setup }
 /** A table for a game with our plugin. The cards are what their names say. */
 export function table(t: TestContext, game: 'pokemon' | 'magic', phases: string[] = Object.keys(plugins.get(game)!.phases!), names = ['Ann', 'Bob'], more: Partial<Ours> = {}, cards: Record<string, Record<string, string>> = {}) {
-  const s = setup(t); s.ours.set('test', { ...plugins.get(game)!, zones: { Deck: { at: [2, 0] }, Prizes: { at: [-2, 0] } }, ...more } as Ours)
+  const s = setupRoom(t); s.ours.set('test', { ...plugins.get(game)!, zones: { Deck: { at: [2, 0] }, Prizes: { at: [-2, 0] } }, ...more } as Ours)
   const TEXT: Record<string, string> = { Arena: 'At the beginning of your upkeep, you lose 1 life.', Mine: "At the beginning of each player's upkeep, it deals damage.", Howl: "At the beginning of each opponent's upkeep, they lose 1 life.", Blink: 'Return it at the beginning of the next end step.' }
   const db = { find: (_: string, c: { name: string }) => ({ plugin: 'test', name: c.name, set: 'S', faces: [c.name], fields: cards[c.name] ?? { Stage: c.name.startsWith('Basic') ? 'Basic (V)' : 'Trainer', Text: TEXT[c.name] ?? '' } }), evolvedFrom: () => new Set<string>() } as unknown as CardDb
   const rooms = s.again({ db }), room = rooms.create('test'); room.game.rules.phases.splice(0, 9, ...phases)

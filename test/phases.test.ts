@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { checkCourse, type Ours, type PhaseRule } from '../shared/ours.ts'
-import { ACTIVE, plugins, table } from './course.ts'
+import { ACTIVE, NO_AUTO, plugins, table } from './course.ts'
 
 test('Pokémon: a turn draws by itself, waits for the player, and Checkup leads into the next turn', t => {
-  const { room, all: [a, b], load, lines } = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup']), { data } = room.game, at = () => [data.turn.n, data.turn.seat, room.game.rules.phases[data.turn.phase], a.hand().length, b.hand().length]
+  const { room, all: [a, b], load, lines } = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, NO_AUTO), { data } = room.game, at = () => [data.turn.n, data.turn.seat, room.game.rules.phases[data.turn.phase], a.hand().length, b.hand().length]
   load(a, { Card: 20 }); load(b, { Card: 20 }); lines(a); a.do({ do: 'turnto', by: 1 }); assert.deepEqual(at(), [1, 0, 'Play', 1, 0]); assert.deepEqual(lines(a), ['Ann : turn 1 for Ann', 'Ann draws a card', 'Ann : Play'])
   a.do({ do: 'phase', by: 1 }); assert.deepEqual(at(), [1, 0, 'Attack', 1, 0]); lines(a); a.do({ do: 'phase', by: 1 }); assert.deepEqual(at(), [2, 1, 'Play', 1, 1])
   assert.deepEqual(lines(a), ['Ann : turn 2 for Bob', 'Bob draws a card', 'Bob : Play'], 'the card is drawn by whose turn it is')
@@ -13,7 +13,7 @@ test('Pokémon: a turn draws by itself, waits for the player, and Checkup leads 
   a.do({ do: 'turnto', by: -1 }); assert.deepEqual(at(), [2, 1, 'Draw', 2, 1]); a.do({ do: 'phase', n: 3 }); a.do({ do: 'phase', by: -1 }); a.do({ do: 'turnto', n: 7 }); assert.deepEqual(at(), [7, 1, 'Draw', 2, 1])
 })
 test('Pokémon: Checkup adds damage once and flips the coins for Burned and Asleep', t => {
-  const { room, all: [a, b], load, lines, put } = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup']), { data } = room.game; let coins: boolean[] = []; room.game.coin = () => { assert.ok(coins.length, 'a coin too many'); return coins.shift()! }
+  const { room, all: [a, b], load, lines, put } = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, NO_AUTO), { data } = room.game; let coins: boolean[] = []; room.game.coin = () => { assert.ok(coins.length, 'a coin too many'); return coins.shift()! }
   load(a, { Basic: 20 }); load(b, { Basic: 20 }); a.do({ do: 'turnto', by: 1 }); put(a, 'Basic', ...ACTIVE, true); const [card] = data.table, now = () => [data.turn.seat, card.counters.white ?? 0, card.counters.red ?? 0, card.turn], end = (...with_: boolean[]) => { coins = with_; a.do({ do: 'turnto', by: 1 }); assert.deepEqual(coins, []) }
   a.do({ do: 'counter', ids: [card.id], color: 'red', set: 1 }); lines(b); a.got = []; end(false); assert.deepEqual(now(), [1, 2, 1, 0], 'tails: still Burned')
   const roll = a.got.find(m => m.t === 'roll')!; assert.ok(roll.t === 'roll' && roll.seat === 0 && roll.text === 'flips a coin for Basic, which is Burned: tails' && roll.result.dice[0].label === 'tails'); assert.ok(lines(b).includes('Ann : Basic is still Burned'))

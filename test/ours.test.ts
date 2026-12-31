@@ -16,6 +16,7 @@ const FIELDS: Record<string, Record<string, string>> = {
 }
 /** A table where a player presses buttons, the way the client does. */
 function table(cards: string[], seat = 0, ours = pokemon) {
+  if (ours.setup) ours = { ...ours, setup: { ...ours.setup, auto: undefined } }
   const MAGIC = ours === magic, names = MAGIC ? ['Library', 'Graveyard', 'Exiled', 'Command', 'Sideboard'] : ['Deck', 'Discard', 'Prizes', 'Lost Zone']
   const { set } = layOut({ zones: [zone(HAND, true, false), ...names.map(n => { const open = /Discard|Lost|Grave|Exiled/.test(n); return zone(n, open, open) })], deck: names[0], discard: names[1], loads: {} }, ours)
   const rules = { ...set, version: 2, stats: MAGIC ? [{ label: 'Life', initial: 20 }, ...magic.stats!] : [], globals: [], phases: [], actions: [], cardActions: [], chat: [], worth: { white: 10 }, peek: true, backs: false, ours } as unknown as Rules, game = new Game(rules)

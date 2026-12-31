@@ -179,7 +179,7 @@ test('Rock-Paper-Scissors uses a fair coin when needed and the same side acts ag
 test('cards in hand may be put down while setting up, as their text allows', t => {
   const setup = (ann: Record<string, number>, bob: Record<string, number>, begins: number) => {
     const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, CARDS), [a, b] = g.all
-    g.load(a, ann); g.load(b, bob); a.do({ do: 'propose', what: 'new-game' }); b.do({ do: 'agree', yes: true })
+    g.load(a, ann); g.load(b, bob)
     const { data } = g.room.game, winner = g.all.find(v => v.seat === data.setup!.winner)!, q = g.last(winner)!.question!, c = q.choices.find(c => c.value === begins)!
     winner.do({ do: 'answer', step: q.step, port: c.port, value: c.value }); return { ...g, a, b, data }
   }
