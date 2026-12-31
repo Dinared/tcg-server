@@ -38,7 +38,8 @@ const settleFirst = effect('write down who begins', s => {
 /** The Active Pokémon of one player goes first, unless both do. */
 const activeFirst = effect('the Active Pokémon decides who begins', s => {
   const seats = Object.keys(s.setup.seats).map(Number), go = seats.filter(q => { const card = s.front(q); return !!card && goesFirst(card) })
-  if (go.length === 1) s.setup.first = go[0]
+  if (go.length !== 1) return
+  s.setup.first = go[0]; s.say(`${s.front(go[0])!.name.replace(/ \([^()]*\)$/, '')} is an Active Pokémon that goes first`)
 })
 
 export const POKEMON_SETUP = new Gate<S>('Setting up Pokémon', 'begin', [

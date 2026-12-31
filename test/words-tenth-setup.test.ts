@@ -75,6 +75,7 @@ test('one Active that goes first overrides the choice, whoever won the coin and 
     const o = { decks: [deck({ Urgent: 40 }), deck({ Plain: 40 })], coin, begins }
     const g = finish(boot(t, o), o)
     assert.equal(g.room.game.data.turn.seat, 0, `coin ${coin}, begins ${begins}`)
+    assert.ok(g.lines(g.all[1]).some(l => l.includes('Urgent is an Active Pokémon that goes first')), 'the players are told why')
   }
 })
 
@@ -82,7 +83,8 @@ test('when both Active Pokemon go first, or neither does, the coin decides as no
   for (const coin of [true, false]) {
     const begins = coin ? 1 : 0
     const both = { decks: [deck({ Urgent: 40 }), deck({ Urgent: 40 })], coin, begins }
-    assert.equal(finish(boot(t, both), both).room.game.data.turn.seat, begins)
+    const g = finish(boot(t, both), both)
+    assert.equal(g.room.game.data.turn.seat, begins); assert.ok(!g.lines(g.all[0]).join('\n').includes('that goes first'))
     const neither = { decks: [deck({ Plain: 40 }), deck({ Plain: 40 })], coin, begins }
     assert.equal(finish(boot(t, neither), neither).room.game.data.turn.seat, begins)
   }
