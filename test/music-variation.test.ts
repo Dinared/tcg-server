@@ -7,8 +7,6 @@ import { vary } from '../client/src/musicVariation.ts'
 import { BAR, MusicTiming, STEP } from '../shared/music.ts'
 import { PILOT_SECTIONS, variation, type Variation } from '../shared/musicVariation.ts'
 
-const lightningPreview = { ...HANDHELD, previewVariations: true }
-const redPreview = { ...MANA, previewVariations: true }
 const pilots = [
   { tune: 'fire', style: HANDHELD, mixed: 'fire+water+grass>fire+metal' },
   { tune: 'blue', style: MANA, mixed: 'blue+black+green>blue+red+white' },
@@ -16,8 +14,8 @@ const pilots = [
   { tune: 'white', style: MANA, mixed: 'white+blue+green>white+red+black' },
   { tune: 'water', style: HANDHELD, mixed: 'water+grass+lightning>water+metal' },
   { tune: 'green', style: MANA, mixed: 'green+white+blue>green+red+black' },
-  { tune: 'lightning', style: lightningPreview, mixed: lightningTeam },
-  { tune: 'red', style: redPreview, mixed: redTeam },
+  { tune: 'lightning', style: HANDHELD, mixed: lightningTeam },
+  { tune: 'red', style: MANA, mixed: redTeam },
 ] as const
 const leads = (tones: Tone[]) => tones.filter(([part]) => part === 'lead' || part === 'lead2' || part === 'leadB')
 const notes = (tones: Tone[]) => leads(tones).map(([, at, beats, note]) => [at, beats, note])
