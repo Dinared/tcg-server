@@ -3135,7 +3135,7 @@ const stoppers = (t: PlayTable, but?: string) => [...new Set(t.all().filter(c =>
 interface CancelOpt { seat: number; card: string; play?: true; name: string; text: string; cost: Step[]; mark?: string }
 /** Ways that the opponent of the player using a Poke-Power may prevent all effects of it. */
 function powerCancels(e: Effect, t: PlayTable): CancelOpt[] {
-  const other = opponents(e, t)[0]; if (other === undefined) return []
+  const other = opponents(e, t)[0]; if (other === undefined || t.whose() !== e.seat) return []
   const out: CancelOpt[] = []
   for (const c of t.all()) {
     if (c.under || c.on || c.holder !== other) continue

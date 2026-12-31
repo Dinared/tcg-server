@@ -97,3 +97,32 @@ test('a cancelled Poke-Power does not Knock Out a chosen Pokemon, nor end a turn
   assert.equal(u.data.turn.seat, 0, 'the normal case with two heads still ends the turn')
 })
 
+const KEEP = "Poke-Power: Keep. Once during your opponent's turn, if this Pokemon would be Knocked Out by damage from an attack, you may flip a coin. If heads, the Defending Pokemon is Knocked Out. | [C] Tap: 10 damage."
+Object.assign(CARDS, { Keeper: mon(KEEP, { HP: '10' }), Hitter: mon('[C] Tap: 10 damage.') })
+/** Carries on with the attack and what it starts, answering each question: the owner of Keeper says yes. Returns what was asked, by seat and hint. */
+const strike = (g: ReturnType<typeof game>, v: typeof g.a) => {
+  v.do({ do: 'allow' }); v.do({ do: 'attack' }); const asked: string[] = []
+  for (let i = 0; i < 8; i++) {
+    const seat = g.q(g.a) ? g.a : g.q(g.b) ? g.b : null; if (!seat) break
+    const q = g.q(seat)!, attack = q.choices?.find(c => c.port === 'attack')
+    if (attack) { seat.do({ do: 'answer', step: q.step, port: attack.port, value: attack.value }); continue }
+    asked.push(`${seat === g.a ? 'Ann' : 'Bob'}: ${q.hint}`); seat.do({ do: 'answer', step: q.step, port: 'yes' })
+  }
+  return asked
+}
+
+test('a Poke-Power used in the turn of the other player is not offered a cancel to the owner of the cancel', t => {
+  const g = game(t, ['Keeper'], ['Hitter', 'Cancelor'], {}, [])
+  toHand(g, 1, ['Fodder', 'Fodder', 'Fodder']); g.a.do({ do: 'turnto', by: 1 })
+  const asked = strike(g, g.b)
+  assert.ok(asked.some(h => /Ann: Do you use it/.test(h)) || asked.some(h => /^Ann: /.test(h)), 'the owner of Keeper is asked about its power')
+  assert.ok(!asked.some(h => /Cancel/.test(h)), 'Cancel is not offered in the turn of its owner')
+})
+
+test('a Trainer that cancels a Poke-Power is not offered in the turn of its owner', t => {
+  const g = game(t, ['Sp One', 'Sp Two', 'Sp Three'], ['Keeper'], {}, ['Sprayer'])
+  const asked = strike(g, g.a)
+  assert.ok(asked.some(h => /^Bob: /.test(h)), 'the owner of Keeper is asked about its power')
+  assert.ok(!asked.some(h => /Sprayer/.test(h)), 'Play Sprayer is not offered in the turn of its owner')
+})
+
