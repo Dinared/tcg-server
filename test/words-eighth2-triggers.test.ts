@@ -6,23 +6,22 @@ import { match as duel } from './duel.ts'
 const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
 const stadium = (Text: string) => ({ Stage: 'Trainer - Stadium', Text })
 const item = (Text: string) => ({ Stage: 'Trainer - Item', Text })
-const STADIUM_RULE = "This card stays in play when you play it. Discard this card if another Stadium card comes into play. If another card with the same name is in play, you can't play this card."
 const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Next: mon(), Foe: mon(), FoeNext: mon(),
-  Keep: stadium(`Whenever either player plays a Stadium card from their hand, discard that Stadium card after discarding this one. (The new Stadium card has no effect.) | ${STADIUM_RULE}`),
-  Other: stadium(`Once during each player's turn, that player may draw a card. | ${STADIUM_RULE}`), Third: stadium(`Once during each player's turn, that player may draw a card. | ${STADIUM_RULE}`),
-  Dusty: stadium(`Whenever either player switches their Poisoned Active Pokemon with 1 of their Benched Pokemon with the effect of a Trainer card, the new Active Pokemon is now affected by that Special Condition. | ${STADIUM_RULE}`),
+  Keep: stadium(`Whenever either player plays a Stadium card from their hand, discard that Stadium card after discarding this one. (The new Stadium card has no effect.)`),
+  Other: stadium(`Once during each player's turn, that player may draw a card.`), Third: stadium(`Once during each player's turn, that player may draw a card.`),
+  Dusty: stadium(`Whenever either player switches their Poisoned Active Pokemon with 1 of their Benched Pokemon with the effect of a Trainer card, the new Active Pokemon is now affected by that Special Condition.`),
   Swap: item('Switch your Active Pokemon with 1 of your Benched Pokemon.'), Pull: item("Switch 1 of your opponent's Benched Pokemon with their Active Pokemon."),
   Dashing: mon('[C] Dash: 10 damage. Switch this Pokemon with 1 of your Benched Pokemon.'),
   Berry: mon("Odd Berry: If Berry is damaged by an attack from your opponent's [F] Pokemon, remove 4 damage counters at the end of that turn. | [C] Hit: 10 damage.", { Type: 'Water' }),
   Puncher: mon('[C] Punch: 60 damage.', { Type: 'Fighting' }), Splasher: mon('[C] Splash: 60 damage.', { Type: 'Water' }), Nudger: mon('[C] Nudge: 30 damage.', { Type: 'Fighting' }),
-  Arena: stadium(`Whenever a player attacks with a Pokemon with Bolt in its name, they may flip a coin. If heads, and if that Pokemon's attack does damage to the Defending Pokemon (after applying Weakness and Resistance), that attack does 10 more damage to the Defending Pokemon. If tails, the attacking Pokemon does 10 damage to itself in addition to whatever its attack usually does. | ${STADIUM_RULE}`),
-  Seer: { Stage: 'Trainer - Supporter', Text: 'The next time you flip any number of coins for the effect of an attack, Ability, or Trainer card this turn, choose heads or tails for the first coin flip. | You may play only 1 Supporter card during your turn (before your attack).' },
-  CoinItem: item('Flip a coin. If heads, draw a card. | You may play any number of Item cards during your turn.'),
+  Arena: stadium(`Whenever a player attacks with a Pokemon with Bolt in its name, they may flip a coin. If heads, and if that Pokemon's attack does damage to the Defending Pokemon (after applying Weakness and Resistance), that attack does 10 more damage to the Defending Pokemon. If tails, the attacking Pokemon does 10 damage to itself in addition to whatever its attack usually does.`),
+  Seer: { Stage: 'Trainer - Supporter', Text: 'The next time you flip any number of coins for the effect of an attack, Ability, or Trainer card this turn, choose heads or tails for the first coin flip.' },
+  CoinItem: item('Flip a coin. If heads, draw a card.'),
   Flipper: mon('Ability: Flip. Once during your turn, you may flip a coin. If heads, draw a card. | [C] Tap: 10 damage.'),
   Reverse: mon('Ability: Reverse. Whenever your opponent flips a coin during their turn, treat it as tails. | [C] Tap: 10 damage.'),
   Twice: mon('[C] Two: 10 damage. Flip a coin. If heads, this attack does 10 more damage. Flip a coin. If heads, this attack does 20 more damage.'),
-  Oops: { Stage: 'Trainer - Pokemon Tool', Text: "Attach a Pokemon Tool to 1 of your Pokemon that doesn't already have a Pokemon Tool attached. | If the Pokemon this card is attached to uses an attack, if you flip any coins for the damage or effect of that attack, and if any of them are tails, draw 3 cards at the end of your turn. | You may play any number of Item cards during your turn." },
+  Oops: { Stage: 'Trainer - Pokemon Tool', Text: "If the Pokemon this card is attached to uses an attack, if you flip any coins for the damage or effect of that attack, and if any of them are tails, draw 3 cards at the end of your turn." },
   Tosser: mon('[C] Toss: 10 damage. Flip a coin. If heads, this attack does 20 more damage.'), Mixer: mon('[C] Mix: Flip 2 coins. This attack does 10 damage times the number of heads.'),
   'Bolt Buddy': mon('[C] Zap: 30 damage.'), WeakFire: mon('[C] Nip: 10 damage.', { Type: 'Water', Weakness: 'Fire x2' }), HardFire: mon('[C] Zap: 30 damage.', { Type: 'Water', Resistance: 'Fire -30' }),
 }
