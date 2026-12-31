@@ -20,6 +20,8 @@ export interface GameCode {
     read(card: { name: string; fields: Record<string, string> }): unknown
     /** Begins with that, or says why it cannot. `count` is how many cards were played together as one. */
     begin(card: { seat: number; id: string; name: string; text: string; /** It came from the hand of its player, not from an effect. */ fromHand?: boolean; count?: number }, play: unknown, first: number, t: PlayTable): Carried | string
+    /** What a card from the hand does instead of what its text says, when that text cannot be read: null if nothing replaces it. */
+    instead?(seat: number, id: string, t: PlayTable): unknown
     /** Goes on until somebody has to be asked, and says whether it is over. */
     run(e: Carried, t: PlayTable): boolean
     asks(e: Carried, t: PlayTable): PlayQuestion | null

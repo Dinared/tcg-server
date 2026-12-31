@@ -745,7 +745,7 @@ export class Game {
     const hit = fresh[0]?.card; if (!hit) return
     const p = d.prints[hit.print], byHand = (why = '') => { (o.notes ??= []).push(`Do what ${p.name} says by hand${why && `: ${why}`}`) }; if (kindOf(ours!, p.fields).kind !== 'trainer' || !field(p, 'text')) return
     if (d.effect) return byHand(`${d.effect.name} is not done yet`)
-    const play = code.read(p); if (!play) return byHand()
+    const play = code.read(p) ?? code.instead?.(seat, hit.id, this.desk(o)); if (!play) return byHand()
     const prints = fresh.map(({ card }) => d.prints[card.print]), rule = code.playGroup?.(p, prints)
     const group = rule ? fresh.filter(({ card }, i) => rule.same.includes(i)).map(({ card }) => card) : [hit]
     const e = code.begin({ seat, id: hit.id, name: p.name, text: field(p, 'text').split(' | ')[0], fromHand: true, ...(group.length > 1 ? { count: group.length } : {}) }, play, randomInt(1e6), this.desk(o)); if (typeof e === 'string') return byHand(e)

@@ -126,3 +126,32 @@ test('a Trainer that cancels a Poke-Power is not offered in the turn of its owne
   assert.ok(!asked.some(h => /Sprayer/.test(h)), 'Play Sprayer is not offered in the turn of its owner')
 })
 
+Object.assign(CARDS, { Gibberish: { Stage: 'Trainer - Supporter', Text: 'Zorp the frobnicated gleeb until the moon wobbles.' } })
+const handOf = (g: ReturnType<typeof game>, seat: number) => g.pile(seat, HAND)
+
+test('a Supporter that Swap Shift gives another effect draws 3 cards, and pays no price of its own', t => {
+  const g = game(t, ['Shifter'], ['Plain'], {}, []); feed(g, 1, 5); toHand(g, 1, ['PriceSup'])
+  g.a.do({ do: 'turnto', by: 1 }); g.put(g.b, 'PriceSup', 1.32, -0.72, true); finish(g)
+  assert.equal(g.q(g.b) ?? null, null, 'nothing is asked of the player')
+  assert.equal(handOf(g, 1).length, 4, 'only the 3 cards are drawn, on top of the card drawn for the turn')
+  assert.equal(g.pile(1, g.deck).length, 1, 'and the rest stay in the deck')
+  assert.ok(g.pile(1).includes('PriceSup'), 'the Supporter itself is discarded')
+
+  const n = game(t, ['Shifter'], ['Plain'], {}, []); feed(n, 1, 5); toHand(n, 1, ['NeedSup'])
+  n.a.do({ do: 'turnto', by: 1 }); n.put(n.b, 'NeedSup', 1.32, -0.72, true); finish(n)
+  assert.equal(handOf(n, 1).length, 4, 'its needs of its own do not stop it: 3 cards more, on top of the turn draw')
+
+  const u = game(t, ['Shifter'], ['Plain'], {}, []); feed(u, 1, 5); toHand(u, 1, ['Gibberish'])
+  u.a.do({ do: 'turnto', by: 1 }); u.put(u.b, 'Gibberish', 1.32, -0.72, true); finish(u)
+  assert.equal(handOf(u, 1).length, 4, 'a Supporter whose text cannot be read draws 3 as well')
+})
+
+test('without the Ability, the Supporter keeps its own price, and one that cannot be read is done by hand', t => {
+  const g = game(t, ['Plain'], ['Plain'], {}, []); feed(g, 1, 5); toHand(g, 1, ['PriceSup', 'Fodder'])
+  g.a.do({ do: 'turnto', by: 1 }); g.put(g.b, 'PriceSup', 1.32, -0.72, true)
+  assert.ok(!handOf(g, 1).includes('PriceSup'), 'it is played, as the price is paid by another card in hand')
+  const h = game(t, ['Plain'], ['Plain'], {}, []); feed(h, 1, 5); toHand(h, 1, ['NeedSup'])
+  h.a.do({ do: 'turnto', by: 1 }); h.put(h.b, 'NeedSup', 1.32, -0.72, true)
+  assert.deepEqual(handOf(h, 1), ['Fodder'], 'its text is not read, so the players do it by hand and nothing is drawn')
+})
+

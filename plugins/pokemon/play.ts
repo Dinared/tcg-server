@@ -1855,13 +1855,14 @@ function open(e: Effect) {
 /** What cards in play make the player do first to play this card, such as discarding 2 cards from the hand. */
 const pricesFor = (id: string, t: PlayTable): Step[] => { const c = t.all().find(q => q.id === id); if (!c) return []; const p = t.print(c); return t.all().flatMap(h => (h.under ? [] : always(h, t).flatMap(l => (l.effect.rule === 'play price' && l.effect.of.some(k => fits(k, p)) ? l.effect.cost : [])))) }
 /** Begins with a card. Says why not, if it cannot be paid for or is about one opponent where there are several. */
+/** What a Supporter in the hand does instead of its own text, when an Ability in play gives Supporters another effect: nothing else, not even its price. */
+export function supporterInstead(seat: number, id: string, t: PlayTable): Playable | null {
+  const owned = t.all().find(q => q.id === id); if (!owned || !IS.supporter(field(t.print(owned), 'stage'), '')) return null
+  const replacing = inForce('supporter effect', t).find(q => q.owner !== seat); return replacing ? { cost: [], steps: [{ do: 'draw', n: replacing.f.n }] } : null
+}
 export function begin(card: { seat: number; id: string; name: string; text: string; fromHand?: boolean; count?: number }, play: Playable, first: number, t: PlayTable): Effect | string {
-  // A Supporter played from the hand may be given another effect by an Ability in play.
-  const owned = t.all().find(q => q.id === card.id)
-  if (card.fromHand && owned && IS.supporter(field(t.print(owned), 'stage'), '')) {
-    const replacing = inForce('supporter effect', t).find(q => q.owner !== card.seat)
-    if (replacing) play = { ...play, steps: [{ do: 'draw', n: replacing.f.n }] }
-  }
+  // A Supporter played from the hand may be given another effect by an Ability in play, and then it is only that.
+  const instead = card.fromHand ? supporterInstead(card.seat, card.id, t) : null; if (instead) play = instead
   const { cost, steps, needs } = play, extra = pricesFor(card.id, t), e: Effect = { seat: card.seat, card: card.id, name: card.name, text: card.text, step: first, heads: 0, coins: 0, did: false, looked: [], ...(card.fromHand === undefined ? {} : { fromHand: card.fromHand }), ...(card.count ? { count: card.count } : {}), todo: [...entries(card.seat, cost), ...entries(card.seat, extra), ...entries(card.seat, steps)] }
   if (opponents(e, t).length !== 1 && aimed(play)) return 'there is not exactly one opponent'
   if (needs && !holdsTrue(e, needs, t)) return "what it asks for is not so, and it can't be played then"
