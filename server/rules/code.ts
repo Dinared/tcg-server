@@ -111,6 +111,8 @@ export interface GameCode {
     tidy?(t: PlayTable): Carried | void
     /** The label of the zone for cards that do not come back into the game. */
     lost?: string
+    /** An opaque token for a card's printed type accent, for the client's shared battle animations. */
+    accent?(card: { name: string; fields: Record<string, string> }): string | undefined
     /** The label of the zone where a card goes afterwards, if that is not the discard pile. */
     away?(fields: Record<string, string>): string | null
   }

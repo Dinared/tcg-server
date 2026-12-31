@@ -1321,7 +1321,8 @@ export class Game {
           }
         }
       })
-      return [{ id: a.id, key: a.key, seat: a.seat, cue: a.cue, source: card(a.source), ...(a.missed ? { missed: true as const } : {}), outcomes }]
+      const accent = this.code?.cards?.accent?.(this.data.prints[a.source.print])
+      return [{ id: a.id, key: a.key, seat: a.seat, cue: a.cue, source: card(a.source), ...(accent ? { accent } : {}), ...(a.missed ? { missed: true as const } : {}), outcomes }]
     })
   }
   /** Lets the game code say whether what is played comes to nothing. If so it is discarded from the hand, and maybe does not count. */

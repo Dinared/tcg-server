@@ -1,13 +1,13 @@
-import type { BattleKey } from '../../../shared/battle.ts'
+import { MOVE_KEYS, TACKLE, type BattleKey, type MoveName } from '../../../shared/battle.ts'
 import { deepFreeze } from './authoring.ts'
 import {
   assassin, attachFlow, benchBounce, blasting, bugCatching, cardFlow, cardLift, charge, cutting, dizzying, dustBump, evolveBands, fanFlow, flop, gather, gnaw, gust, gustSit, hammerPress,
   hammerSwing, helixJab, hopping, hydroTackle, incense, janine, jaws, koga, leafCurl, miracle, mist, netBall, panic, prismGather, professor, radar, ray, recovery, ribbonFlow, rod,
   scanSearch, shellSplit, spacingOut, spinTurn, splitSparks, stadiumBench, starShot, surfWave, switchTrails, tricolored, turffield, waterJet,
 } from './builders.ts'
-import { MOVE_BUILDERS, MOVE_PRESETS } from './movePresets.ts'
+import { MOVE_BUILDERS, MOVE_PRESETS, accentedMovePreset } from './movePresets.ts'
 import { PRESETS as BASE_PRESETS } from './presets.ts'
-import type { BuiltDefinition } from './types.ts'
+import type { BuiltDefinition, Cast } from './types.ts'
 
 type AnyBuilder = (preset: never) => BuiltDefinition
 /** Every key's reusable builder, by key. */
@@ -33,9 +33,31 @@ export const BUILDERS: Record<BattleKey, AnyBuilder> = {
 }
 /** The preset of each key, already frozen. */
 export const PRESETS: Record<BattleKey, object> = deepFreeze({ ...BASE_PRESETS, ...MOVE_PRESETS })
-/** Builds the definition of a key, with the default preset or a temporary override. */
+const ACCENTED: ReadonlySet<string> = new Set(MOVE_KEYS.filter(name => name !== TACKLE))
+const accentCache = new Map<string, BuiltDefinition>()
+/** A lazily built variant of a shared move's definition for one accent token, cached, or undefined for an unknown token. */
+function accented(key: MoveName, preset: object, token: string): BuiltDefinition | undefined {
+  const id = `${key}\n${token}`, hit = accentCache.get(id)
+  if (hit) return hit
+  const variant = accentedMovePreset(key, token)
+  if (!variant) return undefined
+  const built = (BUILDERS[key] as unknown as (p: object) => BuiltDefinition)(variant)
+  accentCache.set(id, built)
+  return built
+}
+/** Builds the definition of a key, with the default preset or a temporary override. Shared moves take the action's type accent. */
 export function build(key: BattleKey, preset: object = PRESETS[key]): BuiltDefinition {
   const builder = BUILDERS[key]
   if (!builder) throw new Error(`no battle animation builder for ${key}`)
-  return (builder as unknown as (p: object) => BuiltDefinition)(preset)
+  const base = (builder as unknown as (p: object) => BuiltDefinition)(preset)
+  if (!ACCENTED.has(key) || preset !== PRESETS[key]) return base
+  const definition = ((cast: Cast) => {
+    const token = cast.action.accent
+    if (token) {
+      const variant = accented(key as MoveName, preset, token)
+      if (variant) return variant(cast)
+    }
+    return base(cast)
+  }) as BuiltDefinition
+  return Object.assign(definition, { shared: base.shared })
 }

@@ -10,6 +10,8 @@ import { Stage } from '../client/src/battle/stage.ts'
 import type { Cast, Motion, Prop, SoundName, Timeline } from '../client/src/battle/types.ts'
 import { ATTACK_KEYS, EFFECT_KEYS, MOVE_KEYS, TACKLE, battleKey, type BattleKey } from '../shared/battle.ts'
 import { PRESETS } from '../client/src/battle/catalog.ts'
+import { ACCENTS } from '../client/src/battle/movePresets.ts'
+import { snapshotTimeline } from './battle-casts.ts'
 import type { BattleAction, BattleOutcome, BattlePlace, Condition } from '../shared/battle.ts'
 import type { ActionCue } from '../shared/messages.ts'
 import type { CardFront } from '../shared/types.ts'
@@ -549,4 +551,35 @@ test('shared attacks draw cards, Bench placements and healing only from their ou
   assert.ok(noHeal.markers.some(m => m.sound === 'move:Absorb'), 'keeps its own hit sound')
   const cureOnly = animate(fakeCast(absorb, [...outcomesOf(absorb).filter(o => o.what !== 'recovery'), { what: 'recovery', target: tgt(), healed: 0, cured: [] }]))
   assert.equal(cureOnly.props.some(p => p.look === 'glow'), false, 'no healing glow for zero healing')
+})
+
+test('a shared move\'s accent retints only its accent slots and keeps geometry, timing, markers and condition colours', () => {
+  for (const [token, color] of Object.entries(ACCENTS)) {
+    assert.match(color, /^#[0-9a-f]{6}$/i, token)
+    for (const condition of Object.values(CONDITION_COLOR)) assert.notEqual(color.toLowerCase(), condition.toLowerCase(), `${token} matches a condition colour`)
+  }
+  const withAccent = (key: BattleKey, outcomes: BattleOutcome[], token: string) => {
+    const cast = fakeCast(key, outcomes); cast.action.accent = token; return animate(cast)
+  }
+  const base = animate(fakeCast('Water Gun', outcomesOf('Water Gun')))
+  const accented = withAccent('Water Gun', outcomesOf('Water Gun'), 'R')
+  const geometry = (tl: Timeline) => tl.props.map(p => {
+    const out = { p: new Vector3(), q: new Quaternion(), s: 1 }, opacity = p.sample(0.5, out)?.opacity
+    return [p.look, p.from, p.to, out.p.toArray(), out.q.toArray(), out.s, opacity]
+  })
+  assert.deepEqual(geometry(accented), geometry(base), 'same shapes, poses and timings')
+  assert.deepEqual(accented.markers.map(m => [m.at, m.sound]), base.markers.map(m => [m.at, m.sound]), 'same sounds at the same times')
+  assert.deepEqual(accented.bounds.map(b => b.toArray()), base.bounds.map(b => b.toArray()), 'same framing')
+  assert.equal(accented.length, base.length)
+  assert.ok(accented.props.some(p => p.look === 'trail' && p.color === ACCENTS.R), 'the jet takes the accent colour')
+  assert.equal(base.props.some(p => p.color === ACCENTS.R), false, 'the default jet does not')
+
+  assert.deepEqual(snapshotTimeline(withAccent('Water Gun', outcomesOf('Water Gun'), 'Z')), snapshotTimeline(base), 'an unknown token falls back exactly')
+  assert.deepEqual(snapshotTimeline(withAccent('PGO_015/Water Gun', outcomesOf('PGO_015/Water Gun'), 'R')), snapshotTimeline(animate(fakeCast('PGO_015/Water Gun', outcomesOf('PGO_015/Water Gun')))), 'a tuned printing key ignores the accent')
+  assert.deepEqual(snapshotTimeline(withAccent(TACKLE, outcomesOf(TACKLE), 'R')), snapshotTimeline(animate(fakeCast(TACKLE, outcomesOf(TACKLE)))), 'Tackle keeps its prototype')
+
+  const confuse = outcomesOf('Confuse Ray'), condBase = animate(fakeCast('Confuse Ray', confuse)), condAccent = withAccent('Confuse Ray', confuse, 'R')
+  assert.ok(condAccent.props.some(p => p.look === 'spiral' && p.color === ACCENTS.R && p.color !== CONDITION_COLOR.confused), 'the swirl takes the accent')
+  assert.equal(condAccent.props.filter(p => p.color === CONDITION_COLOR.confused).length, condBase.props.filter(p => p.color === CONDITION_COLOR.confused).length, 'condition colour unchanged')
+  assert.ok(condAccent.props.some(p => p.color === CONDITION_COLOR.confused), 'confusion colour still shown')
 })

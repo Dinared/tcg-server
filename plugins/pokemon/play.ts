@@ -1341,6 +1341,10 @@ function playLimits(seat: number, t: PlayTable): Record<string, number> {
 }
 /** Whether it goes to the hand when it is discarded from play. */
 export const returns = (p: { name: string; fields: Record<string, string> }) => textOf(p).lines.some(l => l.kind === 'returns')
+
+const TYPE_TOKENS: Record<string, string> = Object.fromEntries(Object.entries(TYPES).map(([letter, word]) => [word.toLowerCase(), letter]))
+/** The printed type accent of a card, first type when dual, or undefined when it has no printed Pokémon type. */
+export const accent = (p: { name: string; fields: Record<string, string> }): string | undefined => TYPE_TOKENS[field(p, 'type').split('/')[0].trim().toLowerCase()]
 /** A card of any pile or in play, by its id. */
 const cardById = (t: PlayTable, id: string) => t.all().find(c => c.id === id) ?? t.seats().flatMap(s => (['discard', 'hand', 'deck'] as const).flatMap(z => t.pile(s, z))).find(c => c.id === id)
 /** Whether a Stadium that leaves play returns to the hand because of its own text. */

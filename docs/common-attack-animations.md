@@ -10,6 +10,7 @@ The implementation goes on to cover **every attack name with more than 20 printi
 - `client/src/battle/moveCatalog.ts` assigns each move its family, palette, and any outcome flags (condition, self-damage, detach). `movePresets.ts` builds one frozen preset per move from a family preset factory, and `catalog.ts` merges those builders and presets into the registry.
 - Families reuse existing builders where they fit — `charge`, `gnaw`, `cutting`, `blasting`, `waterJet`, `surfWave`, `gust`, `ray`, `starShot`, `cardLift`, `scanSearch`, `benchBounce`, `recovery`, `flop`, `dustBump` — and add seven generic ones in `builders.ts`: `fireBurst`, `flameJet`, `press`, `jab`, `roll`, `orb`, `status`. `charge` gains an optional `self` mark and `ray` an optional `heal` glow, both driven only by outcome records.
 - Every move gets its own sound name `move:<name>`, synthesized in `sounds.ts` from a per-family timbre shifted by the move name, so all attack keys have distinct `MAIN` sounds.
+- Shared moves also accept the optional type accent below: the plugin supplies an opaque token on the action, and the client retints only that family's accent slots.
 - The move fixtures in `test/battle-keys.ts` are generated from the same catalog, with invented printing and card names. Tackle keeps its prototype, tuned printing keys, and sound.
 
 - **Tackle, Bite and Scratch** stay art-only: no outcome gates beyond hit, condition, miss and prevention.
@@ -30,12 +31,12 @@ The checked-in move fixtures use invented printing codes and card names, one per
 
 ### Type accent
 
-Each move may take an optional palette from the source card's printed type. The palette is client art; the server stays game-agnostic:
+Each shared move takes an optional palette from the source card's printed type. The palette is client art; the server stays game-agnostic:
 
-- Add an optional plugin hook on the table interface, e.g. `accent(print): string | undefined`, returning an opaque token for the printed type (first printed type when dual) or nothing. The plugin — not the server — knows the vocabulary.
-- In `server/game.ts`, carry the token on `BattleAction` as optional `accent?: string`, only when the source card is face up to that viewer. Never derive it from the card name or from text.
-- Each shared preset names the slots an accent may tint (hit burst/ring, projectile colour, ember/flame highlight, jet/crest colour, blade/leaf colour, orb hue) and maps tokens to hex colours in an `accents` table with a fallback to the move's own default palette. Geometry, timings, markers and condition colours never change with accent.
-- Unknown or absent tokens fall back; the art is complete and readable with no accent at all.
+- The optional plugin hook on the table interface, `accent(card): string | undefined` in `server/rules/code.ts`, returns an opaque token for the printed type (first printed type when dual) or nothing. The Pokémon plugin maps the printed `Type` field to its letter token; the server never knows that vocabulary.
+- In `server/game.ts`, the per-viewer action conversion carries the token on `BattleAction` as optional `accent?: string`. Actions are already dropped when the source card is not face up to that viewer, so the token only travels with a public source. It is never derived from the card name or text.
+- `client/src/battle/movePresets.ts` holds the token-to-colour `ACCENTS` table (kept clear of the shared condition colours) and each family's accent slots: hit burst/ring, jaw arcs, blades, leaves, jet/crest, ray and strand, ember/flame highlight, press/jab/roll/spin, orb, stars, status swirl and glow, card/search/crumb, heal and dust colours. `accentedMovePreset` builds a fresh preset with only those slots retinted.
+- `catalog.ts` wraps every shared move's definition in a lazy per-token variant cache, so the animation picks the accented preset from `cast.action.accent` at playback. Geometry, timings, markers, sounds and condition colours never change with accent. Unknown or absent tokens fall back to the default preset exactly; tuned printing keys and Tackle keep their own looks and ignore the accent.
 
 ## 2. Reusable parts and builders
 
