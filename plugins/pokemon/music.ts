@@ -1,3 +1,4 @@
+import type { GameMusic } from '../../server/music.ts'
 import { NEUTRAL, themeAgainst, trackNamed, tuneOf } from '../../client/src/themes.ts'
 import type { PlayerInfo, TableCard, TableInfo } from '../../shared/messages.ts'
 import { FULL, type Now } from '../../shared/music.ts'
@@ -152,4 +153,10 @@ export class PokemonMusicInput {
       : { heat: 0, low: false }
     return { input: { seat, theme, attacks, fighting: !!current && (!!attacking || !!ours.phases?.[phases[turn.phase]]?.attack), ...feeling }, cues }
   }
+}
+
+export const music: GameMusic = {
+  plugin: 'pokemon',
+  style: pokemonTiming,
+  observe: saved => new PokemonMusicInput(saved as PokemonMusicInputPosition | undefined),
 }
