@@ -633,11 +633,9 @@ const koMatches = (m: Mon, victim: GameCard, holder: number, t: PlayTable): bool
 /** Whether something beats the Pokémon that does it. */
 const fatal = (v: unknown): boolean => !!v && typeof v === 'object' && ((v as Step).do === 'knock out' && 'who' in (v as Step & { on: Mon }).on && ((v as Step & { on: Mon }).on as { who: string }).who === 'this' || Object.values(v).some(fatal))
 /** What takes this ability away from its card, or null. One that takes abilities away itself loses only to other kinds of card. */
-/** Pokemon Power and Poke-Power are the same kind of ability, written two ways. */
-const POWER_NAMES = ['Poke-Power', 'Pokemon Power']
 function hushed(c: GameCard, label: string, name: string, itself: boolean, t: PlayTable): string | null {
   const was = asPrinted; asPrinted = true
-  try { return lasting(blankOf(c), c, t, ['no abilities'], itself).find(({ effect: f }) => f.rule === 'no abilities' && f.labels.some(x => x === label || POWER_NAMES.includes(x) && POWER_NAMES.includes(label)) && f.but !== name && (!f.while || t.has(c, f.while)) && (!f.fatal || text(t, c).lines.some(l => l.kind === 'ability' && l.name === name && fatal([l.cost, l.steps]))) && !f.unless?.some(k => fitsCard(k, c, t)))?.why ?? null } finally { asPrinted = was }
+  try { return lasting(blankOf(c), c, t, ['no abilities'], itself).find(({ effect: f }) => f.rule === 'no abilities' && f.labels.includes(label) && f.but !== name && (!f.while || t.has(c, f.while)) && (!f.fatal || text(t, c).lines.some(l => l.kind === 'ability' && l.name === name && fatal([l.cost, l.steps]))) && !f.unless?.some(k => fitsCard(k, c, t)))?.why ?? null } finally { asPrinted = was }
 }
 /** Cards that let the player flip an attack's coins again. */
 function rerollers(e: Effect, t: PlayTable): string[] {
@@ -672,9 +670,8 @@ function enough(ok: GameCard[], ids: string[], p: Pick, t: PlayTable): boolean {
 }
 function toStrip(e: Effect, t: PlayTable, from: Mon, p: Pick, to: StayTo = 'discard') {
   const shared = new Set(p.matches ? targets(e, p.matches, t).flatMap(c => unitsOn(t, c)) : [])
-  const found = targets(e, from, t).flatMap(c => stuck(t, c, p)).filter(c => !staysCard(e, c, to, t) && (!p.matches || given(t, c).units.some(u => shared.has(u))))
-  // Of the cards attached to one Pokemon, the latest one attached is the one that counts.
-  const ok = p.latest && found.length ? [found.reduce((a, b) => ((b.since ?? 0) >= (a.since ?? 0) ? b : a))] : found, most = p.n === 'all' || p.n === 'any' ? ok.length : Math.min(ok.length, p.n); return { ok, most, least: p.upTo ? Math.min(most, p.atLeast ?? 0) : p.n === 'any' ? 0 : p.n === 'all' ? ok.length : fewest(t, ok, p.n) }
+  const ok = targets(e, from, t).flatMap(c => stuck(t, c, p)).filter(c => !staysCard(e, c, to, t) && (!p.matches || given(t, c).units.some(u => shared.has(u))))
+  const most = p.n === 'all' || p.n === 'any' ? ok.length : Math.min(ok.length, p.n); return { ok, most, least: p.upTo ? Math.min(most, p.atLeast ?? 0) : p.n === 'any' ? 0 : p.n === 'all' ? ok.length : fewest(t, ok, p.n) }
 }
 /** Where a step takes the cards it moves. */
 function stayDest(s: Step | Todo): StayTo | undefined {
@@ -1470,8 +1467,13 @@ export function tidy(t: PlayTable): Effect | void {
     const drop = f.drop
     for (const q of t.attached(c).filter(q => !q.under && q.on === c.id && drop.some(k => fits(k, t.print(q))))) { t.say(q.holder, `: ${plain(t, q)} is discarded`); shed(q.id, t) }
   }
+  // A card that was attached to be copied goes too once its Pokemon has no such power any more, such as one that copied the power.
+  for (const { card: c } of inGame(t, 'becomes') ? t.seats().flatMap(s => t.mons(s)) : []) {
+    const loose = t.attached(c).filter(q => !q.under && q.on === c.id && IS.pokemon(field(t.print(q), 'stage'), field(t.print(q), 'hp')) && !tooled(t).includes(q.id) && !isEnergyOn(t, q) && !isSpecialOn(t, q))
+    if (loose.length && !always(c, t).some(l => l.effect.rule === 'becomes' && l.effect.attached)) for (const q of loose) { t.say(q.holder, `: ${plain(t, q)} is discarded`); shed(q.id, t) }
+  }
   // The same when an effect turns its power off in any way, such as one that stops Poke-Powers.
-  for (const { card: c } of t.seats().flatMap(s => t.mons(s))) for (const l of text(t, c).lines.flatMap(x => (x.kind === 'several' ? x.parts : [x]))) {
+  for (const { card: c } of inGame(t, 'becomes') ? t.seats().flatMap(s => t.mons(s)) : []) for (const l of text(t, c).lines.flatMap(x => (x.kind === 'several' ? x.parts : [x]))) {
     if (l.kind !== 'ability') continue
     const f = l.always
     if (!f || f.rule !== 'becomes' || !f.drop || !hushed(c, l.label, l.name, false, t)) continue
