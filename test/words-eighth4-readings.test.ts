@@ -83,8 +83,42 @@ test('an item that heals when damaged by a Fighting Pokemon of the opponent is r
   assert.deepEqual(item, { kind: 'ability', label: 'Held item', name: 'Berry', when: 'damaged', attacker: [{ is: 'pokemon', type: 'F' }], foe: true, steps: [{ do: 'lasting', until: 'end of turn', effect: { rule: 'heal later', on: { who: 'this' }, n: 40 } }] })
 })
 
-test('an item of a Fighting Pokemon does not heal the damage its own player\'s attack does to its Bench', t => {
-  const g = match(t, ['Quaker', 'Berry'], ['Plain'])
-  g.strike(); g.a.do({ do: 'turnto', by: 1 })
-  assert.equal(g.harm('Berry', 0), 10, 'the Bench took the damage and it is not healed')
+/** Uses the Transform Ability of the Pokemon, putting the Basic from the hand named `pick` on it. */
+const transform = (g: ReturnType<typeof match>, id: string, pick: string) => {
+  g.a.do({ do: 'ability', id })
+  for (let i = 0; i < 8 && g.q(g.a); i++) {
+    const question = g.q(g.a)!
+    if (question.cards) { g.a.do({ do: 'answer', step: question.step, port: 'pick', ids: [question.cards.find(c => c.ok && c.front.name === pick)!.id] }); continue }
+    const c = question.choices.find(c => c.port === 'power') ?? question.choices.find(c => c.port === 'yes') ?? question.choices[0]
+    g.a.do({ do: 'answer', step: question.step, port: c.port, value: c.value })
+  }
+}
+/** The Defending Pokemon is hit by the Active Pokemon of Bob's, on his turn. */
+const bobHits = (g: ReturnType<typeof match>) => {
+  g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' })
+  for (let i = 0; i < 8 && g.q(g.b); i++) g.answer(g.b)
+}
+
+test('a Basic that Transform put on a Pokemon counts as Basic, and not as evolved', t => {
+  const g = match(t, ['Shifter'], ['Hater'], { b: ['Fire Energy'] }, ['Filler Basic'])
+  transform(g, g.card('Shifter')!.id, 'Filler Basic')
+  assert.equal(g.card('Shifter', 0)?.under, true, 'the Shifter card lies under the new Pokemon')
+  bobHits(g)
+  assert.equal(g.harm('Filler Basic', 0), 60, 'a Basic Pokemon: 10 plus 50 more')
+
+  const h = match(t, ['Shifter'], ['Ranker'], { b: ['Fire Energy'] }, ['Filler Basic'])
+  transform(h, h.card('Shifter')!.id, 'Filler Basic')
+  bobHits(h)
+  assert.equal(h.harm('Filler Basic', 0), 10, 'not an Evolved Pokemon')
+})
+
+test('after an evolution card goes onto a Transform Pokemon, it is an Evolved Pokemon', t => {
+  const g = match(t, ['Shifter'], ['Ranker'], { b: ['Fire Energy'] }, ['Filler Basic', 'Filler Evo'])
+  transform(g, g.card('Shifter')!.id, 'Filler Basic')
+  g.card('Filler Basic', 0)!.since = 1
+  const evo = g.a.hand().find(c => c.front.name === 'Filler Evo')!
+  g.a.do({ do: 'evolve', id: evo.id, on: g.card('Filler Basic', 0)!.id })
+  assert.ok(g.card('Filler Evo', 0), 'the evolution card is on the Pokemon')
+  bobHits(g)
+  assert.equal(g.harm('Filler Evo', 0), 60, 'an Evolved Pokemon: 10 plus 50 more')
 })

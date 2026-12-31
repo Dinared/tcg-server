@@ -42,6 +42,8 @@ export interface GameCard {
   on: string | null
   /** An earlier stage, or the other half of a card: it lies exactly under the card it is attached to. */
   under?: boolean
+  /** Under the card by Transform: the card it has become, which is no earlier stage. */
+  cover?: true
   /** Made during the game. Tokens are gone once they leave the table. */
   made: boolean
   /** What `tax` of our plugin counts. It stays with the card wherever that goes. */
@@ -250,7 +252,7 @@ export class Game {
   /** Cards that nothing holds on to any more: attachments of cards that left, and arrows to them. */
   private loose() {
     const here = new Set(this.data.table.map(c => c.id)), lost = (p: Point) => 'id' in p && !here.has(p.id)
-    for (const c of this.data.table) if (c.on && !here.has(c.on)) { c.on = null; c.under = false }
+    for (const c of this.data.table) if (c.on && !here.has(c.on)) { c.on = null; c.under = false; delete c.cover }
     this.data.arrows = this.data.arrows.filter(a => !lost(a.from) && !lost(a.to))
   }
   /** The other half of a card in a shared zone goes wherever that one goes. */
@@ -273,7 +275,7 @@ export class Game {
       const old = from[i].zone
       c.zone = to; c.holder = seat
       if (target) {
-        Object.assign(c, { turn: 0, counters: {}, note: '', hover: false, still: false, on: null, under: false, up: false }); delete c.since; delete c.spared; delete c.struck; delete c.was; delete c.rose; delete c.healed; delete c.grown; delete c.shrunk; delete c.worse; delete c.deep
+        Object.assign(c, { turn: 0, counters: {}, note: '', hover: false, still: false, on: null, under: false, up: false }); delete c.cover; delete c.since; delete c.spared; delete c.struck; delete c.was; delete c.rose; delete c.healed; delete c.grown; delete c.shrunk; delete c.worse; delete c.deep
         if (to === HAND && old !== HAND) c.from = { zone: this.rules.zones.find(q => q.key === old)?.label ?? old, up: was[i].up, turn: this.data.turn.n, ...(this.drawingStart ? { start: true as const } : {}) }
         // A new name in every zone that somebody cannot see into: whoever saw this card before cannot recognise it later.
         if (!inside && !this.isPublic(target)) c.id = randomUUID()
@@ -341,7 +343,7 @@ export class Game {
     // What lasts on a card ends when it changes its stage, unless a text says that it goes along.
     if (this.data.marks) this.data.marks = this.data.marks.filter(m => !(m.stage && m.card === from.id))
     for (const m of this.data.marks ?? []) if (m.card === from.id && m.slot === undefined) m.card = to.id
-    Object.assign(to, { x: from.x, z: from.z, turn: 0, on: null, under: false, counters: { ...from.counters }, note: from.note, hover: from.hover, still: from.still }); Object.assign(from, { counters: {}, note: '', turn: 0, hover: false, still: false })
+    delete to.cover; Object.assign(to, { x: from.x, z: from.z, turn: 0, on: null, under: false, counters: { ...from.counters }, note: from.note, hover: from.hover, still: from.still }); Object.assign(from, { counters: {}, note: '', turn: 0, hover: false, still: false })
   }
   private root(c: GameCard): GameCard { const h = c.on && this.data.table.find(q => q.id === c.on); return h ? h : c }
   private names(cards: GameCard[], seen: boolean[] = []) { return cards.length === 1 && (seen.length ? seen[0] || cards[0].zone === TABLE && this.open(cards[0]) : this.open(cards[0])) ? this.tell(cards[0]) : many(cards.length) }
@@ -629,7 +631,7 @@ export class Game {
       sort: (seat, ids) => { const l = piles(seat)[deck], put = ids.flatMap(id => l.filter(c => c.id === id)); l.splice(0, l.length, ...l.filter(c => !put.includes(c)), ...put.reverse()) },
       stack: (seat, ids) => { const l = piles(seat)[deck], put = l.filter(c => ids.includes(c.id)); l.splice(0, l.length, ...l.filter(c => !put.includes(c))); this.mix(seat, deck); for (const c of put) c.id = randomUUID(); l.push(...put); o.shuffled = `${seat}/${deck}`; o.log.push({ ...this.line(`shuffles their deck and puts ${put.length === 1 ? 'a card' : many(put.length)} on top`, 'shuffle'), seat }) },
       devolve: (c, to) => {
-        const seat = c.holder, below = d.table.filter(q => q.on === c.id && q.under).at(-1); if (!below) return null
+        const seat = c.holder, below = d.table.filter(q => q.on === c.id && q.under && !q.cover).at(-1); if (!below) return null
         also(seat, { do: 'devolve', id: c.id }); below.since = below.shrunk = d.turn.n; if (to === 'deck') { also(seat, { do: 'pile', ids: [c.id], zone: deck, at: 'top' }); also(seat, { do: 'shuffle', zone: deck }) } else if (to === 'discard') also(seat, { do: 'pile', ids: [c.id], zone: key.discard, at: 'top' }); else if (to === 'bottom') also(seat, { do: 'pile', ids: [c.id], zone: deck, at: 'bottom' }); this.remark(c.id, below.id); return below.id
       },
       // The cards are somebody else once they are shuffled, so nothing that moved before can be followed.
@@ -1276,7 +1278,7 @@ export class Game {
         let cards = [...at.keys()] as GameCard[]; if (!cards.length) break
         const fresh = cards.filter(q => q.zone !== TABLE), origin = places(fresh), seen = fresh.map(q => this.open(q)), turned = cards.filter(q => q.zone === TABLE && c.up !== undefined && q.up !== c.up), names = c.reveal && fresh.length ? reveal(fresh, origin) : ''
         // Dragged away from its host, a card comes off; moved together with it, it stays.
-        for (const q of cards) if (q.on && !cards.some(h => h.id === q.on)) { q.on = null; q.under = false }
+        for (const q of cards) if (q.on && !cards.some(h => h.id === q.on)) { q.on = null; q.under = false; delete q.cover }
         cards = cards.filter(q => !q.on)
         this.move(cards, TABLE, (l, m) => l.push(...m), o, () => seat)
         const to = cards.map(q => at.get(q)); this.put(cards, c.home ? this.homes(seat, cards, c.up, to, o) : to); for (const q of cards) q.up = c.up ?? q.up
@@ -1328,12 +1330,12 @@ export class Game {
       }
       case 'attach': {
         const cards = c.to === null ? laid(c.ids) : need(this.mine(seat, c.ids))
-        if (c.to === null) { const hosts = cards.map(q => this.root(q)); for (const q of cards) { q.on = null; q.under = false; this.put([q], [{ x: q.x + 0.35, z: q.z }]) } for (const h of hosts) this.arrange(h); break }
+        if (c.to === null) { const hosts = cards.map(q => this.root(q)); for (const q of cards) { q.on = null; q.under = false; delete q.cover; this.put([q], [{ x: q.x + 0.35, z: q.z }]) } for (const h of hosts) this.arrange(h); break }
         const to = d.table.find(q => q.id === c.to); if (!to) break
         const host = this.root(to), own = cards.filter(q => q !== host); if (!own.length) break
         const fresh = own.filter(q => q.zone !== TABLE); if (fresh.length) { this.move(fresh, TABLE, (l, m) => l.push(...m), o, () => seat); for (const q of fresh) q.up = true }
         // Whatever hangs on a card that gets attached moves along to the new host.
-        for (const q of own) { for (const a of d.table) if (a.on === q.id) { a.on = host.id; a.under = false } q.on = host.id; q.under = false; q.turn = 0 }
+        for (const q of own) { for (const a of d.table) if (a.on === q.id) { a.on = host.id; a.under = false; delete a.cover } q.on = host.id; q.under = false; delete q.cover; q.turn = 0 }
         d.table = [...own, ...d.table.filter(q => !own.includes(q))]
         this.arrange(host); say(`attaches ${this.names(own)} to ${this.names([host])}`)
         break
@@ -1362,12 +1364,12 @@ export class Game {
         moved.counters = { ...host.counters }
         Object.assign(card, { x: host.x, z: host.z }, moved)
         for (const k of ['turn', 'counters', 'note', 'hover', 'still', 'since', 'spared', 'struck', 'grown', 'shrunk', 'was', 'rose', 'healed', 'laid', 'worse', 'deep'] as const) delete host[k]
-        Object.assign(host, { turn: 0, counters: {}, note: '', hover: false, still: false, on: card.id, under: true })
+        Object.assign(host, { turn: 0, counters: {}, note: '', hover: false, still: false, on: card.id, under: true, cover: true })
         d.table = [...d.table.filter(q => q !== host && q !== card), host, card]; this.arrange(card); say(`${this.names([card])} is put on ${before} and takes its place`, this.sound([card]))
         break
       }
       case 'devolve': {
-        const card = this.root(laid([c.id])[0]), below = d.table.filter(q => q.on === card.id && q.under).at(-1); if (!below) throw new Refused('There is no earlier stage under it')
+        const card = this.root(laid([c.id])[0]), below = d.table.filter(q => q.on === card.id && q.under && !q.cover).at(-1); if (!below) throw new Refused('There is no earlier stage under it')
         const held = this.hold(card), keep = this.code?.cards?.keeps?.(card, 'devolve', this.desk(o)) ?? []
         const name = this.names([card]), up = this.open(card); Object.assign(below, { on: null, under: false }); this.pass(card, below); this.restore(below, held, keep); delete card.deep; delete card.worse
         this.move([card], HAND, (l, m) => l.push(...m), o, this.home(HAND)); this.arrange(below); say(`takes ${up ? name : 'a card'} off ${this.names([below])}`)
