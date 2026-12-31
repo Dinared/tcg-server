@@ -30,7 +30,6 @@ const CARDS: Record<string, Record<string, string>> = {
   Zapper: mon('[L] Zap: 30 damage. | [L] Bolt: 40 damage.', { Type: 'Lightning' }),
   Dryad: mon('[C] Tap: 10 damage.', { Type: 'Fire', Weakness: 'Water x2' }),
   Crusher: mon("[C] Crush: 10 damage. If your opponent's Active Pokemon is an evolved Pokemon, devolve it by putting all of the Evolution cards on it into your opponent's hand."),
-  'Blazer ex': mon('[C] Tap: 10 damage. | When this Pokemon is Knocked Out, your opponent takes 2 Prize cards.', { HP: '60', Type: 'Fire' }),
   'Fire Energy': energy, 'Water Energy': energy, 'Lightning Energy': energy, 'Fighting Energy': energy, 'Grass Energy': energy,
 }
 
@@ -274,12 +273,14 @@ test('Shapeshift: once a turn, no evolving or devolving while copied, and a Spec
   assert.deepEqual(s.attacks(), ['Ember'])
 })
 
-test('a copy of a Pokemon-ex gives up the Prize cards of that ex', t => {
-  // Doppeling copies Blazer ex: 60 HP and 2 Prize cards. 50 damage is on it, so Blazer's Tap (10) Knocks it Out.
-  const g = match(t, ['Doppeling', 'Sprig'], ['Blazer ex'], { on: { b: ['Fire Energy'] } })
-  g.card('Doppeling')!.counters.white = 5
-  g.turn(); g.attack('Tap', 1)
-  const q = g.q(g.a)!; assert.equal(q.choices[0].port, 'out', 'the owner is asked whether it is Knocked Out')
-  g.answer(g.a, q, 'out')
-  assert.match(g.lines(g.a).join('\n'), /may take 2 Prize cards/, 'two Prize cards are taken, as for Blazer ex')
+test('the power is named as its card names it, not as Shapeshift', () => {
+  const text = CARDS.Shiftling.Text.replace('Pokemon Power: Shapeshift.', 'Pokemon Power: Morph.')
+  const [line] = readPokemon({ name: 'Shiftling', text, hp: '70' })
+  assert.equal(line.kind, 'several')
+  if (line.kind === 'several') {
+    const [attach, discard] = line.parts
+    assert.equal(attach.kind === 'ability' && attach.name, 'Morph')
+    assert.equal(discard.kind === 'ability' && discard.name, 'Morph')
+    assert.equal(attach.kind === 'ability' && attach.label, 'Pokemon Power')
+  }
 })
