@@ -82,14 +82,59 @@ test('declining the power leaves the Pokemon and its damage counters as they are
   assert.ok(g.names(0, g.rules.deck!).includes('Emberfox ex'))
 })
 
-test('the power is used only once in a turn and does nothing without a card beneath it', t => {
+test('the power is not offered without a card beneath it, and the damage counters stay', t => {
   const g = match(t, ['Emberfox', 'Helper'], ['Plain'])
   g.card('Emberfox')!.counters.white = 4
   g.use('Emberfox')
-  answerPort(g, 0, 'power')
-  assert.ok(g.card('Emberfox'), 'it stays, since there is nothing to discard it from')
+  assert.ok(!g.q(g.a)?.choices?.some(c => c.port === 'power'), 'nothing is asked')
+  assert.match(g.notices(g.a).at(-1)!, /can't be used now/)
+  assert.ok(g.card('Emberfox'), 'it stays in play')
+  assert.equal(g.card('Emberfox')!.counters.white, 4, 'the damage counters stay')
+})
+
+test('the power is not offered with 0 or 3 damage counters, even with a card beneath it', t => {
+  for (const n of [0, 3]) {
+    const g = match(t, ['Flarefox', 'Helper'], ['Plain'], {}, ['Emberfox'])
+    g.give(['Emberfox ex'])
+    g.evolve('Flarefox', 'Emberfox')
+    if (n) g.card('Emberfox')!.counters.white = n
+    g.use('Emberfox')
+    assert.ok(!g.q(g.a)?.choices?.some(c => c.port === 'power'), `${n} counters: nothing is asked`)
+    assert.match(g.notices(g.a).at(-1)!, /can't be used now/)
+    assert.equal(g.card('Emberfox')!.counters.white ?? 0, n, `${n} counters: the damage counters stay`)
+    assert.ok(g.card('Flarefox'), `${n} counters: the base stays`)
+  }
+})
+
+test('the power is usable with 5 damage counters and leaves 1 of them', t => {
+  const g = match(t, ['Flarefox', 'Helper'], ['Plain'], {}, ['Emberfox'])
+  g.give(['Emberfox ex'])
+  g.evolve('Flarefox', 'Emberfox')
+  g.card('Emberfox')!.counters.white = 5
   g.use('Emberfox')
-  assert.ok(!g.q(g.a)?.choices?.some(c => c.port === 'power'), 'not a second time in the turn')
+  answerPort(g, 0, 'power')
+  answerPick(g, 0, 'Emberfox ex')
+  assert.ok(g.card('Emberfox ex'), 'the base evolved into the ex from the deck')
+  assert.equal(g.card('Emberfox ex')!.counters.white, 1, 'only 4 of the 5 damage counters were removed')
+})
+
+test('a Pokemon found by the power is a new card and may use its own power in the same turn', t => {
+  const g = match(t, ['Flarefox', 'Helper'], ['Plain'], {}, ['Emberfox'])
+  g.give(['Emberfox', 'Emberfox'])
+  g.evolve('Flarefox', 'Emberfox')
+  g.card('Emberfox')!.counters.white = 4
+  const first = g.card('Emberfox')!.id
+  g.use('Emberfox')
+  answerPort(g, 0, 'power')
+  answerPick(g, 0, 'Emberfox')
+  assert.ok(g.card('Emberfox'), 'the base is an Emberfox again')
+  assert.notEqual(g.card('Emberfox')!.id, first, 'the Emberfox that was found is another card, so it can use the power again')
+  g.card('Emberfox')!.counters.white = 4
+  g.use('Emberfox')
+  answerPort(g, 0, 'power')
+  answerPick(g, 0, 'Emberfox')
+  assert.equal(g.names(0, g.rules.discard!).filter(n => n === 'Emberfox').length, 2, 'both Emberfox were discarded from Flarefox in turn')
+  assert.ok(g.card('Emberfox'), 'the base is an Emberfox again')
 })
 
 test('putting the Prism Star Pokemon from the hand onto the Bench asks its owner to discard a card of the opponent without looking', t => {
