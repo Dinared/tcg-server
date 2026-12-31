@@ -53,11 +53,23 @@ export const mist = make<MistPreset>('mist', (cast, preset, shared) => {
     put(out, src.x + (c.x - src.x) * travel, src.y + 0.2 + 0.1 * Math.sin((t / 1000) * 5 * cloud.bobRate), src.z + (c.z - src.z) * travel, 0.6 + 0.5 * grow)
     return fadeOpacity(t, preset.fade)
   }))
+  if (preset.glitter) {
+    const g = preset.glitter, gc = partClock(g.fromMs, g.spanMs, g.rate, 'mist.glitter')
+    for (let i = 0; i < g.count; i++) {
+      const a = wobble(i) * Math.PI * 2, r = g.spread * (0.35 + 0.65 * wobble(i + 3)), lift = 0.08 * wobble(i + 7)
+      s.add(prop('starburst', g.color, gc.from, gc.to, (k, out) => {
+        const angle = a + k * g.spinRate * Math.PI
+        put(out, c.x + Math.cos(angle) * r * k, c.y + g.height + lift * Math.sin(Math.PI * k), c.z + Math.sin(angle) * r * k, g.size0 + g.sizeGrow * k, angle * g.spinRate)
+        return sineOpacity(k, g.opacityPeak, g.opacityRate)
+      }))
+    }
+  }
   const contact = launch + cloud.travelMs / rate
   for (const t of list) s.contact(t, contact, { sound: preset.sounds.contact, conditionsAt: contact })
   return s.seal()
 }, preset => {
   if (!(preset.cloud.travelMs > 0) || !(preset.cloud.growMs > 0)) throw new Error('mist: cloud travelMs and growMs must be above 0')
+  if (preset.glitter && (!(preset.glitter.spanMs > 0) || !(preset.glitter.count > 0))) throw new Error('mist: glitter spanMs and count must be above 0')
 })
 /** Alias for the mist builder. */
 export const buildMist = mist

@@ -9,12 +9,14 @@ export interface Fade { readonly startMs: number; readonly durationMs: number; /
 export interface Opacity { readonly from: number; readonly to: number }
 export interface SoundAt { readonly sound: SoundName; readonly atMs: number }
 
-/** Poison Powder, and any other mist: puff, drifting cloud and fade. */
+/** Poison Powder, and any other mist: puff, drifting cloud and fade. Optional glitter sparkles around the cloud's path. */
+export interface GlitterSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly count: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spread: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
 export interface MistPreset extends WithShared {
   readonly puff: EmitterSpec
   readonly cloud: { readonly color: HexColor; readonly travelMs: number; readonly bobRate: number; readonly growMs: number; readonly rate?: number }
   readonly fade: Fade
   readonly sounds: { readonly launch: SoundName; readonly contact: SoundName }
+  readonly glitter?: GlitterSetting
 }
 
 /** Tackle and Ram: one charge with approach, wind-up, strike, bounce and return. */
@@ -214,6 +216,26 @@ export const CHARGE_TACKLE: ChargePreset = {
   miss: { sound: 'swish', atMs: 600 },
 }
 export const CHARGE_RAM: ChargePreset = { ...clone(CHARGE_TACKLE), move: { lift: 0.4, timing: clone(LUNGE) }, hit: { ...clone(CHARGE_TACKLE.hit), sound: 'knock' } }
+/** Psyduck's Ram: Cute Bugs Ram with a short wind-up, a pale spray and a rubbery knock. */
+const SHORT_LUNGE: LungeTiming = {
+  approach: { settleMs: 180, holdMs: 80 },
+  windUp: { durationMs: 60, pull: 0.08 },
+  strike: { durationMs: 120 },
+  bounce: { durationMs: 130, amount: 0.1 },
+  ret: { durationMs: 360 },
+  miss: { farMs: 780, liftEndMs: 880, returnStartMs: 960, endMs: 1060 },
+}
+export const RAM_PSYDUCK: ChargePreset = vary(CHARGE_RAM, {
+  move: { lift: 0.35, timing: SHORT_LUNGE },
+  hit: {
+    sound: 'rubber',
+    look: { young: '#e9f7ff', old: '#9cc7dd', rate: 2, n: 8, over: 0.22, life: [0.45, 0.8], size: [0.2, 0.34], up: [0.12, 0.32], out: 0.35 },
+    push: 0.9,
+    recoil: { amount: 0.1, durationMs: 300 },
+    ring: { color: '#cdeeff', durationMs: 450, r0: 0.2, r1: 0.85 },
+  },
+  miss: { sound: 'swish', atMs: 520 },
+})
 
 export const GNAW: GnawPreset = {
   arcs: each(2, () => ({ color: '#f4f1e6', fromMs: 0, spanMs: 620, rate: 1, closeMs: 387.5, spread: 0.45, height: 0.1, size: 0.22, fade: { startMs: 372, durationMs: 248 } })),
@@ -362,6 +384,15 @@ export const TURFFIELD: TurffieldPreset = {
   leaves: each(6, i => ({ color: '#7ccd5c', fromMs: 200 + i * 70, spanMs: 1300 - (200 + i * 70), rate: 1, height: 0.12, swayX: 0.2, driftZ: 0.2, swirlRate: 8, size: 0.12, spinRate: 7, opacityPeak: 1, opacityRate: 1 })),
 }
 
+/** Tinkatink's Fairy Wind: the lab's fast pink mist, glitter around the contact and a breathy trill. */
+export const FAIRY_WIND: MistPreset = varyMist(MIST_POISON, {
+  puff: { young: '#ffd4ef', old: '#dc629e', rate: 2 },
+  cloud: { color: '#ff93d2', travelMs: 400, bobRate: 2, growMs: 250 },
+  fade: { startMs: 300, durationMs: 200 },
+  sounds: { launch: 'hiss', contact: 'trill' },
+  glitter: { color: '#ffe9f7', fromMs: 150, spanMs: 600, rate: 1, count: 5, size0: 0.08, sizeGrow: 0.06, height: 0.12, spread: 0.32, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+})
+
 export const PRESETS = deepFreeze({
   'RCL_001/Gnaw': GNAW,
   'RCL_002/Ram': CHARGE_RAM,
@@ -390,6 +421,8 @@ export const PRESETS = deepFreeze({
   'SSH_171': ORDINARY_ROD,
   'RCL_170': TURFFIELD,
   Tackle: CHARGE_TACKLE,
+  'PAL_101/Fairy Wind': FAIRY_WIND,
+  'ASR_028/Ram': RAM_PSYDUCK,
 } as const)
 
 export type PresetKey = keyof typeof PRESETS

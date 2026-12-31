@@ -15,6 +15,7 @@ export const BUILDERS: Record<BattleKey, AnyBuilder> = {
   'RCL_001/Adaptive Evolution': leafCurl, 'RCL_002/Adaptive Evolution': shellSplit, 'FST_003/Tricolored Scales': tricolored, 'UNB_177': koga,
   'SSH_178': professor, 'SSH_165': hopping, 'UNB_176': janine, 'LOT_187': netBall, 'SSH_163': incense, 'TWM_143': bugCatching,
   'SSH_183': switchTrails, 'SSH_171': rod, 'RCL_170': turffield, Tackle: charge,
+  'PAL_101/Fairy Wind': mist, 'ASR_028/Ram': charge,
 }
 /** The preset of each key, already frozen. */
 export { PRESETS }

@@ -41,6 +41,8 @@ export const RECIPES: Record<SoundName, Recipe> = {
   slide: [T('sine', 300, 0.2, 0.3, { to: 600, attack: 0.05 }), N('bandpass', 1000, 0.15, 0.3, { to: 2000 })],
   ratchet: [T('square', 1500, 0.15, 0.02), T('square', 1500, 0.15, 0.02, { at: 0.07 }), T('square', 1500, 0.15, 0.02, { at: 0.14 })],
   breeze: [N('bandpass', 900, 0.3, 0.6, { to: 400, attack: 0.3 })],
+  trill: [N('bandpass', 3200, 0.22, 0.1, { to: 5200, q: 5, attack: 0.02 }), T('sine', 1150, 0.08, 0.08, { to: 1500, attack: 0.015 }), N('bandpass', 3600, 0.18, 0.09, { to: 5600, q: 5, at: 0.09 }), T('sine', 1300, 0.07, 0.08, { to: 1700, at: 0.09 }), T('triangle', 1600, 0.05, 0.1, { to: 2300, at: 0.18 })],
+  rubber: [T('sine', 220, 0.5, 0.16, { to: 120, attack: 0.002 }), T('triangle', 480, 0.15, 0.2, { to: 260, at: 0.02 }), N('bandpass', 700, 0.18, 0.08, { to: 350, q: 2 })],
 }
 
 type Ctor = new () => AudioContext

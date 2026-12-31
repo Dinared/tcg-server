@@ -184,7 +184,7 @@ test('override merging keeps siblings and other keys intact, uses fresh nested e
 })
 
 test('every existing key has a builder and a preset with per-part colours and timings', () => {
-  assert.equal(Object.keys(PRESETS).length, 27)
+  assert.equal(Object.keys(PRESETS).length, KEYS.length)
   for (const key of KEYS) {
     assert.equal(typeof BUILDERS[key], 'function', key)
     const preset = PRESETS[key]

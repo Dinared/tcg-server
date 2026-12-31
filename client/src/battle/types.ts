@@ -9,6 +9,7 @@ import type { Emitter } from '../effects.ts'
 export type SoundName =
   | 'dart' | 'tick' | 'whoosh' | 'thump' | 'swish' | 'shield' | 'bubble' | 'crunch' | 'knock' | 'flutter' | 'pop' | 'whistle' | 'coil' | 'gale' | 'ping' | 'slap' | 'zip'
   | 'hiss' | 'chime' | 'airbeat' | 'shimmer' | 'rattle' | 'paper' | 'tap' | 'whisper' | 'click' | 'plume' | 'rustle' | 'slide' | 'ratchet' | 'breeze'
+  | 'trill' | 'rubber'
 
 /** An action with every place in the world, ready to be animated. */
 export interface Cast {

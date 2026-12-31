@@ -16,9 +16,11 @@ const poisonOutcomes = (key: BattleKey): BattleOutcome[] => {
 }
 
 test('the 27 existing keys match their captured baseline defaults, from both seats and all sampled outcomes', () => {
-  assert.equal(KEYS.length, 27)
+  const baselineKeys = Object.keys(baseline.cases) as BattleKey[]
+  assert.equal(baselineKeys.length, 27)
   assert.equal(baseline.version, 1)
-  for (const key of KEYS) {
+  for (const key of baselineKeys) {
+    assert.ok(KEYS.includes(key), `baseline key ${key} is not in the registry`)
     const expected = baseline.cases[key]
     assert.ok(expected, `missing baseline for ${key}`)
     for (const yaw of [0, Math.PI]) {

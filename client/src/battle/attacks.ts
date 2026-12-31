@@ -11,4 +11,5 @@ export const ATTACKS = {
   'RCL_003/Cutting Wind': build('RCL_003/Cutting Wind'), 'DAA_001/Dizzying Poison': build('DAA_001/Dizzying Poison'), 'DAA_001/Blasting Wind': build('DAA_001/Blasting Wind'),
   'UNB_009/Radar Eyes': build('UNB_009/Radar Eyes'), 'UNB_009/Flop': build('UNB_009/Flop'), 'UNB_011/Assassin Flight': build('UNB_011/Assassin Flight'),
   'UNB_011/Poison Powder': build('UNB_011/Poison Powder'), 'SIT_002/Miracle Powder': build('SIT_002/Miracle Powder'), 'SIT_002/Gust': build('SIT_002/Gust'),
+  'PAL_101/Fairy Wind': build('PAL_101/Fairy Wind'), 'ASR_028/Ram': build('ASR_028/Ram'),
 }

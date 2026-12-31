@@ -1,0 +1,76 @@
+import { TACKLE, type BattleKey, type BattleOutcome, type BattlePlace, type Condition } from '../shared/battle.ts'
+import type { CardFront } from '../shared/types.ts'
+
+/** Checked-in printing, line and outcome fixture for every battle animation key, independent of the local card database. */
+export const FIXTURE_FRONT: CardFront = { name: 'Fixture card', text: '', url: '' }
+
+type CardPlace = Extract<BattlePlace, { at: 'card' }>
+export const cardPlace = (id: string, extra: Partial<CardPlace> = {}): CardPlace => ({ at: 'card', id, seat: 1, x: 0, z: -1.5, turn: 1, front: FIXTURE_FRONT, ...extra })
+export const tgt = (extra: Partial<CardPlace> = {}): BattlePlace => cardPlace('tgt', extra)
+export const src = (): BattlePlace => cardPlace('src', { seat: 0, x: 0, z: 1.5, turn: 0 })
+export const bench = (seat = 0): BattlePlace => cardPlace('bench', { seat, x: 2, z: -1.5, turn: 0 })
+export const zone = (name: string, seat = 0): BattlePlace => ({ at: 'zone', seat, zone: name })
+export const hit = (target: BattlePlace = tgt(), damage = 30, prevented?: true): BattleOutcome => ({ what: 'hit', target, damage, ...(prevented ? { prevented: true as const } : {}) })
+export const condition = (which: Condition, target: BattlePlace = tgt()): BattleOutcome => ({ what: 'condition', target, which })
+export const cards = (from: string, to: string, n: number, fronts?: readonly CardFront[]): BattleOutcome => ({ what: 'cards', from: zone(from), to: zone(to), n, ...(fronts ? { fronts: [...fronts] } : {}) })
+export const detach = (host: BattlePlace = tgt(), n = 1, to = 'discard'): BattleOutcome => ({ what: 'detach', host, cards: [zone(to, host.at === 'card' ? host.seat : 0)], n, to: zone(to, host.at === 'card' ? host.seat : 0) })
+export const swap = (from: BattlePlace = src(), to: BattlePlace = bench(0)): BattleOutcome => ({ what: 'switch', from, to })
+
+export type FixtureCategory = 'attack' | 'ability' | 'trainer' | 'stadium' | 'tackle'
+export interface KeyFixture {
+  readonly key: BattleKey
+  readonly printing: string
+  /** The printed line, for attacks, abilities and Tackle. */
+  readonly line?: string
+  readonly card: string
+  readonly category: FixtureCategory
+  /** What this key is meant to show, as the rules would record it. */
+  readonly outcomes: readonly BattleOutcome[]
+}
+
+const attack = (printing: string, line: string, card: string, outcomes: readonly BattleOutcome[]): KeyFixture => ({ key: `${printing}/${line}` as BattleKey, printing, line, card, category: 'attack', outcomes })
+const ability = (printing: string, line: string, card: string, outcomes: readonly BattleOutcome[]): KeyFixture => ({ key: `${printing}/${line}` as BattleKey, printing, line, card, category: 'ability', outcomes })
+const trainer = (printing: string, card: string, outcomes: readonly BattleOutcome[]): KeyFixture => ({ key: printing as BattleKey, printing, card, category: 'trainer', outcomes })
+const stadium = (printing: string, card: string, outcomes: readonly BattleOutcome[]): KeyFixture => ({ key: printing as BattleKey, printing, card, category: 'stadium', outcomes })
+
+/** Every key in the registry, with its printing, line where applicable, category and explicit outcome sample. */
+export const BATTLE_KEY_FIXTURES: readonly KeyFixture[] = [
+  attack('RCL_001', 'Gnaw', 'Caterpie', [hit(tgt(), 10)]),
+  attack('RCL_002', 'Ram', 'Metapod', [hit(tgt(), 20)]),
+  attack('FST_003', 'Gust', 'Butterfree', [hit(tgt(), 90)]),
+  attack('RCL_003', 'Panic Poison', 'Butterfree', [hit(tgt(), 30), condition('burned'), condition('confused'), condition('poisoned')]),
+  attack('RCL_003', 'Cutting Wind', 'Butterfree', [hit(tgt(), 80)]),
+  attack('DAA_001', 'Dizzying Poison', 'Butterfree V', [condition('confused'), condition('poisoned')]),
+  attack('DAA_001', 'Blasting Wind', 'Butterfree V', [hit(tgt(), 130)]),
+  attack('UNB_009', 'Radar Eyes', 'Venonat', [cards('deck', 'hand', 1)]),
+  attack('UNB_009', 'Flop', 'Venonat', [hit(tgt(), 20)]),
+  attack('UNB_011', 'Assassin Flight', 'Venomoth', [hit(bench(1), 90)]),
+  attack('UNB_011', 'Poison Powder', 'Venomoth', [hit(tgt(), 30), condition('poisoned')]),
+  attack('SIT_002', 'Miracle Powder', 'Venomoth', [hit(tgt(), 30), condition('asleep')]),
+  attack('SIT_002', 'Gust', 'Venomoth', [hit(tgt(), 70)]),
+  attack('PAL_101', 'Fairy Wind', 'Tinkatink', [hit(tgt(), 30)]),
+  attack('ASR_028', 'Ram', 'Psyduck', [hit(tgt(), 20)]),
+  ability('RCL_001', 'Adaptive Evolution', 'Caterpie', []),
+  ability('RCL_002', 'Adaptive Evolution', 'Metapod', []),
+  ability('FST_003', 'Tricolored Scales', 'Butterfree', [condition('burned'), condition('confused'), condition('poisoned')]),
+  trainer('UNB_177', "Koga's Trap", [condition('confused'), condition('poisoned')]),
+  trainer('SSH_178', "Professor's Research", [cards('hand', 'discard', 1, [FIXTURE_FRONT]), cards('deck', 'hand', 7)]),
+  trainer('SSH_165', 'Hop', [cards('deck', 'hand', 3)]),
+  trainer('UNB_176', 'Janine', [cards('deck', 'hand', 2)]),
+  trainer('LOT_187', 'Net Ball', [cards('deck', 'hand', 1, [FIXTURE_FRONT])]),
+  trainer('SSH_163', 'Evolution Incense', [cards('deck', 'hand', 1, [FIXTURE_FRONT])]),
+  trainer('TWM_143', 'Bug Catching Set', [cards('deck', 'hand', 1, [FIXTURE_FRONT])]),
+  trainer('SSH_183', 'Switch', [swap()]),
+  trainer('SSH_171', 'Ordinary Rod', [cards('discard', 'deck', 2)]),
+  stadium('RCL_170', 'Turffield Stadium', [cards('deck', 'hand', 1, [FIXTURE_FRONT])]),
+  { key: TACKLE, printing: 'Tackle', line: 'Tackle', card: 'Any card with Tackle', category: 'tackle', outcomes: [hit(tgt(), 10)] },
+]
+
+const BY_KEY = new Map<BattleKey, KeyFixture>(BATTLE_KEY_FIXTURES.map(entry => [entry.key, entry]))
+/** The fixture of a key. */
+export function fixtureOf(key: BattleKey): KeyFixture {
+  const entry = BY_KEY.get(key)
+  if (!entry) throw new Error(`no key fixture for ${key}`)
+  return entry
+}
+export { BY_KEY as BATTLE_KEY_FIXTURE }

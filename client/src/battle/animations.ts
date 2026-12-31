@@ -13,6 +13,7 @@ export const MAIN: Record<BattleKey, SoundName> = {
   'UNB_009/Radar Eyes': 'ping', 'UNB_009/Flop': 'slap', 'UNB_011/Assassin Flight': 'zip', 'UNB_011/Poison Powder': 'hiss', 'SIT_002/Miracle Powder': 'chime', 'SIT_002/Gust': 'airbeat',
   'RCL_001/Adaptive Evolution': 'shimmer', 'RCL_002/Adaptive Evolution': 'pop', 'FST_003/Tricolored Scales': 'rattle', 'UNB_177': 'dart', 'SSH_178': 'paper', 'SSH_165': 'tap', 'UNB_176': 'whisper', 'LOT_187': 'click', 'SSH_163': 'plume', 'TWM_143': 'rustle', 'SSH_183': 'slide', 'SSH_171': 'ratchet', 'RCL_170': 'breeze',
   [TACKLE]: 'thump',
+  'PAL_101/Fairy Wind': 'trill', 'ASR_028/Ram': 'rubber',
 }
 /** Every key with its own definition. */
 export const ANIMATIONS: Record<BattleKey, Definition> = { ...ATTACKS, ...ABILITIES, [TACKLE]: tackle }
