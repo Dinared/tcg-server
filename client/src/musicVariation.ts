@@ -80,9 +80,80 @@ function white(tone: Tone, offset: number, choice: Arrangement): Tone | undefine
   return tone
 }
 
+function water(tone: Tone, offset: number, choice: Arrangement): Tone | undefined {
+  const [part, , , note] = tone
+  const beat = offset % 4
+  if (choice === 'light') {
+    // Pick out a 3+3+2 pulse from whichever arpeggio the team is playing.
+    if (pulsed.has(part)) return beat === 0 || beat === 1.5 || beat === 3 ? shaped(tone, note, 0.7) : undefined
+    if (bass.has(part)) return shaped(tone, note, beat === 0 ? 0.9 : 0.45)
+    if (drums.has(part)) return part === 'h' || part === 'k' && beat === 0 ? shaped(tone, note, 0.55) : undefined
+    return tone
+  }
+  if (choice === 'sparse') {
+    if (lead.has(part)) return tone
+    if (bass.has(part) && beat === 0) return shaped(tone, note, 0.66, 2.75)
+    if (part === 'pad') return shaped(tone, note, 0.64)
+    if (pulsed.has(part) && (offset % 8 === 6 || offset % 8 === 6.5)) return shaped(tone, note, 0.48)
+    if (part === 'k' && offset % 8 === 0) return shaped(tone, note, 0.4)
+    return
+  }
+  if (offset < 24) return tone
+  if (choice === 'ending-rise') {
+    if (lead.has(part)) return shaped(tone, note + 12, 0.92)
+    if (part === 'extra') return shaped(tone, note, 0.62)
+    return tone
+  }
+  // The two closing bars hold the same chord. Let the final low answer
+  // emerge over its root as the arpeggio and percussion fall away.
+  if (lead.has(part)) return shaped(tone, offset >= 28 ? note - 12 : note, 0.84)
+  if (part === 'extra') return offset < 28 ? shaped(tone, note, 0.55) : undefined
+  if (bass.has(part) && offset >= 28) return beat === 0 ? shaped(tone, note, 0.66, 2.75) : undefined
+  if (pulsed.has(part) || drums.has(part)) return offset < 28 && beat < 2 ? shaped(tone, note, 0.55) : undefined
+  return tone
+}
+
+function green(tone: Tone, offset: number, choice: Arrangement): Tone | undefined {
+  const [part, , beats, note] = tone
+  const beat = offset % 4
+  if (choice === 'light') {
+    // Short plucked answers leave space for the partner's call between the bass and drums.
+    if (part === 'duet') return
+    if (part === 'figure') {
+      return beat === 0 || beat % 1 !== 0 ? shaped(tone, note, 0.7, Math.min(beats, 0.3)) : undefined
+    }
+    if (part === 'motif') return shaped(tone, note, 0.6)
+    if (part === 'bass') return beat === 0 || beat >= 2 ? shaped(tone, note, 0.75) : undefined
+    if (drums.has(part)) return beat % 2 === 0 ? shaped(tone, note, 0.55) : undefined
+    return tone
+  }
+  if (choice === 'sparse') {
+    if (part === 'lead') return tone
+    if (part === 'bass' && beat === 0) return shaped(tone, note, 0.66, 3)
+    if (part === 'pad') return shaped(tone, note, 0.75)
+    if (part === 'motif' && offset % 8 >= 6) return shaped(tone, note, 0.42)
+    return
+  }
+  if (choice === 'ending-rise') {
+    if (part === 'lead' && offset >= 28) return shaped(tone, note + 12, 1)
+    if ((part === 'glory' || part === 'timpani') && offset >= 24) return shaped(tone, note, 1.12)
+    return tone
+  }
+  if (offset < 16) return tone
+  if (part === 'lead' && offset >= 28) return shaped(tone, note - 12, 0.9)
+  if (part === 'glory' || part === 'duet' && offset >= 28) return
+  if (part === 'bass' && offset >= 28) return beat === 0 ? shaped(tone, note, 0.7, 3) : undefined
+  if (part === 'motif' || part === 'figure' || drums.has(part)) {
+    return offset < 28 && beat === 0 ? shaped(tone, note, 0.45) : undefined
+  }
+  return tone
+}
+
 function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variation['tune']): Tone | undefined {
   if (tune === 'grass') return grass(tone, offset, choice)
   if (tune === 'white') return white(tone, offset, choice)
+  if (tune === 'water') return water(tone, offset, choice)
+  if (tune === 'green') return green(tone, offset, choice)
   const [part, , beats, note] = tone
   if (choice === 'light') {
     if (doubled.has(part)) return

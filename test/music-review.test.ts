@@ -53,6 +53,35 @@ test('passage handoffs replay seeded returns and alternate endings at matched sc
   }
 })
 
+test('Water and Green handoffs preserve the same tune or enter a new tune on its pickup', () => {
+  for (const theme of ['water', 'green']) {
+    for (const mode of ['calm', 'combat']) {
+      for (const [name, arrangement] of [
+        ['sparse', 'sparse'], ['ending-fall', 'ending-fall'], ['ending-rise', 'ending-rise'], ['boundary', 'ending-fall'],
+      ]) {
+        const scenario = scenarios.find(item => item.id === `${theme}-${mode}-${name}`)!
+        const { frame, style, event, position, to } = prepareReview(scenario, 'adaptive')
+        assert.equal(frame.old?.variation?.arrangement, arrangement)
+        if (mode === 'combat') {
+          assert.equal(frame.same, true)
+          assert.equal(frame.now?.beat, frame.old?.beat)
+          assert.deepEqual(frame.now?.variation, frame.old?.variation)
+        } else {
+          assert.equal(frame.same, false)
+          assert.ok(frame.route)
+          assert.equal(frame.now?.beat, to.len - MESH + scenario.beat % BAR)
+          assert.equal(frame.now?.variation, undefined)
+        }
+
+        const restored = new MusicTiming(style)
+        restored.restore(position)
+        while (restored.nextStep < event.at) restored.step()
+        assert.deepEqual(restored.step([event]), frame)
+      }
+    }
+  }
+})
+
 test('local playback applies a review input at the exact score step after readiness', t => {
   const scenario = scenarios[0]
   const { style, position, event } = prepareReview(scenario, 'adaptive')

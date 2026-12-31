@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
-import { renderMedley, type Tone } from '../client/src/music.ts'
+import { HANDHELD, renderMedley, type Tone } from '../client/src/music.ts'
 import { vary } from '../client/src/musicVariation.ts'
 import { trackNamed as pokemon, tuneOf as pokemonTune } from '../client/src/themes.ts'
 import { BAR, MusicTiming, STEP } from '../shared/music.ts'
@@ -13,12 +13,14 @@ const pilots = [
   { tune: 'blue', style: MANA, mixed: 'blue+black+green>blue+red+white' },
   { tune: 'grass', style: pokemonStyle, mixed: 'grass+water+fire>grass+metal' },
   { tune: 'white', style: MANA, mixed: 'white+blue+green>white+red+black' },
+  { tune: 'water', style: { ...HANDHELD, previewVariations: true }, mixed: 'water+grass+lightning>water+metal' },
+  { tune: 'green', style: { ...MANA, previewVariations: true }, mixed: 'green+white+blue>green+red+black' },
 ] as const
 const leads = (tones: Tone[]) => tones.filter(([part]) => part === 'lead' || part === 'lead2' || part === 'leadB')
 const notes = (tones: Tone[]) => leads(tones).map(([, at, beats, note]) => [at, beats, note])
 
 test('pilot choices are locked at entry and retain only the last ending and return', () => {
-  assert.equal(variation('match', 'water', 2, undefined, true), undefined)
+  assert.equal(variation('match', 'lightning', 2, undefined, true), undefined)
   for (const { tune } of pilots) {
     let previous: Variation | undefined, restored: Variation | undefined
     for (let i = 0; i < 160; i++) {
@@ -47,6 +49,7 @@ test('an initial cadence has two possible choices from the match seed', () => {
 
 for (const { tune, style, mixed } of pilots) {
   test(`${tune} varies the selected section in both solo and mixed arrangements`, () => {
+    const solo = style.find(tune)!
     for (const theme of [tune, mixed]) {
       const base = style.find(theme)!
       const metadata = PILOT_SECTIONS[tune]
@@ -61,6 +64,9 @@ for (const { tune, style, mixed } of pilots) {
         assert.equal(track.band, base.band)
         assert.equal(track.calm, base.calm)
         assert.deepEqual(notes(track.idle), notes(track.combat))
+        if (tune === 'water' || tune === 'green') {
+          assert.deepEqual(notes(track.combat), notes(vary(solo, decision).combat))
+        }
         if (arrangement === 'opening' || arrangement === 'bridge') assert.equal(track, base)
         else assert.notEqual(track, base)
         if (variants.has(arrangement)) assert.equal(variants.get(arrangement), track)
@@ -81,6 +87,24 @@ for (const { tune, style, mixed } of pilots) {
           if (arrangement === 'light' || arrangement === 'sparse') {
             assert.ok(inside.length < original.length)
             assert.deepEqual(notes(inside), notes(original))
+          }
+          if (tune === 'water' && (arrangement === 'light' || arrangement === 'sparse')) {
+            const ripples = inside.filter(([part]) => part === 'harm' || part === 'harm2')
+            assert.ok(ripples.length)
+            for (const [, at] of ripples) {
+              if (arrangement === 'light') assert.ok([0, 1.5, 3].includes((at - start) % BAR))
+              else assert.ok([6, 6.5].includes((at - start) % (2 * BAR)))
+            }
+          }
+          if (tune === 'green' && arrangement === 'light') {
+            const figures = inside.filter(([part]) => part === 'figure')
+            assert.ok(figures.some(([, at]) => at % 1 !== 0))
+            assert.ok(figures.every(([, , duration]) => duration <= 0.3))
+          }
+          if (tune === 'green' && arrangement === 'sparse') {
+            const answers = inside.filter(([part]) => part === 'motif')
+            assert.ok(answers.length)
+            assert.ok(answers.every(([, at]) => (at - start) % (2 * BAR) >= 6))
           }
           if (arrangement === 'sparse') {
             const roots = inside.filter(([part]) => part === 'bass' || part === 'bass2')

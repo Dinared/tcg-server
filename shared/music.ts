@@ -40,6 +40,8 @@ export interface TimingStyle<T extends TrackTiming> {
   waiting?: string
   /** Keep the original form while comparing seeded playback in the listening review. */
   fixedArrangement?: boolean
+  /** Include leads awaiting listening approval in the review player only. */
+  previewVariations?: boolean
   /** Resolve the envelopes of the arrangement that was sounding before a change. */
   outgoingTrack?(track: T, choice: Variation): T
 }
@@ -342,7 +344,10 @@ export class MusicTiming<T extends TrackTiming> {
   private memory?: MusicMemory
   private callback?: Callback & { start: number }
   private ended = false
-  readonly medley = new MedleyTiming<T>((track, beat) => new ScoreTiming(track, beat, this.seed, this.style.fixedArrangement))
+  readonly medley = new MedleyTiming<T>((track, beat) => {
+    const preview = track.tune === 'water' || track.tune === 'green'
+    return new ScoreTiming(track, beat, this.seed, this.style.fixedArrangement || (preview && !this.style.previewVariations))
+  })
 
   constructor(style: TimingStyle<T>, seed?: string) {
     this.style = style

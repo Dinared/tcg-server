@@ -1,6 +1,8 @@
 # Music over a whole match
 
-**Water for Pokémon and Green for Magic are next.** Add both to the listening review, then enable each approved arrangement in development.
+**Water for Pokémon and Green for Magic are ready for [listening review](https://github.com/Dinared/tcg-server/issues/183).** Both remain preview-only. Enable each in development after approval, then move on to Lightning and Red.
+
+In development, open `/music-review.html` and choose a solo or mixed team. **Three cycles · mid-phrase combat** starts calm and enters combat at beat 16 of the opening. Playback loops until stopped. Use **Theme transitions** to compare a new lead in calm with a change of instruments in combat.
 
 Phases 1–4 established a [shared score](../shared/music.ts), seeded variation, musical memory, harmonic transitions and [room synchronization](../server/music.ts). In development, `adaptive=1` enables Fire and Grass at Pokémon tables and Blue and White in the [Magic lab](../client/mana-music.html). Production keeps the original arrangements. Magic at a live table is a separate milestone in phase 10.
 

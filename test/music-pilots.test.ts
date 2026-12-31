@@ -4,7 +4,7 @@ import { MANA } from '../client/src/manaThemes.ts'
 import { NEUTRAL, trackNamed, tuneOf } from '../client/src/themes.ts'
 import { renderMedley } from '../client/src/music.ts'
 import { PokemonMusic } from '../plugins/pokemon/music.ts'
-import { MusicTiming, STEP } from '../shared/music.ts'
+import { MESH, MusicTiming, STEP } from '../shared/music.ts'
 
 const pokemon = { find: trackNamed, tuneOf, waiting: NEUTRAL }
 const board = (theme: string) => ({ theme, seat: 0, attacks: 0, heat: 0.6, fighting: false, low: false })
@@ -77,3 +77,24 @@ test('commander return adds accompaniment without moving the lead or changing te
   }
   assert.ok(added > 0)
 })
+
+for (const [style, theme] of [[pokemon, 'water'], [MANA, 'green']] as const) {
+  test(`${theme} stays in listening review even when restoring a preview in play`, () => {
+    const live = new MusicTiming(style, 'match')
+    const review = new MusicTiming({ ...style, previewVariations: true }, 'match')
+    for (const timing of [live, review]) timing.follow(board(theme), true)
+    for (let step = 0; step <= (MESH + 64) / STEP; step++) {
+      review.step()
+      assert.equal(live.step().now?.variation, undefined)
+    }
+    assert.equal(review.medley.now?.variation?.section, 2)
+    live.restore(review.save())
+    for (let step = 0; step < 64 / STEP; step++) {
+      const original = live.step().now!, preview = review.step().now!
+      assert.equal(original.variation, undefined)
+      assert.ok(preview.variation)
+      assert.equal(original.beat, preview.beat)
+      assert.equal(original.bpm, preview.bpm)
+    }
+  })
+}

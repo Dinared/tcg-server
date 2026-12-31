@@ -1,6 +1,6 @@
 import { Music, type Style } from './music.ts'
 import { prepareReview, scenarios, type ReviewVersion } from './musicReviewScenarios.ts'
-import { passages, preparePassage } from './musicPassages.ts'
+import { passages, prepareCycles, preparePassage } from './musicPassages.ts'
 import { options } from './options.ts'
 
 if (import.meta.env.DEV) {
@@ -21,14 +21,13 @@ if (import.meta.env.DEV) {
 
   function populate() {
     select.replaceChildren()
-    modeField.hidden = type.value === 'handoff'
     if (type.value === 'handoff') {
       for (const [style, name] of [['mana', 'Magic'], ['pokemon', 'Pokémon']] as const) {
         const group = document.createElement('optgroup')
         group.label = name
         for (const scenario of scenarios.filter(item => item.style === style)) {
-          const context = scenario.passage?.label ?? `Beat ${scenario.beat} · ${scenario.mode}`
-          group.append(new Option(`${scenario.label} · ${context}`, scenario.id))
+          const context = scenario.passage?.label ?? `Beat ${scenario.beat}`
+          group.append(new Option(`${scenario.label} · ${context} · ${scenario.mode}`, scenario.id))
         }
         select.append(group)
       }
@@ -36,13 +35,14 @@ if (import.meta.env.DEV) {
       for (const item of passages.filter(item => item.theme === type.value && item.mode === mode.value)) {
         select.append(new Option(item.label, item.arrangement))
       }
+      select.append(new Option('Three cycles · mid-phrase combat', 'cycles'))
     }
     describeScenario()
   }
 
   const chosen = () => scenarios.find(item => item.id === select.value)!
   const passage = () => passages.find(item =>
-    item.theme === type.value && item.mode === mode.value && item.arrangement === select.value)!
+    item.theme === type.value && item.mode === mode.value && (select.value === 'cycles' || item.arrangement === select.value))!
 
   function stopPlayback() {
     player?.close()
@@ -57,11 +57,14 @@ if (import.meta.env.DEV) {
     status.textContent = 'Ready to play.'
     const ending = select.value.startsWith('ending-')
     shortField.hidden = !ending
+    modeField.hidden = type.value === 'handoff' || select.value === 'cycles'
     if (type.value === 'handoff') {
       const scenario = chosen()
       const { route } = prepareReview(scenario, 'adaptive')
       const when = scenario.passage ? `After one bar, at beat ${scenario.beat} of the loop,` : `At beat ${scenario.beat}`
       detail.textContent = `${when} the adaptive player uses “${route}”. Listen for abrupt cuts, lingering notes or a lost pulse.`
+    } else if (select.value === 'cycles') {
+      detail.textContent = 'Combat begins at beat 16. Listen through at least three cycles, then press Stop. Note when repetition becomes noticeable and whether the bass or register obscures the melody.'
     } else if (ending) {
       detail.textContent = short.checked
         ? 'The ending changes in the last two bars. Listen for how it leads back to the opening.'
@@ -75,6 +78,10 @@ if (import.meta.env.DEV) {
     if (type.value === 'handoff') {
       const { style, from, to, position, event } = prepareReview(chosen(), version)
       return { style, tracks: [from, to], position, events: [event] }
+    }
+    if (select.value === 'cycles') {
+      const { style, track, position, events } = prepareCycles(passage(), version)
+      return { style, tracks: [track], position, events }
     }
     const { style, track, position } = preparePassage(passage(), version, !shortField.hidden && short.checked)
     return { style, tracks: [track], position, events: [] }

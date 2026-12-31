@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { passages, preparePassage } from '../client/src/musicPassages.ts'
-import { BAR, MusicTiming, STEP } from '../shared/music.ts'
+import { passages, prepareCycles, preparePassage } from '../client/src/musicPassages.ts'
+import { BAR, MESH, MusicTiming, STEP } from '../shared/music.ts'
 
 for (const passage of passages) {
   const ending = passage.arrangement.startsWith('ending-')
@@ -47,4 +47,37 @@ for (const passage of passages) {
       }
     })
   }
+}
+
+for (const theme of new Set(passages.map(passage => passage.theme))) {
+  test(`${theme} cycle comparison enters combat halfway through the opening at the same beat`, () => {
+    const passage = passages.find(passage => passage.theme === theme)!
+    const adaptive = prepareCycles(passage, 'adaptive')
+    const baseline = prepareCycles(passage, 'baseline')
+    assert.deepEqual(adaptive.events, baseline.events)
+    assert.equal(adaptive.position.adaptive?.seed, baseline.position.adaptive?.seed)
+    assert.equal(adaptive.position.at, baseline.position.at)
+    assert.deepEqual(adaptive.position.input, baseline.position.input)
+    const [combat] = adaptive.events
+    assert.equal(combat.at, (MESH + 4 * BAR) / STEP)
+
+    const varied = new MusicTiming(adaptive.style)
+    const original = new MusicTiming(baseline.style)
+    varied.restore(adaptive.position)
+    original.restore(baseline.position)
+    const endAt = (MESH + 3 * adaptive.track.len) / STEP
+    const endings = new Set<string>()
+    for (let at = 0; at < endAt; at++) {
+      const a = varied.step(adaptive.events).now!, b = original.step(baseline.events).now!
+      assert.equal(a.beat, b.beat)
+      assert.equal(a.bpm, b.bpm)
+      assert.equal(a.mix, b.mix)
+      assert.equal(b.variation, undefined)
+      if (at < combat.at) assert.equal(a.mix, 0)
+      if (at === combat.at) assert.equal(a.beat, 4 * BAR)
+      if (at === combat.at + BAR / STEP) assert.ok(a.mix > 0)
+      if (a.variation?.arrangement.startsWith('ending-')) endings.add(a.variation.arrangement)
+    }
+    assert.deepEqual(endings, new Set(['ending-fall', 'ending-rise']))
+  })
 }
