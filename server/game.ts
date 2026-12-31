@@ -198,7 +198,7 @@ export class Game {
         const f = front(this.data.prints[c.print], this.inPlay(z)), match = this.code?.cards?.extraHost
         if (!match || !f.from || z.key !== HAND || viewer !== seat) return f
         const t = this.desk({ log: [], moved: [] })
-        const extraHosts = this.mons(seat).filter(m => match(m.card, c, t)).map(m => m.card.id)
+        const extraHosts = this.mons(seat).filter(m => this.open(m.card) && match(m.card, c, t)).map(m => m.card.id)
         return extraHosts.length ? { ...f, extraHosts } : f
       }
       const seen = (c: GameCard): SeenCard => ({ id: c.id, front: face(c), ...(z.shared ? { owner: c.owner } : {}), ...(c.tax === undefined ? {} : { tax: c.tax }) })
@@ -226,7 +226,7 @@ export class Game {
   /** The types of what each player has in play and shows. */
   private types(): Record<number, string[]> | undefined {
     const { themes } = this.rules.ours ?? {}, print = (m: { card: GameCard }) => this.data.prints[m.card.print]; if (!themes) return
-    return Object.fromEntries((this.data.setup ? [] : this.seats).flatMap(s => { const all = this.mons(s), front = all.find(m => m.active); return all.length ? [[s, typesOf(themes, front && print(front), all.filter(m => m !== front).map(print))]] : [] }))
+    return Object.fromEntries((this.data.setup ? [] : this.seats).flatMap(s => { const all = this.mons(s).filter(m => this.open(m.card)), front = all.find(m => m.active); return all.length ? [[s, typesOf(themes, front && print(front), all.filter(m => m !== front).map(print))]] : [] }))
   }
   info(): TableInfo { const types = this.types(); return { ...(types ? { types } : {}), ...(this.data.music && { music: { ...this.data.music } }), turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out), attacks: (this.data.attacks ?? 0) + (this.data.effect?.attacked ? 1 : 0), ...(this.data.effect?.attacked ? { attacking: true as const } : {}) } }
   private victory(seat: number) {
@@ -614,7 +614,8 @@ export class Game {
   private desk(o: Outcome): PlayTable {
     const d = this.data, ours = this.rules.ours!, x = ours.texts!, { deck, discard } = this.rules, key = { deck, bottom: deck, hand: HAND, discard: discard ?? deck, lost: this.rules.zones.find(z => z.label === this.code?.cards?.lost)?.key ?? discard ?? deck }, also = (seat: number, c: Command) => this.also(o, seat, c), piles = (seat: number) => this.seat(seat).piles
     const slot = (c: GameCard) => slotOf({ ours, me: c.holder, seat: SEATS[c.holder] }, c), print = (c: GameCard) => this.data.prints[c.print], poke = (c: GameCard) => !!ours.vitals?.kinds.includes(kindOf(ours, print(c).fields).kind ?? ''), names = (l: string | undefined) => l?.toLowerCase().split(' or ').map(n => n.trim()) ?? []
-    const mons = (seat: number) => d.table.filter(c => c.holder === seat && !c.on && this.open(c) && poke(c)).map(card => ({ card, slot: slot(card) === x.active ? 'active' : 'bench', damage: (card.counters[x.damage] ?? 0) * (this.rules.worth[x.damage] ?? 1) })), bench = ours.slots.find(s => s.key === x.bench)!
+    const hiddenMon = (c: GameCard) => !c.up && !c.on && !c.under && c.zone === TABLE && !!this.code?.cards?.mon?.(c, desk)
+    const mons = (seat: number) => d.table.filter(c => c.holder === seat && !c.on && ((this.open(c) && poke(c)) || hiddenMon(c))).map(card => ({ card, slot: slot(card) === x.active ? 'active' : 'bench', damage: (card.counters[x.damage] ?? 0) * (this.rules.worth[x.damage] ?? 1) })), bench = ours.slots.find(s => s.key === x.bench)!
     const well = (c: GameCard) => { const was = !!c.turn || (ours.conditions).some(k => c.counters[k]); c.turn = 0; for (const k of ours.conditions) delete c.counters[k]; return was }, say = (seat: number, text: string) => { o.log.push({ ...this.line(text), seat }) }
     const labelled = (seat: number, label: string) => { const z = this.rules.zones.find(q => !q.shared && q.label === label); return z && { key: z.key, cards: piles(seat)[z.key] } }
     let desk: PlayTable
@@ -649,7 +650,7 @@ export class Game {
       draw: (seat, n) => { if (piles(seat)[deck].length) also(seat, { do: 'draw', n }); else say(seat, 'has no cards left to draw') },
       shuffle: seat => { also(seat, { do: 'shuffle', zone: deck }) }, mill: (seat, n) => { if (piles(seat)[deck].length) also(seat, { do: 'transfer', from: deck, pick: 'top', to: key.discard, at: 'top', up: true, n }) },
       show: seat => { if (piles(seat)[HAND].length) also(seat, { do: 'show', zone: HAND, to: null }) },
-      bench: (seat, ids, up = true) => { const p = toTable(SEATS[seat], ...bench.at); also(seat, { do: 'place', moves: ids.map(id => ({ id, ...p })), up, home: true }) }, faceUp: seat => { const cards = d.table.filter(c => c.holder === seat && c.zone === TABLE && !c.up && !c.on && !c.under && slot(c) === x.bench); if (cards.length) also(seat, { do: 'flip', ids: cards.map(c => c.id) }); return cards.length }, turnCard: (c, up) => { if (c.up !== up) also(c.holder, { do: 'flip', ids: [c.id] }) }, attach: (seat, ids, to) => also(seat, { do: 'attach', ids, to }), evolve: (seat, id, on) => also(seat, { do: 'evolve', id, on }), cover: (seat, id, on) => also(seat, { do: 'cover', id, on }),
+      bench: (seat, ids, up = true) => { const p = toTable(SEATS[seat], ...bench.at); also(seat, { do: 'place', moves: ids.map(id => ({ id, ...p })), up, home: true }) }, faceUp: seat => { const cards = d.table.filter(c => c.holder === seat && c.zone === TABLE && !c.up && !c.on && !c.under && slot(c) === x.bench); if (cards.length) also(seat, { do: 'flip', ids: cards.map(c => c.id) }); return cards.length }, turnCard: (c, up) => { if (c.up !== up) also(c.holder, { do: 'flip', ids: [c.id] }) }, faceDown: () => d.table.filter(c => !c.up && !c.on && !c.under), attach: (seat, ids, to) => also(seat, { do: 'attach', ids, to }), evolve: (seat, id, on) => also(seat, { do: 'evolve', id, on }), cover: (seat, id, on) => also(seat, { do: 'cover', id, on }),
       early: () => d.turn.n <= this.seats.filter(s => !d.seats[s].out).length, fresh: c => c.since === d.turn.n, shrunk: c => c.shrunk === d.turn.n, from: c => names(kindOf(ours, print(c).fields).from), before: name => this.before(name).flatMap(names), evolves: name => this.evolves(name),
       swap: (seat, a, b) => { this.record(d.effect, { what: 'switch', from: snapOf(a), to: snapOf(b) }); const at = { x: a.x, z: a.z }; Object.assign(a, { x: b.x, z: b.z }); Object.assign(b, at); well(a); this.arrange(a); this.arrange(b); say(seat, `: ${this.names([b])} is now Active instead of ${this.names([a])}`); this.note(o, b, 'switch'); this.notice() },
       discardStadium: () => { for (const [, z, l] of this.piles()) if (this.inPlay(z) && l.length) { const [c] = l; also(this.data.seats[c.owner] ? c.owner : this.seats[0], { do: 'pile', ids: l.map(q => q.id), zone: key.discard, at: 'top' }) } },
@@ -876,9 +877,10 @@ export class Game {
     this.startTurn(o, setup.first!)
   }
   // ---- Cards that have taken all they can. Nothing about them is saved but what was answered: lowering the damage takes the question away as well.
+  private hiddenMon(c: GameCard) { return !c.up && !c.on && !c.under && c.zone === TABLE && !!this.code?.cards?.mon?.(c, this.desk({ log: [], moved: [] })) }
   private mons(seat: number) {
     const { ours } = this.rules, x = ours?.texts; if (!ours || !x) return []
-    return this.data.table.filter(c => c.holder === seat && !c.on && this.open(c) && !!ours.vitals?.kinds.includes(kindOf(ours, this.data.prints[c.print].fields).kind ?? '')).map(card => ({ card, active: slotOf({ ours, me: seat, seat: SEATS[seat] }, card) === x.active }))
+    return this.data.table.filter(c => c.holder === seat && !c.on && ((this.open(c) && !!ours.vitals?.kinds.includes(kindOf(ours, this.data.prints[c.print].fields).kind ?? '')) || this.hiddenMon(c))).map(card => ({ card, active: slotOf({ ours, me: seat, seat: SEATS[seat] }, card) === x.active }))
   }
   private damageOn(c: GameCard) { const x = this.rules.ours!.limit!.counter; return (c.counters[x] ?? 0) * (this.rules.worth[x] ?? 1) }
   /** What it can take now, or null if that is what is printed on it. */
@@ -1084,7 +1086,7 @@ export class Game {
   private attacking() { return !!this.rules.ours?.phases?.[this.rules.phases[this.data.turn.phase]]?.attack }
   /** The cards in play that a card can be attached or evolved onto. A name shared by several is told apart by where each lies. */
   private hosts(seat: number): Host[] {
-    const d = this.data, { ours } = this.rules, vit = !!ours?.vitals, all = vit ? this.mons(seat).map(m => ({ card: m.card, where: m.active ? 'active' : '' })) : d.table.filter(q => q.holder === seat && !q.on).map(card => ({ card, where: '' }))
+    const d = this.data, { ours } = this.rules, vit = !!ours?.vitals, all = vit ? this.mons(seat).filter(m => this.open(m.card)).map(m => ({ card: m.card, where: m.active ? 'active' : '' })) : d.table.filter(q => q.holder === seat && !q.on).map(card => ({ card, where: '' }))
     let bench = 0; const named = all.map((h, i) => ({ card: h.card, name: d.prints[h.card.print].name.replace(/ \([^()]*\)$/, ''), where: vit ? (h.where || `bench ${++bench}`) : `card ${i + 1}` }))
     return named.map(h => ({ card: h.card, label: named.filter(o => o.name === h.name).length > 1 ? `${h.name} (${h.where})` : h.name }))
   }
@@ -1353,6 +1355,7 @@ export class Game {
       case 'evolve': {
         const card = need(this.mine(seat, [c.id]))[0], to = d.table.find(q => q.id === c.on); if (!to) break
         const host = this.root(to); if (host.holder !== seat) throw new Refused('That is not your card'); if (host === card) break
+        if (this.code?.cards?.before && this.code.cards.before(host, 'evolve', this.desk(o)) === false) break
         const held = this.hold(host), keep = this.code?.cards?.keeps?.(host, 'evolve', this.desk(o)) ?? []
         const before = this.names([host]); if (card.zone !== TABLE) this.move([card], TABLE, (l, m) => l.push(...m), o, () => seat)
         this.pass(host, card); card.up = true; for (const k of ['was', 'rose', 'healed', 'struck'] as const) if (host[k] !== undefined) Object.assign(card, { [k]: host[k] }); this.restore(card, held, keep); this.remark(host.id, card.id); delete host.deep; delete host.worse

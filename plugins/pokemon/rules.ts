@@ -1,6 +1,6 @@
 import { field } from '../../server/cardDb.ts'
 import type { GameCode } from '../../server/rules/code.ts'
-import { supporterInstead, ability, abilityAt, abilityOptions, allowance, answer, arrives, asks, attack, attackAt, attackers, attackOptions, bars, begin, benchLimit, capacity, checkup, departs, heirsBy, ending, type Effect, evolves, extraHost, countsAs, falls, foiled, heeds, holds, keeps, mate, type Playable, playable, playGroup, recover, run, retreat, returns, shuffles, prizeTo, spoils, starts, tidy, together, twice } from './play.ts'
+import { supporterInstead, ability, abilityAt, abilityOptions, allowance, answer, arrives, asks, attack, attackAt, attackers, attackOptions, bars, begin, benchLimit, capacity, checkup, departs, heirsBy, ending, type Effect, evolves, extraHost, countsAs, faceDownMon, beforeEvolve, falls, foiled, heeds, holds, keeps, mate, type Playable, playable, playGroup, recover, run, retreat, returns, shuffles, prizeTo, spoils, starts, tidy, together, twice } from './play.ts'
 import { POKEMON_SETUP } from './setup.ts'
 import { readPokemon } from './text.ts'
 
@@ -9,7 +9,7 @@ export const code: GameCode = {
   plugin: 'pokemon', setup: POKEMON_SETUP,
   cards: {
     read: c => playable(readPokemon({ name: c.name, text: field(c, 'text'), hp: field(c, 'hp') })), begin: (c, play, first, t) => begin(c, play as Playable, first, t), instead: supporterInstead, playGroup, starts,
-    run: (e, t) => run(e as Effect, t), asks: (e, t) => asks(e as Effect, t), answer: (e, seat, a, t) => answer(e as Effect, seat, a, t), shuffles: e => shuffles(e as Effect), attack, attackAt, attackers, attackOptions, ability, abilityAt, abilityOptions, retreat, limit: capacity, bench: benchLimit, spoils, prizeTo, departs, heirsBy, recover, keeps, between: t => checkup(t), remained: t => checkup(t, true), falls, ending, arrives, bars, mate, tidy, holds, twice, together, allowance, extraHost, evolves: (c, t, to) => evolves(c, t, to), returns, countsAs, foiled, heeds, lost: 'Lost Zone', away: fields => (/Prism Star/.test(field({ fields }, 'stage')) ? 'Lost Zone' : null),
+    run: (e, t) => run(e as Effect, t), asks: (e, t) => asks(e as Effect, t), answer: (e, seat, a, t) => answer(e as Effect, seat, a, t), shuffles: e => shuffles(e as Effect), attack, attackAt, attackers, attackOptions, ability, abilityAt, abilityOptions, retreat, limit: capacity, bench: benchLimit, spoils, prizeTo, departs, heirsBy, recover, keeps, between: t => checkup(t), remained: t => checkup(t, true), falls, ending, arrives, bars, mate, tidy, holds, twice, together, allowance, extraHost, evolves: (c, t, to) => evolves(c, t, to), returns, countsAs, mon: faceDownMon, before: beforeEvolve, foiled, heeds, lost: 'Lost Zone', away: fields => (/Prism Star/.test(field({ fields }, 'stage')) ? 'Lost Zone' : null),
   },
   prizes: text => (/If this (card|Pokemon) is Knocked Out, your opponent can't take any Prize/.test(text) ? 0 : Number(/When [^.|]*Knocked Out, your opponent takes (\d) Prize/.exec(text)?.[1] ?? 1)),
   words: {

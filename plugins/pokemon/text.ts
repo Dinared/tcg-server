@@ -128,6 +128,7 @@ export type Lasting =
   | { /** Such cards cannot be attached from the hand. */ rule: 'cannot attach'; who: Who; of: Kind[]; at?: 'active'; /** Only not to the one whose text it is. */ here?: true } | { /** Nobody evolves with cards from the hand. */ rule: 'cannot evolve'; who: Who; at?: 'active' | 'bench' }
   | { /** It does not come into play from the hand, but only by what this one says. */ rule: 'comes only by'; on: Mon; way: string }
   | { /** Their Prize cards lie face up for the rest of the game. */ rule: 'prizes face up'; who: Who } | { /** It counts as a Basic Pokemon while it stays in play. */ rule: 'counts as basic'; on: Mon }
+  | { /** It lies face down as a Basic Pokemon in play. It turns face up when it attacks or is attacked, evolves, retreats, uses an Ability, or when somebody needs to know what it is; a card that is not a Basic Pokemon is then discarded with all cards attached to it. */ rule: 'face down'; on: Mon }
   | { /** How many Pokémon may be on the Bench of these players, instead of the places there are. */ rule: 'bench limit'; who: Who; n: number
     /** Only for each of those players that has one of these in play. */ having?: Kind
     /** They cannot put any other kind into play. */ only?: Kind
@@ -208,6 +209,7 @@ export type Step =
   | { /** Attached cards of theirs, and Stadiums whoever played them, chosen together. */ do: 'clear field'; take: Pick; whose: Who; /** Only a Stadium of theirs too. */ own?: true; /** To the Lost Zone. */ lost?: true } | { /** Cards of a player come to the Bench of the same player, or to another place of theirs. */ do: 'plant'; who: 'you' | 'opponent'; take: Pick[]; from: 'hand' | 'discard'; to?: 'hand' | 'bottom' | 'lost' | 'top'; /** And on to the Active Spot. */ up?: true; /** Chosen by the opponent. */ by?: 'opponent' }
   | { /** Does what a card in the hand of the opponent says. */ do: 'use card'; of: Kind } | { /** Discards until so many cards are left in the hand. */ do: 'discard down'; to: number; /** Any number of cards, as long as this many or fewer are left. */ orFewer?: true } | { /** The bottom cards of the deck come on top, in any order. */ do: 'raise'; n: number }
   | { /** Turns face up the cards of that player's Bench that were put down face down. */ do: 'face up'; who: Who }
+  | { /** Turns a face-down card face up; if it is not a Basic Pokemon it and all cards attached to it are discarded. */ do: 'flip over'; on?: Mon }
   | { do: 'lasting'; until: /** The place where it is. */ 'it leaves' | 'your next turn' | "opponent's next turn" | 'end of turn' | /** Of the game. */ 'the end'; effect: Lasting; /** It also ends when this one leaves its place. */ bond?: 'this' | 'defending'; /** It stays on the card when it moves to another place. `'bench'`: only between the Active Spot and the Bench, and it ends when the card evolves or devolves. */ follows?: true | 'bench'; /** Not again while it lasts. */ single?: true } | { /** The cards just put onto the Bench count as Basic Pokemon while they stay there. */ do: 'as basic'; on: Mon; basic: true } | { /** The opponent cannot use one of those that count once in a game. */ do: 'no more gx' } | { /** The attack cannot be used again as long as its Pokémon is in play. */ do: 'spend attack' }
 export type Trigger = 'evolve' | 'bench' | 'damaged' | /** From the Bench to the Active Spot. */ 'front' | /** Between turns. */ 'checkup' | /** At the end of its player's turn, after the attack. */ 'end' | /** Energy was attached from the hand. */ 'fed' | /** Knocked Out by an attack of the opponent. */ 'beaten'
   | /** Played from the hand, to the Bench or to evolve. */ 'played' | /** From the Active Spot to the Bench. */ 'back' | /** The Active Pokémon of the opponent goes to the Bench in their turn. It is `that` in the steps. */ 'foe back' | /** An opponent's Pokémon uses a Poke-Power. It is `that` in the steps. */ 'power' | /** An effect discarded it from the deck or the hand, see `thrown`. */ 'thrown' | /** The opponent played a Supporter card from their hand, and it is done. */ 'heeded' | /** It has exactly so many HP left. */ 'hp'
@@ -3978,6 +3980,15 @@ const CM_ME: Mon = { who: 'this' }, CM_DEF: Mon = { who: 'defending' }
 say('block', "as long as the defending Pokemon remains Poisoned by this attack, it can't use any Poke-Body.", () => [
   { do: 'lasting', until: 'it leaves', effect: { rule: 'no abilities', on: CM_DEF, labels: ['Poke-Body'], while: 'poisoned' } },
 ])
+
+// A card from the hand lies face down on the Bench as a Basic Pokemon, and turns face up when it has to.
+say('line', "put {n:n} card from your hand face down onto your Bench. (you can't play this card if your Bench is full.) treat that card as a Basic Pokemon as long as it's face down. flip the card if either player needs to know what it is in order to use an attack, a Pokemon Power, or a Trainer card. flip the card if it ever uses an attack or Pokemon Power, evolves, retreats, is damaged by an attack, or is otherwise affected by an attack. at any time during your turn, you may flip the card over. when you flip that card over, if it isn't a Basic Pokemon, discard it and all cards attached to it.", s => s.n === 1 ? {
+  kind: 'play', steps: [
+    { do: 'take', take: [{ n: 1, of: [{ is: 'card' }] }], from: { zone: 'hand', who: 'you' }, to: { zone: 'bench', who: 'you' }, down: true },
+    { do: 'as basic', on: { side: 'you', at: 'bench', pick: 'all' }, basic: true },
+    { do: 'lasting', until: 'it leaves', effect: { rule: 'face down', on: { who: 'benched', all: true } }, follows: true },
+  ],
+} : undefined)
 
 // Ask the opponent to accept; both search their decks for Basic Pokemon and put them face down, then shuffle and turn them up.
 const cmSearch = (down: true): Step[] => [
