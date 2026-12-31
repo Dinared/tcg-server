@@ -2338,7 +2338,8 @@ function calls(e: Effect, t: PlayTable) {
     for (const id of [card.id, ...e.also ?? []]) { const c = t.all().find(q => q.id === id) ?? cardOf(t, id); if (c) t.move(c.holder, [id], 'discard') }
     if (f.reuse && opp !== undefined && card.holder === e.seat) {
       const play = playable(textOf(p).lines)
-      if (play) {
+      // A Supporter may be used by the other player only once a turn that way.
+      if (play && !(lendsSupporter(p) && t.used(supporterLent(opp)))) {
         const probe = begin({ seat: opp, id: card.id, name, text: field(p, 'text').split(' | ')[0], fromHand: false }, play, e.step, t)
         if (typeof probe !== 'string') e.todo.push({ as: owner, step: { do: 'may', by: 'opponent', text: `Use ${name} instead?`, steps: [{ do: 'lend', seat: opp } as unknown as Step] } })
       }
@@ -2349,6 +2350,8 @@ function calls(e: Effect, t: PlayTable) {
   const reacts = playReacts(e, p, t)
   if (reacts.length) e.todo.unshift(...reacts)
 }
+const lendsSupporter = (p: { fields: Record<string, string> }) => IS.supporter(field(p as never, 'stage'), '')
+const supporterLent = (seat: number) => `lend a Supporter ${seat}`
 /** Abilities of the opponent that answer a card of a kind being played. */
 function playReacts(e: Effect, p: { name: string; fields: Record<string, string> }, t: PlayTable): Entry[] {
   const opp = opponents(e, t)[0], reacts: Entry[] = []; if (opp === undefined) return reacts
@@ -3105,9 +3108,13 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       const cp = t.print(c), play = playable(textOf(cp).lines); if (!play) break
       const owner = c.holder, now = begin({ seat: s.seat, id: c.id, name: plain(t, c), text: field(cp, 'text').split(' | ')[0], fromHand: false }, play, e.step, t)
       if (typeof now === 'string') { t.say(s.seat, `: ${plain(t, c)} does nothing: ${now}`); break }
+      if (lendsSupporter(cp)) { if (t.used(supporterLent(s.seat))) { t.say(s.seat, `: ${plain(t, c)} can't be used, as a Supporter was already used that way this turn`); break } t.use(supporterLent(s.seat)) }
       t.say(s.seat, `: uses ${plain(t, c)} instead`)
+      // What the Slowking of the player who played the card first says about this use is asked before it is carried out.
+      const says = playReacts(now, cp, t)
       e.todo.unshift(
         { as: s.seat, step: { do: 'source', card: c.id, seat: s.seat, name: plain(t, c), lent: true } },
+        ...says,
         ...now.todo,
         { as: owner, step: { do: 'source', card: c.id, seat: owner, name: e.name } },
       )
