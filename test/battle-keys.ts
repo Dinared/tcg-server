@@ -12,6 +12,7 @@ export const bench = (seat = 0): BattlePlace => cardPlace('bench', { seat, x: 2,
 export const zone = (name: string, seat = 0): BattlePlace => ({ at: 'zone', seat, zone: name })
 export const hit = (target: BattlePlace = tgt(), damage = 30, prevented?: true): BattleOutcome => ({ what: 'hit', target, damage, ...(prevented ? { prevented: true as const } : {}) })
 export const condition = (which: Condition, target: BattlePlace = tgt()): BattleOutcome => ({ what: 'condition', target, which })
+export const recovery = (target: BattlePlace, healed: number, cured: Condition[] = []): BattleOutcome => ({ what: 'recovery', target, healed, cured: [...cured] })
 export const cards = (from: string, to: string, n: number, fronts?: readonly CardFront[]): BattleOutcome => ({ what: 'cards', from: zone(from), to: zone(to), n, ...(fronts ? { fronts: [...fronts] } : {}) })
 export const detach = (host: BattlePlace = tgt(), n = 1, to = 'discard'): BattleOutcome => ({ what: 'detach', host, cards: [zone(to, host.at === 'card' ? host.seat : 0)], n, to: zone(to, host.at === 'card' ? host.seat : 0) })
 export const swap = (from: BattlePlace = src(), to: BattlePlace = bench(0)): BattleOutcome => ({ what: 'switch', from, to })
@@ -68,6 +69,16 @@ export const BATTLE_KEY_FIXTURES: readonly KeyFixture[] = [
   attack('PAF_036', 'Minor Errand-Running', 'Dedenne', [cards('deck', 'hand', 2, [FIXTURE_FRONT, FIXTURE_FRONT])]),
   attack('PAF_036', 'Spin Turn', 'Dedenne', [hit(tgt(), 50), swap()]),
   attack('ASR_028', 'Ram', 'Psyduck', [hit(tgt(), 20)]),
+  attack('PGO_015', 'Water Gun', 'Squirtle', [hit(tgt(), 20)]),
+  attack('PGO_016', 'Water Gun', 'Wartortle', [hit(tgt(), 30)]),
+  attack('PGO_016', 'Hydro Pump', 'Wartortle', [hit(tgt(), 50)]),
+  attack('TEU_025', 'Hydro Tackle', 'Blastoise', [hit(tgt(), 150), hit(src(), 30)]),
+  attack('PGO_017', 'Hydro Pump', 'Blastoise', [hit(tgt(), 90)]),
+  attack('ASR_028', 'Spacing Out', 'Psyduck', [recovery(src(), 10)]),
+  attack('EVS_025', 'Psybeam', 'Golduck', [hit(tgt(), 20), condition('confused')]),
+  attack('EVS_025', 'Surf', 'Golduck', [hit(tgt(), 70)]),
+  attack('PGO_023', 'Ice Beam', 'Lapras', [hit(tgt(), 20), condition('paralyzed')]),
+  attack('PGO_023', 'Surf', 'Lapras', [hit(tgt(), 110)]),
   ability('RCL_001', 'Adaptive Evolution', 'Caterpie', []),
   ability('RCL_002', 'Adaptive Evolution', 'Metapod', []),
   ability('FST_003', 'Tricolored Scales', 'Butterfree', [condition('burned'), condition('confused'), condition('poisoned')]),

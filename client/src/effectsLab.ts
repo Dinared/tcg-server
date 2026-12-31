@@ -71,10 +71,11 @@ loadTexture(new URL('./wood.jpg', import.meta.url).href).then(t => setGrain(t), 
 
 // ---- Battle: the timelines that the game plays, for one action, outcome and seat chosen here. Cards are plain, drawn with their painted fronts.
 const FLOWS: BattleKey[] = ['UNB_009/Radar Eyes', 'SSH_178', 'SSH_165', 'LOT_187', 'SSH_171', 'TWM_143', 'SSH_163', 'RCL_170', 'UNB_176']
-const OUTCOMES: [id: string, title: string][] = [['hit', 'Hit'], ['miss', 'Miss'], ['prevented', 'Prevented'], ['zero', 'Zero damage'], ['none', 'No outcome'], ['ko', 'Knocked out'], ['poisoned', 'Poisoned'], ['burned', 'Burned'], ['confused', 'Confused'], ['asleep', 'Asleep'], ['paralyzed', 'Paralyzed'], ['rotated', 'Rotated defender'], ['bench', 'Bench target'], ['cards', 'Cards: deck to hand'], ['cards-revealed', 'Cards: deck to hand (revealed)'], ['cards-discard', 'Cards: discard to hand (revealed)'], ['switch', 'Hit + switch'], ['detach', 'Hit + detach'], ['bench-put', 'Cards: put on Bench'], ['attach', 'Attach cards'], ['evolve', 'Evolve card'], ['recovery', 'Heal and cure'], ['asleep-only', 'Asleep only (no hit)'], ['bonus', 'Bonus damage (60)'], ['huge', 'Huge damage (300)']]
+const OUTCOMES: [id: string, title: string][] = [['hit', 'Hit'], ['miss', 'Miss'], ['prevented', 'Prevented'], ['zero', 'Zero damage'], ['none', 'No outcome'], ['ko', 'Knocked out'], ['poisoned', 'Poisoned'], ['burned', 'Burned'], ['confused', 'Confused'], ['asleep', 'Asleep'], ['paralyzed', 'Paralyzed'], ['rotated', 'Rotated defender'], ['bench', 'Bench target'], ['cards', 'Cards: deck to hand'], ['cards-revealed', 'Cards: deck to hand (revealed)'], ['cards-discard', 'Cards: discard to hand (revealed)'], ['switch', 'Hit + switch'], ['detach', 'Hit + detach'], ['bench-put', 'Cards: put on Bench'], ['attach', 'Attach cards'], ['evolve', 'Evolve card'], ['recovery', 'Heal and cure'], ['recovery-none', 'Cure without healing'], ['double-hit', 'Hit + self-damage'], ['asleep-only', 'Asleep only (no hit)'], ['bonus', 'Bonus damage (60)'], ['huge', 'Huge damage (300)']]
 const DEFAULT_OUTCOME: Partial<Record<BattleKey, string>> = {
   'PAL_100/Collect': 'cards', 'PAL_101/Scrap Pickup': 'cards-discard', 'SSH_129/Find a Friend': 'cards-revealed', 'PAF_036/Minor Errand-Running': 'cards-revealed',
   'RCL_074/Shining Fingers': 'asleep-only', 'PAR_085/Crushing Blow': 'detach', 'SSH_129/Crunch': 'detach', 'PAF_036/Spin Turn': 'switch',
+  'TEU_025/Hydro Tackle': 'double-hit', 'ASR_028/Spacing Out': 'recovery', 'EVS_025/Psybeam': 'confused', 'PGO_023/Ice Beam': 'paralyzed',
 }
 const CONDITION_OF: Record<string, Condition> = { poisoned: 'poisoned', burned: 'burned', confused: 'confused', asleep: 'asleep', paralyzed: 'paralyzed' }
 const ALL_BATTLE: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
@@ -178,6 +179,8 @@ function battleCast(key: BattleKey, outcome: string, far: boolean) {
     attach: [{ what: 'attach', host: tgt, cards: [bench], n: 1, from: zone('discard') }],
     evolve: [{ what: 'evolve', from: tgt, to: tgt, pile: zone('deck') }],
     recovery: [{ what: 'recovery', target: src, healed: 30, cured: ['poisoned'] }],
+    'recovery-none': [{ what: 'recovery', target: src, healed: 0, cured: ['poisoned'] }],
+    'double-hit': [hit(tgt, 150), hit(src, 30)],
     'asleep-only': [{ what: 'condition', target: tgt, which: 'asleep' }],
   }
   const outcomes: BattleOutcome[] = [...(special[outcome] ?? plain[outcome] ?? (CONDITION_OF[outcome] ? [hit(tgt, 20), { what: 'condition', target: tgt, which: CONDITION_OF[outcome] }] : []))]

@@ -9,6 +9,7 @@ import { RECIPES, play } from '../client/src/battle/sounds.ts'
 import { Stage } from '../client/src/battle/stage.ts'
 import type { Cast, Motion, Prop, SoundName, Timeline } from '../client/src/battle/types.ts'
 import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, type BattleKey } from '../shared/battle.ts'
+import { PRESETS } from '../client/src/battle/catalog.ts'
 import type { BattleAction, BattleOutcome, BattlePlace, Condition } from '../shared/battle.ts'
 import type { ActionCue } from '../shared/messages.ts'
 import type { CardFront } from '../shared/types.ts'
@@ -21,9 +22,9 @@ import { SHARED } from '../client/src/battle/authoring.ts'
 
 const UP = new Vector3(0, 1, 0)
 const KEYS: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
-const SOUNDS: SoundName[] = ['dart', 'tick', 'whoosh', 'thump', 'swish', 'shield', 'bubble', 'crunch', 'knock', 'flutter', 'pop', 'whistle', 'coil', 'gale', 'ping', 'slap', 'zip', 'hiss', 'chime', 'airbeat', 'shimmer', 'rattle', 'paper', 'tap', 'whisper', 'click', 'plume', 'rustle', 'slide', 'ratchet', 'breeze', 'trill', 'rubber', 'flick', 'snap', 'clink', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'twinkle', 'plink', 'pulse', 'chirp', 'grind', 'patter', 'whirl']
+const SOUNDS: SoundName[] = ['dart', 'tick', 'whoosh', 'thump', 'swish', 'shield', 'bubble', 'crunch', 'knock', 'flutter', 'pop', 'whistle', 'coil', 'gale', 'ping', 'slap', 'zip', 'hiss', 'chime', 'airbeat', 'shimmer', 'rattle', 'paper', 'tap', 'whisper', 'click', 'plume', 'rustle', 'slide', 'ratchet', 'breeze', 'trill', 'rubber', 'flick', 'snap', 'clink', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'twinkle', 'plink', 'pulse', 'chirp', 'grind', 'patter', 'whirl', 'squeeze', 'splash', 'spurt', 'rush', 'wetthud', 'roar', 'bloop', 'buzz', 'swash', 'crack', 'breaker']
 /** The sounds that mean contact with something. A miss has none of them. */
-const CONTACT_SOUNDS: SoundName[] = ['thump', 'knock', 'tick', 'slap', 'crunch', 'shield', 'trill', 'rubber', 'snap', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'plink', 'pulse', 'grind', 'whirl']
+const CONTACT_SOUNDS: SoundName[] = ['thump', 'knock', 'tick', 'slap', 'crunch', 'shield', 'trill', 'rubber', 'snap', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'plink', 'pulse', 'grind', 'whirl', 'splash', 'spurt', 'rush', 'wetthud', 'roar', 'buzz', 'swash', 'crack', 'breaker']
 const front = { name: 'Test card', text: '', url: '' } as unknown as CardFront
 const CONDITION_ORDER: Condition[] = ['poisoned', 'confused', 'burned', 'asleep', 'paralyzed']
 
@@ -406,4 +407,78 @@ test('on a narrow window the shot of Ram fits both cards and their figures above
     const x0 = box.left / W * 2 - 1, x1 = box.right / W * 2 - 1, y0 = 1 - box.bottom / H * 2, y1 = 1 - box.top / H * 2
     assert.ok(x0 >= -0.9 - 1e-6 && x1 <= 0.9 + 1e-6, `across: ${x0} ${x1}`); assert.ok(y0 >= -0.45 - 1e-6 && y1 <= 0.84 + 1e-6, `up: ${y0} ${y1}`)
   }
+})
+test('Hydro Tackle marks self-damage only for a source hit, on the return, distinct from the opponent impact', () => {
+  const key: BattleKey = 'TEU_025/Hydro Tackle', self = (PRESETS[key] as unknown as { self: { ring: { color: string }; sound: string } }).self
+  const sample = outcomesOf(key), isSelf = (o: BattleOutcome) => o.what === 'hit' && o.target.at === 'card' && o.target.id === 'src'
+  assert.ok(sample.some(isSelf), 'sample has a source hit')
+  const fullCast = fakeCast(key, sample), full = animate(fullCast)
+  assert.ok(burstAt(full, fullCast.at(tgt())).length > 0, 'opponent impact is distinct')
+  assert.ok(full.markers.some(m => m.sound === self.sound), 'self-damage sound on the return')
+  assert.ok(full.props.some(p => p.look === 'ring' && p.color === self.ring.color), 'self-damage ring')
+  const oppOnly = animate(fakeCast(key, sample.filter(o => !isSelf(o))))
+  assert.equal(oppOnly.markers.some(m => m.sound === self.sound), false, 'no self-damage sound without a source hit')
+  assert.equal(oppOnly.props.some(p => p.look === 'ring' && p.color === self.ring.color), false, 'no self-damage ring without a source hit')
+})
+test('Spacing Out shows a healing ring only when HP is actually restored', () => {
+  const key: BattleKey = 'ASR_028/Spacing Out', healColor = (PRESETS[key] as unknown as { heal: { color: string } }).heal.color
+  const healed = animate(fakeCast(key, outcomesOf(key)))
+  assert.ok(healed.markers.some(m => m.sound === 'bloop'), 'hollow bloop')
+  assert.ok(healed.props.some(p => p.look === 'bubble'), 'bubble above the user')
+  assert.ok(healed.props.some(p => p.look === 'ring' && p.color === healColor), 'healing ring for restored HP')
+  assert.equal(healed.markers.some(m => m.burst), false, 'no damage impact')
+  const cureOnly = animate(fakeCast(key, [{ what: 'recovery', target: tgt(), healed: 0, cured: ['poisoned'] }]))
+  assert.equal(cureOnly.props.some(p => p.look === 'ring' && p.color === healColor), false, 'no healing ring when healed is 0')
+  const empty = animate(fakeCast(key, [{ what: 'recovery', target: tgt(), healed: 0, cured: [] }]))
+  assert.equal(empty.props.some(p => p.look === 'ring' && p.color === healColor), false, 'no healing ring for zero healing')
+})
+test('Psybeam shows Confusion only when it is applied', () => {
+  const key: BattleKey = 'EVS_025/Psybeam', cast = fakeCast(key, [hit(tgt(), 20)]), hitOnly = animate(cast)
+  assert.ok(hitOnly.markers.some(m => m.sound === 'buzz'), 'wavering buzz')
+  assert.ok(burstAt(hitOnly, cast.at(tgt())).length > 0, 'damage impact')
+  assert.equal(hitOnly.props.some(p => p.color === CONDITION_COLOR.confused), false, 'no Confusion without a condition outcome')
+  const applied = animate(fakeCast(key, outcomesOf(key)))
+  assert.ok(applied.props.some(p => p.color === CONDITION_COLOR.confused), 'Confusion shown when applied')
+})
+test('Ice Beam keeps damage impact on tails and shows Paralysis only when it is applied', () => {
+  const key: BattleKey = 'PGO_023/Ice Beam', tailsCast = fakeCast(key, [hit(tgt(), 20)]), tails = animate(tailsCast)
+  assert.ok(tails.markers.some(m => m.sound === 'crack'), 'crystalline crack')
+  assert.ok(burstAt(tails, tailsCast.at(tgt())).length > 0, 'damage impact on tails')
+  assert.equal(tails.props.some(p => p.color === CONDITION_COLOR.paralyzed), false, 'no Paralysis on tails')
+  const headsCast = fakeCast(key, outcomesOf(key)), heads = animate(headsCast)
+  assert.ok(heads.markers.some(m => m.sound === 'crack'), 'crystalline crack on heads')
+  assert.ok(burstAt(heads, headsCast.at(tgt())).length > 0, 'damage impact still shows with Paralysis')
+  assert.ok(heads.props.some(p => p.color === CONDITION_COLOR.paralyzed), 'Paralysis shown when applied')
+})
+test('PGO_017 Hydro Pump scales its spray by resolved damage with a cap and shows no spray or impact on a miss', () => {
+  const key: BattleKey = 'PGO_017/Hydro Pump'
+  const sizeOf = (damage: number) => {
+    const tl = animate(fakeCast(key, [hit(tgt(), damage)])), spray = tl.props.find(p => p.look === 'bubble')!
+    assert.ok(spray, 'spray bubbles')
+    const out = { p: new Vector3(), q: new Quaternion(), s: 1 }
+    spray.sample(0, out)
+    return out.s
+  }
+  const low = sizeOf(30), mid = sizeOf(90), high = sizeOf(900), over = sizeOf(5000)
+  assert.ok(low < mid && mid < high, 'spray grows with resolved damage')
+  assert.ok(Math.abs(high - over) < 1e-12, 'spray scale is capped')
+  const missCast = fakeCast(key, outcomesOf(key), { missed: true }), miss = animate(missCast)
+  assert.equal(burstAt(miss, missCast.at(tgt())).length, 0, 'no impact on a miss')
+  assert.equal(motionOf(miss, 'tgt'), undefined, 'no recoil on a miss')
+  assert.equal(miss.props.length, 0, 'no spray on a miss')
+  assert.equal(miss.markers.some(m => CONTACT_SOUNDS.includes(m.sound!)), false, 'no contact sound on a miss')
+  assert.ok(miss.markers.some(m => m.sound === 'swish'), 'shared swish on a miss')
+})
+test('Surf keys use the breaking-wave silhouette with a foam rim and the stage draws it', () => {
+  for (const key of ['EVS_025/Surf', 'PGO_023/Surf'] as BattleKey[]) {
+    const tl = animate(fakeCast(key, outcomesOf(key)))
+    assert.ok(tl.props.some(p => p.look === 'wave' && p.rim), `${key} has a breaking wave with foam`)
+  }
+  const scene = new Scene(), stage = new Stage(scene, { at: () => {} }), tl = animate(fakeCast('EVS_025/Surf', outcomesOf('EVS_025/Surf')))
+  let before = -1, seen = 0
+  for (const ms of [0, 200, 400, 700, 1500]) { stage.show(tl, before, ms); seen = Math.max(seen, stage.count); before = ms }
+  assert.ok(seen > 0, 'wave props are drawn')
+  stage.show(tl, before, tl.length + 500)
+  assert.equal(stage.count, 0)
+  stage.dispose()
 })

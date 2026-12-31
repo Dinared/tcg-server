@@ -284,7 +284,64 @@ export interface SpinTurnPreset extends WithShared {
   readonly switch: { readonly launch: SoundAt; readonly trails: readonly SwitchTrailSetting[] }
 }
 
-export type Preset = MistPreset | ChargePreset | GnawPreset | GustPreset | PanicPreset | CuttingPreset | DizzyingPreset | BlastingPreset | RadarPreset | FlopPreset | AssassinPreset | MiraclePreset | GustSitPreset | LeafCurlPreset | ShellSplitPreset | TricoloredPreset | KogaPreset | ProfessorPreset | HoppingPreset | JaninePreset | NetBallPreset | IncensePreset | BugCatchingPreset | SwitchPreset | RodPreset | TurffieldPreset | CardLiftPreset | ScanSearchPreset | HammerSwingPreset | HammerPressPreset | StarShotPreset | JawsPreset | DustBumpPreset | HelixJabPreset | SpinTurnPreset
+/** Water jet: one or more jets from source to target, with optional spiralling column, curling wake and spray. */
+export interface JetSetting { readonly color: HexColor; readonly rim?: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly arcHeight: number; readonly sideStartW: number; readonly sideEndW: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface JetSpiralSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly sideStartW: number; readonly sideEndW: number; readonly spinRate: number; readonly phase: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface WaveSetting { readonly color: HexColor; readonly rim?: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly travelStart: number; readonly travelEnd: number; readonly sideStartW: number; readonly sideEndW: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface SpraySetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spread: number; readonly rise: number; readonly orbit: number; readonly orbitRate: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface WaterJetPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly jets: readonly JetSetting[]
+  readonly spirals?: readonly JetSpiralSetting[]
+  readonly wakes?: readonly WaveSetting[]
+  readonly spray?: readonly SpraySetting[]
+  readonly contact: ContactSetting & { readonly splash?: SoundAt }
+  readonly scale?: { readonly base: number; readonly perDamage: number; readonly cap: number }
+}
+
+/** Breaking wave: rolling crest props along the source-to-target path, with optional spray. */
+export interface WavePreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly waves: readonly WaveSetting[]
+  readonly spray?: readonly SpraySetting[]
+  readonly contact: ContactSetting & { readonly splash?: SoundAt }
+  readonly scale?: { readonly base: number; readonly perDamage: number; readonly cap: number }
+}
+
+/** Hydro Tackle: the charge under a bow wave, with a separate self-damage mark on the return. */
+export interface HydroTacklePreset extends WithShared {
+  readonly move: { readonly lift: number; readonly timing: LungeTiming }
+  readonly launch: SoundAt
+  readonly wave: WaveSetting
+  readonly hit: { readonly sound: SoundName; readonly look: EmitterSpec; readonly push: number; readonly recoil: { readonly amount: number; readonly durationMs: number }; readonly ring: { readonly color: HexColor; readonly durationMs: number; readonly r0: number; readonly r1: number } }
+  readonly spray?: readonly SpraySetting[]
+  readonly self: { readonly atMs: number; readonly sound: SoundName; readonly ring: { readonly color: HexColor; readonly durationMs: number; readonly r0: number; readonly r1: number; readonly height: number }; readonly scale: { readonly base: number; readonly perDamage: number; readonly cap: number } }
+  readonly miss: { readonly sound: SoundName; readonly atMs: number }
+}
+
+/** Spacing Out: a bubble floats above the user, with a healing ring and condition marks only when the outcomes give them. */
+export interface SpacingOutPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly bubble: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly rise: number; readonly sway: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly heal: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly conditions: { readonly atMs: number; readonly spanMs: number }
+}
+
+/** Ray: a traced beam with optional twisting strands, contact shards and a tint glow driven by the applied condition. */
+export interface RaySetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly width: number; readonly minLength: number; readonly height: number; readonly growMs: number; readonly fade: Fade }
+export interface StrandSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly sideW: number; readonly spinRate: number; readonly phase: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface RayShardSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spread: number; readonly orbit: number; readonly orbitRate: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface RayTintSetting { readonly delayMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface RayPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly rays: readonly RaySetting[]
+  readonly strands?: readonly StrandSetting[]
+  readonly shards?: readonly RayShardSetting[]
+  readonly tint?: RayTintSetting
+  readonly contact: ContactSetting
+}
+
+export type Preset = MistPreset | ChargePreset | GnawPreset | GustPreset | PanicPreset | CuttingPreset | DizzyingPreset | BlastingPreset | RadarPreset | FlopPreset | AssassinPreset | MiraclePreset | GustSitPreset | LeafCurlPreset | ShellSplitPreset | TricoloredPreset | KogaPreset | ProfessorPreset | HoppingPreset | JaninePreset | NetBallPreset | IncensePreset | BugCatchingPreset | SwitchPreset | RodPreset | TurffieldPreset | CardLiftPreset | ScanSearchPreset | HammerSwingPreset | HammerPressPreset | StarShotPreset | JawsPreset | DustBumpPreset | HelixJabPreset | SpinTurnPreset | WaterJetPreset | WavePreset | HydroTacklePreset | SpacingOutPreset | RayPreset
 
 const each = <T>(n: number, make: (i: number) => T): readonly T[] => Array.from({ length: n }, (_, i) => make(i))
 
@@ -633,6 +690,148 @@ export const SPIN_TURN: SpinTurnPreset = {
   },
 }
 
+/** Squirtle's Water Gun: a short narrow jet squeezed out with a splash. */
+export const WATER_GUN_SQUIRTLE: WaterJetPreset = {
+  sounds: { launch: { sound: 'squeeze', atMs: 0 } },
+  jets: [{ color: '#bfe8ff', fromMs: 60, spanMs: 300, rate: 1.2, size0: 0.45, sizeGrow: 0.1, height: 0.12, arcHeight: 0.08, sideStartW: 0, sideEndW: 0, opacityPeak: 0.95, opacityRate: 1 }],
+  spray: [
+    { color: '#d8f4ff', fromMs: 280, spanMs: 320, rate: 1.1, size0: 0.07, sizeGrow: 0.05, height: 0.1, spread: 0.26, rise: 0.1, orbit: 0.4, orbitRate: 2.2, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+    { color: '#9fdcff', fromMs: 310, spanMs: 320, rate: 1.2, size0: 0.06, sizeGrow: 0.04, height: 0.14, spread: 0.3, rise: 0.12, orbit: 2.1, orbitRate: 2.8, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#e8fbff', fromMs: 330, spanMs: 300, rate: 1.3, size0: 0.05, sizeGrow: 0.04, height: 0.08, spread: 0.22, rise: 0.08, orbit: 4.3, orbitRate: 2.4, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+  ],
+  contact: { atMs: 300, sound: 'splash', conditionsAtMs: 380, conditionsSpanMs: 600 },
+}
+
+/** Wartortle's Water Gun: a wider jet with a curling wake and a fuller spurt. */
+export const WATER_GUN_WARTORTLE: WaterJetPreset = {
+  sounds: { launch: { sound: 'squeeze', atMs: 0 } },
+  jets: [{ color: '#9fdcff', fromMs: 40, spanMs: 400, rate: 1, size0: 0.7, sizeGrow: 0.25, height: 0.14, arcHeight: 0.1, sideStartW: 0, sideEndW: 0, opacityPeak: 0.95, opacityRate: 1 }],
+  wakes: [{ color: '#6fc6ef', rim: '#e8fbff', fromMs: 140, spanMs: 420, rate: 1, size0: 0.45, sizeGrow: 0.25, height: 0.07, travelStart: 0.3, travelEnd: 0.95, sideStartW: 0.45, sideEndW: -0.25, spinRate: 0.4, opacityPeak: 0.8, opacityRate: 1 }],
+  spray: [
+    { color: '#d8f4ff', fromMs: 380, spanMs: 360, rate: 1.1, size0: 0.09, sizeGrow: 0.06, height: 0.1, spread: 0.3, rise: 0.12, orbit: 0.3, orbitRate: 2.2, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+    { color: '#9fdcff', fromMs: 410, spanMs: 340, rate: 1.2, size0: 0.08, sizeGrow: 0.05, height: 0.15, spread: 0.34, rise: 0.14, orbit: 1.7, orbitRate: 2.6, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#e8fbff', fromMs: 440, spanMs: 320, rate: 1.3, size0: 0.06, sizeGrow: 0.05, height: 0.09, spread: 0.25, rise: 0.1, orbit: 3.1, orbitRate: 2.4, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#bfe8ff', fromMs: 470, spanMs: 300, rate: 1.2, size0: 0.07, sizeGrow: 0.04, height: 0.13, spread: 0.28, rise: 0.11, orbit: 4.5, orbitRate: 2.9, spinRate: 2, opacityPeak: 0.85, opacityRate: 1 },
+  ],
+  contact: { atMs: 440, sound: 'spurt', splash: { sound: 'splash', atMs: 520 }, conditionsAtMs: 520, conditionsSpanMs: 650 },
+}
+
+/** Wartortle's Hydro Pump: one pressurized column wrapped in a spiral, with a rising rush. */
+export const HYDRO_PUMP_WARTORTLE: WaterJetPreset = {
+  sounds: { launch: { sound: 'squeeze', atMs: 0 } },
+  jets: [{ color: '#a8e2ff', fromMs: 40, spanMs: 460, rate: 1, size0: 0.55, sizeGrow: 0.35, height: 0.12, arcHeight: 0.22, sideStartW: 0, sideEndW: 0, opacityPeak: 0.95, opacityRate: 1 }],
+  spirals: [
+    { color: '#8fd4ff', fromMs: 60, spanMs: 440, rate: 1.1, size0: 0.28, sizeGrow: 0.08, height: 0.16, sideStartW: 0.35, sideEndW: -0.1, spinRate: 4, phase: 0, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#d8f4ff', fromMs: 90, spanMs: 420, rate: 1.1, size0: 0.22, sizeGrow: 0.06, height: 0.2, sideStartW: -0.35, sideEndW: 0.1, spinRate: 3.2, phase: 1.7, opacityPeak: 0.85, opacityRate: 1 },
+  ],
+  spray: [
+    { color: '#d8f4ff', fromMs: 470, spanMs: 340, rate: 1.1, size0: 0.08, sizeGrow: 0.05, height: 0.12, spread: 0.28, rise: 0.12, orbit: 0.5, orbitRate: 2.4, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+    { color: '#9fdcff', fromMs: 500, spanMs: 320, rate: 1.2, size0: 0.07, sizeGrow: 0.04, height: 0.16, spread: 0.32, rise: 0.14, orbit: 2.3, orbitRate: 2.8, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#e8fbff', fromMs: 520, spanMs: 300, rate: 1.3, size0: 0.06, sizeGrow: 0.04, height: 0.1, spread: 0.24, rise: 0.1, orbit: 4.1, orbitRate: 2.5, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+  ],
+  contact: { atMs: 500, sound: 'rush', conditionsAtMs: 580, conditionsSpanMs: 650 },
+}
+
+/** Blastoise (TEU)'s Hydro Tackle: the charge under a bow wave with a wet thud and a self-damage mark on the return. */
+export const HYDRO_TACKLE_TEU: HydroTacklePreset = {
+  move: { lift: 0.35, timing: clone(LUNGE) },
+  launch: { sound: 'whoosh', atMs: 0 },
+  wave: { color: '#5fb8e6', rim: '#dff6ff', fromMs: 100, spanMs: 620, rate: 1, size0: 0.55, sizeGrow: 0.4, height: 0.12, travelStart: 0.05, travelEnd: 0.65, sideStartW: 0, sideEndW: 0, spinRate: 0.3, opacityPeak: 0.85, opacityRate: 1 },
+  hit: { sound: 'wetthud', look: { young: '#dff5ff', old: '#6ea9c8', rate: 1.2, n: 7, over: 0.24, life: [0.5, 0.85], size: [0.18, 0.32], up: [0.08, 0.26], out: 0.35 }, push: 0.9, recoil: { amount: 0.1, durationMs: 320 }, ring: { color: '#bfe8ff', durationMs: 500, r0: 0.2, r1: 0.9 } },
+  spray: [
+    { color: '#dff6ff', fromMs: 620, spanMs: 380, rate: 1.1, size0: 0.08, sizeGrow: 0.05, height: 0.1, spread: 0.28, rise: 0.12, orbit: 0.5, orbitRate: 2.2, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+    { color: '#8fd4f4', fromMs: 650, spanMs: 360, rate: 1.2, size0: 0.07, sizeGrow: 0.04, height: 0.14, spread: 0.32, rise: 0.12, orbit: 2.1, orbitRate: 2.7, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#bfe8ff', fromMs: 680, spanMs: 340, rate: 1.3, size0: 0.06, sizeGrow: 0.04, height: 0.09, spread: 0.24, rise: 0.1, orbit: 4.3, orbitRate: 2.4, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+  ],
+  self: { atMs: 1040, sound: 'splash', ring: { color: '#ffd27a', durationMs: 420, r0: 0.18, r1: 0.75, height: 0.04 }, scale: { base: 1, perDamage: 0.008, cap: 2.2 } },
+  miss: { sound: 'swish', atMs: 600 },
+}
+
+/** Blastoise (PGO)'s Hydro Pump: twin jets converge with a low cannon roar, and their effect scales with damage. */
+export const HYDRO_PUMP_PGO: WaterJetPreset = {
+  sounds: { launch: { sound: 'squeeze', atMs: 0 } },
+  jets: [
+    { color: '#8fd4ff', fromMs: 40, spanMs: 520, rate: 1, size0: 0.5, sizeGrow: 0.15, height: 0.12, arcHeight: 0.18, sideStartW: 0.9, sideEndW: 0, opacityPeak: 0.95, opacityRate: 1 },
+    { color: '#bfe8ff', fromMs: 55, spanMs: 505, rate: 1, size0: 0.5, sizeGrow: 0.15, height: 0.16, arcHeight: 0.14, sideStartW: -0.9, sideEndW: 0, opacityPeak: 0.95, opacityRate: 1 },
+  ],
+  wakes: [{ color: '#7fc8ee', rim: '#e8fbff', fromMs: 300, spanMs: 420, rate: 1, size0: 0.35, sizeGrow: 0.3, height: 0.1, travelStart: 0.35, travelEnd: 1, sideStartW: 0, sideEndW: 0, spinRate: 0.2, opacityPeak: 0.85, opacityRate: 1 }],
+  spray: [
+    { color: '#bfe8ff', fromMs: 520, spanMs: 360, rate: 1.1, size0: 0.09, sizeGrow: 0.06, height: 0.12, spread: 0.3, rise: 0.14, orbit: 0.4, orbitRate: 2.2, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+    { color: '#dff6ff', fromMs: 545, spanMs: 340, rate: 1.2, size0: 0.08, sizeGrow: 0.05, height: 0.16, spread: 0.34, rise: 0.16, orbit: 1.6, orbitRate: 2.6, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#7fc8ee', fromMs: 570, spanMs: 320, rate: 1.3, size0: 0.07, sizeGrow: 0.05, height: 0.1, spread: 0.26, rise: 0.11, orbit: 2.9, orbitRate: 2.4, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#bfe8ff', fromMs: 595, spanMs: 300, rate: 1.2, size0: 0.07, sizeGrow: 0.04, height: 0.14, spread: 0.28, rise: 0.13, orbit: 4.2, orbitRate: 2.8, spinRate: 2, opacityPeak: 0.85, opacityRate: 1 },
+    { color: '#e8fbff', fromMs: 620, spanMs: 280, rate: 1.3, size0: 0.06, sizeGrow: 0.04, height: 0.09, spread: 0.22, rise: 0.1, orbit: 5.5, orbitRate: 2.3, spinRate: 2, opacityPeak: 0.85, opacityRate: 1 },
+  ],
+  contact: { atMs: 560, sound: 'roar', conditionsAtMs: 640, conditionsSpanMs: 700 },
+  scale: { base: 1, perDamage: 0.006, cap: 2 },
+}
+
+/** Psyduck's Spacing Out: a bubble floats above the user with a hollow bloop, and a healing ring only for restored HP. */
+export const SPACING_OUT_PSYDUCK: SpacingOutPreset = {
+  sounds: { launch: { sound: 'bloop', atMs: 40 } },
+  bubble: { color: '#bfe8ff', fromMs: 40, spanMs: 900, rate: 1, size0: 0.26, sizeGrow: 0.14, height: 0.3, rise: 0.55, sway: 0.07, spinRate: 1.2, opacityPeak: 0.9, opacityRate: 1 },
+  heal: { color: '#8ff5b8', fromMs: 220, spanMs: 720, rate: 1, r0: 0.2, r1: 0.85, height: 0.04, opacityPeak: 0.95, opacityRate: 1 },
+  conditions: { atMs: 260, spanMs: 700 },
+}
+
+/** Golduck's Psybeam: twisted violet strands with a wavering buzz and a tint only when Confusion is applied. */
+export const PSYBEAM_GOLDUCK: RayPreset = {
+  sounds: { launch: { sound: 'hiss', atMs: 0 } },
+  rays: [
+    { color: '#b07cff', fromMs: 30, spanMs: 440, rate: 1.1, width: 0.9, minLength: 0.05, height: 0.12, growMs: 360, fade: { startMs: 360, durationMs: 80 } },
+    { color: '#8d5cff', fromMs: 50, spanMs: 420, rate: 1.1, width: 0.5, minLength: 0.04, height: 0.16, growMs: 340, fade: { startMs: 340, durationMs: 80 } },
+  ],
+  strands: [
+    { color: '#c49bff', fromMs: 20, spanMs: 480, rate: 1.1, size0: 0.24, sizeGrow: 0.06, height: 0.16, sideW: 0.22, spinRate: 3.5, phase: 0, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#9a5cff', fromMs: 50, spanMs: 460, rate: 1.1, size0: 0.2, sizeGrow: 0.05, height: 0.2, sideW: 0.18, spinRate: 2.8, phase: 1.7, opacityPeak: 0.85, opacityRate: 1 },
+  ],
+  tint: { delayMs: 120, spanMs: 700, rate: 1, size0: 0.4, sizeGrow: 0.14, height: 0.06, opacityPeak: 0.75, opacityRate: 1 },
+  contact: { atMs: 460, sound: 'buzz', conditionsAtMs: 560, conditionsSpanMs: 700 },
+}
+
+/** Golduck's Surf: a quick diagonal crest sweeps across the target with a foamy swash. */
+export const SURF_GOLDUCK: WavePreset = {
+  sounds: { launch: { sound: 'whoosh', atMs: 0 } },
+  waves: [
+    { color: '#4fb8e8', rim: '#e8fbff', fromMs: 40, spanMs: 340, rate: 1.2, size0: 0.65, sizeGrow: 0.35, height: 0.12, travelStart: 0.35, travelEnd: 1.15, sideStartW: -1.1, sideEndW: 1, spinRate: 0.35, opacityPeak: 0.95, opacityRate: 1 },
+    { color: '#8fd8f4', rim: '#ffffff', fromMs: 70, spanMs: 320, rate: 1.2, size0: 0.45, sizeGrow: 0.25, height: 0.16, travelStart: 0.5, travelEnd: 1.2, sideStartW: -0.7, sideEndW: 0.8, spinRate: 0.5, opacityPeak: 0.8, opacityRate: 1 },
+  ],
+  spray: [
+    { color: '#e8fbff', fromMs: 280, spanMs: 360, rate: 1.2, size0: 0.07, sizeGrow: 0.05, height: 0.1, spread: 0.28, rise: 0.1, orbit: 0.2, orbitRate: 2.4, spinRate: 2, opacityPeak: 0.95, opacityRate: 1 },
+    { color: '#d8f4ff', fromMs: 310, spanMs: 340, rate: 1.3, size0: 0.06, sizeGrow: 0.04, height: 0.14, spread: 0.32, rise: 0.12, orbit: 2.1, orbitRate: 2.7, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#bfe8ff', fromMs: 340, spanMs: 320, rate: 1.2, size0: 0.05, sizeGrow: 0.04, height: 0.08, spread: 0.24, rise: 0.08, orbit: 4.2, orbitRate: 2.5, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+  ],
+  contact: { atMs: 320, sound: 'swash', conditionsAtMs: 400, conditionsSpanMs: 600 },
+}
+
+/** Lapras's Ice Beam: a cold ray with a crystalline crack and a tint only when Paralysis is applied. */
+export const ICE_BEAM_LAPRAS: RayPreset = {
+  sounds: { launch: { sound: 'hiss', atMs: 0 } },
+  rays: [
+    { color: '#a8e8ff', fromMs: 30, spanMs: 380, rate: 1.2, width: 0.85, minLength: 0.05, height: 0.14, growMs: 300, fade: { startMs: 300, durationMs: 80 } },
+    { color: '#e8fbff', fromMs: 55, spanMs: 350, rate: 1.2, width: 0.5, minLength: 0.04, height: 0.18, growMs: 280, fade: { startMs: 270, durationMs: 80 } },
+  ],
+  shards: each(4, i => ({ color: '#d8f8ff', fromMs: 330 + i * 20, spanMs: 360, rate: 1.2, size0: 0.08, sizeGrow: 0.06, height: 0.1, spread: 0.28, orbit: i * 1.57, orbitRate: 3, spinRate: 2.5, opacityPeak: 1, opacityRate: 1 })),
+  tint: { delayMs: 100, spanMs: 750, rate: 1, size0: 0.35, sizeGrow: 0.12, height: 0.05, opacityPeak: 0.7, opacityRate: 1 },
+  contact: { atMs: 360, sound: 'crack', conditionsAtMs: 460, conditionsSpanMs: 800 },
+}
+
+/** Lapras's Surf: a slower, broader wave rolls forward with a deep breaker. */
+export const SURF_LAPRAS: WavePreset = {
+  sounds: { launch: { sound: 'whoosh', atMs: 0 } },
+  waves: [
+    { color: '#3fa8d8', rim: '#dff8ff', fromMs: 60, spanMs: 900, rate: 1, size0: 0.9, sizeGrow: 0.55, height: 0.14, travelStart: 0.05, travelEnd: 1.2, sideStartW: 0, sideEndW: 0, spinRate: 0.12, opacityPeak: 0.95, opacityRate: 1 },
+    { color: '#8fd8f4', rim: '#ffffff', fromMs: 240, spanMs: 720, rate: 1, size0: 0.6, sizeGrow: 0.35, height: 0.18, travelStart: 0.15, travelEnd: 1.15, sideStartW: 0, sideEndW: 0, spinRate: 0.18, opacityPeak: 0.75, opacityRate: 1 },
+  ],
+  spray: [
+    { color: '#dff8ff', fromMs: 800, spanMs: 520, rate: 1, size0: 0.08, sizeGrow: 0.05, height: 0.12, spread: 0.3, rise: 0.12, orbit: 0.3, orbitRate: 2, spinRate: 2, opacityPeak: 0.95, opacityRate: 1 },
+    { color: '#bfe8ff', fromMs: 850, spanMs: 500, rate: 1.1, size0: 0.07, sizeGrow: 0.04, height: 0.16, spread: 0.34, rise: 0.14, orbit: 1.9, orbitRate: 2.3, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#8fd4f4', fromMs: 900, spanMs: 480, rate: 1.1, size0: 0.06, sizeGrow: 0.04, height: 0.1, spread: 0.26, rise: 0.11, orbit: 3.4, orbitRate: 2.1, spinRate: 2, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#dff8ff', fromMs: 950, spanMs: 460, rate: 1, size0: 0.06, sizeGrow: 0.04, height: 0.14, spread: 0.28, rise: 0.12, orbit: 4.9, orbitRate: 2.2, spinRate: 2, opacityPeak: 0.85, opacityRate: 1 },
+  ],
+  contact: { atMs: 800, sound: 'breaker', conditionsAtMs: 900, conditionsSpanMs: 650 },
+}
+
 export const PRESETS = deepFreeze({
   'RCL_001/Gnaw': GNAW,
   'RCL_002/Ram': CHARGE_RAM,
@@ -681,6 +880,16 @@ export const PRESETS = deepFreeze({
   'SSH_129/Crunch': CRUNCH,
   'PAF_036/Minor Errand-Running': MINOR_ERRAND,
   'PAF_036/Spin Turn': SPIN_TURN,
+  'PGO_015/Water Gun': WATER_GUN_SQUIRTLE,
+  'PGO_016/Water Gun': WATER_GUN_WARTORTLE,
+  'PGO_016/Hydro Pump': HYDRO_PUMP_WARTORTLE,
+  'TEU_025/Hydro Tackle': HYDRO_TACKLE_TEU,
+  'PGO_017/Hydro Pump': HYDRO_PUMP_PGO,
+  'ASR_028/Spacing Out': SPACING_OUT_PSYDUCK,
+  'EVS_025/Psybeam': PSYBEAM_GOLDUCK,
+  'EVS_025/Surf': SURF_GOLDUCK,
+  'PGO_023/Ice Beam': ICE_BEAM_LAPRAS,
+  'PGO_023/Surf': SURF_LAPRAS,
 } as const)
 
 export type PresetKey = keyof typeof PRESETS

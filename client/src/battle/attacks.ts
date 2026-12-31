@@ -18,4 +18,7 @@ export const ATTACKS = {
   'PAL_240/Big Hammer': build('PAL_240/Big Hammer'), 'PAL_240/Pulverizing Press': build('PAL_240/Pulverizing Press'), 'RCL_074/Shining Fingers': build('RCL_074/Shining Fingers'),
   'RCL_074/Magical Shot': build('RCL_074/Magical Shot'), 'VIV_064/Magical Shot': build('VIV_064/Magical Shot'), 'SSH_129/Find a Friend': build('SSH_129/Find a Friend'),
   'SSH_129/Crunch': build('SSH_129/Crunch'), 'PAF_036/Minor Errand-Running': build('PAF_036/Minor Errand-Running'), 'PAF_036/Spin Turn': build('PAF_036/Spin Turn'),
+  'PGO_015/Water Gun': build('PGO_015/Water Gun'), 'PGO_016/Water Gun': build('PGO_016/Water Gun'), 'PGO_016/Hydro Pump': build('PGO_016/Hydro Pump'),
+  'TEU_025/Hydro Tackle': build('TEU_025/Hydro Tackle'), 'PGO_017/Hydro Pump': build('PGO_017/Hydro Pump'), 'ASR_028/Spacing Out': build('ASR_028/Spacing Out'),
+  'EVS_025/Psybeam': build('EVS_025/Psybeam'), 'EVS_025/Surf': build('EVS_025/Surf'), 'PGO_023/Ice Beam': build('PGO_023/Ice Beam'), 'PGO_023/Surf': build('PGO_023/Surf'),
 }

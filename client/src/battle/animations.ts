@@ -19,6 +19,8 @@ export const MAIN: Record<BattleKey, SoundName> = {
   'PAR_085/Alloyed Hammer': 'anvil', 'PAL_240/Big Hammer': 'slam', 'PAL_240/Pulverizing Press': 'crash', 'RCL_074/Shining Fingers': 'twinkle',
   'RCL_074/Magical Shot': 'plink', 'VIV_064/Magical Shot': 'pulse', 'SSH_129/Find a Friend': 'chirp', 'SSH_129/Crunch': 'grind',
   'PAF_036/Minor Errand-Running': 'patter', 'PAF_036/Spin Turn': 'whirl',
+  'PGO_015/Water Gun': 'squeeze', 'PGO_016/Water Gun': 'spurt', 'PGO_016/Hydro Pump': 'rush', 'TEU_025/Hydro Tackle': 'wetthud', 'PGO_017/Hydro Pump': 'roar',
+  'ASR_028/Spacing Out': 'bloop', 'EVS_025/Psybeam': 'buzz', 'EVS_025/Surf': 'swash', 'PGO_023/Ice Beam': 'crack', 'PGO_023/Surf': 'breaker',
 }
 /** Every key with its own definition. */
 export const ANIMATIONS: Record<BattleKey, Definition> = { ...ATTACKS, ...ABILITIES, [TACKLE]: tackle }

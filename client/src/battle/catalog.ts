@@ -1,7 +1,8 @@
 import type { BattleKey } from '../../../shared/battle.ts'
 import {
-  assassin, blasting, bugCatching, cardLift, charge, cutting, dizzying, dustBump, flop, gnaw, gust, gustSit, hammerPress, hammerSwing, helixJab, hopping, incense, janine,
-  jaws, koga, leafCurl, miracle, mist, netBall, panic, professor, radar, rod, scanSearch, shellSplit, spinTurn, starShot, switchTrails, tricolored, turffield,
+  assassin, blasting, bugCatching, cardLift, charge, cutting, dizzying, dustBump, flop, gnaw, gust, gustSit, hammerPress, hammerSwing, helixJab, hopping, hydroTackle, incense, janine,
+  jaws, koga, leafCurl, miracle, mist, netBall, panic, professor, radar, ray, rod, scanSearch, shellSplit, spacingOut, spinTurn, starShot, surfWave, switchTrails, tricolored, turffield,
+  waterJet,
 } from './builders.ts'
 import { PRESETS } from './presets.ts'
 import type { BuiltDefinition } from './types.ts'
@@ -20,6 +21,9 @@ export const BUILDERS: Record<BattleKey, AnyBuilder> = {
   'PAR_085/Alloyed Hammer': hammerSwing, 'PAL_240/Big Hammer': hammerPress, 'PAL_240/Pulverizing Press': hammerPress, 'RCL_074/Shining Fingers': starShot,
   'RCL_074/Magical Shot': starShot, 'VIV_064/Magical Shot': starShot, 'SSH_129/Find a Friend': scanSearch, 'SSH_129/Crunch': jaws,
   'PAF_036/Minor Errand-Running': scanSearch, 'PAF_036/Spin Turn': spinTurn, 'ASR_028/Ram': charge,
+  'PGO_015/Water Gun': waterJet, 'PGO_016/Water Gun': waterJet, 'PGO_016/Hydro Pump': waterJet, 'TEU_025/Hydro Tackle': hydroTackle,
+  'PGO_017/Hydro Pump': waterJet, 'ASR_028/Spacing Out': spacingOut, 'EVS_025/Psybeam': ray, 'EVS_025/Surf': surfWave,
+  'PGO_023/Ice Beam': ray, 'PGO_023/Surf': surfWave,
 }
 /** The preset of each key, already frozen. */
 export { PRESETS }

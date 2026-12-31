@@ -8,6 +8,8 @@ export const ATTACK_KEYS = [
   'PAL_100/Collect', 'PAL_100/Corkscrew Punch', 'PAL_101/Scrap Pickup', 'PAL_101/Fairy Wind', 'PAR_084/Alloy Aswing', 'PAL_104/Play Rough', 'PAL_104/Pulverizing Press',
   'PAL_105/Special Hammer', 'PAR_085/Crushing Blow', 'PAR_085/Alloyed Hammer', 'PAL_240/Big Hammer', 'PAL_240/Pulverizing Press', 'RCL_074/Shining Fingers',
   'RCL_074/Magical Shot', 'VIV_064/Magical Shot', 'SSH_129/Find a Friend', 'SSH_129/Crunch', 'PAF_036/Minor Errand-Running', 'PAF_036/Spin Turn', 'ASR_028/Ram',
+  'PGO_015/Water Gun', 'PGO_016/Water Gun', 'PGO_016/Hydro Pump', 'TEU_025/Hydro Tackle', 'PGO_017/Hydro Pump', 'ASR_028/Spacing Out',
+  'EVS_025/Psybeam', 'EVS_025/Surf', 'PGO_023/Ice Beam', 'PGO_023/Surf',
 ] as const
 /** Abilities, Trainers and Stadiums. Those without a named line go by their printing alone. */
 export const EFFECT_KEYS = [

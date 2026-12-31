@@ -61,6 +61,17 @@ export const RECIPES: Record<SoundName, Recipe> = {
   grind: [N('bandpass', 1200, 0.34, 0.05, { q: 8 }), N('bandpass', 1300, 0.3, 0.05, { q: 8, at: 0.07 }), N('bandpass', 1400, 0.28, 0.05, { q: 8, at: 0.14 }), N('bandpass', 1500, 0.26, 0.05, { q: 8, at: 0.21 }), T('sawtooth', 140, 0.16, 0.38, { to: 90 }), N('bandpass', 1500, 0.3, 0.36, { q: 4, attack: 0.04 })],
   patter: [T('sine', 260, 0.3, 0.04), N('highpass', 3200, 0.1, 0.02), T('sine', 280, 0.26, 0.04, { at: 0.07 }), N('highpass', 3200, 0.1, 0.02, { at: 0.07 }), T('sine', 300, 0.22, 0.04, { at: 0.14 }), N('highpass', 3200, 0.1, 0.02, { at: 0.14 }), T('sine', 260, 0.18, 0.04, { at: 0.21 })],
   whirl: [N('bandpass', 1500, 0.3, 0.18, { to: 600, attack: 0.03 }), T('sine', 360, 0.2, 0.25, { to: 180, attack: 0.04 }), N('bandpass', 1100, 0.45, 0.08, { q: 1.5, at: 0.12 }), T('sine', 240, 0.3, 0.07, { at: 0.12 })],
+  squeeze: [N('bandpass', 1800, 0.25, 0.18, { to: 900, q: 6, attack: 0.02 }), T('sine', 420, 0.12, 0.2, { to: 260, attack: 0.01 }), N('highpass', 3600, 0.1, 0.08, { at: 0.16 })],
+  splash: [N('bandpass', 2200, 0.35, 0.16, { to: 1200, q: 1.5, attack: 0.008 }), N('highpass', 4200, 0.18, 0.1, { at: 0.03 }), T('sine', 680, 0.1, 0.12, { to: 320, at: 0.02 })],
+  spurt: [N('bandpass', 600, 0.3, 0.3, { to: 1900, q: 2, attack: 0.04 }), N('bandpass', 2400, 0.18, 0.22, { to: 1500, q: 3, at: 0.12 }), T('sine', 300, 0.16, 0.24, { to: 520, attack: 0.03 })],
+  rush: [N('bandpass', 800, 0.4, 0.32, { to: 3600, q: 2.5, attack: 0.06 }), T('sawtooth', 240, 0.12, 0.3, { to: 900, attack: 0.04 }), T('sine', 520, 0.08, 0.2, { to: 1400, at: 0.1 })],
+  wetthud: [T('sine', 115, 0.7, 0.22, { to: 48, attack: 0.003 }), N('lowpass', 480, 0.4, 0.18, { to: 160, attack: 0.005 }), N('bandpass', 900, 0.2, 0.12, { to: 420, q: 1.5, at: 0.01 })],
+  roar: [N('lowpass', 260, 0.6, 0.45, { to: 90, attack: 0.03 }), T('sawtooth', 85, 0.35, 0.4, { to: 45, attack: 0.01 }), N('bandpass', 700, 0.18, 0.3, { to: 300, q: 1.2, at: 0.05 })],
+  bloop: [T('sine', 620, 0.3, 0.16, { to: 180, attack: 0.01 }), T('triangle', 310, 0.12, 0.2, { to: 140, at: 0.07 }), N('lowpass', 600, 0.08, 0.12, { to: 220, at: 0.02 })],
+  buzz: [T('sawtooth', 320, 0.16, 0.18, { to: 360, attack: 0.02 }), T('square', 640, 0.08, 0.16, { to: 720, at: 0.05 }), T('sawtooth', 300, 0.14, 0.16, { to: 340, at: 0.16 }), N('bandpass', 1800, 0.12, 0.3, { q: 5, attack: 0.03 })],
+  swash: [N('bandpass', 1400, 0.35, 0.22, { to: 3600, q: 1.8, attack: 0.03 }), N('highpass', 5000, 0.2, 0.16, { at: 0.05 }), T('sine', 240, 0.16, 0.18, { to: 420, at: 0.02 })],
+  crack: [N('highpass', 5200, 0.35, 0.05, { attack: 0.001 }), T('sine', 3200, 0.16, 0.2, { to: 2200, at: 0.01 }), T('triangle', 4800, 0.08, 0.16, { to: 6000, at: 0.03 }), N('bandpass', 2600, 0.18, 0.12, { q: 8, at: 0.04 })],
+  breaker: [N('lowpass', 420, 0.55, 0.65, { to: 120, attack: 0.12 }), T('sine', 68, 0.3, 0.6, { to: 38, attack: 0.05 }), N('bandpass', 1200, 0.16, 0.3, { to: 500, q: 1.2, at: 0.16 })],
 }
 
 type Ctor = new () => AudioContext

@@ -40,6 +40,14 @@ function flatPolys(polys: [number, number][][]): BufferGeometry {
   }
   const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute(pos, 3)); return white(g)
 }
+/** A breaking-wave silhouette: a rounded wave body with a curling lip on its leading (+x) edge, flat in the x-z plane. The long crest runs across z. */
+function waveShape(scale = 1): BufferGeometry {
+  const scaled = (pts: [number, number][]) => pts.map(([x, z]) => [x * scale, z * scale] as [number, number])
+  const body: [number, number][] = [[-0.18, -0.5], [-0.24, -0.25], [-0.22, 0], [-0.24, 0.25], [-0.18, 0.5], [0.05, 0.45], [0.18, 0.28], [0.22, 0], [0.18, -0.28], [0.05, -0.45]]
+  const lip: [number, number][] = [[0.12, -0.22], [0.36, -0.12], [0.42, 0.0], [0.3, 0.14], [0.14, 0.22]]
+  return flatPolys([scaled(body), scaled(lip)])
+}
+
 /** A hammer head silhouette: a bevelled bar with a short handle stub, flat in the x-z plane. */
 function hammerShape(scale = 1): BufferGeometry {
   const head: [number, number][] = [[-0.42, -0.22], [0.42, -0.22], [0.5, -0.12], [0.5, 0.12], [0.42, 0.22], [-0.42, 0.22], [-0.5, 0.12], [-0.5, -0.12]]
@@ -70,6 +78,7 @@ function shape(look: Prop['look']): { geometry: BufferGeometry; rim?: BufferGeom
     case 'sweep': return { geometry: sheet(25, 5, (i, j) => { const k = i / 24, a = k * Math.PI, r = 0.6 + 0.1 * j; return [Math.cos(a) * r, Math.sin(a) * r, Math.sin(Math.PI * k) * (0.4 + 0.15 * j)] }) }
     case 'cardback': return { geometry: white(new PlaneGeometry(CARD_W, CARD_H).rotateX(FLAT)), rim: white(new PlaneGeometry(CARD_W + 0.04, CARD_H + 0.04).rotateX(FLAT)) }
     case 'hammer': return { geometry: hammerShape(), rim: hammerShape(1.13) }
+    case 'wave': return { geometry: waveShape(), rim: waveShape(1.16) }
     // A five-pointed star.
     case 'star': return { geometry: round(r => (r > 0.99 ? 0 : 1), a => 0.45 + 0.55 * Math.abs(Math.cos(a * 2.5))) }
   }

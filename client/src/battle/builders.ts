@@ -7,11 +7,12 @@ import { cardOf, flat, hop, lunge, lungeTimes } from './moves.ts'
 import { LOOKS, Scene, ahead, curve, heading, lifted, prop, put, ring, targets, wobble } from './parts.ts'
 import type {
   AssassinPreset, BeatSetting, BlastingPreset, BugCatchingPreset, CardLiftPreset, ChargePreset, ChipSetting, CuttingPreset, DizzyingPreset, DustBumpPreset, FlopPreset,
-  GnawPreset, GustPreset, GustSitPreset, HammerPressPreset, HammerSwingPreset, HelixJabPreset, HoppingPreset, IncensePreset, JaninePreset, JawsPreset, KogaPreset,
-  LeafCurlPreset, MiraclePreset, MistPreset, NetBallPreset, PanicPreset, ProfessorPreset, RadarPreset, RodPreset, ScanSearchPreset, ShellSplitPreset, SpinTurnPreset,
-  StarShotPreset, SwitchPreset, TricoloredPreset, TurffieldPreset, WithShared,
+  GnawPreset, GustPreset, GustSitPreset, HammerPressPreset, HammerSwingPreset, HelixJabPreset, HoppingPreset, HydroTacklePreset, IncensePreset, JaninePreset, JawsPreset, JetSetting,
+  JetSpiralSetting, KogaPreset, LeafCurlPreset, MiraclePreset, MistPreset, NetBallPreset, PanicPreset, ProfessorPreset, RadarPreset, RayPreset, RaySetting, RayShardSetting, RodPreset,
+  ScanSearchPreset, ShellSplitPreset, SpacingOutPreset, SpraySetting, SpinTurnPreset, StarShotPreset, StrandSetting, SwitchPreset, TricoloredPreset, TurffieldPreset, WavePreset,
+  WaveSetting, WaterJetPreset, WithShared,
 } from './presets.ts'
-import type { BuiltDefinition, Cast, SharedDefaults, Timeline } from './types.ts'
+import type { BuiltDefinition, Cast, SharedDefaults, SoundName, Timeline } from './types.ts'
 
 export { FAIRY_MIST_EXAMPLE, MIST_POISON, varyMist } from './presets.ts'
 type Flow = Extract<BattleOutcome, { what: 'cards' }>
@@ -822,6 +823,229 @@ export const spinTurn = make<SpinTurnPreset>('spinTurn', (cast, preset, shared) 
     })
   }
   return s.seal()
+})
+
+
+/** Water jets that travel from the source to the target, one preset entry each. */
+function jets(s: Scene, from: CardPose, to: CardPose, list: readonly JetSetting[], factor = 1): void {
+  const u = flat(from, to), n = { x: -u.z, z: u.x }, src = from.p
+  for (const j of list) {
+    const clock = partClock(j.fromMs, j.spanMs, j.rate, 'jet')
+    s.add(prop('trail', j.color, clock.from, clock.to, (k, out) => {
+      const along = u.len * k, side = (j.sideStartW + (j.sideEndW - j.sideStartW) * k) * CARD_W
+      put(out, src.x + u.x * along + n.x * side, src.y + j.height + j.arcHeight * Math.sin(Math.PI * k), src.z + u.z * along + n.z * side, (j.size0 + j.sizeGrow * k) * factor, heading(u.x, u.z))
+      return sineOpacity(k, j.opacityPeak, j.opacityRate)
+    }, j.rim))
+  }
+}
+/** Spiralling columns that wind around the path of a jet. */
+function jetSpirals(s: Scene, from: CardPose, to: CardPose, list: readonly JetSpiralSetting[]): void {
+  const u = flat(from, to), n = { x: -u.z, z: u.x }, src = from.p
+  for (const sp of list) {
+    const clock = partClock(sp.fromMs, sp.spanMs, sp.rate, 'jetSpiral')
+    s.add(prop('spiral', sp.color, clock.from, clock.to, (k, out) => {
+      const along = u.len * k, side = (sp.sideStartW + (sp.sideEndW - sp.sideStartW) * k) * CARD_W
+      put(out, src.x + u.x * along + n.x * side, src.y + sp.height, src.z + u.z * along + n.z * side, sp.size0 + sp.sizeGrow * k, k * sp.spinRate * Math.PI + sp.phase)
+      return sineOpacity(k, sp.opacityPeak, sp.opacityRate)
+    }))
+  }
+}
+/** Breaking-wave props rolling along the path from the source to the target. */
+function waves(s: Scene, from: CardPose, to: CardPose, list: readonly WaveSetting[], factor = 1): void {
+  const u = flat(from, to), n = { x: -u.z, z: u.x }, src = from.p
+  for (const w of list) {
+    const clock = partClock(w.fromMs, w.spanMs, w.rate, 'wave')
+    s.add(prop('wave', w.color, clock.from, clock.to, (k, out) => {
+      const along = u.len * (w.travelStart + (w.travelEnd - w.travelStart) * k), side = (w.sideStartW + (w.sideEndW - w.sideStartW) * k) * CARD_W
+      put(out, src.x + u.x * along + n.x * side, src.y + w.height, src.z + u.z * along + n.z * side, (w.size0 + w.sizeGrow * k) * factor, heading(u.x, u.z) + k * w.spinRate * Math.PI)
+      return sineOpacity(k, w.opacityPeak, w.opacityRate)
+    }, w.rim))
+  }
+}
+/** Droplet bubbles around a place, each scaled by `factor`. */
+function sprays(s: Scene, center: CardPose, list: readonly SpraySetting[], factor = 1): void {
+  for (const sp of list) {
+    const clock = partClock(sp.fromMs, sp.spanMs, sp.rate, 'spray')
+    s.add(prop('bubble', sp.color, clock.from, clock.to, (k, out) => {
+      const a = sp.orbit + k * sp.orbitRate
+      put(out, center.p.x + Math.cos(a) * sp.spread * k, center.p.y + sp.height + sp.rise * Math.sin(Math.PI * k), center.p.z + Math.sin(a) * sp.spread * k, (sp.size0 + sp.sizeGrow * k) * factor, k * sp.spinRate * Math.PI)
+      return sineOpacity(k, sp.opacityPeak, sp.opacityRate)
+    }))
+  }
+}
+/** Ray segments that grow from the source toward the target and fade. */
+function rays(s: Scene, from: CardPose, to: CardPose, list: readonly RaySetting[]): void {
+  const u = flat(from, to), src = from.p
+  for (const r of list) {
+    const clock = partClock(r.fromMs, r.spanMs, r.rate, 'ray')
+    s.add(prop('trail', r.color, clock.from, clock.to, (k, out) => {
+      const t = clock.local(k), head = Math.min(1, t / r.growMs), half = u.len * head * 0.5
+      put(out, src.x + u.x * half, src.y + r.height, src.z + u.z * half, Math.max(r.minLength, u.len * head * r.width), heading(u.x, u.z))
+      return fadeOpacity(t, r.fade)
+    }))
+  }
+}
+/** Twisting strands that wind along a ray. */
+function strands(s: Scene, from: CardPose, to: CardPose, list: readonly StrandSetting[]): void {
+  const u = flat(from, to), n = { x: -u.z, z: u.x }, src = from.p
+  for (const st of list) {
+    const clock = partClock(st.fromMs, st.spanMs, st.rate, 'strand')
+    s.add(prop('spiral', st.color, clock.from, clock.to, (k, out) => {
+      const along = u.len * k, side = Math.sin(k * st.spinRate * Math.PI + st.phase) * st.sideW * CARD_W
+      put(out, src.x + u.x * along + n.x * side, src.y + st.height, src.z + u.z * along + n.z * side, st.size0 + st.sizeGrow * k, k * st.spinRate * Math.PI + st.phase)
+      return sineOpacity(k, st.opacityPeak, st.opacityRate)
+    }))
+  }
+}
+/** Cold shards around a struck target. */
+function shards(s: Scene, center: CardPose, list: readonly RayShardSetting[]): void {
+  for (const sh of list) {
+    const clock = partClock(sh.fromMs, sh.spanMs, sh.rate, 'shard')
+    s.add(prop('starburst', sh.color, clock.from, clock.to, (k, out) => {
+      const a = sh.orbit + k * sh.orbitRate
+      put(out, center.p.x + Math.cos(a) * sh.spread * k, center.p.y + sh.height, center.p.z + Math.sin(a) * sh.spread * k, sh.size0 + sh.sizeGrow * k, k * sh.spinRate * Math.PI)
+      return sineOpacity(k, sh.opacityPeak, sh.opacityRate)
+    }))
+  }
+}
+/** The half-outcome contact used by water jets, waves and rays: hit impact, or condition-only marks. */
+function strike(s: Scene, list: ReturnType<typeof targets>, contact: { atMs: number; sound: SoundName; conditionsAtMs?: number; conditionsSpanMs?: number }, spawnShards?: (t: (typeof list)[number]) => void): void {
+  for (const t of list) {
+    if (t.hit) {
+      s.contact(t, contact.atMs, { sound: contact.sound, conditionsAt: contact.conditionsAtMs, span: contact.conditionsSpanMs })
+      if (!t.prevented) spawnShards?.(t)
+    } else if (t.conditions.length) {
+      s.mark(contact.atMs, contact.sound)
+      s.conditions(t, contact.conditionsAtMs ?? contact.atMs + s.shared.contact.conditionsDelayMs, contact.conditionsSpanMs ?? s.shared.contact.conditionsSpanMs)
+    }
+  }
+}
+
+/** Water Gun and Hydro Pump: narrow, wide, spiralling or twin jets, with wake, spray and damage scaling. */
+export const waterJet = make<WaterJetPreset>('waterJet', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), srcPose = cast.source
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const damage = list.find(t => t.hit)?.damage ?? 0
+  const factor = preset.scale ? Math.max(0, Math.min(preset.scale.cap, preset.scale.base + preset.scale.perDamage * damage)) : 1
+  jets(s, srcPose, pose, preset.jets, factor)
+  if (preset.spirals) jetSpirals(s, srcPose, pose, preset.spirals)
+  if (preset.wakes) waves(s, srcPose, pose, preset.wakes, factor)
+  if (preset.spray) sprays(s, pose, preset.spray, factor)
+  if (preset.contact.splash) s.mark(preset.contact.splash.atMs, preset.contact.splash.sound)
+  strike(s, list, preset.contact)
+  return s.seal()
+}, preset => {
+  if (!preset.jets.length && !preset.spirals?.length && !preset.wakes?.length) throw new Error('waterJet: at least one jet, spiral or wake is required')
+  if (preset.scale && (!(preset.scale.cap > 0) || !(preset.scale.perDamage >= 0) || !(preset.scale.base >= 0))) throw new Error('waterJet: scale cap must be above 0 and base and perDamage non-negative')
+})
+
+/** Surf: one or more breaking waves sweeping from the source across the target, with foam spray. */
+export const surfWave = make<WavePreset>('surfWave', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), srcPose = cast.source
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const damage = list.find(t => t.hit)?.damage ?? 0
+  const factor = preset.scale ? Math.max(0, Math.min(preset.scale.cap, preset.scale.base + preset.scale.perDamage * damage)) : 1
+  waves(s, srcPose, pose, preset.waves, factor)
+  if (preset.spray) sprays(s, pose, preset.spray, factor)
+  if (preset.contact.splash) s.mark(preset.contact.splash.atMs, preset.contact.splash.sound)
+  strike(s, list, preset.contact)
+  return s.seal()
+}, preset => {
+  if (!preset.waves.length) throw new Error('surfWave: at least one wave is required')
+  if (preset.scale && (!(preset.scale.cap > 0) || !(preset.scale.perDamage >= 0) || !(preset.scale.base >= 0))) throw new Error('surfWave: scale cap must be above 0 and base and perDamage non-negative')
+})
+
+/** Hydro Tackle: the charge under a bow wave, the wet thud on the opponent, and a separate self-damage mark on the return. */
+export const hydroTackle = make<HydroTacklePreset>('hydroTackle', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), source = cast.action.source, missed = !!cast.action.missed
+  const sameSource = (place: typeof source) => source.at === 'card' && place.at === 'card' && source.id === place.id
+  const list = targets(cast).filter(t => !sameSource(t.place)), pose = aim(cast, list)
+  s.see(pose)
+  const times = lungeTimes(preset.move.timing)
+  s.move(lunge(cast, pose, { missed, lift: preset.move.lift, timing: preset.move.timing }))
+  s.mark(preset.launch.atMs, preset.launch.sound)
+  if (missed) { s.mark(preset.miss.atMs, preset.miss.sound); return s.seal() }
+  waves(s, cast.source, pose, [preset.wave])
+  if (preset.spray) sprays(s, pose, preset.spray)
+  const t = list[0]
+  if (t) {
+    if (t.hit) {
+      const u = flat(cast.source, pose), push = { x: u.x * preset.hit.push, z: u.z * preset.hit.push }
+      s.contact(t, times.contact, { sound: preset.hit.sound, look: emitterLook(LOOKS.dust[0], preset.hit.look, 'hydroTackle.hit.look'), push, recoil: preset.hit.recoil })
+    } else if (t.conditions.length) {
+      s.mark(times.contact, preset.hit.sound)
+      s.conditions(t, times.contact + shared.contact.conditionsDelayMs, shared.contact.conditionsSpanMs)
+    }
+  } else {
+    const r = preset.hit.ring
+    s.add(ring(r.color, { x: pose.p.x, y: pose.p.y + 0.03, z: pose.p.z }, times.contact, times.contact + r.durationMs, r.r0, r.r1))
+  }
+  const selfHit = cast.action.outcomes.find(o => o.what === 'hit' && sameSource(o.target))
+  if (selfHit && selfHit.what === 'hit') {
+    const factor = Math.max(0, Math.min(preset.self.scale.cap, preset.self.scale.base + preset.self.scale.perDamage * selfHit.damage))
+    const r = preset.self.ring, c = cast.source.p
+    s.mark(preset.self.atMs, preset.self.sound)
+    s.add(prop('ring', r.color, preset.self.atMs, preset.self.atMs + r.durationMs, (k, out) => {
+      put(out, c.x, c.y + r.height, c.z, (r.r0 + (r.r1 - r.r0) * k) * factor)
+      return 1 - k
+    }))
+  }
+  return s.seal()
+}, preset => {
+  if (!(preset.self.scale.cap > 0) || !(preset.self.scale.perDamage >= 0) || !(preset.self.scale.base >= 0)) throw new Error('hydroTackle: self scale cap must be above 0 and base and perDamage non-negative')
+})
+
+/** Spacing Out: a bubble floats above the user, with a healing ring only for restored HP and condition marks only when applied. */
+export const spacingOut = make<SpacingOutPreset>('spacingOut', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), c = cast.source.p
+  s.see(cast.source)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const b = preset.bubble, bc = partClock(b.fromMs, b.spanMs, b.rate, 'spacingOut.bubble')
+  s.add(prop('bubble', b.color, bc.from, bc.to, (k, out) => {
+    const a = k * b.spinRate * Math.PI
+    put(out, c.x + Math.sin(a) * b.sway, c.y + b.height + b.rise * k, c.z + Math.cos(a) * b.sway, b.size0 + b.sizeGrow * k, a)
+    return sineOpacity(k, b.opacityPeak, b.opacityRate)
+  }))
+  for (const o of cast.action.outcomes) if (o.what === 'recovery' && o.healed > 0) {
+    const target = s.see(cast.at(o.target)), hr = preset.heal, clock = partClock(hr.fromMs, hr.spanMs, hr.rate, 'spacingOut.heal')
+    s.add(prop('ring', hr.color, clock.from, clock.to, (k, out) => {
+      put(out, target.p.x, target.p.y + hr.height, target.p.z, hr.r0 + (hr.r1 - hr.r0) * k)
+      return sineOpacity(k, hr.opacityPeak, hr.opacityRate)
+    }))
+  }
+  for (const t of targets(cast)) if (t.conditions.length) s.conditions(t, preset.conditions.atMs, preset.conditions.spanMs)
+  return s.seal()
+}, preset => {
+  if (!(preset.bubble.spanMs > 0) || !(preset.heal.spanMs > 0)) throw new Error('spacingOut: bubble and heal spanMs must be above 0')
+})
+
+/** Psypeam and Ice Beam: a traced ray with optional strands, contact shards and a tint glow from applied conditions. */
+export const ray = make<RayPreset>('ray', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), srcPose = cast.source
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  rays(s, srcPose, pose, preset.rays)
+  if (preset.strands) strands(s, srcPose, pose, preset.strands)
+  strike(s, list, preset.contact, t => { if (preset.shards) shards(s, t.pose, preset.shards) })
+  if (preset.tint) for (const t of list) if (t.conditions.length) {
+    for (const color of new Set(t.conditions.map(k => shared.conditions[k]))) {
+      const cfg = preset.tint, clock = partClock(preset.contact.atMs + cfg.delayMs, cfg.spanMs, cfg.rate, 'ray.tint')
+      s.add(prop('glow', color, clock.from, clock.to, (k, out) => {
+        put(out, t.pose.p.x, t.pose.p.y + cfg.height, t.pose.p.z, cfg.size0 + cfg.sizeGrow * k)
+        return sineOpacity(k, cfg.opacityPeak, cfg.opacityRate)
+      }))
+    }
+  }
+  return s.seal()
+}, preset => {
+  if (!preset.rays.length) throw new Error('ray: at least one ray is required')
+  if (preset.rays.some(r => !(r.growMs > 0) || !(r.width > 0))) throw new Error('ray: growMs and width must be above 0')
 })
 
 
