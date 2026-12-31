@@ -413,12 +413,17 @@ export class MusicTiming<T extends TrackTiming> {
     return { at: this.at++, ...frame }
   }
 
-  /** Apply the inputs dated for this step in their given order, then plan with all tracks ready. */
-  step(events: readonly MusicEvent[] = []) {
+  /** Apply the inputs dated for this step in their given order. */
+  applyEvents(events: readonly MusicEvent[]) {
     for (const event of events) if (event.at === this.at) {
       this.follow(event.input)
       for (const cue of event.cues ?? []) this.cue(cue)
     }
+  }
+
+  /** Apply events, then plan with all tracks ready. */
+  step(events: readonly MusicEvent[] = []) {
+    this.applyEvents(events)
     this.turn(() => true)
     return this.advance()
   }

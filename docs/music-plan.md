@@ -33,7 +33,9 @@ Use the same development option for both styles. The lab displays the current ha
 
 Run `node tools/musicTransitions.ts > transitions.csv` for the [matrix](../test/music-matrix.test.ts). Bars start at one and beats at zero. Each row tests a possible change at that beat, independently of whether live play would defer it until after combat. Filter `conflicting_midi` for outgoing notes that may clash with the original pickup. Release times conservatively include written sample envelopes. Instrument timing, sample clipping and room echo can change what is audible.
 
-For listening review, try White to Blue in calm at beats 1, 4 and 7 of the loop (common, pulse and stagger), then Grass to Fire at beat 8 (pulse). Browser rendering produced audio for both versions of these examples. A by-ear comparison is still pending. Check whether the break feels abrupt and whether the new bass arrives cleanly before enabling routing by default.
+With `npm run dev`, open [the transition review](../client/music-review.html) at `/music-review.html`. Choose a scenario and alternate **Play baseline** and **Play adaptive**. Both start one bar before the loop wraps and send the same change at the selected beat. Stop playback or choose another scenario to end the comparison. The review uses its own volume setting.
+
+Start with White to Blue in calm at beats 1, 4 and 7 (common, pulse and stagger), then Grass to Fire at beat 8 (pulse). Try the mixed teams, combat and same-tune evolution too. For [the listening review](https://github.com/Dinared/tcg-server/issues/158), record the scenario, version and any abrupt cut, lingering pitch, doubled bass attack or lost pulse. Chromium produced non-silent audio before and after the four example changes in both versions. A by-ear comparison is still pending.
 
 ### Trying multiplayer synchronization
 
