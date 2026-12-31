@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { readPokemon } from '../plugins/pokemon/text.ts'
 import { HAND } from '../shared/zones.ts'
+import { BENCH } from './course.ts'
 import { match as duel } from './duel.ts'
 import { Viewer } from './room.ts'
 
@@ -31,6 +32,9 @@ const CARDS: Record<string, Record<string, string>> = {
   Zapper: mon('[L] Zap: 30 damage. | [L] Bolt: 40 damage.', { Type: 'Lightning' }),
   Dryad: mon('[C] Tap: 10 damage.', { Type: 'Fire', Weakness: 'Water x2' }),
   Crusher: mon("[C] Crush: 10 damage. If your opponent's Active Pokemon is an evolved Pokemon, devolve it by putting all of the Evolution cards on it into your opponent's hand."),
+  'Zap Meleon': mon('[C] Call: 10+ damage. If this Pokemon has Zap in its name, this attack does 50 more damage.', { Stage: 'Stage 1 - Sprig', HP: '90', Type: 'Lightning' }),
+  'Double Energy': { Stage: 'Energy - Special', Text: 'Double Energy provides [C][C] Energy.' },
+  Gasser: mon("Poke-Body: Goop Gas. Pokemon in play (both yours and your opponent's) can't use any Poke-Powers."),
   Venomling: mon('[C] Venom: The Defending Pokemon is now Poisoned.', { HP: '60', Type: 'Grass' }),
   'Blazer ex': mon('[C] Tap: 10 damage. | When this Pokemon is Knocked Out, your opponent takes 2 Prize cards.', { HP: '60', Type: 'Fire' }),
   'Fire Energy': energy, 'Water Energy': energy, 'Lightning Energy': energy, 'Fighting Energy': energy, 'Grass Energy': energy,
@@ -113,7 +117,7 @@ test('the wordings for becoming another card are read as data', () => {
       assert.deepEqual(attach.always, { rule: 'becomes', on: { who: 'this' }, attached: [{ is: 'pokemon', stage: 'evolution' }], powers: false, drop: [{ is: 'pokemon', stage: 'evolution' }], locks: ['evolve', 'devolve'] })
       assert.deepEqual(attach.steps, [{ do: 'may', steps: [{ do: 'take', take: [{ n: 1, of: [{ is: 'pokemon', stage: 'evolution' }] }], from: { zone: 'hand', who: 'you' }, to: { who: 'this' }, attach: true }] }])
       assert.equal(discard.use, 'often')
-      assert.deepEqual(discard.steps, [{ do: 'may', steps: [{ do: 'strip', take: [{ n: 1, of: [{ is: 'pokemon', stage: 'evolution' }] }], from: { who: 'this' } }] }])
+      assert.deepEqual(discard.steps, [{ do: 'may', steps: [{ do: 'strip', take: [{ n: 1, of: [{ is: 'pokemon', stage: 'evolution' }], latest: true }], from: { who: 'this' } }] }])
     }
   }
 })
@@ -471,4 +475,43 @@ test('the Energy of a copy pays for the copied attacks as any type, and only whi
   const asleep = match(t, ['Doppeling'], ['Zap Emberling'], { on: { a: ['Fire Energy', 'Fire Energy'] } })
   asleep.turn(); asleep.attack('Slumber', 1)
   assert.equal(paid(asleep, 'Torrent'), false, 'once Asleep, the copy is gone and so is Torrent')
+})
+
+test('Shapeshift can be used in the turn the Pokemon evolved', t => {
+  const g = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Steamling'] })
+  g.evolve('Sprig', 'Shiftling')
+  g.use('Shiftling', 0, 'Steamling')
+  assert.deepEqual(g.attached('Shiftling'), ['Steamling'], 'attaching is allowed on the turn of the evolution')
+})
+
+test('the copied name counts for effects that count names', t => {
+  const g = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Zap Meleon'], on: { a: ['Fire Energy'] } })
+  delete g.card('Sprig')!.since; g.evolve('Sprig', 'Shiftling')
+  g.use('Shiftling', 0, 'Zap Meleon')
+  g.attack('Call', 0)
+  assert.equal(g.harm('Jabberling'), 60, 'it is Zap Meleon, so Call does 50 more')
+})
+
+test('a Shapeshift discard takes the latest attached card, and the earlier one stays without effect', t => {
+  const g = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Steamling', 'Big Shiftling'], on: { a: ['Fire Energy'] } })
+  delete g.card('Sprig')!.since; g.evolve('Sprig', 'Shiftling')
+  g.use('Shiftling', 0, 'Steamling')
+  g.turn(); g.attack('Strike', 1)
+  g.use('Shiftling', 0, 'Big Shiftling')
+  assert.deepEqual(g.attached('Shiftling').filter(n => n !== 'Fire Energy').sort(), ['Big Shiftling', 'Steamling'])
+  assert.deepEqual(g.attacks(), ['Tap'], 'it is the latest attached: Big Shiftling')
+  g.a.do({ do: 'ability', id: g.card('Shiftling')!.id })
+  const q = g.q(g.a)!, use = q.choices.find(c => c.port === 'power')!
+  g.answer(g.a, q, use.port, use.value)
+  assert.deepEqual(g.attached('Shiftling').filter(n => n !== 'Fire Energy'), ['Steamling'], 'only the latest card is offered, and it goes: the earlier card stays attached')
+  assert.deepEqual(g.attacks(), ['Ember'], 'and Shiftling is itself again, with no effect from Steamling')
+})
+
+test('an effect that turns off Poke-Powers discards the Evolution cards attached to a Shapeshift Pokemon', t => {
+  const g = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Steamling', 'Gasser'], on: { a: ['Fire Energy'] } })
+  delete g.card('Sprig')!.since; g.evolve('Sprig', 'Shiftling')
+  g.use('Shiftling', 0, 'Steamling')
+  g.put(g.a, 'Gasser', BENCH[0] + 0.66, BENCH[1], true)
+  assert.ok(!g.attached('Shiftling').includes('Steamling'), 'at once: Goop Gas shuts Shapeshift off, so the card is discarded')
+  assert.ok(g.pile('Discard').includes('Steamling'))
 })
