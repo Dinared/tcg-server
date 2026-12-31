@@ -5,7 +5,9 @@ import type { CardFront } from './types.ts'
 export const ATTACK_KEYS = [
   'RCL_001/Gnaw', 'RCL_002/Ram', 'FST_003/Gust', 'RCL_003/Panic Poison', 'RCL_003/Cutting Wind', 'DAA_001/Dizzying Poison', 'DAA_001/Blasting Wind',
   'UNB_009/Radar Eyes', 'UNB_009/Flop', 'UNB_011/Assassin Flight', 'UNB_011/Poison Powder', 'SIT_002/Miracle Powder', 'SIT_002/Gust',
-  'PAL_101/Fairy Wind', 'ASR_028/Ram',
+  'PAL_100/Collect', 'PAL_100/Corkscrew Punch', 'PAL_101/Scrap Pickup', 'PAL_101/Fairy Wind', 'PAR_084/Alloy Aswing', 'PAL_104/Play Rough', 'PAL_104/Pulverizing Press',
+  'PAL_105/Special Hammer', 'PAR_085/Crushing Blow', 'PAR_085/Alloyed Hammer', 'PAL_240/Big Hammer', 'PAL_240/Pulverizing Press', 'RCL_074/Shining Fingers',
+  'RCL_074/Magical Shot', 'VIV_064/Magical Shot', 'SSH_129/Find a Friend', 'SSH_129/Crunch', 'PAF_036/Minor Errand-Running', 'PAF_036/Spin Turn', 'ASR_028/Ram',
 ] as const
 /** Abilities, Trainers and Stadiums. Those without a named line go by their printing alone. */
 export const EFFECT_KEYS = [

@@ -1,7 +1,7 @@
 import type { BattleKey } from '../../../shared/battle.ts'
 import {
-  assassin, blasting, bugCatching, charge, cutting, dizzying, flop, gnaw, gust, gustSit, hopping, incense, janine, koga, leafCurl, miracle, mist,
-  netBall, panic, professor, radar, rod, shellSplit, switchTrails, tricolored, turffield,
+  assassin, blasting, bugCatching, cardLift, charge, cutting, dizzying, dustBump, flop, gnaw, gust, gustSit, hammerPress, hammerSwing, helixJab, hopping, incense, janine,
+  jaws, koga, leafCurl, miracle, mist, netBall, panic, professor, radar, rod, scanSearch, shellSplit, spinTurn, starShot, switchTrails, tricolored, turffield,
 } from './builders.ts'
 import { PRESETS } from './presets.ts'
 import type { BuiltDefinition } from './types.ts'
@@ -15,7 +15,11 @@ export const BUILDERS: Record<BattleKey, AnyBuilder> = {
   'RCL_001/Adaptive Evolution': leafCurl, 'RCL_002/Adaptive Evolution': shellSplit, 'FST_003/Tricolored Scales': tricolored, 'UNB_177': koga,
   'SSH_178': professor, 'SSH_165': hopping, 'UNB_176': janine, 'LOT_187': netBall, 'SSH_163': incense, 'TWM_143': bugCatching,
   'SSH_183': switchTrails, 'SSH_171': rod, 'RCL_170': turffield, Tackle: charge,
-  'PAL_101/Fairy Wind': mist, 'ASR_028/Ram': charge,
+  'PAL_100/Collect': cardLift, 'PAL_100/Corkscrew Punch': helixJab, 'PAL_101/Scrap Pickup': cardLift, 'PAL_101/Fairy Wind': mist, 'PAR_084/Alloy Aswing': hammerSwing,
+  'PAL_104/Play Rough': dustBump, 'PAL_104/Pulverizing Press': hammerPress, 'PAL_105/Special Hammer': hammerPress, 'PAR_085/Crushing Blow': hammerPress,
+  'PAR_085/Alloyed Hammer': hammerSwing, 'PAL_240/Big Hammer': hammerPress, 'PAL_240/Pulverizing Press': hammerPress, 'RCL_074/Shining Fingers': starShot,
+  'RCL_074/Magical Shot': starShot, 'VIV_064/Magical Shot': starShot, 'SSH_129/Find a Friend': scanSearch, 'SSH_129/Crunch': jaws,
+  'PAF_036/Minor Errand-Running': scanSearch, 'PAF_036/Spin Turn': spinTurn, 'ASR_028/Ram': charge,
 }
 /** The preset of each key, already frozen. */
 export { PRESETS }

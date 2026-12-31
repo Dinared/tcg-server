@@ -28,6 +28,26 @@ function sheet(rows: number, across: number, at: (i: number, j: number) => [x: n
 const round = (alpha: (r: number) => number, radius: (a: number) => number = () => 1) => sheet(13, 49, (i, j) => { const r = i / 12, a = j / 48 * 2 * Math.PI, k = r * radius(a); return [Math.cos(a) * k, Math.sin(a) * k, alpha(r)] })
 /** A ribbon along x, from -0.5 to 0.5, with soft sides. `wide` is half its width and `alpha` how much is seen, along the way. */
 const ribbon = (wide: (k: number) => number, alpha: (k: number) => number) => sheet(25, 5, (i, j) => { const k = i / 24, v = j / 2 - 1; return [k - 0.5, v * wide(k), alpha(k) * (1 - v * v * 0.85)] })
+/** A flat polygon or union of convex polygons, in the x-z plane. */
+function flatPolys(polys: [number, number][][]): BufferGeometry {
+  const pos: number[] = []
+  for (const pts of polys) {
+    const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length
+    for (let i = 0; i < pts.length; i++) {
+      const [x0, z0] = pts[i], [x1, z1] = pts[(i + 1) % pts.length]
+      pos.push(cx, 0, cz, x0, 0, z0, x1, 0, z1)
+    }
+  }
+  const g = new BufferGeometry(); g.setAttribute('position', new Float32BufferAttribute(pos, 3)); return white(g)
+}
+/** A hammer head silhouette: a bevelled bar with a short handle stub, flat in the x-z plane. */
+function hammerShape(scale = 1): BufferGeometry {
+  const head: [number, number][] = [[-0.42, -0.22], [0.42, -0.22], [0.5, -0.12], [0.5, 0.12], [0.42, 0.22], [-0.42, 0.22], [-0.5, 0.12], [-0.5, -0.12]]
+  const handle: [number, number][] = [[-0.1, 0.22], [0.1, 0.22], [0.09, 0.55], [-0.09, 0.55]]
+  const scaled = (pts: [number, number][]) => pts.map(([x, z]) => [x * scale, z * scale] as [number, number])
+  return flatPolys([scaled(head), scaled(handle)])
+}
+
 /** The shape of every kind of prop, one unit from its middle or across. Sizes come from the pose. All lie flat but the dart. */
 function shape(look: Prop['look']): { geometry: BufferGeometry; rim?: BufferGeometry } {
   switch (look) {
@@ -49,6 +69,9 @@ function shape(look: Prop['look']): { geometry: BufferGeometry; rim?: BufferGeom
     case 'glow': return { geometry: round(r => (1 - r) ** 1.2) }
     case 'sweep': return { geometry: sheet(25, 5, (i, j) => { const k = i / 24, a = k * Math.PI, r = 0.6 + 0.1 * j; return [Math.cos(a) * r, Math.sin(a) * r, Math.sin(Math.PI * k) * (0.4 + 0.15 * j)] }) }
     case 'cardback': return { geometry: white(new PlaneGeometry(CARD_W, CARD_H).rotateX(FLAT)), rim: white(new PlaneGeometry(CARD_W + 0.04, CARD_H + 0.04).rotateX(FLAT)) }
+    case 'hammer': return { geometry: hammerShape(), rim: hammerShape(1.13) }
+    // A five-pointed star.
+    case 'star': return { geometry: round(r => (r > 0.99 ? 0 : 1), a => 0.45 + 0.55 * Math.abs(Math.cos(a * 2.5))) }
   }
 }
 /** Seen everywhere, as the materials take that from the shape. */
@@ -88,7 +111,11 @@ export class Stage implements BattleStage {
       const k = p.to > p.from ? Math.min(1, Math.max(0, (ms - p.from) / (p.to - p.from))) : 1
       const r = p.sample(k, this.pose), opacity = r?.opacity ?? 1
       d.root.position.copy(this.pose.p); d.root.quaternion.copy(this.pose.q); d.root.scale.setScalar(this.pose.s); d.root.visible = true
-      d.mats.forEach((m, i) => { m.color.set(d.look === 'cardback' && i === 0 ? (p.rim ?? RIM) : p.color); m.opacity = opacity })
+      d.mats.forEach((m, i) => {
+        const edge = i === 0 && d.mats.length > 1
+        m.color.set(edge ? (p.rim ?? (d.look === 'cardback' ? RIM : p.color)) : p.color)
+        m.opacity = opacity
+      })
     }
   }
   /** Takes away every prop of every timeline, and ends the sounds. */

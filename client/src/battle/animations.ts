@@ -14,6 +14,11 @@ export const MAIN: Record<BattleKey, SoundName> = {
   'RCL_001/Adaptive Evolution': 'shimmer', 'RCL_002/Adaptive Evolution': 'pop', 'FST_003/Tricolored Scales': 'rattle', 'UNB_177': 'dart', 'SSH_178': 'paper', 'SSH_165': 'tap', 'UNB_176': 'whisper', 'LOT_187': 'click', 'SSH_163': 'plume', 'TWM_143': 'rustle', 'SSH_183': 'slide', 'SSH_171': 'ratchet', 'RCL_170': 'breeze',
   [TACKLE]: 'thump',
   'PAL_101/Fairy Wind': 'trill', 'ASR_028/Ram': 'rubber',
+  'PAL_100/Collect': 'flick', 'PAL_100/Corkscrew Punch': 'snap', 'PAL_101/Scrap Pickup': 'clink', 'PAR_084/Alloy Aswing': 'clang',
+  'PAL_104/Play Rough': 'bump', 'PAL_104/Pulverizing Press': 'smack', 'PAL_105/Special Hammer': 'bell', 'PAR_085/Crushing Blow': 'clank',
+  'PAR_085/Alloyed Hammer': 'anvil', 'PAL_240/Big Hammer': 'slam', 'PAL_240/Pulverizing Press': 'crash', 'RCL_074/Shining Fingers': 'twinkle',
+  'RCL_074/Magical Shot': 'plink', 'VIV_064/Magical Shot': 'pulse', 'SSH_129/Find a Friend': 'chirp', 'SSH_129/Crunch': 'grind',
+  'PAF_036/Minor Errand-Running': 'patter', 'PAF_036/Spin Turn': 'whirl',
 }
 /** Every key with its own definition. */
 export const ANIMATIONS: Record<BattleKey, Definition> = { ...ATTACKS, ...ABILITIES, [TACKLE]: tackle }

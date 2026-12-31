@@ -17,12 +17,13 @@ import { options } from '../client/src/options.ts'
 import { ActionCam, TRAVEL_MS } from '../client/src/actionCam.ts'
 import { SeatCamera } from '../client/src/camera.ts'
 import { BATTLE_KEY_FIXTURES, fixtureOf } from './battle-keys.ts'
+import { SHARED } from '../client/src/battle/authoring.ts'
 
 const UP = new Vector3(0, 1, 0)
 const KEYS: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
-const SOUNDS: SoundName[] = ['dart', 'tick', 'whoosh', 'thump', 'swish', 'shield', 'bubble', 'crunch', 'knock', 'flutter', 'pop', 'whistle', 'coil', 'gale', 'ping', 'slap', 'zip', 'hiss', 'chime', 'airbeat', 'shimmer', 'rattle', 'paper', 'tap', 'whisper', 'click', 'plume', 'rustle', 'slide', 'ratchet', 'breeze', 'trill', 'rubber']
+const SOUNDS: SoundName[] = ['dart', 'tick', 'whoosh', 'thump', 'swish', 'shield', 'bubble', 'crunch', 'knock', 'flutter', 'pop', 'whistle', 'coil', 'gale', 'ping', 'slap', 'zip', 'hiss', 'chime', 'airbeat', 'shimmer', 'rattle', 'paper', 'tap', 'whisper', 'click', 'plume', 'rustle', 'slide', 'ratchet', 'breeze', 'trill', 'rubber', 'flick', 'snap', 'clink', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'twinkle', 'plink', 'pulse', 'chirp', 'grind', 'patter', 'whirl']
 /** The sounds that mean contact with something. A miss has none of them. */
-const CONTACT_SOUNDS: SoundName[] = ['thump', 'knock', 'tick', 'slap', 'crunch', 'shield', 'trill', 'rubber']
+const CONTACT_SOUNDS: SoundName[] = ['thump', 'knock', 'tick', 'slap', 'crunch', 'shield', 'trill', 'rubber', 'snap', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'plink', 'pulse', 'grind', 'whirl']
 const front = { name: 'Test card', text: '', url: '' } as unknown as CardFront
 const CONDITION_ORDER: Condition[] = ['poisoned', 'confused', 'burned', 'asleep', 'paralyzed']
 
@@ -208,6 +209,90 @@ test('Miracle Powder tints its finish from the condition that applied', () => {
   assert.ok(tl.props.some(p => p.look === 'glow' && p.color === CONDITION_COLOR.asleep), 'finish is not tinted')
   assert.ok(tl.props.some(p => p.color === CONDITION_COLOR.asleep))
 })
+test('Shining Fingers shows sleep only when it was applied, with no damage impact', () => {
+  const without = animate(fakeCast('RCL_074/Shining Fingers', []))
+  assert.ok(!without.props.some(p => p.color === CONDITION_COLOR.asleep), 'sleep shown without an outcome')
+  assert.equal(without.markers.some(m => m.burst), false, 'no damage burst')
+  assert.ok(!without.props.some(p => p.look === 'ring' || p.look === 'starburst'), 'no damage impact shapes')
+  assert.ok(without.props.filter(p => p.look === 'star').length >= 5, 'fans small stars')
+  const withSleep = animate(fakeCast('RCL_074/Shining Fingers', [{ what: 'condition', target: tgt(), which: 'asleep' }]))
+  assert.ok(withSleep.props.some(p => p.look === 'cloud' && p.color === CONDITION_COLOR.asleep), 'sleep cloud')
+  assert.equal(withSleep.markers.some(m => m.burst), false, 'no damage burst with sleep')
+  assert.ok(!withSleep.props.some(p => p.look === 'ring' || p.look === 'starburst'), 'no damage impact shapes with sleep')
+  assert.ok(withSleep.markers.some(m => m.sound === 'twinkle'), 'soft twinkle')
+})
+test('Crushing Blow and Crunch show their falling chip only with a detach outcome', () => {
+  for (const key of ['PAR_085/Crushing Blow', 'SSH_129/Crunch'] as BattleKey[]) {
+    const sample = outcomesOf(key)
+    assert.ok(sample.some(o => o.what === 'detach'), `${key} sample has a detach`)
+    const withDetach = animate(fakeCast(key, sample))
+    assert.ok(withDetach.props.filter(p => p.look === 'leaf').length > 0, `${key} has no falling chips`)
+    const without = animate(fakeCast(key, sample.filter(o => o.what !== 'detach')))
+    assert.equal(without.props.filter(p => p.look === 'leaf').length, 0, `${key} shows chips without detach`)
+    assert.ok(without.markers.some(m => m.sound === (key === 'PAR_085/Crushing Blow' ? 'clank' : 'grind')), `${key} keeps its hit sound`)
+  }
+})
+test('Spin Turn shows crossing trails only for a confirmed swap', () => {
+  const hitOnly = animate(fakeCast('PAF_036/Spin Turn', [hit(tgt(), 50)]))
+  assert.equal(hitOnly.props.filter(p => p.look === 'trail').length, 0, 'trails without a switch')
+  assert.equal(hitOnly.markers.some(m => m.sound === 'slide'), false, 'switch sound without a switch')
+  assert.ok(hitOnly.markers.some(m => m.sound === 'whirl'), 'whirling slap')
+  const sample = outcomesOf('PAF_036/Spin Turn')
+  assert.ok(sample.some(o => o.what === 'switch'), 'sample has a switch')
+  const swapped = animate(fakeCast('PAF_036/Spin Turn', sample))
+  assert.ok(swapped.props.filter(p => p.look === 'trail').length >= 2, 'crossing trails for the swap')
+  assert.ok(swapped.markers.some(m => m.sound === 'slide'), 'switch slide sound')
+})
+test('Play Rough scales its dust bonus by resolved damage and caps at the full bonus', () => {
+  const sizeOf = (damage: number) => {
+    const tl = animate(fakeCast('PAL_104/Play Rough', [hit(tgt(), damage)])), cloud = tl.props.find(p => p.look === 'cloud')!
+    const out = { p: new Vector3(), q: new Quaternion(), s: 1 }
+    cloud.sample(0.5, out)
+    return out.s
+  }
+  const base = sizeOf(30), bonus = sizeOf(60), over = sizeOf(180)
+  assert.ok(bonus > base, 'the 60 damage bonus is larger than the 30 base')
+  assert.ok(Math.abs(over - bonus) < 1e-12, 'the bonus scale is capped')
+  const cast = fakeCast('PAL_104/Play Rough', [hit(tgt(), 30)]), tails = animate(cast)
+  assert.ok(burstAt(tails, cast.at(tgt())).length > 0, 'the base hit on tails still impacts')
+  assert.equal(tails.markers.some(m => m.sound === 'bump'), true)
+})
+test('Big Hammer scales its shockwave by resolved damage with a cap', () => {
+  const sizeOf = (damage: number) => {
+    const tl = animate(fakeCast('PAL_240/Big Hammer', [hit(tgt(), damage)])), ring = tl.props.find(p => p.look === 'ring' && p.color !== SHARED.contact.ring.color)!
+    assert.ok(ring, 'a shockwave ring')
+    const out = { p: new Vector3(), q: new Quaternion(), s: 1 }
+    ring.sample(0, out)
+    return out.s
+  }
+  const low = sizeOf(30), mid = sizeOf(90), high = sizeOf(180), over = sizeOf(900)
+  assert.ok(low < mid && mid < high, 'grows with resolved damage')
+  assert.ok(Math.abs(high - over) < 1e-12, 'the shockwave scale is capped')
+})
+test('card-flow entries use their real outcome samples', () => {
+  const collect = animate(fakeCast('PAL_100/Collect', outcomesOf('PAL_100/Collect')))
+  assert.equal(collect.props.filter(p => p.look === 'cardback').length, 1)
+  assert.ok(collect.props.some(p => p.look === 'sweep'), 'paper flick')
+  assert.ok(collect.markers.some(m => m.sound === 'flick'))
+  const scrap = animate(fakeCast('PAL_101/Scrap Pickup', outcomesOf('PAL_101/Scrap Pickup')))
+  assert.equal(scrap.props.filter(p => p.look === 'cardback').length, 1)
+  assert.ok(scrap.props.some(p => p.look === 'trail'), 'reel line')
+  assert.ok(scrap.markers.some(m => m.sound === 'clink'))
+  const find = animate(fakeCast('SSH_129/Find a Friend', outcomesOf('SSH_129/Find a Friend')))
+  assert.ok(find.props.some(p => p.look === 'sweep') && find.props.some(p => p.look === 'ring' && p.color !== SHARED.contact.ring.color), 'scanning arc and ring')
+  assert.equal(find.props.filter(p => p.look === 'cardback').length, 1)
+  assert.ok(find.props.some(p => p.look === 'star'), 'revealed card sparkle')
+  assert.ok(find.markers.some(m => m.sound === 'chirp'))
+  const minor = animate(fakeCast('PAF_036/Minor Errand-Running', outcomesOf('PAF_036/Minor Errand-Running')))
+  assert.equal(minor.props.filter(p => p.look === 'cardback').length, 2, 'two revealed cards hop')
+  assert.ok(minor.markers.filter(m => m.sound === 'patter').length >= 3, 'quick pattering taps')
+  assert.ok(minor.props.some(p => p.look === 'star'), 'revealed energy sparkle')
+  for (const key of ['PAL_100/Collect', 'PAL_101/Scrap Pickup', 'SSH_129/Find a Friend', 'PAF_036/Minor Errand-Running'] as BattleKey[]) {
+    const tl = animate(fakeCast(key, outcomesOf(key)))
+    assert.equal(tl.motions.some(m => m.id === 'tgt'), false, `${key} does not move the defender`)
+    assert.equal(tl.markers.some(m => m.burst), false, `${key} has no damage burst`)
+  }
+})
 test('effects with no usable outcome still have a timeline from the source alone', () => {
   for (const key of KEYS) {
     const tl = animate(fakeCast(key, []))
@@ -229,7 +314,7 @@ test('calm has no motion, only still glows and the main sound, for 900 ms', () =
 test('the stage fires each marker once, with large steps, and leaves nothing drawn at the end', () => {
   const scene = new Scene(), bursts: number[] = []
   const stage = new Stage(scene, { at: (_pose, _look, _tune) => { bursts.push(1) } })
-  for (const key of ['RCL_002/Ram', 'UNB_177', 'SIT_002/Miracle Powder'] as BattleKey[]) {
+  for (const key of ['RCL_002/Ram', 'UNB_177', 'SIT_002/Miracle Powder', 'PAR_084/Alloy Aswing', 'PAL_105/Special Hammer', 'RCL_074/Magical Shot'] as BattleKey[]) {
     bursts.length = 0
     const tl = animate(fakeCast(key, outcomesOf(key))), expect = tl.markers.filter(m => m.burst).length
     let before = -1

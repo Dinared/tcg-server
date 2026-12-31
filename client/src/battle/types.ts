@@ -9,7 +9,7 @@ import type { Emitter } from '../effects.ts'
 export type SoundName =
   | 'dart' | 'tick' | 'whoosh' | 'thump' | 'swish' | 'shield' | 'bubble' | 'crunch' | 'knock' | 'flutter' | 'pop' | 'whistle' | 'coil' | 'gale' | 'ping' | 'slap' | 'zip'
   | 'hiss' | 'chime' | 'airbeat' | 'shimmer' | 'rattle' | 'paper' | 'tap' | 'whisper' | 'click' | 'plume' | 'rustle' | 'slide' | 'ratchet' | 'breeze'
-  | 'trill' | 'rubber'
+  | 'trill' | 'rubber' | 'flick' | 'snap' | 'clink' | 'clang' | 'bump' | 'smack' | 'bell' | 'clank' | 'anvil' | 'slam' | 'crash' | 'twinkle' | 'plink' | 'pulse' | 'chirp' | 'grind' | 'patter' | 'whirl'
 
 /** An action with every place in the world, ready to be animated. */
 export interface Cast {
@@ -23,7 +23,7 @@ export interface Cast {
 }
 /** Something drawn for a while that is not a card of the game. */
 export interface Prop {
-  look: 'dart' | 'trail' | 'ring' | 'starburst' | 'arc' | 'blade' | 'spiral' | 'cloud' | 'bubble' | 'leaf' | 'net' | 'shield' | 'glow' | 'cardback' | 'sweep'
+  look: 'dart' | 'trail' | 'ring' | 'starburst' | 'arc' | 'blade' | 'spiral' | 'cloud' | 'bubble' | 'leaf' | 'net' | 'shield' | 'glow' | 'cardback' | 'sweep' | 'hammer' | 'star'
   color: string
   /** A secondary colour, such as the lighter edge of a card back. */
   rim?: string

@@ -12,4 +12,10 @@ export const ATTACKS = {
   'UNB_009/Radar Eyes': build('UNB_009/Radar Eyes'), 'UNB_009/Flop': build('UNB_009/Flop'), 'UNB_011/Assassin Flight': build('UNB_011/Assassin Flight'),
   'UNB_011/Poison Powder': build('UNB_011/Poison Powder'), 'SIT_002/Miracle Powder': build('SIT_002/Miracle Powder'), 'SIT_002/Gust': build('SIT_002/Gust'),
   'PAL_101/Fairy Wind': build('PAL_101/Fairy Wind'), 'ASR_028/Ram': build('ASR_028/Ram'),
+  'PAL_100/Collect': build('PAL_100/Collect'), 'PAL_100/Corkscrew Punch': build('PAL_100/Corkscrew Punch'), 'PAL_101/Scrap Pickup': build('PAL_101/Scrap Pickup'),
+  'PAR_084/Alloy Aswing': build('PAR_084/Alloy Aswing'), 'PAL_104/Play Rough': build('PAL_104/Play Rough'), 'PAL_104/Pulverizing Press': build('PAL_104/Pulverizing Press'),
+  'PAL_105/Special Hammer': build('PAL_105/Special Hammer'), 'PAR_085/Crushing Blow': build('PAR_085/Crushing Blow'), 'PAR_085/Alloyed Hammer': build('PAR_085/Alloyed Hammer'),
+  'PAL_240/Big Hammer': build('PAL_240/Big Hammer'), 'PAL_240/Pulverizing Press': build('PAL_240/Pulverizing Press'), 'RCL_074/Shining Fingers': build('RCL_074/Shining Fingers'),
+  'RCL_074/Magical Shot': build('RCL_074/Magical Shot'), 'VIV_064/Magical Shot': build('VIV_064/Magical Shot'), 'SSH_129/Find a Friend': build('SSH_129/Find a Friend'),
+  'SSH_129/Crunch': build('SSH_129/Crunch'), 'PAF_036/Minor Errand-Running': build('PAF_036/Minor Errand-Running'), 'PAF_036/Spin Turn': build('PAF_036/Spin Turn'),
 }

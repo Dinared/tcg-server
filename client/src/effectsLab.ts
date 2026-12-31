@@ -71,7 +71,11 @@ loadTexture(new URL('./wood.jpg', import.meta.url).href).then(t => setGrain(t), 
 
 // ---- Battle: the timelines that the game plays, for one action, outcome and seat chosen here. Cards are plain, drawn with their painted fronts.
 const FLOWS: BattleKey[] = ['UNB_009/Radar Eyes', 'SSH_178', 'SSH_165', 'LOT_187', 'SSH_171', 'TWM_143', 'SSH_163', 'RCL_170', 'UNB_176']
-const OUTCOMES: [id: string, title: string][] = [['hit', 'Hit'], ['miss', 'Miss'], ['prevented', 'Prevented'], ['zero', 'Zero damage'], ['none', 'No outcome'], ['ko', 'Knocked out'], ['poisoned', 'Poisoned'], ['burned', 'Burned'], ['confused', 'Confused'], ['asleep', 'Asleep'], ['paralyzed', 'Paralyzed'], ['rotated', 'Rotated defender'], ['bench', 'Bench target']]
+const OUTCOMES: [id: string, title: string][] = [['hit', 'Hit'], ['miss', 'Miss'], ['prevented', 'Prevented'], ['zero', 'Zero damage'], ['none', 'No outcome'], ['ko', 'Knocked out'], ['poisoned', 'Poisoned'], ['burned', 'Burned'], ['confused', 'Confused'], ['asleep', 'Asleep'], ['paralyzed', 'Paralyzed'], ['rotated', 'Rotated defender'], ['bench', 'Bench target'], ['cards', 'Cards: deck to hand'], ['cards-revealed', 'Cards: deck to hand (revealed)'], ['cards-discard', 'Cards: discard to hand (revealed)'], ['switch', 'Hit + switch'], ['detach', 'Hit + detach'], ['bench-put', 'Cards: put on Bench'], ['attach', 'Attach cards'], ['evolve', 'Evolve card'], ['recovery', 'Heal and cure'], ['asleep-only', 'Asleep only (no hit)'], ['bonus', 'Bonus damage (60)'], ['huge', 'Huge damage (300)']]
+const DEFAULT_OUTCOME: Partial<Record<BattleKey, string>> = {
+  'PAL_100/Collect': 'cards', 'PAL_101/Scrap Pickup': 'cards-discard', 'SSH_129/Find a Friend': 'cards-revealed', 'PAF_036/Minor Errand-Running': 'cards-revealed',
+  'RCL_074/Shining Fingers': 'asleep-only', 'PAR_085/Crushing Blow': 'detach', 'SSH_129/Crunch': 'detach', 'PAF_036/Spin Turn': 'switch',
+}
 const CONDITION_OF: Record<string, Condition> = { poisoned: 'poisoned', burned: 'burned', confused: 'confused', asleep: 'asleep', paralyzed: 'paralyzed' }
 const ALL_BATTLE: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
 const UP = new Vector3(0, 1, 0)
@@ -155,13 +159,30 @@ function battleCast(key: BattleKey, outcome: string, far: boolean) {
   const pose = (x: number, z: number, t: number): CardPose => ({ p: seat(x, z), q: new Quaternion().setFromAxisAngle(UP, yaw + t * Math.PI / 2), s: 1 })
   const poses = { src: pose(0, 1.5, 0), tgt: pose(0, -1.5, turn), bench: pose(2, -1.5, 0) }
   const place = (id: 'src' | 'tgt' | 'bench', n: number): BattlePlace => ({ at: 'card', id, seat: 0, x: poses[id].p.x, z: poses[id].p.z, turn: 0, front: fronts[n] })
-  const at = (p: BattlePlace): CardPose => p.at === 'card' ? (poses[p.id as 'src' | 'tgt' | 'bench'] ?? poses.src) : pose(p.zone === 'deck' ? -3 : 3, 0, 0)
+  const at = (p: BattlePlace): CardPose => {
+    if (p.at === 'card') return poses[p.id as 'src' | 'tgt' | 'bench'] ?? poses.src
+    const [x, z] = p.zone === 'deck' ? [-3, 0] : p.zone === 'discard' ? [3, -1] : p.zone === 'hand' ? [3, 0.8] : [3, 1.8]
+    return pose(x, z, 0)
+  }
   const src = place('src', 0), tgt = place('tgt', 1), bench = place('bench', 2)
+  const zone = (name: string, seat = 0): BattlePlace => ({ at: 'zone', seat, zone: name })
   const hit = (target: BattlePlace, damage: number, prevented?: true): BattleOutcome => ({ what: 'hit', target, damage, prevented })
-  const plain: Record<string, BattleOutcome[]> = { hit: [hit(tgt, 30)], miss: [hit(tgt, 30)], prevented: [hit(tgt, 0, true)], zero: [hit(tgt, 0)], none: [], ko: [hit(tgt, 120)], rotated: [hit(tgt, 30)], bench: [hit(bench, 30)] }
-  const outcomes: BattleOutcome[] = [...(plain[outcome] ?? (CONDITION_OF[outcome] ? [hit(tgt, 20), { what: 'condition', target: tgt, which: CONDITION_OF[outcome] }] : []))]
-  if (key === 'SSH_183') outcomes.push({ what: 'switch', from: src, to: bench })
-  else if (FLOWS.includes(key)) outcomes.push({ what: 'cards', from: { at: 'zone', seat: 0, zone: 'deck' }, to: { at: 'zone', seat: 0, zone: 'hand' }, n: 3 })
+  const plain: Record<string, BattleOutcome[]> = { hit: [hit(tgt, 30)], miss: [hit(tgt, 30)], prevented: [hit(tgt, 0, true)], zero: [hit(tgt, 0)], none: [], ko: [hit(tgt, 120)], rotated: [hit(tgt, 30)], bench: [hit(bench, 30)], bonus: [hit(tgt, 60)], huge: [hit(tgt, 300)] }
+  const special: Record<string, BattleOutcome[]> = {
+    cards: [{ what: 'cards', from: zone('deck'), to: zone('hand'), n: 1 }],
+    'cards-revealed': [{ what: 'cards', from: zone('deck'), to: zone('hand'), n: 2, fronts: [fronts[0], fronts[1]] }],
+    'cards-discard': [{ what: 'cards', from: zone('discard'), to: zone('hand'), n: 1, fronts: [fronts[0]] }],
+    switch: [hit(tgt, 50), { what: 'switch', from: src, to: bench }],
+    detach: [hit(tgt, 30), { what: 'detach', host: tgt, cards: [zone('discard', 1)], n: 1, to: zone('discard', 1) }],
+    'bench-put': [{ what: 'bench', card: bench, from: zone('deck') }],
+    attach: [{ what: 'attach', host: tgt, cards: [bench], n: 1, from: zone('discard') }],
+    evolve: [{ what: 'evolve', from: tgt, to: tgt, pile: zone('deck') }],
+    recovery: [{ what: 'recovery', target: src, healed: 30, cured: ['poisoned'] }],
+    'asleep-only': [{ what: 'condition', target: tgt, which: 'asleep' }],
+  }
+  const outcomes: BattleOutcome[] = [...(special[outcome] ?? plain[outcome] ?? (CONDITION_OF[outcome] ? [hit(tgt, 20), { what: 'condition', target: tgt, which: CONDITION_OF[outcome] }] : []))]
+  if ((key === 'SSH_183' || outcome === 'switch') && !outcomes.some(o => o.what === 'switch')) outcomes.push({ what: 'switch', from: src, to: bench })
+  else if (FLOWS.includes(key) && !outcomes.some(o => o.what === 'cards')) outcomes.push({ what: 'cards', from: zone('deck'), to: zone('hand'), n: 3 })
   const cast: Cast = { action: { id: 'lab', key, seat: 0, cue: {} as ActionCue, source: src, missed: outcome === 'miss' ? true : undefined, outcomes }, source: at(src), at, calm: options.calm }
   return { cast, poses }
 }
@@ -207,7 +228,7 @@ function battleStep(dt: number) {
 }
 $<HTMLSelectElement>('bkey').replaceChildren(...ALL_BATTLE.map(k => new Option(k, k)))
 $<HTMLSelectElement>('boutcome').replaceChildren(...OUTCOMES.map(([id, title]) => new Option(title, id)))
-$<HTMLSelectElement>('bkey').onchange = e => { bkey = (e.target as HTMLSelectElement).value as BattleKey; $('battleError').textContent = ''; renderBattleOverrides(); startBattle() }
+$<HTMLSelectElement>('bkey').onchange = e => { bkey = (e.target as HTMLSelectElement).value as BattleKey; boutcome = DEFAULT_OUTCOME[bkey] ?? 'hit'; $<HTMLSelectElement>('boutcome').value = boutcome; $('battleError').textContent = ''; renderBattleOverrides(); startBattle() }
 $<HTMLSelectElement>('boutcome').onchange = e => { boutcome = (e.target as HTMLSelectElement).value; startBattle() }
 $<HTMLSelectElement>('bseat').onchange = e => { bfar = (e.target as HTMLSelectElement).value === 'far'; startBattle() }
 $<HTMLInputElement>('scrub').oninput = e => { btime = Number((e.target as HTMLInputElement).value); muteUntil = performance.now() + 200; drawBattle(btime, true) }

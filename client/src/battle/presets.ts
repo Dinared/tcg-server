@@ -197,7 +197,94 @@ export interface TurffieldPreset extends WithShared {
   readonly leaves: readonly { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly height: number; readonly swayX: number; readonly driftZ: number; readonly swirlRate: number; readonly size: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }[]
 }
 
-export type Preset = MistPreset | ChargePreset | GnawPreset | GustPreset | PanicPreset | CuttingPreset | DizzyingPreset | BlastingPreset | RadarPreset | FlopPreset | AssassinPreset | MiraclePreset | GustSitPreset | LeafCurlPreset | ShellSplitPreset | TricoloredPreset | KogaPreset | ProfessorPreset | HoppingPreset | JaninePreset | NetBallPreset | IncensePreset | BugCatchingPreset | SwitchPreset | RodPreset | TurffieldPreset
+export interface SparkleSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+
+/** Card lift and reel: card backs from a pile to the hand, with an optional paper flick, metallic glint or reel line. */
+export interface CardLiftPreset extends WithShared {
+  readonly launch: SoundAt
+  readonly flick?: SparkleSetting
+  readonly glint?: SparkleSetting
+  readonly reel?: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly width: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly cards: BeatSetting & { readonly groupGapMs?: number }
+  readonly sparkle?: SparkleSetting
+}
+
+/** Scan and search: a scanning arc or ring over the source pile, then card backs hop to the hand. */
+export interface ScanSearchPreset extends WithShared {
+  readonly launch?: SoundAt
+  readonly scan?: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number; readonly arcW: number }
+  readonly ring?: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly cards: BeatSetting & { readonly groupGapMs?: number }
+  readonly sparkle?: SparkleSetting
+}
+
+export interface ContactSetting { readonly atMs: number; readonly sound: SoundName; readonly conditionsAtMs?: number; readonly conditionsSpanMs?: number }
+export interface ImpactRingSetting { readonly color: HexColor; readonly atMs: number; readonly durationMs: number; readonly r0: number; readonly r1: number; readonly height: number }
+export interface ChipSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly fall: number; readonly spread: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number; readonly count: number }
+
+/** Hammer swing: a hammer head arcs sideways or overhead into the target, with a swing trail, optional sparks, ring and detach chip. */
+export interface HammerSwingPreset extends WithShared {
+  readonly launch: SoundAt
+  readonly head: { readonly color: HexColor; readonly rim?: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly backW: number; readonly sideStartW: number; readonly sideEndW: number; readonly arcHeight: number; readonly overshootW: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly trail: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size: number; readonly height: number; readonly lead: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly sparks?: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size: number; readonly height: number; readonly count: number; readonly spread: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly ring?: ImpactRingSetting
+  readonly contact: ContactSetting
+  readonly chip?: ChipSetting
+}
+
+/** Hammer press: a hammer head drops vertically with optional charge rim, shockwave rings scaled by damage and detach chip. */
+export interface HammerPressPreset extends WithShared {
+  readonly launch: SoundAt
+  readonly charge?: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly head: { readonly color: HexColor; readonly rim?: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height0: number; readonly height1: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly rings: readonly ImpactRingSetting[]
+  readonly scale?: { readonly base: number; readonly perDamage: number; readonly cap: number }
+  readonly contact: ContactSetting
+  readonly chip?: ChipSetting
+}
+
+/** Star shot: one or more stars from the source, optional halos, with either a hit impact or condition-only marks. */
+export interface StarShotPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly stars: readonly { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly sideW: number; readonly arcHeight: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }[]
+  readonly halos?: readonly { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly atK: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }[]
+  readonly contact: ContactSetting & { readonly impact: boolean }
+}
+
+/** Jaws: two tooth arcs close on the target, with an optional detach chip. */
+export interface JawsPreset extends WithShared {
+  readonly launch: SoundAt
+  readonly jaws: readonly { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly closeMs: number; readonly spread: number; readonly height: number; readonly size: number; readonly fade: Fade }[]
+  readonly contact: ContactSetting
+  readonly chip?: ChipSetting
+}
+
+/** Dust bump: dust clouds shake around contact and grow with resolved damage above the base. */
+export interface DustBumpPreset extends WithShared {
+  readonly launch: SoundAt
+  readonly clouds: readonly { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly radius: number; readonly orbit: number; readonly orbitRate: number; readonly shake: number; readonly shakeRate: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }[]
+  readonly contact: ContactSetting
+  readonly scale: { readonly baseDamage: number; readonly fullDamage: number; readonly sizeBonus: number; readonly shakeBonus: number }
+}
+
+/** Helix jab: a twisting helix curls into a tight jab. */
+export interface HelixJabPreset extends WithShared {
+  readonly launch: SoundAt
+  readonly helixes: readonly { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spinRate: number; readonly phase: number; readonly opacityPeak: number; readonly opacityRate: number }[]
+  readonly contact: ContactSetting
+}
+
+/** Spin Turn: a spin and whirling slap, with crossing trails only when the swap is confirmed. */
+export interface SpinTurnPreset extends WithShared {
+  readonly launch: SoundAt
+  readonly spin: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly slash: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly arcW: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly contact: ContactSetting
+  readonly switch: { readonly launch: SoundAt; readonly trails: readonly SwitchTrailSetting[] }
+}
+
+export type Preset = MistPreset | ChargePreset | GnawPreset | GustPreset | PanicPreset | CuttingPreset | DizzyingPreset | BlastingPreset | RadarPreset | FlopPreset | AssassinPreset | MiraclePreset | GustSitPreset | LeafCurlPreset | ShellSplitPreset | TricoloredPreset | KogaPreset | ProfessorPreset | HoppingPreset | JaninePreset | NetBallPreset | IncensePreset | BugCatchingPreset | SwitchPreset | RodPreset | TurffieldPreset | CardLiftPreset | ScanSearchPreset | HammerSwingPreset | HammerPressPreset | StarShotPreset | JawsPreset | DustBumpPreset | HelixJabPreset | SpinTurnPreset
 
 const each = <T>(n: number, make: (i: number) => T): readonly T[] => Array.from({ length: n }, (_, i) => make(i))
 
@@ -393,6 +480,159 @@ export const FAIRY_WIND: MistPreset = varyMist(MIST_POISON, {
   glitter: { color: '#ffe9f7', fromMs: 150, spanMs: 600, rate: 1, count: 5, size0: 0.08, sizeGrow: 0.06, height: 0.12, spread: 0.32, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
 })
 
+export const COLLECT: CardLiftPreset = {
+  launch: { sound: 'flick', atMs: 0 },
+  flick: { color: '#f6eed8', fromMs: 0, spanMs: 420, rate: 1, size0: 0.5, sizeGrow: 0.2, height: 0.12, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+  cards: { color: '#5b2333', rim: '#9a5566', fromMs: 180, gapMs: 0, spanMs: 520, rate: 1.4, arcHeight: 0.34, tap: 'paper' },
+}
+
+export const SCRAP_PICKUP: CardLiftPreset = {
+  launch: { sound: 'clink', atMs: 0 },
+  glint: { color: '#d8e2ea', fromMs: 0, spanMs: 360, rate: 1.5, size0: 0.12, sizeGrow: 0.08, height: 0.14, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+  reel: { color: '#cfd6dc', fromMs: 60, spanMs: 520, rate: 1.2, width: 0.06, height: 0.16, opacityPeak: 0.9, opacityRate: 1 },
+  cards: { color: '#5b2333', rim: '#9a5566', fromMs: 180, gapMs: 0, spanMs: 520, rate: 1.2, arcHeight: 0.22, tap: 'clink' },
+}
+
+export const CORKSCREW_PUNCH: HelixJabPreset = {
+  launch: { sound: 'coil', atMs: 0 },
+  helixes: [
+    { color: '#ff7fb8', fromMs: 0, spanMs: 340, rate: 1, size0: 0.42, sizeGrow: -0.3, height: 0.12, spinRate: 8, phase: 0, opacityPeak: 1, opacityRate: 1 },
+    { color: '#ffb3d6', fromMs: 40, spanMs: 340, rate: 1, size0: 0.3, sizeGrow: -0.24, height: 0.18, spinRate: 5, phase: 1.5, opacityPeak: 1, opacityRate: 1 },
+  ],
+  contact: { atMs: 360, sound: 'snap', conditionsAtMs: 480, conditionsSpanMs: 600 },
+}
+
+export const ALLOY_ASWING: HammerSwingPreset = {
+  launch: { sound: 'whoosh', atMs: 0 },
+  head: { color: '#b8c2cc', rim: '#e8eef4', fromMs: 120, spanMs: 420, rate: 1.4, size0: 0.42, sizeGrow: 0.16, height: 0.16, backW: 0.35, sideStartW: -0.38, sideEndW: 0.22, arcHeight: 0.24, overshootW: 0.16, spinRate: 0.4, opacityPeak: 1, opacityRate: 1 },
+  trail: { color: '#dfe8f0', fromMs: 120, spanMs: 420, rate: 1.4, size: 1.05, height: 0.14, lead: 0.18, opacityPeak: 0.85, opacityRate: 1 },
+  contact: { atMs: 420, sound: 'clang', conditionsAtMs: 520, conditionsSpanMs: 700 },
+}
+
+export const PLAY_ROUGH: DustBumpPreset = {
+  launch: { sound: 'whoosh', atMs: 0 },
+  clouds: [
+    { color: '#d9c7a8', fromMs: 80, spanMs: 620, rate: 1, size0: 0.35, sizeGrow: 0.25, height: 0.1, radius: 0.2, orbit: 0, orbitRate: 5, shake: 0.05, shakeRate: 18, spinRate: 1.5, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#c2ac8e', fromMs: 140, spanMs: 600, rate: 1, size0: 0.28, sizeGrow: 0.2, height: 0.14, radius: 0.26, orbit: 2.1, orbitRate: 4, shake: 0.04, shakeRate: 16, spinRate: 1.2, opacityPeak: 0.8, opacityRate: 1 },
+    { color: '#eadcc0', fromMs: 200, spanMs: 560, rate: 1, size0: 0.22, sizeGrow: 0.18, height: 0.08, radius: 0.16, orbit: 4.2, orbitRate: 6, shake: 0.03, shakeRate: 20, spinRate: 1.8, opacityPeak: 0.85, opacityRate: 1 },
+  ],
+  contact: { atMs: 360, sound: 'bump', conditionsAtMs: 460, conditionsSpanMs: 700 },
+  scale: { baseDamage: 30, fullDamage: 60, sizeBonus: 0.5, shakeBonus: 1.2 },
+}
+
+export const PULVERIZING_PRESS_TINKATUFF: HammerPressPreset = {
+  launch: { sound: 'whoosh', atMs: 0 },
+  head: { color: '#9aa4ae', rim: '#dde5ec', fromMs: 160, spanMs: 240, rate: 1, size0: 0.5, sizeGrow: 0.12, height0: 1.1, height1: 0.1, spinRate: 0.3, opacityPeak: 1, opacityRate: 1 },
+  rings: [{ color: '#dfe7ee', atMs: 400, durationMs: 420, r0: 0.2, r1: 0.8, height: 0.04 }],
+  contact: { atMs: 400, sound: 'smack', conditionsAtMs: 500, conditionsSpanMs: 700 },
+}
+
+export const SPECIAL_HAMMER: HammerPressPreset = {
+  launch: { sound: 'whoosh', atMs: 0 },
+  charge: { color: '#b488ff', fromMs: 0, spanMs: 420, rate: 1, r0: 0.25, r1: 0.75, height: 0.08, opacityPeak: 0.9, opacityRate: 1 },
+  head: { color: '#808b96', rim: '#b488ff', fromMs: 180, spanMs: 300, rate: 1, size0: 0.46, sizeGrow: 0.16, height0: 1.25, height1: 0.1, spinRate: 0.35, opacityPeak: 1, opacityRate: 1 },
+  rings: [{ color: '#c7a4ff', atMs: 480, durationMs: 520, r0: 0.22, r1: 1, height: 0.05 }],
+  contact: { atMs: 480, sound: 'bell', conditionsAtMs: 580, conditionsSpanMs: 800 },
+}
+
+export const CRUSHING_BLOW: HammerPressPreset = {
+  launch: { sound: 'whoosh', atMs: 0 },
+  head: { color: '#8f989f', rim: '#cfd6da', fromMs: 100, spanMs: 220, rate: 1, size0: 0.42, sizeGrow: 0.08, height0: 0.85, height1: 0.08, spinRate: 0.4, opacityPeak: 1, opacityRate: 1 },
+  rings: [{ color: '#cdd4d8', atMs: 320, durationMs: 360, r0: 0.16, r1: 0.7, height: 0.03 }],
+  contact: { atMs: 320, sound: 'clank', conditionsAtMs: 420, conditionsSpanMs: 700 },
+  chip: { color: '#c9b98a', fromMs: 420, spanMs: 520, rate: 1.2, size0: 0.12, sizeGrow: 0.03, height: 0.12, fall: 0.45, spread: 0.16, spinRate: 2.5, opacityPeak: 1, opacityRate: 1, count: 3 },
+}
+
+export const ALLOYED_HAMMER: HammerSwingPreset = {
+  launch: { sound: 'whoosh', atMs: 0 },
+  head: { color: '#a7b1bb', rim: '#e6edf2', fromMs: 160, spanMs: 360, rate: 1.2, size0: 0.4, sizeGrow: 0.2, height: 0.18, backW: 0.3, sideStartW: 0.05, sideEndW: -0.05, arcHeight: 0.5, overshootW: 0.12, spinRate: 0.5, opacityPeak: 1, opacityRate: 1 },
+  trail: { color: '#e8eef2', fromMs: 160, spanMs: 360, rate: 1.2, size: 1.05, height: 0.16, lead: 0.2, opacityPeak: 0.85, opacityRate: 1 },
+  sparks: { color: '#ffe9a8', fromMs: 120, spanMs: 360, rate: 1.2, size: 0.09, height: 0.14, count: 6, spread: 0.2, spinRate: 4, opacityPeak: 1, opacityRate: 1 },
+  ring: { color: '#ffe4a3', atMs: 460, durationMs: 480, r0: 0.18, r1: 0.95, height: 0.06 },
+  contact: { atMs: 460, sound: 'anvil', conditionsAtMs: 560, conditionsSpanMs: 800 },
+}
+
+export const BIG_HAMMER: HammerPressPreset = {
+  launch: { sound: 'whoosh', atMs: 0 },
+  head: { color: '#808a94', rim: '#d9e0e6', fromMs: 180, spanMs: 336, rate: 0.8, size0: 0.3, sizeGrow: 0.55, height0: 1.35, height1: 0.1, spinRate: 0.25, opacityPeak: 1, opacityRate: 1 },
+  rings: [{ color: '#cbd4dc', atMs: 600, durationMs: 560, r0: 0.25, r1: 1.25, height: 0.05 }, { color: '#9aa6b2', atMs: 640, durationMs: 520, r0: 0.18, r1: 0.95, height: 0.04 }],
+  scale: { base: 1, perDamage: 0.01, cap: 2.5 },
+  contact: { atMs: 600, sound: 'slam', conditionsAtMs: 700, conditionsSpanMs: 900 },
+}
+
+export const PULVERIZING_PRESS_EX: HammerPressPreset = {
+  launch: { sound: 'whoosh', atMs: 0 },
+  head: { color: '#7f8992', rim: '#cfd8df', fromMs: 200, spanMs: 360, rate: 0.8, size0: 0.55, sizeGrow: 0.2, height0: 1.5, height1: 0.1, spinRate: 0.2, opacityPeak: 1, opacityRate: 1 },
+  rings: [{ color: '#d8e0e7', atMs: 650, durationMs: 620, r0: 0.3, r1: 1.35, height: 0.06 }, { color: '#9faab4', atMs: 700, durationMs: 580, r0: 0.22, r1: 1.05, height: 0.05 }],
+  contact: { atMs: 650, sound: 'crash', conditionsAtMs: 750, conditionsSpanMs: 900 },
+}
+
+export const SHINING_FINGERS: StarShotPreset = {
+  sounds: { launch: { sound: 'shimmer', atMs: 0 } },
+  stars: [
+    { color: '#fff3b0', fromMs: 0, spanMs: 460, rate: 1.1, size0: 0.1, sizeGrow: 0.04, height: 0.12, sideW: -0.9, arcHeight: 0.25, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+    { color: '#ffd6ef', fromMs: 30, spanMs: 440, rate: 1.1, size0: 0.09, sizeGrow: 0.04, height: 0.16, sideW: -0.45, arcHeight: 0.3, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+    { color: '#fff8d8', fromMs: 60, spanMs: 420, rate: 1.1, size0: 0.11, sizeGrow: 0.04, height: 0.18, sideW: 0, arcHeight: 0.34, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+    { color: '#d9ecff', fromMs: 90, spanMs: 400, rate: 1.1, size0: 0.09, sizeGrow: 0.04, height: 0.16, sideW: 0.45, arcHeight: 0.3, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+    { color: '#ffe0f4', fromMs: 120, spanMs: 380, rate: 1.1, size0: 0.1, sizeGrow: 0.04, height: 0.12, sideW: 0.9, arcHeight: 0.25, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+  ],
+  contact: { atMs: 260, sound: 'twinkle', impact: false, conditionsSpanMs: 900 },
+}
+
+export const MAGICAL_SHOT_RCL: StarShotPreset = {
+  sounds: { launch: { sound: 'zip', atMs: 0 } },
+  stars: [{ color: '#fff2b8', fromMs: 0, spanMs: 300, rate: 1.2, size0: 0.12, sizeGrow: 0.06, height: 0.12, sideW: 0, arcHeight: 0.12, spinRate: 3, opacityPeak: 1, opacityRate: 1 }],
+  contact: { atMs: 250, sound: 'plink', impact: true, conditionsAtMs: 350, conditionsSpanMs: 600 },
+}
+
+export const MAGICAL_SHOT_VIV: StarShotPreset = {
+  sounds: { launch: { sound: 'coil', atMs: 0 } },
+  stars: [{ color: '#f3e8ff', fromMs: 0, spanMs: 420, rate: 1.05, size0: 0.2, sizeGrow: 0.14, height: 0.14, sideW: 0, arcHeight: 0.18, spinRate: 2, opacityPeak: 1, opacityRate: 1 }],
+  halos: [
+    { color: '#d9c2ff', fromMs: 60, spanMs: 340, rate: 1.1, atK: 0.3, r0: 0.28, r1: 0.42, height: 0.15, opacityPeak: 0.9, opacityRate: 1 },
+    { color: '#b7dcff', fromMs: 140, spanMs: 340, rate: 1.1, atK: 0.62, r0: 0.34, r1: 0.52, height: 0.16, opacityPeak: 0.9, opacityRate: 1 },
+  ],
+  contact: { atMs: 400, sound: 'pulse', impact: true, conditionsAtMs: 500, conditionsSpanMs: 700 },
+}
+
+export const FIND_A_FRIEND: ScanSearchPreset = {
+  launch: { sound: 'chirp', atMs: 0 },
+  scan: { color: '#dff6ff', fromMs: 0, spanMs: 520, rate: 1, size0: 0.9, sizeGrow: 0.55, height: 0.12, spinRate: 1.5, opacityPeak: 1, opacityRate: 1, arcW: 0.75 },
+  ring: { color: '#9fe8ff', fromMs: 0, spanMs: 520, rate: 1, r0: 0.2, r1: 0.95, height: 0.06, opacityPeak: 0.9, opacityRate: 1 },
+  cards: { color: '#5b2333', rim: '#9a5566', fromMs: 420, gapMs: 0, spanMs: 520, rate: 1.2, arcHeight: 0.26, tap: 'tap' },
+  sparkle: { color: '#fffbe0', fromMs: 620, spanMs: 380, rate: 1, size0: 0.16, sizeGrow: 0.1, height: 0.1, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+}
+
+export const CRUNCH: JawsPreset = {
+  launch: { sound: 'whoosh', atMs: 0 },
+  jaws: [
+    { color: '#c4ccd3', fromMs: 0, spanMs: 420, rate: 1.2, closeMs: 300, spread: 0.5, height: 0.14, size: 0.5, fade: { startMs: 350, durationMs: 150 } },
+    { color: '#aab3bb', fromMs: 30, spanMs: 390, rate: 1.2, closeMs: 280, spread: 0.5, height: 0.18, size: 0.46, fade: { startMs: 325, durationMs: 140 } },
+  ],
+  contact: { atMs: 320, sound: 'grind', conditionsAtMs: 420, conditionsSpanMs: 700 },
+  chip: { color: '#b9c7d4', fromMs: 420, spanMs: 500, rate: 1.1, size0: 0.12, sizeGrow: 0.04, height: 0.12, fall: 0.4, spread: 0.14, spinRate: 2.2, opacityPeak: 1, opacityRate: 1, count: 2 },
+}
+
+export const MINOR_ERRAND: ScanSearchPreset = {
+  launch: { sound: 'patter', atMs: 0 },
+  cards: { color: '#5b2333', rim: '#9a5566', fromMs: 120, gapMs: 190, spanMs: 300, rate: 1.4, arcHeight: 0.32, tap: 'patter', per: [{}, { spanMs: 260, arcHeight: 0.26, tap: 'patter' }] },
+  sparkle: { color: '#fff6c8', fromMs: 520, spanMs: 340, rate: 1, size0: 0.12, sizeGrow: 0.08, height: 0.1, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+}
+
+export const SPIN_TURN: SpinTurnPreset = {
+  launch: { sound: 'whoosh', atMs: 0 },
+  spin: { color: '#ffe9a8', fromMs: 0, spanMs: 360, rate: 1, size0: 0.35, sizeGrow: 0.25, height: 0.12, spinRate: 5, opacityPeak: 1, opacityRate: 1 },
+  slash: { color: '#fff0c4', fromMs: 120, spanMs: 240, rate: 1, size0: 0.5, sizeGrow: 0.35, height: 0.14, arcW: 0.7, spinRate: 3, opacityPeak: 0.95, opacityRate: 1 },
+  contact: { atMs: 360, sound: 'whirl', conditionsAtMs: 460, conditionsSpanMs: 700 },
+  switch: {
+    launch: { sound: 'slide', atMs: 480 },
+    trails: [
+      { color: '#9fd8ff', fromMs: 520, spanMs: 620, rate: 1, size: 0.55, height: 0.14, bendHeight: 0.6, sideOffset: 0.25, lead: 0.04, fade: { startMs: 560, durationMs: 60 } },
+      { color: '#c8ecff', fromMs: 540, spanMs: 600, rate: 1, size: 0.5, height: 0.16, bendHeight: 0.55, sideOffset: 0.22, lead: 0.04, fade: { startMs: 540, durationMs: 60 } },
+    ],
+  },
+}
+
 export const PRESETS = deepFreeze({
   'RCL_001/Gnaw': GNAW,
   'RCL_002/Ram': CHARGE_RAM,
@@ -423,6 +663,24 @@ export const PRESETS = deepFreeze({
   Tackle: CHARGE_TACKLE,
   'PAL_101/Fairy Wind': FAIRY_WIND,
   'ASR_028/Ram': RAM_PSYDUCK,
+  'PAL_100/Collect': COLLECT,
+  'PAL_100/Corkscrew Punch': CORKSCREW_PUNCH,
+  'PAL_101/Scrap Pickup': SCRAP_PICKUP,
+  'PAR_084/Alloy Aswing': ALLOY_ASWING,
+  'PAL_104/Play Rough': PLAY_ROUGH,
+  'PAL_104/Pulverizing Press': PULVERIZING_PRESS_TINKATUFF,
+  'PAL_105/Special Hammer': SPECIAL_HAMMER,
+  'PAR_085/Crushing Blow': CRUSHING_BLOW,
+  'PAR_085/Alloyed Hammer': ALLOYED_HAMMER,
+  'PAL_240/Big Hammer': BIG_HAMMER,
+  'PAL_240/Pulverizing Press': PULVERIZING_PRESS_EX,
+  'RCL_074/Shining Fingers': SHINING_FINGERS,
+  'RCL_074/Magical Shot': MAGICAL_SHOT_RCL,
+  'VIV_064/Magical Shot': MAGICAL_SHOT_VIV,
+  'SSH_129/Find a Friend': FIND_A_FRIEND,
+  'SSH_129/Crunch': CRUNCH,
+  'PAF_036/Minor Errand-Running': MINOR_ERRAND,
+  'PAF_036/Spin Turn': SPIN_TURN,
 } as const)
 
 export type PresetKey = keyof typeof PRESETS

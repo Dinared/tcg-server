@@ -6,9 +6,10 @@ import { type DeepPartial, emitterLook, partClock, resolveShared, validatePreset
 import { cardOf, flat, hop, lunge, lungeTimes } from './moves.ts'
 import { LOOKS, Scene, ahead, curve, heading, lifted, prop, put, ring, targets, wobble } from './parts.ts'
 import type {
-  AssassinPreset, BeatSetting, BlastingPreset, BugCatchingPreset, ChargePreset, CuttingPreset, DizzyingPreset, FlopPreset, GnawPreset, GustPreset,
-  GustSitPreset, HoppingPreset, IncensePreset, JaninePreset, KogaPreset, LeafCurlPreset, MiraclePreset, MistPreset, NetBallPreset, PanicPreset,
-  ProfessorPreset, RadarPreset, RodPreset, ShellSplitPreset, SwitchPreset, TricoloredPreset, TurffieldPreset, WithShared,
+  AssassinPreset, BeatSetting, BlastingPreset, BugCatchingPreset, CardLiftPreset, ChargePreset, ChipSetting, CuttingPreset, DizzyingPreset, DustBumpPreset, FlopPreset,
+  GnawPreset, GustPreset, GustSitPreset, HammerPressPreset, HammerSwingPreset, HelixJabPreset, HoppingPreset, IncensePreset, JaninePreset, JawsPreset, KogaPreset,
+  LeafCurlPreset, MiraclePreset, MistPreset, NetBallPreset, PanicPreset, ProfessorPreset, RadarPreset, RodPreset, ScanSearchPreset, ShellSplitPreset, SpinTurnPreset,
+  StarShotPreset, SwitchPreset, TricoloredPreset, TurffieldPreset, WithShared,
 } from './presets.ts'
 import type { BuiltDefinition, Cast, SharedDefaults, Timeline } from './types.ts'
 
@@ -297,11 +298,11 @@ export const gustSit = make<GustSitPreset>('gustSit', (cast, preset, shared) => 
 })
 
 /** Card backs that go from one place to another, one beat after another, with indexed per-beat overrides. */
-function beats(s: Scene, cast: Cast, o: Flow, base: BeatSetting): number {
+function beats(s: Scene, cast: Cast, o: Flow, base: BeatSetting, offsetMs = 0): number {
   const a = s.see(cast.at(o.from)), b = s.see(cast.at(o.to)), n = Math.min(7, o.n ?? 1)
-  let end = base.fromMs
+  let end = offsetMs + base.fromMs
   for (let i = 0; i < n; i++) {
-    const cfg = pick(base, base.per?.[i], 'beats'), gap = cfg.gapMs / cfg.rate, start = cfg.fromMs + i * gap, clock = partClock(start, cfg.spanMs, cfg.rate, 'beats')
+    const cfg = pick(base, base.per?.[i], 'beats'), gap = cfg.gapMs / cfg.rate, start = offsetMs + cfg.fromMs + i * gap, clock = partClock(start, cfg.spanMs, cfg.rate, 'beats')
     if (cfg.tap) s.mark(start, cfg.tap)
     s.add(prop('cardback', cfg.color, clock.from, clock.to, (k, out) => { out.p.lerpVectors(a.p, b.p, k); out.p.y += cfg.arcHeight * Math.sin(Math.PI * k); out.q.copy(a.q); out.s = a.s; return 1 }, cfg.rim ?? s.shared.cardbackRim))
     end = Math.max(end, clock.to)
@@ -513,6 +514,316 @@ export const rod = make<RodPreset>('rod', (cast, preset, shared) => {
   beats(s, cast, fl[0], preset.beats)
   return s.seal()
 })
+
+/** Card lift and reel: card backs from a pile to the hand with an optional paper flick, glint, reel line or revealed sparkle. */
+export const cardLift = make<CardLiftPreset>('cardLift', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = flows(cast)
+  s.see(cast.source)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.launch.atMs, preset.launch.sound)
+  const anchor = list[0] ? s.see(cast.at(list[0].from)) : cast.source
+  if (preset.flick) {
+    const f = preset.flick, clock = partClock(f.fromMs, f.spanMs, f.rate, 'cardLift.flick')
+    s.add(prop('sweep', f.color, clock.from, clock.to, (k, out) => {
+      put(out, anchor.p.x, anchor.p.y + f.height, anchor.p.z, f.size0 + f.sizeGrow * k, k * f.spinRate * Math.PI)
+      return sineOpacity(k, f.opacityPeak, f.opacityRate)
+    }))
+  }
+  if (preset.glint) {
+    const g = preset.glint, clock = partClock(g.fromMs, g.spanMs, g.rate, 'cardLift.glint')
+    s.add(prop('starburst', g.color, clock.from, clock.to, (k, out) => {
+      put(out, anchor.p.x, anchor.p.y + g.height, anchor.p.z, g.size0 + g.sizeGrow * k, k * g.spinRate * Math.PI)
+      return sineOpacity(k, g.opacityPeak, g.opacityRate)
+    }))
+  }
+  if (preset.reel) {
+    const r = preset.reel, clock = partClock(r.fromMs, r.spanMs, r.rate, 'cardLift.reel')
+    for (const o of list) {
+      const a = s.see(cast.at(o.from)), b = s.see(cast.at(o.to))
+      s.add(prop('trail', r.color, clock.from, clock.to, (k, out) => {
+        const mid = a.p.clone().lerp(b.p, 0.5), len = a.p.distanceTo(b.p) * r.width
+        put(out, mid.x, mid.y + r.height, mid.z, Math.max(0.02, len), heading(b.p.x - a.p.x, b.p.z - a.p.z))
+        return sineOpacity(k, r.opacityPeak, r.opacityRate)
+      }))
+    }
+  }
+  list.forEach((o, gi) => beats(s, cast, o, preset.cards, gi * (preset.cards.groupGapMs ?? 0)))
+  if (preset.sparkle) {
+    const sp = preset.sparkle, clock = partClock(sp.fromMs, sp.spanMs, sp.rate, 'cardLift.sparkle')
+    for (const o of list) if (o.fronts?.length) {
+      const b = s.see(cast.at(o.to))
+      s.add(prop('star', sp.color, clock.from, clock.to, (k, out) => {
+        put(out, b.p.x, b.p.y + sp.height, b.p.z, sp.size0 + sp.sizeGrow * k, k * sp.spinRate)
+        return sineOpacity(k, sp.opacityPeak, sp.opacityRate)
+      }))
+    }
+  }
+  return s.seal()
+}, preset => {
+  if (!(preset.cards.spanMs > 0)) throw new Error('cardLift: cards spanMs must be above 0')
+})
+
+/** Scan and search: a scanning arc or ring over the source pile, then card backs hop to the hand. */
+export const scanSearch = make<ScanSearchPreset>('scanSearch', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = flows(cast), pose = aim(cast, targets(cast))
+  s.see(cast.source)
+  if (cast.action.missed) return s.seal()
+  if (preset.launch) s.mark(preset.launch.atMs, preset.launch.sound)
+  const anchor = list[0] ? s.see(cast.at(list[0].from)) : cast.source
+  if (preset.scan) {
+    const sc = preset.scan, clock = partClock(sc.fromMs, sc.spanMs, sc.rate, 'scanSearch.scan'), dir = flat(anchor, pose)
+    s.add(prop('sweep', sc.color, clock.from, clock.to, (k, out) => {
+      const along = sc.arcW * (k - 0.5)
+      put(out, anchor.p.x + dir.x * along, anchor.p.y + sc.height, anchor.p.z + dir.z * along, sc.size0 + sc.sizeGrow * k, k * sc.spinRate * Math.PI)
+      return sineOpacity(k, sc.opacityPeak, sc.opacityRate)
+    }))
+  }
+  if (preset.ring) {
+    const r = preset.ring, clock = partClock(r.fromMs, r.spanMs, r.rate, 'scanSearch.ring')
+    s.add(prop('ring', r.color, clock.from, clock.to, (k, out) => { put(out, anchor.p.x, anchor.p.y + r.height, anchor.p.z, r.r0 + (r.r1 - r.r0) * k); return sineOpacity(k, r.opacityPeak, r.opacityRate) }))
+  }
+  list.forEach((o, gi) => beats(s, cast, o, preset.cards, gi * (preset.cards.groupGapMs ?? 0)))
+  if (preset.sparkle) {
+    const sp = preset.sparkle, clock = partClock(sp.fromMs, sp.spanMs, sp.rate, 'scanSearch.sparkle')
+    for (const o of list) if (o.fronts?.length) {
+      const b = s.see(cast.at(o.to))
+      s.add(prop('star', sp.color, clock.from, clock.to, (k, out) => {
+        put(out, b.p.x, b.p.y + sp.height, b.p.z, sp.size0 + sp.sizeGrow * k, k * sp.spinRate)
+        return sineOpacity(k, sp.opacityPeak, sp.opacityRate)
+      }))
+    }
+  }
+  return s.seal()
+}, preset => {
+  if (!(preset.cards.spanMs > 0)) throw new Error('scanSearch: cards spanMs must be above 0')
+})
+
+/** Falling chips, drawn only for an explicit detach outcome. */
+function chips(s: Scene, cast: Cast, setting: ChipSetting): void {
+  for (const o of cast.action.outcomes) if (o.what === 'detach') {
+    const host = s.see(cast.at(o.host)), c = host.p, n = Math.max(1, Math.min(setting.count, o.n || 1)), clock = partClock(setting.fromMs, setting.spanMs, setting.rate, 'chips')
+    for (let i = 0; i < n; i++) {
+      const a = wobble(i + 1) * Math.PI * 2, r = setting.spread * (0.4 + 0.6 * wobble(i + 4))
+      s.add(prop('leaf', setting.color, clock.from, clock.to, (k, out) => {
+        put(out, c.x + Math.cos(a) * r * k, c.y + setting.height + setting.sizeGrow * 0.1 - setting.fall * k, c.z + Math.sin(a) * r * k, setting.size0 + setting.sizeGrow * k, a + k * setting.spinRate)
+        return sineOpacity(k, setting.opacityPeak, setting.opacityRate)
+      }))
+    }
+  }
+}
+
+/** Hammer swing: a steel hammer head arcs into the target with a trail, optional sparks, ring and detach chip. */
+export const hammerSwing = make<HammerSwingPreset>('hammerSwing', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), src = cast.source.p, c = pose.p
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.launch.atMs, preset.launch.sound)
+  const u = flat(cast.source, pose), n = { x: -u.z, z: u.x }, head = preset.head
+  const path = (k: number) => {
+    const along = -head.backW + (u.len + head.backW + head.overshootW) * k
+    const side = head.sideStartW + (head.sideEndW - head.sideStartW) * k
+    return { x: src.x + u.x * along + n.x * side, y: src.y + head.height + head.arcHeight * Math.sin(Math.PI * k), z: src.z + u.z * along + n.z * side }
+  }
+  const hc = partClock(head.fromMs, head.spanMs, head.rate, 'hammerSwing.head')
+  s.add(prop('hammer', head.color, hc.from, hc.to, (k, out) => {
+    const p = path(k)
+    put(out, p.x, p.y, p.z, head.size0 + head.sizeGrow * k, heading(u.x, u.z) + Math.PI / 2 + k * head.spinRate * Math.PI)
+    return sineOpacity(k, head.opacityPeak, head.opacityRate)
+  }, head.rim))
+  const tr = preset.trail, tc = partClock(tr.fromMs, tr.spanMs, tr.rate, 'hammerSwing.trail')
+  s.add(prop('trail', tr.color, tc.from, tc.to, (k, out) => {
+    const t = tc.local(k) / tc.durationMs, p0 = path(Math.max(0, t - tr.lead)), p1 = path(Math.min(1, t))
+    const dx = p1.x - p0.x, dz = p1.z - p0.z
+    put(out, (p0.x + p1.x) / 2, (p0.y + p1.y) / 2 + tr.height, (p0.z + p1.z) / 2, Math.max(0.04, Math.hypot(dx, dz) * tr.size), heading(dx, dz))
+    return sineOpacity(t, tr.opacityPeak, tr.opacityRate)
+  }))
+  if (preset.sparks) {
+    const sp = preset.sparks, clock = partClock(sp.fromMs, sp.spanMs, sp.rate, 'hammerSwing.sparks')
+    for (let i = 0; i < sp.count; i++) {
+      const a = wobble(i + 2) * Math.PI * 2
+      s.add(prop('starburst', sp.color, clock.from, clock.to, (k, out) => {
+        const p = path(k)
+        put(out, p.x + Math.cos(a) * sp.spread * k, p.y + sp.height, p.z + Math.sin(a) * sp.spread * k, sp.size, k * sp.spinRate * Math.PI)
+        return sineOpacity(k, sp.opacityPeak, sp.opacityRate)
+      }))
+    }
+  }
+  if (preset.ring) {
+    const r = preset.ring
+    s.add(prop('ring', r.color, r.atMs, r.atMs + r.durationMs, (k, out) => { put(out, c.x, c.y + r.height, c.z, r.r0 + (r.r1 - r.r0) * k); return 1 - k }))
+  }
+  for (const t of list) s.contact(t, preset.contact.atMs, { sound: preset.contact.sound, conditionsAt: preset.contact.conditionsAtMs, span: preset.contact.conditionsSpanMs })
+  if (preset.chip) chips(s, cast, preset.chip)
+  return s.seal()
+}, preset => {
+  if (!(preset.head.spanMs > 0)) throw new Error('hammerSwing: head spanMs must be above 0')
+})
+
+/** Hammer press: a hammer head drops vertically, with optional charge rim, damage-scaled shockwave rings and detach chip. */
+export const hammerPress = make<HammerPressPreset>('hammerPress', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), c = pose.p
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.launch.atMs, preset.launch.sound)
+  const damage = list.find(t => t.hit)?.damage ?? 0
+  const factor = preset.scale ? Math.max(0, Math.min(preset.scale.cap, preset.scale.base + preset.scale.perDamage * damage)) : 1
+  if (preset.charge) {
+    const ch = preset.charge, clock = partClock(ch.fromMs, ch.spanMs, ch.rate, 'hammerPress.charge')
+    s.add(prop('ring', ch.color, clock.from, clock.to, (k, out) => { put(out, c.x, c.y + ch.height, c.z, ch.r0 + (ch.r1 - ch.r0) * k); return sineOpacity(k, ch.opacityPeak, ch.opacityRate) }))
+  }
+  const h = preset.head, hc = partClock(h.fromMs, h.spanMs, h.rate, 'hammerPress.head')
+  s.add(prop('hammer', h.color, hc.from, hc.to, (k, out) => {
+    const drop = k * k
+    put(out, c.x, c.y + h.height0 + (h.height1 - h.height0) * drop, c.z, h.size0 + h.sizeGrow * k, Math.PI / 2 + k * h.spinRate * Math.PI)
+    return sineOpacity(k, h.opacityPeak, h.opacityRate)
+  }, h.rim))
+  for (const r of preset.rings) s.add(prop('ring', r.color, r.atMs, r.atMs + r.durationMs, (k, out) => {
+    put(out, c.x, c.y + r.height, c.z, (r.r0 + (r.r1 - r.r0) * k) * factor)
+    return 1 - k
+  }))
+  for (const t of list) s.contact(t, preset.contact.atMs, { sound: preset.contact.sound, conditionsAt: preset.contact.conditionsAtMs, span: preset.contact.conditionsSpanMs })
+  if (preset.chip) chips(s, cast, preset.chip)
+  return s.seal()
+}, preset => {
+  if (!(preset.head.spanMs > 0) || !preset.rings.length) throw new Error('hammerPress: head spanMs and at least one ring are required')
+  if (preset.scale && (!(preset.scale.cap > 0) || !(preset.scale.perDamage >= 0))) throw new Error('hammerPress: scale cap must be above 0 and perDamage non-negative')
+})
+
+/** Star shot: one or more stars travel to the target, with optional halos, showing impact or only applied conditions. */
+export const starShot = make<StarShotPreset>('starShot', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), src = cast.source.p, c = pose.p
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const u = flat(cast.source, pose), n = { x: -u.z, z: u.x }
+  for (const st of preset.stars) {
+    const clock = partClock(st.fromMs, st.spanMs, st.rate, 'starShot.star')
+    s.add(prop('star', st.color, clock.from, clock.to, (k, out) => {
+      const side = st.sideW * CARD_W
+      put(out, src.x + (c.x - src.x) * k + n.x * side, src.y + st.height + st.arcHeight * Math.sin(Math.PI * k) + (c.y - src.y) * k, src.z + (c.z - src.z) * k + n.z * side, st.size0 + st.sizeGrow * k, heading(u.x, u.z) + k * st.spinRate)
+      return sineOpacity(k, st.opacityPeak, st.opacityRate)
+    }))
+  }
+  if (preset.halos) for (const h of preset.halos) {
+    const clock = partClock(h.fromMs, h.spanMs, h.rate, 'starShot.halo')
+    s.add(prop('ring', h.color, clock.from, clock.to, (k, out) => {
+      const atK = Math.max(0, Math.min(1, h.atK)), p = src.clone().lerp(c, atK)
+      put(out, p.x, p.y + h.height, p.z, h.r0 + (h.r1 - h.r0) * k)
+      return sineOpacity(k, h.opacityPeak, h.opacityRate)
+    }))
+  }
+  const contact = preset.contact, at = contact.atMs
+  if (contact.impact) {
+    for (const t of list) {
+      if (t.hit) s.contact(t, at, { sound: contact.sound, conditionsAt: contact.conditionsAtMs, span: contact.conditionsSpanMs })
+      else if (t.conditions.length) {
+        s.mark(at, contact.sound)
+        s.conditions(t, contact.conditionsAtMs ?? at + shared.contact.conditionsDelayMs, contact.conditionsSpanMs ?? shared.contact.conditionsSpanMs)
+      }
+    }
+  } else {
+    s.mark(at, contact.sound)
+    for (const t of list) if (t.conditions.length) s.conditions(t, contact.conditionsAtMs ?? at + shared.contact.conditionsDelayMs, contact.conditionsSpanMs ?? shared.contact.conditionsSpanMs)
+  }
+  return s.seal()
+})
+
+/** Jaws: two tooth arcs close on the target, with an optional detach chip. */
+export const jaws = make<JawsPreset>('jaws', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), c = pose.p
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.launch.atMs, preset.launch.sound)
+  preset.jaws.forEach((j, i) => {
+    const side = i ? -1 : 1, clock = partClock(j.fromMs, j.spanMs, j.rate, 'jaws.jaw')
+    s.add(prop('arc', j.color, clock.from, clock.to, (k, out) => {
+      const t = clock.local(k), close = Math.min(1, t / j.closeMs)
+      put(out, c.x + side * CARD_W * j.spread * (1 - close), c.y + j.height, c.z, j.size, side > 0 ? 0 : Math.PI)
+      return close < 1 ? 1 : fadeOpacity(t, j.fade)
+    }))
+  })
+  for (const t of list) s.contact(t, preset.contact.atMs, { sound: preset.contact.sound, conditionsAt: preset.contact.conditionsAtMs, span: preset.contact.conditionsSpanMs })
+  if (preset.chip) chips(s, cast, preset.chip)
+  return s.seal()
+}, preset => {
+  if (!preset.jaws.length) throw new Error('jaws: at least one jaw is required')
+})
+
+/** Dust bump: dust clouds shake around contact and grow with resolved damage above the base. */
+export const dustBump = make<DustBumpPreset>('dustBump', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), c = pose.p
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.launch.atMs, preset.launch.sound)
+  const damage = list.find(t => t.hit)?.damage ?? 0, span = preset.scale.fullDamage - preset.scale.baseDamage
+  const extra = span > 0 ? Math.max(0, Math.min(1, (damage - preset.scale.baseDamage) / span)) : 0
+  const sizeFactor = 1 + extra * preset.scale.sizeBonus, shakeFactor = 1 + extra * preset.scale.shakeBonus
+  for (const cl of preset.clouds) {
+    const clock = partClock(cl.fromMs, cl.spanMs, cl.rate, 'dustBump.cloud')
+    s.add(prop('cloud', cl.color, clock.from, clock.to, (k, out) => {
+      const a = cl.orbit + k * cl.orbitRate, r = cl.radius * (0.6 + 0.4 * k), lift = cl.height + cl.shake * shakeFactor * Math.sin(Math.PI * 2 * k * cl.shakeRate)
+      put(out, c.x + Math.cos(a) * r, c.y + lift, c.z + Math.sin(a) * r, (cl.size0 + cl.sizeGrow * k) * sizeFactor, k * cl.spinRate * Math.PI)
+      return sineOpacity(k, cl.opacityPeak, cl.opacityRate)
+    }))
+  }
+  for (const t of list) s.contact(t, preset.contact.atMs, { sound: preset.contact.sound, conditionsAt: preset.contact.conditionsAtMs, span: preset.contact.conditionsSpanMs })
+  return s.seal()
+}, preset => {
+  if (!(preset.scale.fullDamage > preset.scale.baseDamage)) throw new Error('dustBump: fullDamage must be above baseDamage')
+})
+
+/** Helix jab: a twisting helix curls into a tight jab. */
+export const helixJab = make<HelixJabPreset>('helixJab', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), src = cast.source.p, c = pose.p
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.launch.atMs, preset.launch.sound)
+  for (const h of preset.helixes) {
+    const clock = partClock(h.fromMs, h.spanMs, h.rate, 'helixJab.helix')
+    s.add(prop('spiral', h.color, clock.from, clock.to, (k, out) => {
+      put(out, src.x + (c.x - src.x) * k, src.y + h.height + 0.05 * Math.sin(Math.PI * k), src.z + (c.z - src.z) * k, h.size0 + h.sizeGrow * k, k * h.spinRate * Math.PI + h.phase)
+      return sineOpacity(k, h.opacityPeak, h.opacityRate)
+    }))
+  }
+  for (const t of list) s.contact(t, preset.contact.atMs, { sound: preset.contact.sound, conditionsAt: preset.contact.conditionsAtMs, span: preset.contact.conditionsSpanMs })
+  return s.seal()
+})
+
+/** Spin Turn: a spin and whirling slap, then crossing trails only when the swap outcome is present. */
+export const spinTurn = make<SpinTurnPreset>('spinTurn', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = targets(cast), pose = aim(cast, list), src = cast.source.p, c = pose.p
+  s.see(pose)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.launch.atMs, preset.launch.sound)
+  const spin = preset.spin, sc = partClock(spin.fromMs, spin.spanMs, spin.rate, 'spinTurn.spin')
+  s.add(prop('spiral', spin.color, sc.from, sc.to, (k, out) => {
+    put(out, src.x, src.y + spin.height + 0.05 * Math.sin(Math.PI * k), src.z, spin.size0 + spin.sizeGrow * k, k * spin.spinRate * Math.PI)
+    return sineOpacity(k, spin.opacityPeak, spin.opacityRate)
+  }))
+  const slash = preset.slash, slc = partClock(slash.fromMs, slash.spanMs, slash.rate, 'spinTurn.slash'), u = flat(cast.source, pose), n = { x: -u.z, z: u.x }
+  s.add(prop('sweep', slash.color, slc.from, slc.to, (k, out) => {
+    const along = slash.arcW * (k - 0.5)
+    put(out, c.x + u.x * along * CARD_W + n.x * 0.05, c.y + slash.height, c.z + u.z * along * CARD_W + n.z * 0.05, slash.size0 + slash.sizeGrow * k, k * slash.spinRate)
+    return sineOpacity(k, slash.opacityPeak, slash.opacityRate)
+  }))
+  for (const t of list) s.contact(t, preset.contact.atMs, { sound: preset.contact.sound, conditionsAt: preset.contact.conditionsAtMs, span: preset.contact.conditionsSpanMs })
+  const sw = cast.action.outcomes.find(o => o.what === 'switch')
+  if (sw && sw.what === 'switch') {
+    const [a, b] = pair(cast).map(p => s.see(p).p)
+    s.mark(preset.switch.launch.atMs, preset.switch.launch.sound)
+    preset.switch.trails.forEach((tr, i) => {
+      const from = i === 0 ? a : b, to = i === 0 ? b : a, lift = i === 0 ? 1 : -1, clock = partClock(tr.fromMs, tr.spanMs, tr.rate, 'spinTurn.trail')
+      const bend = new Vector3((from.x + to.x) / 2, tr.bendHeight, (from.z + to.z) / 2).add(new Vector3(-(to.z - from.z), 0, to.x - from.x).multiplyScalar(tr.sideOffset * lift))
+      s.add(prop('trail', tr.color, clock.from, clock.to, (k, out) => {
+        const p = curve(from, to, bend, k, new Vector3()), q = curve(from, to, bend, Math.min(1, k + tr.lead), new Vector3())
+        put(out, p.x, p.y + tr.height, p.z, tr.size, heading(q.x - p.x, q.z - p.z))
+        return fadeOpacity(clock.local(k), tr.fade)
+      }))
+    })
+  }
+  return s.seal()
+})
+
 
 /** Turffield Stadium: grass ripples from the Stadium toward the deck with a breeze. */
 export const turffield = make<TurffieldPreset>('turffield', (cast, preset, shared) => {
