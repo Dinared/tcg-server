@@ -1,4 +1,4 @@
-import { MOVE_KEYS, TACKLE, type BattleKey, type MoveName } from '../../../shared/battle.ts'
+import { MOVE_KEYS, TACKLE, type MoveName, type RegistryKey } from '../../../shared/battle.ts'
 import { deepFreeze } from './authoring.ts'
 import {
   assassin, attachFlow, benchBounce, blasting, bugCatching, cardFlow, cardLift, charge, cutting, dizzying, dustBump, evolveBands, fanFlow, flop, gather, gnaw, gust, gustSit, hammerPress,
@@ -11,7 +11,7 @@ import type { BuiltDefinition, Cast } from './types.ts'
 
 type AnyBuilder = (preset: never) => BuiltDefinition
 /** Every key's reusable builder, by key. */
-export const BUILDERS: Record<BattleKey, AnyBuilder> = {
+export const BUILDERS: Record<RegistryKey, AnyBuilder> = {
   'RCL_001/Gnaw': gnaw, 'RCL_002/Ram': charge, 'FST_003/Gust': gust, 'RCL_003/Panic Poison': panic, 'RCL_003/Cutting Wind': cutting,
   'DAA_001/Dizzying Poison': dizzying, 'DAA_001/Blasting Wind': blasting, 'UNB_009/Radar Eyes': radar, 'UNB_009/Flop': flop,
   'UNB_011/Assassin Flight': assassin, 'UNB_011/Poison Powder': mist, 'SIT_002/Miracle Powder': miracle, 'SIT_002/Gust': gustSit,
@@ -35,7 +35,7 @@ export const BUILDERS: Record<BattleKey, AnyBuilder> = {
   ...MOVE_BUILDERS,
 }
 /** The preset of each key, already frozen. */
-export const PRESETS: Record<BattleKey, object> = deepFreeze({ ...BASE_PRESETS, ...MOVE_PRESETS })
+export const PRESETS: Record<RegistryKey, object> = deepFreeze({ ...BASE_PRESETS, ...MOVE_PRESETS })
 const ACCENTED: ReadonlySet<string> = new Set(MOVE_KEYS.filter(name => name !== TACKLE))
 const accentCache = new Map<string, BuiltDefinition>()
 /** A lazily built variant of a shared move's definition for one accent token, cached, or undefined for an unknown token. */
@@ -49,7 +49,7 @@ function accented(key: MoveName, preset: object, token: string): BuiltDefinition
   return built
 }
 /** Builds the definition of a key, with the default preset or a temporary override. Shared moves take the action's type accent. */
-export function build(key: BattleKey, preset: object = PRESETS[key]): BuiltDefinition {
+export function build(key: RegistryKey, preset: object = PRESETS[key]): BuiltDefinition {
   const builder = BUILDERS[key]
   if (!builder) throw new Error(`no battle animation builder for ${key}`)
   const base = (builder as unknown as (p: object) => BuiltDefinition)(preset)

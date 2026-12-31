@@ -12,7 +12,7 @@ import { type CardOption, type Carried, codeOf, type GameCode, type PlayTable, t
 import type { CardPlayed } from './rules/limits.ts'
 import { type BetweenTurns, cameIntoPlay, type IntoPlay, type PhaseBegins, tableBooks, type TableBooks } from './rules/table.ts'
 import { HAND, parsePlace, placeId, SHARED, seatOf, sharedName, TABLE, type Zone, type ZoneSet } from '../shared/zones.ts'
-import { type BattleAction, type BattleOutcome, type BattlePlace, battleKey, type Condition } from '../shared/battle.ts'
+import { FALLBACK, type BattleAction, type BattleOutcome, type BattlePlace, battleKey, type Condition } from '../shared/battle.ts'
 import type { ActionDraft, CardSnap, DraftOutcome, PileSnap } from './battle.ts'
 
 /** A card as printed. Copied into the game, so an update of the plugin does not change a game that is going on. */
@@ -1274,7 +1274,7 @@ export class Game {
   /** The evolution that Adaptive Evolution of the card below allows: that one came into play this turn, or it is the first turn. Null otherwise. */
   private adaptive(seat: number, c: Extract<Command, { do: 'evolve' }>): { print: Print; next: GameCard } | null {
     const d = this.data, host = d.table.find(q => q.id === c.on && !q.on), [next] = this.mine(seat, [c.id]), print = host && d.prints[host.print]
-    if (!host || !print || !next || !battleKey(print, ADAPTIVE) || !this.code?.cards?.evolves?.(host, this.desk({ log: [], moved: [] }), next)) return null
+    if (!host || !print || !next || battleKey(print, ADAPTIVE) === FALLBACK || !this.code?.cards?.evolves?.(host, this.desk({ log: [], moved: [] }), next)) return null
     return host.since === d.turn.n || d.turn.n <= this.seats.filter(s => !d.seats[s].out).length ? { print, next } : null
   }
   /** Tells the evolution that Adaptive Evolution allowed, as an ability of its own, and not as a play. Nothing else is in it. */

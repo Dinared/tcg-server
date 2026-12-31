@@ -4,12 +4,13 @@ import { ATTACKS, MOVES, tackle } from './attacks.ts'
 import { SHARED } from './authoring.ts'
 import { bounds } from './moves.ts'
 import { burstEnd, prop, put, Scene, targets } from './parts.ts'
-import { MOVE_KEYS, TACKLE, type BattleKey, type MoveName } from '../../../shared/battle.ts'
+import { FALLBACK, MOVE_KEYS, TACKLE, type BattleKey, type MoveName, type RegistryKey } from '../../../shared/battle.ts'
+import { fallbackDefinition } from './fallback.ts'
 import type { BuiltDefinition, Cast, Definition, SharedDefaults, SoundName, Timeline } from './types.ts'
 
 /** The sound that says what an animation is: played at its moment of contact, or its start. Each is different within attacks, and within abilities. */
 const MOVE_MAIN = Object.fromEntries(MOVE_KEYS.map(name => [name, name === TACKLE ? 'thump' : `move:${name}`])) as Record<MoveName, SoundName>
-export const MAIN: Record<BattleKey, SoundName> = {
+export const MAIN: Record<RegistryKey, SoundName> = {
   'RCL_001/Gnaw': 'crunch', 'RCL_002/Ram': 'knock', 'FST_003/Gust': 'flutter', 'RCL_003/Panic Poison': 'pop', 'RCL_003/Cutting Wind': 'whistle', 'DAA_001/Dizzying Poison': 'bubble', 'DAA_001/Blasting Wind': 'gale',
   'UNB_009/Radar Eyes': 'ping', 'UNB_009/Flop': 'slap', 'UNB_011/Assassin Flight': 'zip', 'UNB_011/Poison Powder': 'hiss', 'SIT_002/Miracle Powder': 'chime', 'SIT_002/Gust': 'airbeat',
   'RCL_001/Adaptive Evolution': 'shimmer', 'RCL_002/Adaptive Evolution': 'pop', 'FST_003/Tricolored Scales': 'rattle', 'UNB_177': 'dart', 'SSH_178': 'paper', 'SSH_165': 'tap', 'UNB_176': 'whisper', 'LOT_187': 'click', 'SSH_163': 'plume', 'TWM_143': 'rustle', 'SSH_183': 'slide', 'SSH_171': 'ratchet', 'RCL_170': 'breeze',
@@ -30,17 +31,17 @@ export const MAIN: Record<BattleKey, SoundName> = {
   ...MOVE_MAIN,
 }
 /** Every key with its own definition. */
-export const ANIMATIONS: Record<BattleKey, Definition> = { ...ATTACKS, ...MOVES, ...ABILITIES, [TACKLE]: tackle }
+export const ANIMATIONS: Record<RegistryKey, Definition> = { ...ATTACKS, ...MOVES, ...ABILITIES, [TACKLE]: tackle }
 /** How long the calm highlight lasts. */
 export const CALM_MS = SHARED.calm.ms
 
 /** Reduced motion: no moving card and no bursts. Still glows on the source and on the places that were reached, which fade, with the main sound. */
-export function calm(cast: Cast, shared: SharedDefaults = SHARED): Timeline {
+export function calm(cast: Cast, shared: SharedDefaults = SHARED, main?: SoundName): Timeline {
   const s = new Scene(cast, shared), missed = !!cast.action.missed, cfg = shared.calm
   const glow = (pose: CardPose) => s.add(prop('glow', cfg.color, 0, cfg.ms, (k, out) => { put(out, pose.p.x, pose.p.y + 0.03, pose.p.z, pose.s * cfg.size); return cfg.opacity * (1 - k) }))
   glow(cast.source)
   if (!missed) for (const t of targets(cast)) glow(s.see(t.pose))
-  s.mark(0, missed ? shared.miss.sound : MAIN[cast.action.key])
+  s.mark(0, missed ? shared.miss.sound : main ?? MAIN[cast.action.key as RegistryKey])
   return s.seal(cfg.ms)
 }
 
@@ -58,9 +59,11 @@ export function finalize(tl: Timeline, shared: SharedDefaults = SHARED): Timelin
 
 /** The timeline of one action for this viewer. Misses say so with a swish, and never with contact. */
 export function animate(cast: Cast, definition?: Definition): Timeline {
-  const def = definition ?? ANIMATIONS[cast.action.key]
-  const shared = (def as BuiltDefinition).shared ?? SHARED
-  if (cast.calm) return calm(cast, shared)
+  const key = cast.action.key
+  const def = definition ?? (key === FALLBACK ? fallbackDefinition(cast) : ANIMATIONS[key as RegistryKey])
+  const built = def as BuiltDefinition
+  const shared = built.shared ?? SHARED
+  if (cast.calm) return calm(cast, shared, built.main ?? MAIN[key as RegistryKey])
   const tl = def(cast), all = targets(cast)
   // Every place reached stays in the picture, whichever way its animation drew it.
   tl.bounds.push(...bounds(all.map(t => t.pose)))

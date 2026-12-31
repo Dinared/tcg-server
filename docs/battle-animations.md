@@ -111,3 +111,12 @@ The deck's remaining attacks and effects reuse the existing builders and presets
 | EVS_144 | Crystal Cave | `recovery` | crystal-blue healing sweep and light |
 
 Basic Water and Lightning Energy keep their ordinary game paths.
+
+## 7. Every other card
+
+Any printed attack, ability, Trainer or Stadium line that has no key of its own resolves to `FALLBACK` (`*`) in `battleKey` and gets an animation that reuses the existing builders and presets; no new animation builder or sound recipe is added.
+
+- **Attacks.** The client classifies the attack name into one of the existing move families and palettes (`classifyMove` in `client/src/battle/fallback.ts`) and builds it through the same family presets as shared moves, with the move name's deterministic variation and the source card's printed type accent retinting its accent slots. Each family uses an existing sound as its main cue.
+- **Abilities, Trainers, Stadiums and other effects.** Their recorded outcomes choose an existing effect builder first (attach flows, healing, evolution, switch, Bench, card flows, searches, conditions); otherwise the line text picks one, and a deterministic fallback picks a source-only existing effect. The printed type accent retints the chosen preset.
+- `MAIN` and the tuned registry entries stay as before; tuned keys still win over shared move names and over the fallback. Calm mode shows the same still glows with the fallback's existing main sound.
+- Miss and prevention keep the shared swish and shield behaviour through the reused builders.

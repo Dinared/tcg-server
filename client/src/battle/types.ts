@@ -78,8 +78,8 @@ export interface SharedDefaults {
   cardbackRim: string
 }
 
-/** A definition made by a builder: it may carry the shared visual defaults its preset resolved. */
-export type BuiltDefinition = Definition & { readonly shared?: SharedDefaults }
+/** A definition made by a builder: it may carry the shared visual defaults its preset resolved, and the sound that stands for it. */
+export type BuiltDefinition = Definition & { readonly shared?: SharedDefaults; readonly main?: SoundName }
 
 /** Draws timelines. It knows nothing of cameras or of queues. */
 export interface BattleStage {

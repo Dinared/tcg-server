@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { BattleAction } from '../shared/battle.ts'
+import { FALLBACK, type BattleAction } from '../shared/battle.ts'
 import type { ActionCue } from '../shared/messages.ts'
 import type { Room } from '../server/rooms.ts'
 import { snapOf } from '../server/game.ts'
@@ -154,12 +154,16 @@ test('a search of a private deck shows opponents the count, and no ids', t => {
   assert.ok(!JSON.stringify(y).includes(id), 'no ids of cards that are not on the table')
   assert.deepEqual(y.outcomes.map(q => (q.what === 'cards' ? q.n : q.what)), [1])
 })
-test('an attack without a key keeps its cue and gives no action', t => {
+test('an attack without a key reuses the fallback action and carries its cue', t => {
   const g = driven(CARDS)(t, ['Spark'], ['Wall'], { a: ['Fire Energy'] }), { a, b } = three(g)
   cuesOf(a); cuesOf(b); g.attack('Sizzle'); g.settle()
-  assert.deepEqual(actsIn(a), [])
-  assert.deepEqual(cuesOf(a).map(c => [c.kind, c.title]), [['attack', 'Sizzle']])
-  assert.deepEqual(actsIn(b), [])
+  const [x] = actsIn(a)
+  assert.equal(x.key, FALLBACK)
+  assert.deepEqual([x.cue.kind, x.cue.title], ['attack', 'Sizzle'])
+  const [y] = actsIn(b)
+  assert.equal(y.key, FALLBACK)
+  assert.deepEqual([y.cue.kind, y.cue.title], ['attack', 'Sizzle'])
+  assert.deepEqual(cuesOf(a), [], 'the cue is part of the action, not repeated')
 })
 test('Adaptive Evolution is an ability of its own on the evolved card, and no play', t => {
   const g = driven(CARDS)(t, ['RCL_001'], ['Wall'], { hand: ['RCL_002'] }), { a, b } = three(g)
