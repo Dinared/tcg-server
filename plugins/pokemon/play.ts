@@ -495,7 +495,7 @@ function face(t: PlayTable, c: GameCard): ReturnType<PlayTable['print']> {
   let now = field(p, 'type').split('/').filter(Boolean)
   for (const { effect: f } of l) if (f.rule === 'types') {
     let got = f.types.map(q => TYPES[q]).filter(Boolean)
-    if (f.previous) { const below = t.attached(c).filter(k => k.under).at(-1); got = below ? field(t.print(below), 'type').split('/').filter(Boolean) : now }
+    if (f.previous) { const below = stagesUnder(t, c).at(-1); got = below ? field(t.print(below), 'type').split('/').filter(Boolean) : now }
     else if (f.like) got = [...new Set(targets({ ...blankOf(c), seat: c.holder, by: c.id }, f.like, t).filter(q => q.id !== c.id).flatMap(q => field(face(t, q), 'type').split('/').filter(Boolean)))]
     else if (f.basicEnergy) got = [...new Set(t.attached(c).filter(k => !k.under && fits({ is: 'energy', basic: true }, t.print(k))).flatMap(k => given(t, k).units.flatMap(u => u === '*' ? Object.values(TYPES) : u.split('').map(x => TYPES[x]).filter(Boolean))))]
     now = [...new Set([...(f.also ? now : []), ...got])]
@@ -507,7 +507,7 @@ const hasAbility = (c: GameCard, t: PlayTable) => {
   const names = [...field(t.print(c), 'text').matchAll(/(?:^|\| )Ability: ([^.|]+)/g)].map(m => m[1].trim())
   return names.some(name => !t.all().some(q => q.id === c.id) || !hushed(c, 'Ability', name, false, t))
 }
-const fitsNow = ({ fed, of, ill, ills, marked, fuelMost, fuelCards, left, fuel, damaged, whole, charged, tooled, attachSide, but, able, trait, at, stuck: stick, ...k }: Partial<Kind> & { of?: Kind[] }, c: GameCard, t: PlayTable, ignore?: string): boolean => { if (at && t.mons(c.holder).find(m => m.card.id === c.id)?.slot !== at) return false; if (stick && !t.attached(c).some(q => !q.under && sameName(t.print(q).name.replace(/ \([^()]*\)$/, ''), stick))) return false; if (trait && !fits({ trait }, t.print(c)) && !lasting(blankOf(c), c, t, ['traits']).some(q => q.effect.rule === 'traits' && q.effect.traits.includes(trait))) return false; if (marked && !(t.marks(c) as { marker?: string }[]).some(q => q.marker === marked)) return false; if (able !== undefined && hasAbility(c, t) !== able) return false; if (of && !of.some(q => fitsNow(q, c, t, ignore))) return false; if (but && but.some(q => fitsNow(q, c, t, ignore))) return false; if (whole && harm(t, c) > 0) return false; if (ill && !(ill === 'any' ? SPECIAL : [ill]).some(w => t.has(c, w)) || ills && SPECIAL.filter(w => t.has(c, w)).length < ills || fuelMost !== undefined && unitsOn(t, c).length > fuelMost || fuelCards !== undefined && stuck(t, c, { n: 1, of: [{ is: 'energy' }] }).length > fuelCards || left !== undefined && (capacity(c, t) || Infinity) - harm(t, c) > left || tooled !== undefined && (stuck(t, c, { n: 1, of: [{ is: 'tool' }] }).filter(q => q.id !== ignore).length > 0) !== tooled) return false; if (fed && !stuck(t, c, { n: 1, of: [{ is: 'energy', special: true }] }).length) return false; if (fuel && !stuck(t, c, { n: 1, of: [{ is: 'energy', ...(fuel === 'basic' ? { basic: true } : {}) }] }).length) return false; if (damaged && !(harm(t, c) > 0)) return false; if (charged && countUnits(unitsOn(t, c), charged.type) < charged.n) return false; const p = k.type || k.unlike ? face(t, c) : t.print(c), basic = (t.marks(c) as { rule?: string }[]).some(q => q.rule === 'counts as basic'), below = IS.pokemon(field(p, 'stage'), field(p, 'hp')) && /^Basic/.test(field(p, 'stage')) && t.attached(c).some(q => q.under), q = basic ? { ...p, fields: { ...p.fields, Stage: 'Basic' } } : below ? { ...p, fields: { ...p.fields, Stage: 'Stage 1' } } : p; return fits(k, /^(Trainer|Item)/.test(field(q, 'stage')) && /as if it were a/.test(field(q, 'text')) ? { ...q, fields: { HP: field(q, 'hp'), Text: field(q, 'text'), Type: field(q, 'type') || TYPES.C, Stage: 'Basic' } } : q) }
+const fitsNow = ({ fed, of, ill, ills, marked, fuelMost, fuelCards, left, fuel, damaged, whole, charged, tooled, attachSide, but, able, trait, at, stuck: stick, ...k }: Partial<Kind> & { of?: Kind[] }, c: GameCard, t: PlayTable, ignore?: string): boolean => { if (at && t.mons(c.holder).find(m => m.card.id === c.id)?.slot !== at) return false; if (stick && !t.attached(c).some(q => !q.under && sameName(t.print(q).name.replace(/ \([^()]*\)$/, ''), stick))) return false; if (trait && !fits({ trait }, t.print(c)) && !lasting(blankOf(c), c, t, ['traits']).some(q => q.effect.rule === 'traits' && q.effect.traits.includes(trait))) return false; if (marked && !(t.marks(c) as { marker?: string }[]).some(q => q.marker === marked)) return false; if (able !== undefined && hasAbility(c, t) !== able) return false; if (of && !of.some(q => fitsNow(q, c, t, ignore))) return false; if (but && but.some(q => fitsNow(q, c, t, ignore))) return false; if (whole && harm(t, c) > 0) return false; if (ill && !(ill === 'any' ? SPECIAL : [ill]).some(w => t.has(c, w)) || ills && SPECIAL.filter(w => t.has(c, w)).length < ills || fuelMost !== undefined && unitsOn(t, c).length > fuelMost || fuelCards !== undefined && stuck(t, c, { n: 1, of: [{ is: 'energy' }] }).length > fuelCards || left !== undefined && (capacity(c, t) || Infinity) - harm(t, c) > left || tooled !== undefined && (stuck(t, c, { n: 1, of: [{ is: 'tool' }] }).filter(q => q.id !== ignore).length > 0) !== tooled) return false; if (fed && !stuck(t, c, { n: 1, of: [{ is: 'energy', special: true }] }).length) return false; if (fuel && !stuck(t, c, { n: 1, of: [{ is: 'energy', ...(fuel === 'basic' ? { basic: true } : {}) }] }).length) return false; if (damaged && !(harm(t, c) > 0)) return false; if (charged && countUnits(unitsOn(t, c), charged.type) < charged.n) return false; const p = k.type || k.unlike ? face(t, c) : t.print(c), basic = (t.marks(c) as { rule?: string }[]).some(q => q.rule === 'counts as basic'), below = IS.pokemon(field(p, 'stage'), field(p, 'hp')) && /^Basic/.test(field(p, 'stage')) && t.attached(c).some(q => q.under && !q.cover), q = basic ? { ...p, fields: { ...p.fields, Stage: 'Basic' } } : below ? { ...p, fields: { ...p.fields, Stage: 'Stage 1' } } : p; return fits(k, /^(Trainer|Item)/.test(field(q, 'stage')) && /as if it were a/.test(field(q, 'text')) ? { ...q, fields: { HP: field(q, 'hp'), Text: field(q, 'text'), Type: field(q, 'type') || TYPES.C, Stage: 'Basic' } } : q) }
 /** Whether a Pokémon that was Knocked Out is the one an ability waits for. */
 const koMatches = (m: Mon, victim: GameCard, holder: number, t: PlayTable): boolean => {
   if (!('side' in m)) return false
@@ -718,7 +718,7 @@ function holdsTrue(e: Effect, c: Test, t: PlayTable): boolean {
   return targets(e, c.on, t).some(q => {
     if ('weak' in c) { const [foe] = targets({ ...e, hit: undefined }, { side: 'opponent', at: 'active' }, t), theirs = lasting(blankOf(q), q, t, ['no weakness', 'weakness is']), foeTypes = foe ? field(face(t, foe), 'type').split('/').filter(Boolean) : [], w = theirs.some(x => x.effect.rule === 'no weakness' && (!x.effect.weak || foeTypes.includes(TYPES[x.effect.weak]))) ? '' : weaknessText(face(t, q), theirs.map(x => x.effect)); return c.weak === 'any' ? /\d/.test(w) : !!foe && weakTo({ to: face(t, q), theirs }, face(t, foe)) }
     if ('carries' in c) return stuck(t, q, { n: 1, of: [c.carries] }).length > 0
-    if ('grew' in c) { const below = t.attached(q).filter(k => k.under).at(-1), from = t.grew(q) && (c.grew === true || (!!below && sameName(plain(t, below), c.grew))); if (!from || !('had' in c)) return from; return (t.marks(q) as { rule?: string; under?: string; which?: string[] }[]).some(f => f.rule === 'was' && f.under !== undefined && !!f.which?.includes(c.had!) && (c.grew === true || sameName(f.under, c.grew))) };
+    if ('grew' in c) { const below = stagesUnder(t, q).at(-1), from = t.grew(q) && (c.grew === true || (!!below && sameName(plain(t, below), c.grew))); if (!from || !('had' in c)) return from; return (t.marks(q) as { rule?: string; under?: string; which?: string[] }[]).some(f => f.rule === 'was' && f.under !== undefined && !!f.which?.includes(c.had!) && (c.grew === true || sameName(f.under, c.grew))) };
     if ('resists' in c) { const r = resistanceText(t.print(q), lasting(blankOf(q), q, t, ['resistance is']).map(x => x.effect)); return c.resists === 'any' ? /\d/.test(r) : r.includes(TYPES[c.resists]) }
     if ('life' in c) { const [o] = targets(e, c.than, t); if (!o) return false; const [a, b] = [remains(q, t), remains(o, t)]; return c.life === 'less' ? a < b : c.life === 'more' ? a > b : a === b }
     if ('fare' in c) { const n = fare(blankOf(q), t); return c.least ? n >= c.fare : n === c.fare }
@@ -1752,7 +1752,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
     case 'heal': case 'each': case 'cure only': case 'knock out': return on(s.on)
     case 'devolve': {
       const ask = on(s.on); if (ask) return ask
-      if (s.n === 'stage') { const [c] = targets(e, s.on, t).filter(c => !q.ids || q.ids.includes(c.id)), most = c ? underCount(t, c) : 0; if (!c || most <= 1) return null; const chain = [c, ...t.attached(c).filter(q => q.under).reverse()]; return { seat: q.as, text: 'Choose the Stage of Evolution.', choices: chain.slice(0, most).map((x, i) => { const s0 = field(t.print(x), 'stage'); return { port: 'n', value: i + 1, label: /^Stage 2/.test(s0) ? 'Stage 2' : /^Stage 1/.test(s0) ? 'Stage 1' : s0 } }) } }
+      if (s.n === 'stage') { const [c] = targets(e, s.on, t).filter(c => !q.ids || q.ids.includes(c.id)), most = c ? underCount(t, c) : 0; if (!c || most <= 1) return null; const chain = [c, ...stagesUnder(t, c).reverse()]; return { seat: q.as, text: 'Choose the Stage of Evolution.', choices: chain.slice(0, most).map((x, i) => { const s0 = field(t.print(x), 'stage'); return { port: 'n', value: i + 1, label: /^Stage 2/.test(s0) ? 'Stage 2' : /^Stage 1/.test(s0) ? 'Stage 1' : s0 } }) } }
       if (s.n !== 'any') return null
       const [c] = targets(e, s.on, t).filter(c => !q.ids || q.ids.includes(c.id)), most = c ? underCount(t, c) : 0
       return most ? { seat: q.as, text: 'How many Evolution cards?', choices: Array.from({ length: most + 1 }, (_, i) => ({ port: 'n', value: i, label: String(i) })) } : null
@@ -1824,7 +1824,9 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
   }
 }
 /** How many stages lie under a Pokémon in play. */
-const underCount = (t: PlayTable, c: GameCard) => { let n = 0, x = c; for (;;) { const b = t.attached(x).filter(q => q.under).at(-1); if (!b) return n; n++; x = b } }
+/** The earlier stages under a card: not what Transform put under it, which is that card itself. */
+const stagesUnder = (t: PlayTable, c: GameCard) => t.attached(c).filter(q => q.under && !q.cover)
+const underCount = (t: PlayTable, c: GameCard) => { let n = 0, x = c; for (;;) { const b = stagesUnder(t, x).at(-1); if (!b) return n; n++; x = b } }
 /** Who can still be chosen, and how often. */
 const shots = (e: Effect, s: Step & { do: 'volley' }, t: PlayTable) => ({ all: targets(e, s.on, t).filter(c => !s.apart || !s.at?.includes(c.id)), left: Math.min(60, number(e, s.times, t)) - (s.at?.length ?? 0) })
 /** How many damage counters can be removed from the one that was chosen. */
@@ -2035,7 +2037,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'heal up to': { const [c] = on(s.on), n = c ? counters(e, { ...q, ids: [c.id] }, s, t) : 0; e.spent = n; did(n > 0); if (n) t.heal(c, n * 10); break }
     case 'cure these': { const l = on(s.on).flatMap(c => s.which.filter(w => t.has(c, w)).map(w => ({ c, w }))); did(l.length > 0); for (const { c, w } of l) t.cure(c, w); break }
     // The Basic Pokémon lies under the others, if it evolved.
-    case 'back to basics': { const [c] = on(s.on), under = c ? t.attached(c).filter(k => k.under) : [], basic = under.find(k => STAGES.basic.test(field(t.print(k), 'stage'))) ?? under[0]; did(!!c); if (c && basic) t.move(c.holder, [basic.id], 'hand'); if (c) t.leave(c, basic ? 'discard' : 'hand', !basic); break }
+    case 'back to basics': { const [c] = on(s.on), under = c ? stagesUnder(t, c) : [], basic = under.find(k => STAGES.basic.test(field(t.print(k), 'stage'))) ?? under[0]; did(!!c); if (c && basic) t.move(c.holder, [basic.id], 'hand'); if (c) t.leave(c, basic ? 'discard' : 'hand', !basic); break }
     case 'clear field': {
       const { ok, least } = clearable(e, s, t), l = chosen ? ok.filter(c => chosen.includes(c.id)) : ok.slice(0, least); did(l.length > 0)
       /* Asked before anything moves: a card in the discard pile is attached to nothing either. */ const ground = l.filter(c => !c.on).map(c => c.id); e.gone = (e.gone ?? 0) + l.length
@@ -2254,13 +2256,13 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'stack': { const ids = cards(s.take[0], { zone: 'deck', who: 'you' }); did(ids.length > 0); e.put = ids.length; if (s.open && ids.length) tells(as, ids, t); if (ids.length) t.stack(as, ids); else t.shuffle(as); break }
     case 'trade top': { const top = t.pile(as, 'deck').at(-1), id = (chosen ?? t.pile(as, 'hand').map(c => c.id))[0]; did(!!top && !!id); if (top && id) { t.move(as, [top.id], 'hand'); t.move(as, [id], 'deck') } break }
     case 'devolve': {
-      const l = on(s.on).filter(c => t.attached(c).some(q => q.under) && !whole(t, c)), dest = stayPlace(s.to); did(false)
+      const l = on(s.on).filter(c => stagesUnder(t, c).length > 0 && !whole(t, c)), dest = stayPlace(s.to); did(false)
       for (const first of l) {
         if (safe(e, first, t)) { t.say(first.holder, `: ${plain(t, first)} is not affected`); continue }
         const limit = typeof s.n === 'number' ? s.n : s.n === 'all' ? Infinity : 1
         let c = first, moved = false; const start = first.id; let left = start
         for (let i = 0; i < limit; i++) {
-          if (whole(t, c) || !t.attached(c).some(q => q.under)) break
+          if (whole(t, c) || !stagesUnder(t, c).length) break
           if (dest && staysCard(e, c, dest, t)) { t.say(c.holder, `: ${plain(t, c)} is not affected`); break }
           // Shuffled into a deck, the card gets another id.
           const had = c.id, now = t.devolve(c, s.to); if (!now) break
@@ -2746,7 +2748,7 @@ function lent(e: Effect, c: GameCard, t: PlayTable): Attack[] {
     if (f.rule !== 'borrows') return []
     const source = t.all().find(q => q.id === card), ok = (a: Attack) => !f.sourceFuel || (!!source && pays(unitsOn(t, source), a.cost)), mark = (a: Attack): Attack => (f.free ? { ...a, free: true } : a)
     return [
-      ...f.from.flatMap(m => targets({ ...e, seat: c.holder, by: c.id }, m, t)).filter(q => q.id !== c.id).flatMap(q => printed(q, t).filter(ok).map(mark)), ...(f.stages ? t.attached(c).filter(q => q.under).flatMap(q => printed(q, t).filter(ok).map(mark)) : []), ...(f.basic ? t.attached(c).filter(q => q.under && STAGES.basic.test(field(t.print(q), 'stage'))).flatMap(q => printed(q, t).filter(ok).map(a => ({ ...mark(a), fromBasic: true as const }))) : []),
+      ...f.from.flatMap(m => targets({ ...e, seat: c.holder, by: c.id }, m, t)).filter(q => q.id !== c.id).flatMap(q => printed(q, t).filter(ok).map(mark)), ...(f.stages ? stagesUnder(t, c).flatMap(q => printed(q, t).filter(ok).map(mark)) : []), ...(f.basic ? stagesUnder(t, c).filter(q => STAGES.basic.test(field(t.print(q), 'stage'))).flatMap(q => printed(q, t).filter(ok).map(a => ({ ...mark(a), fromBasic: true as const }))) : []),
       ...(f.own && source ? printed(source, t).filter(ok).map(mark) : []),
       ...(f.pile ? (f.lost ? (f.both ? t.seats() : [c.holder]) : [c.holder]).flatMap(seat => f.lost ? t.lying(seat, LOST) : t.pile(seat, 'discard')).map(t.print).filter(p => f.pile!.some(k => fits(k, p))).flatMap(p => textOf(p).attacks.filter(ok).map(mark)) : []),
     ]
@@ -2806,7 +2808,7 @@ function shown(e: Effect, s: Step & { do: 'mimic' }, t: PlayTable): Shown[] {
   const [me] = targets(e, { who: 'this' }, t), of = (c: GameCard): Shown[] => textOf(t.print(c)).attacks.map(a => ({ a, of: plain(t, c) })), [def] = targets(e, { who: 'defending' }, t)
   const last = usesOf(t, opponents(e, t)[0]).filter(u => !s.defending || !!def && (u.id === def.id || t.attached(def).some(q => q.id === u.id)))
   const looked = s.of === 'looked' ? e.looked.flatMap(id => { for (const seat of t.seats()) { const c = [...t.pile(seat, 'deck'), ...t.pile(seat, 'discard')].find(c => c.id === id); if (c) return [c] } return [] }).flatMap(of) : []
-  const all = s.of === 'below' ? me ? t.attached(me).filter(q => q.under).flatMap(of) : [] : s.of === 'last' ? (s.present && me && t.fresh(me) ? [] : last.slice(-1).map(u => ({ a: u.attack, of: u.print.name.replace(/ \([^()]*\)$/, '') }))) : s.of === 'looked' ? looked : targets(e, s.of, t).flatMap(of)
+  const all = s.of === 'below' ? me ? stagesUnder(t, me).flatMap(of) : [] : s.of === 'last' ? (s.present && me && t.fresh(me) ? [] : last.slice(-1).map(u => ({ a: u.attack, of: u.print.name.replace(/ \([^()]*\)$/, '') }))) : s.of === 'looked' ? looked : targets(e, s.of, t).flatMap(of)
   return s.plain ? all.filter(({ a }) => !(a.line.kind === 'attack' && a.line.gx) && !/more than 1 GX attack/.test(a.text)) : all
 }
 function mimics(e: Effect, s: Step & { do: 'mimic' }, i: number, t: PlayTable) {
@@ -2985,7 +2987,7 @@ function idle(e: Effect, steps: Step[], t: PlayTable): boolean {
     case 'switch': { const { active, all } = swaps(e, s, t); return !active || !all.length || s.what === 'this up' && !all.some(m => m.card.id === e.by) }
     case 'combine': return !parts(e, s, t).length || s.from === 'discard' && !e.only && parts(e, s, t)[0].id !== t.pile(e.seat, 'discard').find(c => plain(t, c) === plain(t, parts(e, s, t)[0]))?.id
     case 'come': return s.to === 'bench' && !t.room(e.seat)
-    case 'devolve': return !targets(e, s.on, t).some(c => t.attached(c).some(q => q.under) && !whole(t, c))
+    case 'devolve': return !targets(e, s.on, t).some(c => stagesUnder(t, c).length > 0 && !whole(t, c))
     case 'trade top': return !t.pile(e.seat, 'hand').length || !t.pile(e.seat, 'deck').length
     case 'evolve': { const hosts = growing(e, q, s, t); return !hosts.length || s.from === 'hand' && !grows(e, q, s, t).ok.length }
     case 'cover': return !targets(e, s.on, t).length || !coverable(e, s, t).length
@@ -3072,7 +3074,7 @@ function greet(card: GameCard, how: string, t: PlayTable, by?: GameCard): Effect
   // Abilities in play that watch another card coming from a hand.
   const once = new Set<string>()
   // Before it evolves, the card it evolves from is still in play: it lies under the new one.
-  for (const from of [...t.seats().flatMap(s => t.mons(s).map(m => m.card)), ...stadium(t), ...(how === 'evolve' ? t.attached(c).filter(q => q.under) : [])]) {
+  for (const from of [...t.seats().flatMap(s => t.mons(s).map(m => m.card)), ...stadium(t), ...(how === 'evolve' ? stagesUnder(t, c) : [])]) {
     if (from.id === c.id && how !== 'fed') continue
     const lines = text(t, from).lines
     for (let i = 0; i < lines.length; i++) {

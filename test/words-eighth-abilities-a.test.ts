@@ -139,20 +139,27 @@ test('a wall prevents attack damage from an attacker with 2 or fewer Energy card
   assert.equal(twin.harm('Wall', 0), 0, 'two Energy cards that give four Energy are still two cards')
 })
 
-test('a wall leaves an attack condition while it only prevents damage, but prevents all effects with the Basic under it', t => {
+test('a wall leaves an attack condition while it only prevents damage, but prevents all effects of a 2-Energy attacker with the Basic under it', t => {
   const plain = duel(t, AIRY, ['Wall'], ['Stinger'], { b: ['Fire Energy', 'Fire Energy'] })
   plain.room.game.coin = () => true
   bobAttack(plain, 'Sting')
   assert.equal(plain.harm('Wall', 0), 0, 'the damage is prevented')
   assert.equal(plain.card('Wall', 0)!.turn, 1, 'the Paralysis still happens')
 
-  const under = duel(t, AIRY, ['Sprout'], ['Stinger'], { b: ['Fire Energy', 'Fire Energy', 'Fire Energy'] }, ['Wall'])
+  const under = duel(t, AIRY, ['Sprout'], ['Stinger'], { b: ['Fire Energy', 'Fire Energy'] }, ['Wall'])
   under.room.game.coin = () => true
   putWallOnSprout(under)
   assert.ok(under.card('Wall'), 'Wall evolved over Sprout')
   bobAttack(under, 'Sting')
-  assert.equal(under.harm('Wall', 0), 0, 'three Energy cards would not stop damage, but the Basic under it stops all effects')
+  assert.equal(under.harm('Wall', 0), 0, 'the damage is prevented, and so is the Paralysis with the Basic under it')
   assert.notEqual(under.card('Wall', 0)!.turn, 1, 'the Paralysis is prevented')
+
+  const three = duel(t, AIRY, ['Sprout'], ['Stinger'], { b: ['Fire Energy', 'Fire Energy', 'Fire Energy'] }, ['Wall'])
+  three.room.game.coin = () => true
+  putWallOnSprout(three)
+  bobAttack(three, 'Sting')
+  assert.equal(three.harm('Wall', 0), 30, 'three Energy cards are not prevented, even with the Basic under it')
+  assert.equal(three.card('Wall', 0)!.turn, 1, 'the Paralysis happens too')
 })
 
 const SHIFTY = {
