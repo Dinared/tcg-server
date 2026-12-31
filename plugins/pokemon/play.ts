@@ -1265,6 +1265,18 @@ export const starts = (card: { name: string; fields: Record<string, string> }, s
   }
   return said ? [] : null
 }
+/** What a price on an attached line needs, other than the card being attached from the hand. */
+function attachPrice(steps: Step[], seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable): string | null {
+  let skipped = false
+  const others = t.pile(seat, 'hand').filter(c => { const p = t.print(c); if (!skipped && p.name === card.name && JSON.stringify(p.fields) === JSON.stringify(card.fields)) { skipped = true; return false } return true })
+  for (const s of steps) {
+    const from = 'from' in s ? s.from : undefined
+    if (!from || typeof from !== 'object' || !('zone' in from) || from.zone !== 'hand' || !('who' in from) || from.who !== 'you') continue
+    if (s.do !== 'discard' && s.do !== 'shuffle in' || !('take' in s) || !s.take) continue
+    if (s.take.some(p => typeof p.n === 'number' && !p.upTo && others.filter(c => p.of.some(k => fits(k, t.print(c)))).length < p.n)) return s.do === 'discard' ? 'you do not have the cards to discard for it' : 'you do not have the cards for it in your hand'
+  }
+  return null
+}
 /** Why somebody cannot play a card from the hand now, or null. `to` is what it would be attached to. */
 export function bars(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, to?: GameCard): string | null {
   if (to && !suits(textOf(card).lines, to, t, seat, card)) return `${card.name.replace(/ \([^()]*\)$/, '')} can't be attached to ${plain(t, to)}, by what it says`
@@ -1273,6 +1285,7 @@ export function bars(seat: number, card: { name: string; fields: Record<string, 
     if (n < l.n) return `${card.name.replace(/ \([^()]*\)$/, '')} must be played together with ${l.n - 1} more card${l.n === 2 ? '' : 's'} of the same name`
   }
   if (to) for (const l of textOf(card).lines) if (l.kind === 'not on' && fitsNow(l.of, to, t) && (capacity(to, t) || Infinity) - harm(t, to) <= l.left) return `${card.name.replace(/ \([^()]*\)$/, '')} can't be attached to ${plain(t, to)}, by what it says`
+  if (to) for (const l of textOf(card).lines) if (l.kind === 'attached' && l.price?.length) { const why = attachPrice(l.price, seat, card, t); if (why) return `${card.name.replace(/ \([^()]*\)$/, '')} can't be attached to ${plain(t, to)}: ${why}` }
   if (!to && textOf(card).lines.some(l => l.kind === 'rule' && l.rule === 'halves' || l.kind === 'ability' && l.steps?.some(s => s.do === 'combine' && s.from === 'hand')) && !t.pile(seat, 'hand').some(c => other(t.print(c).name, card.name))) return `${card.name.replace(/ \([^()]*\)$/, '')} can only be played with its other half`
   const way = textOf(card).lines.flatMap(l => (l.kind === 'ability' && l.always?.rule === 'comes only by' ? [l.always.way] : []))[0]; if (way) return `${card.name.replace(/ \([^()]*\)$/, '')} only comes into play by ${way}`
   const barred = benchBar(t, seat, card); if (barred) return barred
@@ -2836,12 +2849,12 @@ export function holds(c: GameCard, kind: string, t: PlayTable): number | null {
 function joined(card: GameCard, how: 'fed' | 'beaten', first: number, t: PlayTable, by?: GameCard): Effect | { byHand: string } | null {
   const { lines, texts } = text(t, card), name = plain(t, card), host = t.host(card), i = lines.findIndex(l => l.kind === (how === 'fed' ? 'attached' : 'beaten')), l = lines[i]
   if (l?.kind !== 'attached' && l?.kind !== 'beaten') return how === 'fed' && lines.some((q, k) => q.kind === 'manual' && /\bwhen you attach this card\b/i.test(texts[k].replaceAll(name, 'this card'))) ? { byHand: name } : null
-  const e: Effect = { ...tie(card, t, first), text: texts[i], ...(how === 'beaten' && by ? { attacker: by.id } : {}) }, s: Scene = { ability: true, tied: true, ...(how === 'beaten' ? { hurt: true } : {}) }
+  const e: Effect = { ...tie(card, t, first), text: texts[i], ...(how === 'beaten' && by ? { attacker: by.id } : {}) }, s: Scene = { ability: true, tied: true, ...(how === 'beaten' ? { hurt: true } : {}) }, steps = [...(l.kind === 'attached' ? l.price ?? [] : []), ...l.steps]
   if (l.kind === 'attached' ? l.at && !holdsTrue(e, { on: { who: 'this' }, at: l.at }, t) || l.to && !fitsNow(l.to, host, t) : 'who' in l.on && l.on.who === 'attached' && !fitsNow((({ who: _, ...kind }) => kind)(l.on), host, t) || l.needs && !holdsTrue(e, l.needs, t)) return null
   if (l.kind === 'beaten' && 'side' in l.on) { const front = t.mons(card.holder).find(m => m.slot === 'active')?.card; if (!front || front.id === host.id) return null; e.that = front.id }
-  if (!can(l.steps, s) || l.kind === 'beaten' && l.needs && !tests(l.needs, s) || aimed(l.steps) && opponents(e, t).length !== 1) return { byHand: name }
-  if (idle(e, unwrap(l.steps), t)) return null
-  t.say(e.seat, `: ${name} on ${plain(t, host)}`); e.told = true; t.act(card, { kind: 'ability', name, text: texts[i] }, e); e.todo = entries(e.seat, l.steps); return e
+  if (!can(steps, s) || l.kind === 'beaten' && l.needs && !tests(l.needs, s) || aimed(steps) && opponents(e, t).length !== 1) return { byHand: name }
+  if (idle(e, unwrap(steps), t)) return null
+  t.say(e.seat, `: ${name} on ${plain(t, host)}`); e.told = true; t.act(card, { kind: 'ability', name, text: texts[i] }, e); e.todo = entries(e.seat, steps); return e
 }
 /** What a Stadium does to a Pokémon that was played, evolved or got Energy from a hand. Nobody has to be asked for that. */
 /** Returns the watching ability that has to ask its player first, if one does; it is carried out once the card has arrived. */
