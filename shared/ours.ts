@@ -200,7 +200,7 @@ export function checkVitals(o: Ours) {
 }
 export interface Vitals { power: string | null; health: string; /** Has less than what is printed on it. */ hurt: boolean; beaten: boolean }
 /** What is left of a card in play after its counters, or null for cards that have no such numbers or do not show them. */
-export function vitalsOf(o: Ours | null | undefined, v: CardView): Vitals | null {
+export function vitalsOf<V extends Pick<CardView, 'front' | 'zone' | 'faceUp' | 'on' | 'counters'>>(o: Ours | null | undefined, v: V): Vitals | null {
   const r = o?.vitals, printed = v.front?.vitals; if (!r || !printed || v.zone !== TABLE || !v.faceUp || v.on) return null
   const by = [0, 0]; for (const [c, n] of Object.entries(v.counters)) (r.changes[c] ?? []).forEach((k, i) => { by[i] += k * n * (o.counters[c]?.worth ?? 1) })
   // "*" and the like stay as they are, with the change behind them: nobody can tell when such a card is beaten.

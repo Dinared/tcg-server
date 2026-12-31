@@ -210,6 +210,14 @@ export class Game {
   }
   /** The front of a card in play, with what it can take now. */
   private fresh(c: GameCard, f: CardFront): CardFront { const n = this.changed(c); return n === null ? f : { ...f, limit: n, ...(f.vitals ? { vitals: { ...f.vitals, health: String(n) } } : {}) } }
+  /** The table cards any spectator can see, without consulting their piles or private views. */
+  publicMusicCards(front: (p: Print, inPlay: boolean) => CardFront): TableCard[] {
+    return this.data.table.filter(c => this.sees(null, c)).map(c => ({
+      id: c.id, owner: c.owner, holder: c.holder, up: true, x: c.x, z: c.z, turn: c.turn,
+      front: this.fresh(c, front(this.data.prints[c.print], true)), counters: { ...c.counters },
+      ...(c.on && { on: c.on }),
+    }))
+  }
   /** The types of what each player has in play and shows. */
   private types(): Record<number, string[]> | undefined {
     const { themes } = this.rules.ours ?? {}, print = (m: { card: GameCard }) => this.data.prints[m.card.print]; if (!themes) return
