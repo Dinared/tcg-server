@@ -22,6 +22,11 @@ const CARDS: Record<string, Record<string, string>> = {
   Look: mon("[C] Gaze: Choose 1 of your opponent's Benched Basic Pokemon. This attack does 30 damage to that Pokemon.", { Type: 'Water' }),
   Swap: item("Choose 1 of your opponent's Benched Pokemon and switch it with 1 of the Defending Pokemon. Your opponent chooses the Defending Pokemon to switch."),
   'Bench Plan': item(TEXT),
+  Fossil: { Stage: 'Trainer - Item', Text: "Play this card as if it were a 50-HP Basic Colorless Pokemon. This card can't retreat. If this card is Knocked Out, your opponent can't take any Prize cards for it." },
+  Scoop: item('Put 1 of your Benched Basic Pokemon and all cards attached to it into your hand.'),
+  Pivot: item('Switch 1 of your Active Pokemon with 1 of your Benched Pokemon.'),
+  Count: mon('[C] Count: 10x damage. This attack does 10 damage times the number of Pokemon you have in play.'),
+  Shift: mon('Poke-Power: Shift. Once during your turn (before your attack), you may move 1 damage counter from 1 of your Pokemon to another of your Pokemon. | [C] Tap: 10 damage.'),
   'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' },
 }
 
@@ -234,7 +239,7 @@ test('a face-down Active Pokemon flips when it retreats', t => {
   assert.equal(g.slot(down), 'bench', 'it went to the Bench')
 })
 
-test('a Trainer that must choose an opposing Pokemon turns a face-down one face up first', t => {
+test('a Trainer that switches in an opposing face-down Pokemon does not turn it over, nor the others', t => {
   const g = start(t, { anns: ['Plain', 'Small'], bobs: ['Zed'], bHand: ['Bench Plan', 'Small', 'Zed'], hand: ['Swap'] })
   // Bob puts a card face down on his Bench during his own turn, then Ann plays the switch Trainer.
   g.pass(0)
@@ -243,8 +248,19 @@ test('a Trainer that must choose an opposing Pokemon turns a face-down one face 
   assert.equal(down.up, false)
   g.pass(1)
   g.play('Swap')
-  assert.equal(down.up, true, 'the face-down card turned face up when the Trainer needed to choose it')
-  assert.equal(g.slot(g.card('Small', 1)!), 'active', 'and it became the new Active Pokemon')
+  assert.equal(g.slot(g.card('Small', 1)!), 'active', 'it became the new Active Pokemon')
+  assert.equal(down.up, false, 'it stays face down as the Active Pokemon (ruling: Gust of Wind does not flip it)')
+})
+
+test('a face-down Pokemon that becomes Active by an effect is not turned over', t => {
+  const g = start(t, { anns: ['Plain'], bobs: ['Zed'], on: { b: ['Fire Energy'] }, hand: ['Bench Plan', 'Small', 'Zed'] })
+  g.putDown('Small')
+  const down = g.card('Small', 0)!
+  g.card('Plain', 0)!.counters.white = 9
+  g.pass(0)
+  g.attack('Tap', 1); g.answer('out')
+  assert.equal(g.slot(down), 'active', 'it became the Active Pokemon by the Knock Out')
+  assert.equal(down.up, false, 'it stays face down until something needs to know it')
 })
 
 test('a face-down card counts as a Basic Pokemon while it lies face down', t => {
@@ -275,3 +291,128 @@ test('the face-down card offers a flip action only to its owner in their turn', 
   assert.equal(g.room.game.availability(1).options[down.id], undefined, 'Bob has no such action')
 })
 
+
+test('it cannot be played when no other card of the hand can be put down', t => {
+  const g = start(t, { hand: ['Bench Plan'], deck: ['Next'] })
+  const id = g.who(0).hand().find(c => c.front.name === 'Bench Plan')!.id
+  assert.ok(!(id in g.room.game.playable(0)), 'the card is not offered for play')
+  const g2 = start(t, { hand: ['Bench Plan', 'Small'] })
+  const id2 = g2.who(0).hand().find(c => c.front.name === 'Bench Plan')!.id
+  assert.ok(id2 in g2.room.game.playable(0), 'with another card in hand it can be played')
+})
+
+test('a Stage 1 Pokemon already on the Bench is not made face down or Basic', t => {
+  const g = start(t, { anns: ['Plain', 'Deep'], hand: ['Bench Plan', 'Small', 'Zed', 'Fire Energy', 'Huge'] })
+  const deep = g.card('Deep', 0)!
+  g.play('Bench Plan'); g.pick(['Small'])
+  assert.equal(deep.up, true, 'it is still face up'); assert.equal(g.card('Small', 0)!.up, false, 'only the new card lies face down')
+  assert.doesNotMatch(JSON.stringify((g.data.marks ?? []).filter((m: { card: string }) => m.card === deep.id)), /face down|counts as basic/, 'nothing else is marked')
+  g.attach('Fire Energy', 'Deep'); deep.since = 2
+  g.evolve('Huge', 'Deep')
+  assert.equal(g.card('Huge', 0)?.up, true, 'the Stage 1 evolved as it is, and was not turned into a Basic')
+})
+
+test('the owner may turn it over only in their own turn', t => {
+  const g = start(t, { hand: ['Bench Plan', 'Small', 'Zed'] })
+  g.putDown('Small')
+  const down = g.card('Small', 0)!
+  g.pass(0)
+  assert.equal(g.room.game.availability(0).options[down.id]?.activate?.some(o => o.label === 'Flip over'), undefined, 'not in the other turn')
+  g.pass(1)
+  assert.ok(g.room.game.availability(0).options[down.id]?.activate?.some(o => o.label === 'Flip over'), 'in its owner turn')
+})
+
+test('a flipped Basic keeps its damage and what is attached', t => {
+  const g = start(t, { hand: ['Bench Plan', 'Small', 'Zed', 'Fire Energy'] })
+  g.putDown('Small'); g.attach('Fire Energy', 'Small')
+  const down = g.card('Small', 0)!
+  down.counters.white = 3
+  g.flip('Small')
+  assert.equal(down.up, true); assert.equal(down.counters.white, 3, 'the damage stays'); assert.equal(g.card('Fire Energy', 0)?.on, down.id)
+})
+
+test('a flipped card that is not Basic is discarded without a Prize card', t => {
+  const g = start(t, { hand: ['Bench Plan', 'Deep', 'Zed', 'Fire Energy'], deck: [] })
+  g.add(['Next', 'Next', 'Next'], 0, g.rules.zones.find(z => z.label === 'Prizes')?.key ?? 'Prizes')
+  g.add(['Next', 'Next', 'Next'], 1, g.rules.zones.find(z => z.label === 'Prizes')?.key ?? 'Prizes')
+  g.putDown('Deep')
+  const mine = g.data.seats[0].piles.Prizes.length, theirs = g.data.seats[1].piles.Prizes.length
+  g.flip('Deep')
+  assert.equal(g.data.seats[0].piles.Prizes.length, mine, 'no Prize card was taken by Bob'); assert.equal(g.data.seats[1].piles.Prizes.length, theirs, 'and none by Ann')
+  assert.ok(g.discard(0).includes('Deep'))
+})
+
+test('an open choice survives a reload, and the face-down card stays hidden', t => {
+  const g = start(t, { hand: ['Bench Plan', 'Small', 'Zed'] })
+  g.play('Bench Plan')
+  assert.ok(g.q(g.a)?.cards, 'Ann is choosing')
+  const again = g.again()
+  assert.ok(again.game.data.effect, 'the choice is still waiting after the reload')
+  assert.ok(again.game.data.table.some((c: { up: boolean }) => c.up === false) === false, 'nothing is face down before the choice is made')
+})
+
+test('the own Switch turns over the Pokemon that is switched in', t => {
+  const g = start(t, { anns: ['Plain'], hand: ['Bench Plan', 'Small', 'Zed', 'Pivot'] })
+  g.putDown('Small')
+  const down = g.card('Small', 0)!
+  g.play('Pivot')
+  if (g.q(g.a)?.cards) g.pick(['Small'])
+  assert.equal(down.up, true, 'it is turned face up by its own Switch')
+  assert.equal(g.slot(down), 'active')
+})
+
+test('counting the Pokemon in play does not turn a face-down card over', t => {
+  const g = start(t, { anns: ['Count'], bobs: ['Zed'], hand: ['Bench Plan', 'Small', 'Zed', 'Fire Energy'] })
+  g.putDown('Small'); g.attach('Fire Energy', 'Count')
+  const down = g.card('Small', 0)!
+  g.attack('Count', 0)
+  assert.equal(down.up, false, 'it still lies face down')
+  assert.equal(g.card('Zed', 1)?.counters.white, 2, 'the attack counted two Pokemon in play')
+})
+
+test('a Knock Out by a flip discards a face-down card that is not Basic, without a Prize card, and gives its effect to nobody', t => {
+  const g = start(t, { anns: ['Plain', 'Next'], bobs: ['Zed'], on: { b: ['Fire Energy'] }, hand: ['Bench Plan', 'Deep', 'Zed'] })
+  g.add(['Next', 'Next', 'Next'], 0, g.rules.zones.find(z => z.label === 'Prizes')?.key ?? 'Prizes')
+  g.add(['Next', 'Next', 'Next'], 1, g.rules.zones.find(z => z.label === 'Prizes')?.key ?? 'Prizes')
+  g.putDown('Deep')
+  g.toActive('Deep')
+  const mine = g.data.seats[0].piles.Prizes.length, theirs = g.data.seats[1].piles.Prizes.length
+  g.pass(0); g.attack('Tap', 1)
+  assert.ok(g.discard(0).includes('Deep'), 'the non-Basic card is discarded'); assert.equal(g.data.seats[0].piles.Prizes.length, mine, 'no Prize was taken from Ann'); assert.equal(g.data.seats[1].piles.Prizes.length, theirs, 'nor from Bob')
+  assert.equal(g.slot(g.card('Next', 0)!), 'active', 'the only Benched Pokemon became Active')
+
+  assert.equal(g.card('Next', 0)?.counters.white ?? 0, 0, 'the Tap damage did not go to the next Active Pokemon')
+})
+
+test('a power that moves damage onto a face-down card turns it over first, and moves nothing if it is discarded', t => {
+  const g = start(t, { anns: ['Plain', 'Shift'], bobs: ['Zed'], hand: ['Bench Plan', 'Deep', 'Zed'] })
+  g.putDown('Deep')
+  const down = g.card('Deep', 0)!, plain = g.card('Plain', 0)!
+  plain.counters.white = 1
+  g.flip('Shift')
+  const q = g.q(g.a); assert.ok(q?.cards, 'Ann chooses where the damage goes')
+  g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards.find(c => c.ok && c.front?.name === '')!.id] })
+  assert.equal(g.discard(0).includes('Deep'), true, 'the card was turned over and discarded')
+  assert.equal(plain.counters.white, 1, 'no damage was moved')
+  assert.equal(g.card('Deep', 0), undefined)
+})
+
+test('a card that plays as a Basic Pokemon, such as a Fossil, is not discarded when it is turned over', t => {
+  const g = start(t, { hand: ['Bench Plan', 'Fossil', 'Zed'] })
+  g.putDown('Fossil')
+  const down = g.card('Fossil', 0)!
+  g.flip('Fossil')
+  assert.equal(down.up, true, 'it is turned face up')
+  assert.ok(g.card('Fossil', 0), 'it stays in play')
+})
+
+test('returning a face-down Basic to the hand with a Trainer turns it over first', t => {
+  const g = start(t, { hand: ['Bench Plan', 'Small', 'Zed', 'Scoop'] })
+  g.putDown('Small')
+  const down = g.card('Small', 0)!
+  g.play('Scoop')
+  if (g.q(g.a)?.cards) g.pick(['Small'])
+  assert.match(g.log(0), /turns Small face up/, 'it is turned over to be returned')
+  assert.ok(g.hand(0).includes('Small'), 'and goes back to the hand')
+  assert.ok(down)
+})
