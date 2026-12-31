@@ -41,7 +41,7 @@ export interface TimingStyle<T extends TrackTiming> {
 }
 
 /** Events arrive in public order. The date is the step before which to apply the input. */
-export interface MusicEvent { at: number; input: Now }
+export interface MusicEvent { at: number; input: Now; cues?: readonly MusicCue[] }
 
 /** Durations in beats. A handoff lasts up to MESH beats and combat lingers for AFTER beats. */
 export const STEP = 0.125, MESH = 8, AFTER = 12
@@ -318,6 +318,7 @@ export class MedleyTiming<T extends TrackTiming, S extends ScoreTiming<T> = Scor
 /** The public event and playback decisions shared by the table, music lab, and headless callers. */
 export class MusicTiming<T extends TrackTiming> {
   private at = 0
+  get nextStep() { return this.at }
   private input: Now | null = null
   private playing: string | null = null
   private pending: { theme: string | null; track: T | null } | null = null
@@ -414,7 +415,10 @@ export class MusicTiming<T extends TrackTiming> {
 
   /** Apply the inputs dated for this step in their given order, then plan with all tracks ready. */
   step(events: readonly MusicEvent[] = []) {
-    for (const event of events) if (event.at === this.at) this.follow(event.input)
+    for (const event of events) if (event.at === this.at) {
+      this.follow(event.input)
+      for (const cue of event.cues ?? []) this.cue(cue)
+    }
     this.turn(() => true)
     return this.advance()
   }

@@ -14,6 +14,7 @@ export interface Events {
   gaze(seat: number, g: Gaze): void
   reach(seat: number, at: [x: number, z: number] | null): void
   bump(seats: [number, number], hard: boolean): void
+  music(m: Extract<ToClient, { t: 'music' | 'musicPong' }>, received: number): void
   voice(m: Extract<ToClient, { t: 'voice' }>): void
   signal(from: string, data: string): void
   roll(seat: number, text: string, r: RollResult): void
@@ -93,6 +94,7 @@ export class RemoteGame {
       case 'gaze': return this.on.gaze(m.seat, m.gaze)
       case 'reach': return this.on.reach(m.seat, m.at)
       case 'bump': return this.on.bump(m.seats, m.hard)
+      case 'music': case 'musicPong': return this.on.music(m, performance.now() / 1000)
       case 'voice': return this.on.voice(m)
       case 'signal': return this.on.signal(m.from, m.data)
       case 'roll': return this.on.roll(m.seat, m.text, m.result)

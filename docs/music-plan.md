@@ -8,9 +8,9 @@ Pokémon already plays at the table through [table.ts](../client/src/table.ts). 
 
 The first delivery keeps the fixed A–B–A–C form. [Shared timing](../shared/music.ts) advances in eighths of a beat. An event at step 80 takes effect after ten elapsed beats. The step count keeps increasing when a theme loops or changes. [Regression fixtures](../test/music-timeline.test.ts) compare both styles with the original player.
 
-The [clock prototype](../client/src/musicClock.ts) estimates the difference between server and listener clocks from recent round trips. The [simulation](../test/music-clock.test.ts) measures scheduled downbeats. Live rooms still use local playback. Room messages, persistence and corrections after sleep belong to the fourth delivery.
+Development Pokémon rooms now keep a [shared score](../server/music.ts). Listeners using `adaptive=1` follow it with a [clock estimate](../client/src/musicClock.ts) and [local scheduler](../client/src/musicSync.ts). Production and clients without the option keep local playback. Magic remains a lab scenario.
 
-Run the timing, clock and existing player tests together with `node --test test/music*.test.ts test/mana-music.test.ts`.
+Run the timing, clock and existing player tests together with `node --test test/music*.test.ts test/room-music.test.ts test/mana-music.test.ts`.
 
 ### Trying the second delivery
 
@@ -21,7 +21,7 @@ In development, open `/mana-music.html?adaptive=1` or add `adaptive=1` to a Pok�
 - **Replay a decision.** Save during a handoff or partway through a section, change the board, then restore. The lab keeps one save in local browser storage, including the seed, both sides of a transition and the public cue history. Reset with a seed to start over. The same decisions can have slightly different instrument timing and room echo.
 - **At the table**, a public lead returning after a different lead and at least 32 beats away can recall its opening for two bars. Another stage of the same musical family continues the phrase. A new game resets the seed and history. A replacement player starts with no history in that seat.
 
-The development server supplies a match seed and confirmed winner. Cue history at the table starts with what the listener sees and survives a connection retry in the same page. A fresh page cannot reconstruct earlier turns. Full room recovery and clock alignment remain in delivery four.
+The development server supplies a match seed and confirmed winner. When a server lacks the room music protocol, the local player builds its cue history from the public board starting at page load.
 
 ### Reviewing the third delivery
 
@@ -34,6 +34,16 @@ Use the same development option for both styles. The lab displays the current ha
 Run `node tools/musicTransitions.ts > transitions.csv` for the [matrix](../test/music-matrix.test.ts). Bars start at one and beats at zero. Each row tests a possible change at that beat, independently of whether live play would defer it until after combat. Filter `conflicting_midi` for outgoing notes that may clash with the original pickup. Release times conservatively include written sample envelopes. Instrument timing, sample clipping and room echo can change what is audible.
 
 For listening review, try White to Blue in calm at beats 1, 4 and 7 of the loop (common, pulse and stagger), then Grass to Fire at beat 8 (pulse). Browser rendering produced audio for both versions of these examples. A by-ear comparison is still pending. Check whether the break feels abrupt and whether the new bass arrives cleanly before enabling routing by default.
+
+### Trying multiplayer synchronization
+
+Start the development server and open the same Pokémon table with `?adaptive=1` in two browser profiles. Enable music and interact with each page to allow audio. Keep the pages visible. Join from a third profile as a spectator during a lead change. Mute one player, let an attack end a turn, then unmute. Hide a tab for several bars and bring it back. Check for a fade on a downbeat and listen for duplicated entrances. Close all listeners, restart the server, and rejoin to check that the empty room stayed paused.
+
+- **Shared decisions.** The room observes spectator-visible cards and public cues. It sends a versioned position on join, after each change and about every five seconds. The position includes both sides of a handoff. The timestamp gives the next unsounded step in seconds on the server's monotonic clock. Pending changes carry absolute step numbers and take effect at least 1.25 seconds after observation, leaving time for delivery and audio scheduling. Moves proceed immediately.
+- **Recovery.** A listener takes four initial round trips and refreshes the estimate every two seconds. Small timing corrections are limited to one millisecond per step. Late listeners skip expired notes. A gap requests a fresh snapshot. A large jump, suspended audio or unavailable samples causes a fade back in on a downbeat. Mute and speech ducking change local gain only.
+- **Persistence.** The room saves the remaining time to its next step, pending changes and public musical history. A process restart uses a fresh clock origin. Rooms without a saved score start from the public board. A new game or loading a named board save starts a new music stream.
+
+The [ten-minute simulation](../test/music-sync.test.ts) uses two players, a late spectator, independent clock drift and round trips of 120–150 ms. The 95th-percentile spread of scheduled downbeats was 25.8 ms for Pokémon and 25.9 ms for the Magic lab. Both listeners joining or recovering from suspension returned within two bars. These measurements exclude speaker latency. A longer listening session across physical devices is still needed before rollout.
 
 ## What to keep
 

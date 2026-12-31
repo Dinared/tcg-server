@@ -1,3 +1,5 @@
+import type { MusicPosition, Now } from './music.ts'
+import type { MusicCue } from './musicMemory.ts'
 import type { BattleAction } from './battle.ts'
 import type { Action } from './lackey/plugininfo.ts'
 import type { CardFront, FoundCard, Gaze, RollResult } from './types.ts'
@@ -77,7 +79,9 @@ export type Command =
   | { do: 'restart' }
 /** Things that change the game for everybody, and so need everybody's agreement. */
 export type Proposal = 'swap-clockwise' | 'swap-counterclockwise' | 'clear-table' | 'shuffle-all' | 'new-game' | 'load'
+export type MusicRequest = { do: 'musicPing'; localSent: number } | { do: 'musicSnapshot' }
 export type ToServer =
+  | MusicRequest
   | Command
   | { do: 'deck'; text?: string; file?: string; name: string }
   | { do: 'say'; text: string; /** Everybody's browser reads it out. */ aloud?: boolean }
@@ -178,7 +182,21 @@ export interface TableInfo {
   turn: { n: number; phase: number; seat: number | null; /** What counters do between turns is already done. */ between?: true }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[]; /** Attacks carried out at this table so far, with the one that waits for an answer. */ attacks: number; attacking?: true; /** In games with music for that: the type, or the name if that has its own, of what these seats have in front, then those on the bench, the most common first. Empty with nothing in front, and left out for players who show nothing. */ types?: Record<number, string[]> }
 /** As browsers want it for RTCPeerConnection. */
 export interface VoiceServer { urls: string; username?: string; credential?: string }
+export interface MusicChange { at: number; input: Now; cues: MusicCue[] }
+/** Monotonic seconds. serverTime is the deadline of the first unsounded step.
+ * Each snapshot stands alone, including all changes dated at or after that step. */
+export interface MusicSnapshot {
+  t: 'music'
+  version: 1
+  game: string
+  seq: number
+  serverTime: number
+  position: MusicPosition
+  events: MusicChange[]
+}
+export interface MusicPong { t: 'musicPong'; localSent: number; serverReceived: number; serverSent: number }
 export type ToClient =
+  | MusicSnapshot | MusicPong
   | { t: 'welcome'; room: RoomInfo; you: number | null; /** Your number among those who watch, if you have a name. */ head: number | null; /** Proves who you are when you come back. */ key: string | null; /** The clock of the server, in milliseconds since 1970. */ now: number }
   | StateMessage
   | { t: 'players'; players: PlayerInfo[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; /** The others, without a name. */ unnamed: UnnamedInfo[]; host: number | null; /** New people need a password. */ locked: boolean; /** Nobody may watch. */ playersOnly: boolean }

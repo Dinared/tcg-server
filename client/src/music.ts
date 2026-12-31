@@ -1,15 +1,13 @@
-import { type Field, slotOf, vitalsOf } from '../../shared/ours.ts'
-import type { Ours } from '../../shared/ours.ts'
-import type { CardView } from '../../shared/types.ts'
-import { TABLE } from '../../shared/zones.ts'
-import { BAR, FULL, MedleyTiming, MusicTiming, ScoreTiming, STEP, handoffGain, isPercussion, modeGain, type MedleyFrame, type Mode, type MusicPosition, type Now, type ScoreFrame, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
+import { BAR, MedleyTiming, MusicTiming, ScoreTiming, STEP, handoffGain, isPercussion, modeGain, type MedleyFrame, type Mode, type MusicPosition, type Now, type ScoreFrame, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
 import type { MusicCue } from '../../shared/musicMemory.ts'
 import { vary } from './musicVariation.ts'
 import { options } from './options.ts'
-import { NEUTRAL, trackNamed, tuneOf } from './themes.ts'
+import { pokemonTiming } from '../../plugins/pokemon/music.ts'
 import { MusicOutput, type Release } from './musicOutput.ts'
+import type { MusicSync } from './musicSync.ts'
 
 export { AFTER, FAST, FULL, MESH, slowest, type Mode, type Now } from '../../shared/music.ts'
+export { mood } from '../../plugins/pokemon/music.ts'
 
 /** What plays, the beat it begins at, how many beats it lasts, the note as MIDI counts them, and how loud it is, 0 to 1. */
 export type Tone = [part: string, at: number, beats: number, note: number, loud: number]
@@ -26,21 +24,10 @@ export interface Style extends TimingStyle<Track> { instruments(c: BaseAudioCont
 
 /** Music is planned this many seconds ahead, so that a busy page does not make it stumble: more where the page is often busy. */
 const AHEAD = [0.2, 1]
-/** An Active Pokémon with this part of its HP or less is close to being beaten. */
-const WEAK = 1 / 3
 const LEVEL: Record<Mode, number> = { idle: 0.8, combat: 0.95 }
 /** What is left of the music while somebody speaks. */
 const UNDER = 0.35
 
-/** How far the game has come, 0 to 1, by the Energy and evolutions all players have in play, and whether the Active Pokémon of this player is close to being beaten. */
-export function mood(ours: Ours | null, views: CardView[], seat: number, place: Field['seat']): { heat: number; low: boolean } {
-  const lying = views.filter(v => v.zone === TABLE && v.faceUp && v.front), n = lying.filter(v => v.front!.kind === 'evolution' || v.front!.kind === 'energy' && v.on).length
-  const low = !!ours?.texts && lying.some(v => {
-    const left = v.holder === seat && !v.on ? vitalsOf(ours, v) : null
-    return !!left && Number(left.health) <= Number(v.front!.vitals!.health) * WEAK && slotOf({ ours, me: seat, seat: place }, v) === ours.texts!.active
-  })
-  return { heat: Math.min(1, n / FULL), low }
-}
 /** An instrument of its own while a Pokémon is close to being beaten: a nervous knocking on the root of each bar, twice as busy in a fight. */
 export function alarm(t: Track, mode: Mode, bar: number): Tone[] {
   const bass = t.combat.filter(e => e[0] === 'bass' && e[1] < bar + BAR), root = bass.find(e => e[1] >= bar) ?? bass.at(-1); if (!root) return []
@@ -204,16 +191,23 @@ export class Synth implements Instruments {
   }
 }
 
-const tracks = new Map<string, Track | null>()
-function find(theme: string): Track | null { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }
 /** The music of Pokémon. */
-const HANDHELD: Style = { waiting: NEUTRAL, find, tuneOf, instruments: (c, out, track, routed) => new Synth(c, out, track, routed) }
+export const HANDHELD: Style = { ...pokemonTiming, instruments: (c, out, track, routed) => new Synth(c, out, track, routed) }
+
+type SharedPlayback = Pick<MusicSync<Track>, 'next' | 'recover' | 'recovering' | 'activeTracks'>
 
 /** Plays the theme of whoever has the turn: calmer most of the time, and in full in a fight. */
 export class Music {
   private ctx: AudioContext | null = null; private out: GainNode | null = null; private synths = new Map<Track, Instruments>(); private timing: MusicTiming<Track>
   private at = 0; private ahead = AHEAD[0]; private woke = 0; private timer = 0; private under = false; private closed = false
-  private wake = () => this.go()
+  private sync: SharedPlayback | null = null
+  private entry: GainNode | null = null
+  private audioBlocked = false
+  private awaitingDownbeat = false
+  private wake = () => {
+    if (this.sync && this.timer && !document.hidden && this.ctx?.state !== 'running') this.resume()
+    this.go()
+  }
   private style: Style
   private routed: boolean
   private bassReleased = false
@@ -249,46 +243,119 @@ export class Music {
   follow(now: Now) {
     if (this.timing.follow(now, !this.timer)) this.go()
   }
+  /** Switch between a room's shared timeline and local playback. */
+  useSync(sync: SharedPlayback | null) {
+    if (this.sync === sync) return
+    this.stop()
+    this.hush()
+    this.synths.clear()
+    this.sync = sync
+    this.awaitingDownbeat = !!sync
+    this.setEntry(sync ? 0 : 1)
+    this.go()
+  }
+  updateSync() { this.go() }
   private loaded(track: Track | null | undefined) { return !track || !this.ctx || (this.style.ready?.(this.ctx, track) ?? true) }
   private loud() { return options.music * (this.under ? UNDER : 1) }
   /** Goes on from another beat of the track. */
   seek(beat: number) { const s = this.timing.medley.now; if (!s) return; s.seek(beat); this.hush() }
-  /** After a change of the volume. At 0 nothing is played at all. */
+  /** After a change of the volume. Shared playback keeps its position through mute. */
   volume() { if (this.ctx) this.out!.gain.setTargetAtTime(this.loud(), this.ctx.currentTime, 0.05); this.go() }
   /** Makes way for somebody who speaks. */
   duck(on: boolean) { if (on === this.under) return; this.under = on; if (this.ctx) this.out!.gain.setTargetAtTime(this.loud(), this.ctx.currentTime, on ? 0.08 : 0.6) }
   private get silent() { return this.timing.silent }
   private go() {
-    if (this.silent || !options.music || document.hidden || this.closed) return this.stop()
+    if (this.closed || document.hidden || !this.sync && (this.silent || !options.music)) return this.stop()
     if (this.timer || navigator.userActivation && !navigator.userActivation.hasBeenActive) return
-    if (!this.ctx) { const c = this.ctx = new AudioContext(); this.out = new GainNode(c, { gain: this.loud() }); this.out.connect(new DynamicsCompressorNode(c, { threshold: -8, ratio: 8, attack: 0.003, release: 0.15 })).connect(c.destination) }
-    void this.ctx.resume(); this.at = this.ctx.currentTime + 0.1; this.woke = performance.now()
+    if (!this.ctx) {
+      const c = this.ctx = new AudioContext()
+      this.out = new GainNode(c, { gain: this.loud() })
+      this.entry = new GainNode(c, { gain: this.sync ? 0 : 1 })
+      this.entry.connect(this.out).connect(new DynamicsCompressorNode(c, { threshold: -8, ratio: 8, attack: 0.003, release: 0.15 })).connect(c.destination)
+    }
+    this.resume()
+    this.at = this.ctx.currentTime + 0.1; this.woke = performance.now()
     this.timer = window.setInterval(() => this.plan(), 25)
+  }
+  private resume() { void this.ctx?.resume().catch(() => {}) }
+  private setEntry(level: number, at?: number) {
+    if (!this.entry || !this.ctx) return
+    const { currentTime } = this.ctx, { gain } = this.entry
+    gain.cancelScheduledValues(currentTime)
+    gain.setValueAtTime(at === undefined ? level : 0, currentTime)
+    if (at !== undefined) {
+      gain.setValueAtTime(0, at)
+      gain.linearRampToValueAtTime(level, at + 0.12)
+    }
   }
   private plan() {
     const c = this.ctx!, woke = performance.now(), gap = (woke - this.woke) / 1000; this.woke = woke
+    if (this.sync) return this.planShared(woke / 1000, gap)
     this.ahead = Math.min(AHEAD[1], Math.max(AHEAD[0], this.ahead * 0.999, gap * 1.5))
     // After a pause, such as a computer that slept, it goes on from now and does not catch up.
     if (this.at < c.currentTime) this.at = c.currentTime + 0.05
     while (this.at < c.currentTime + this.ahead) {
       this.timing.turn(track => this.loaded(track)); if (this.silent) return this.stop()
       if (!this.loaded(this.timing.medley.now?.track) || !this.loaded(this.timing.medley.outgoing)) { this.at = c.currentTime + 0.1; return }
-      const frame = this.timing.advance(), { sounds, second } = renderMedley(frame)
-      const { old, progress, route } = frame
-      const outgoing = old && this.synths.get(old.track)
-      if (!route || progress === 0) this.bassReleased = false
-      if (route?.kind === 'stagger' && progress >= 0.5 && !this.bassReleased) {
-        outgoing?.release('bass', this.at)
-        this.bassReleased = true
-      } else if (route && route.kind !== 'stagger' && progress === 0) {
-        outgoing?.release('pitch', this.at)
-      }
-      const inside = (at: number) => { const k = at % STEP; return k > STEP - 1e-6 ? 0 : k }
-      for (const { track, mode, tone } of sounds) { let y = this.synths.get(track); if (!y) this.synths.set(track, y = this.style.instruments(c, this.out!, track, this.routed)); y.play(mode, tone, this.at + inside(tone[1]) * second, second) }
-      this.at += STEP * second
-      if (route?.kind === 'stagger' && !this.timing.medley.busy) outgoing?.release('pitch', this.at)
+      const frame = this.timing.advance()
+      this.play(frame, this.at, this.timing.medley.busy)
+      this.at += STEP * frame.second
     }
     if (!this.timing.medley.busy) for (const [t, y] of this.synths) if (t !== this.timing.medley.now?.track) { this.retire(y); this.synths.delete(t) }
+  }
+  private recover() {
+    this.sync?.recover()
+    this.waitForDownbeat()
+  }
+  private waitForDownbeat() {
+    if (this.awaitingDownbeat) return
+    this.awaitingDownbeat = true
+    this.setEntry(0)
+    this.hush()
+  }
+  private planShared(localTime: number, gap: number) {
+    const sync = this.sync!, c = this.ctx!
+    const blocked = c.state !== 'running'
+    if (blocked && !this.audioBlocked || gap > 0.25) this.recover()
+    this.audioBlocked = blocked
+    if (blocked) return
+
+    const anchor = { localTime, audioTime: c.currentTime }
+    for (let next; (next = sync.next(anchor, AHEAD[0], track => this.loaded(track)));) {
+      const { frame, at, fade, busy } = next
+      if (fade) {
+        this.waitForDownbeat()
+        this.awaitingDownbeat = false
+        this.setEntry(1, Math.max(at, c.currentTime))
+      }
+      this.play(frame, at, busy)
+    }
+    if (sync.recovering) this.waitForDownbeat()
+    for (const [track, instruments] of this.synths) if (!sync.activeTracks.includes(track)) {
+      this.retire(instruments)
+      this.synths.delete(track)
+    }
+  }
+  private play(frame: MedleyFrame<Track>, at: number, busy: boolean) {
+    const c = this.ctx!, { old, progress, route } = frame
+    const { sounds, second } = renderMedley(frame)
+    const outgoing = old && this.synths.get(old.track)
+    if (!route || progress === 0) this.bassReleased = false
+    if (route?.kind === 'stagger' && progress >= 0.5 && !this.bassReleased) {
+      outgoing?.release('bass', at)
+      this.bassReleased = true
+    } else if (route && route.kind !== 'stagger' && progress === 0) {
+      outgoing?.release('pitch', at)
+    }
+    for (const { track, mode, tone } of sounds) {
+      const offset = tone[1] % STEP
+      const when = at + (offset > STEP - 1e-6 ? 0 : offset) * second
+      if (this.sync && when < c.currentTime) continue
+      let instruments = this.synths.get(track)
+      if (!instruments) this.synths.set(track, instruments = this.style.instruments(c, this.entry!, track, this.routed || !!this.sync))
+      instruments.play(mode, tone, when, second)
+    }
+    if (route?.kind === 'stagger' && !busy) outgoing?.release('pitch', at + STEP * second)
   }
   private retire(y: Instruments) {
     this.retiring.add(y)
@@ -299,8 +366,13 @@ export class Music {
     for (const y of this.retiring) y.hush()
     this.bassReleased = false
   }
-  /** It goes on later from the same place. */
-  private stop() { if (!this.timer) return; clearInterval(this.timer); this.timer = 0; if (!this.silent) this.hush() }
+  private stop() {
+    if (!this.timer) return
+    clearInterval(this.timer)
+    this.timer = 0
+    if (this.sync) this.recover()
+    else if (!this.silent) this.hush()
+  }
   close() {
     if (this.closed) return; this.closed = true; this.stop(); this.hush(); void this.ctx?.close(); for (const e of ['pointerdown', 'keydown']) removeEventListener(e, this.wake); document.removeEventListener('visibilitychange', this.wake)
   }

@@ -1,10 +1,11 @@
-import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
+import { createHash, randomBytes, randomInt, randomUUID, scryptSync, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseScripts } from '../shared/commands.ts'
 import { decode, yes } from '../shared/lackey/text.ts'
-import { type Cry, type LogLine, type PlayerInfo, type Profile, type Proposal, type RoomInfo, type TableView, type ToClient, unnamed, type VoiceServer, WATCHERS } from '../shared/messages.ts'
 import { CARD_T, HOME, seats, tableTop, toTable } from '../shared/layout.ts'
+import { type Cry, type LogLine, type PlayerInfo, type Profile, type Proposal, type RoomInfo, type TableInfo, type TableView, type ToClient, unnamed, type VoiceServer, WATCHERS } from '../shared/messages.ts'
+import type { TrackTiming } from '../shared/music.ts'
 import { kindOf, layOut, type Ours } from '../shared/ours.ts'
 import type { FoundCard, Gaze, TableInfoLine } from '../shared/types.ts'
 import { HAND, zonesOf } from '../shared/zones.ts'
@@ -16,6 +17,7 @@ import type { Fronts } from './fronts.ts'
 import { locate, type Mention, type Mentions } from './mentions.ts'
 import { clean, diff, emptyGame, Game, type GameCard, type GameData, type Outcome, parseCommand, parseSpots, type Print, Refused, type Rules, upgrade, withNames } from './game.ts'
 import { Limit } from './limits.ts'
+import { MUSIC_INTERVAL, RoomMusic, scores, type MusicInput, type SavedMusicTimeline } from './music.ts'
 import type { Plugins } from './plugins.ts'
 import { Recorder } from './recorder.ts'
 import { diceFor, draw, type Drawn, MOST_DICE, roll } from './roll.ts'
@@ -30,7 +32,7 @@ const BUMP_MS = 500
 interface Player extends Profile { key: string; portrait: string | null; mat: string | null; deck: string | null; /** Written down, not shown to anyone yet. */ secret?: string }
 /** A line of the log as it is kept: what it names is looked up again for whoever reads it. */
 type Line = Omit<LogLine, 'links'> & { links?: Mention[] }
-interface Saved { id: string; plugin: string; rules: Rules; players: Record<number, Player>; host: number | null; game: GameData; log: Line[]; /** Never the password itself. */ password?: { salt: string; hash: string } | null; /** Nobody may watch. */ playersOnly?: boolean }
+interface Saved { id: string; plugin: string; rules: Rules; players: Record<number, Player>; host: number | null; game: GameData; log: Line[]; music?: { timeline: SavedMusicTimeline; input: unknown }; /** Never the password itself. */ password?: { salt: string; hash: string } | null; /** Nobody may watch. */ playersOnly?: boolean }
 /** A game put aside under a name. Kept in a file of its own, as it can be large and rarely changes. */
 interface Aside { name: string; at: number; by: string; players: Record<number, { name: string; deck: string | null }>; game: GameData }
 /** One open browser window. The room does not care how messages travel. */
@@ -89,6 +91,8 @@ export class Room {
   /** What lay face up when the players were last told. */
   private lying: Map<string, boolean>
   private record: Recorder | null = null
+  private music?: { timeline: RoomMusic<TrackTiming>; input: MusicInput }
+  private lastMusic = -Infinity
   idleSince = Date.now()
 
   constructor(saved: Saved, s: Services) { this.saved = saved; this.s = s; this.game = new Game(saved.rules, saved.game)
@@ -143,7 +147,7 @@ export class Room {
     link.send({ t: 'welcome', room, you: seat, head: watcher?.n ?? null, key: seat === null ? watcher?.key ?? null : this.saved.players[seat].key, now: Date.now() })
     link.send({ t: 'log', full: true, lines: this.saved.log.slice(-60).map(this.linked) })
     if (this.record) link.send({ t: 'log', lines: [{ seat: null, name: '', text: 'This table is recorded: everything done or written here, whispers and secret messages too, but not your voices' }] })
-    this.tellPlayers(); this.tellState(null); link.send({ t: 'table', info: this.game.info() }); this.tellVote(c)
+    this.tellPlayers(); this.tellState(null, false, c); link.send({ t: 'table', info: this.game.info() }); this.tellVote(c)
     for (const [s, gaze] of this.gazes) if (s !== seat) link.send({ t: 'gaze', seat: s, gaze })
     for (const [s, { at }] of this.reaches) if (s !== seat) link.send({ t: 'reach', seat: s, at })
     if (this.voices.size) this.tellVoices(c)
@@ -158,6 +162,7 @@ export class Room {
     if (c.seat !== null && this.reaches.get(c.seat)?.c === c) this.reach(c, c.seat, null)
     if (this.voices.delete(c)) this.tellVoices()
     this.tellPlayers(); this.count()
+    if (this.empty && this.music) { this.music.timeline.pause(performance.now() / 1000); this.save() }
   }
   private online(seat: number) { return [...this.clients].some(c => c.seat === seat) }
   private all(m: ToClient, but?: Client) { for (const c of this.clients) if (c !== but) c.link.send(m) }
@@ -199,7 +204,7 @@ export class Room {
     const fallen = Object.values(data.seats).flatMap(s => s.piles[rules.discard ?? ''] ?? []).filter(c => this.lying.get(c.id)).flatMap(of).map((n): Cry => ({ n, low: true }))
     return viewer => [...fallen, ...played.filter(c => this.game.sees(viewer, c)).flatMap(of).map((n): Cry => ({ n }))]
   }
-  private tellState(o: Outcome | null, playing = false) {
+  private tellState(o: Outcome | null, playing = false, joining?: Client) {
     this.record?.state(this.game.data); this.why()
     // Cards that came with a saved game or were hidden for a while are not played now.
     const lying = this.game.faceUp(), played = playing ? [...lying.values()].filter(q => !this.lying.has(q.id) && !q.on) : []; 
@@ -213,6 +218,7 @@ export class Room {
       c.seen = now
     }
     const info = this.game.info(), text = JSON.stringify(info); if (text !== this.told) { this.told = text; this.all({ t: 'table', info }) }
+    this.tellMusic(info, joining)
     for (const c of this.clients) {
       const now = this.game.asked(c.seat), words = (s: string) => withNames(s, this.name)
       const asked = now && { question: now.question && { ...now.question, choices: now.question.choices.map(q => ({ ...q, label: words(q.label) })), cards: now.question.cards?.map(({ card, ok, on }) => ({ id: card.id, ok, front: this.front(card.print), ...(on ? { on } : {}) })) }, card: now.card, waiting: now.waiting.map(words) }, text = JSON.stringify(asked); if (text !== c.asked) { c.asked = text; c.link.send({ t: 'asked', asked }) }
@@ -279,6 +285,43 @@ export class Room {
     const from = this.voices.get(c)?.id; if (!from || typeof m.data !== 'string' || m.data.length > LONGEST_SIGNAL) return
     for (const [q, v] of this.voices) if (v.id === m.to && q !== c) q.link.send({ t: 'signal', from, data: m.data })
   }
+  /** All listeners receive the same inputs, independent of their own view of the cards. */
+  private tellMusic(info: TableInfo, joining?: Client) {
+    const game = info.music?.seed, { ours, phases } = this.saved.rules
+    const score = ours?.themes && scores.get(ours.extends)
+    if (process.env.NODE_ENV === 'production' || !game || !ours || !score) {
+      this.music = undefined
+      return
+    }
+    if (this.music?.timeline.game !== game) {
+      const saved = this.saved.music?.timeline.game === game ? this.saved.music : undefined
+      try {
+        this.music = { timeline: new RoomMusic(score.style, game, saved?.timeline), input: score.observe(saved?.input) }
+      } catch {
+        // Older music metadata may name a track the current score no longer has.
+        this.music = { timeline: new RoomMusic(score.style, game), input: score.observe() }
+      }
+    }
+    const { timeline, input } = this.music
+    const players = Object.entries(this.saved.players).map(([seat, p]) => ({ seat: Number(seat), id: idOf(p.key) }))
+    const cards = this.game.publicMusicCards(p => ({ url: '', name: p.name, text: '', ...kindOf(ours, p.fields) }))
+    const music = input.update(info, players, ours, phases, cards, SEATS)
+    const now = performance.now() / 1000
+    if (!this.empty) timeline.start(now)
+    if (timeline.update(now, music.input, music.cues) && !this.empty) {
+      this.lastMusic = now
+      this.all(timeline.snapshot(now))
+    } else if (joining) joining.link.send(timeline.snapshot(now))
+  }
+  tickMusic() {
+    if (!this.music || this.empty) return
+    const now = performance.now() / 1000
+    if (now - this.lastMusic < MUSIC_INTERVAL) return
+    this.lastMusic = now
+    this.all(this.music.timeline.snapshot(now))
+    this.saving ??= setTimeout(() => this.save(), 60)
+  }
+
   /** They fly around, talk and change how they look. The game itself is only for players. */
   private fromWatcher(c: Client, m: Record<string, unknown>) {
     const w = c.watcher; if (!w) return
@@ -286,6 +329,15 @@ export class Room {
     else if (m.do === 'profile') { const p = parseProfile(m.profile); if (p) { Object.assign(w, p); this.tellPlayers() } }
   }
   receive(c: Client, m: Record<string, unknown>) {
+    if (m.do === 'musicSnapshot' || m.do === 'musicPing') {
+      if (!this.clients.has(c) || !this.music) return
+      const now = performance.now() / 1000
+      if (m.do === 'musicSnapshot') c.link.send(this.music.timeline.snapshot(now))
+      else if (typeof m.localSent === 'number' && Number.isFinite(m.localSent)) {
+        c.link.send({ t: 'musicPong', localSent: m.localSent, serverReceived: now, serverSent: performance.now() / 1000 })
+      }
+      return
+    }
     const { seat } = c; if (seat === null) return this.fromWatcher(c, m); if (!this.saved.players[seat]) return
     if (m.do === 'reach') return this.reach(c, seat, m.at)
     this.record?.sent(seat, m)
@@ -418,6 +470,10 @@ export class Room {
   private load(name: string): Outcome {
     const a = this.asides().find(q => q.name === name); if (!a) return { log: [{ text: 'The saved game is gone' }], moved: [] }
     this.game.replace(a.game, Object.keys(this.saved.players).map(Number))
+    // A loaded board starts a new music event stream. Keep its public winner if it had one.
+    if (process.env.NODE_ENV !== 'production' && this.game.data.music) {
+      this.game.data.music = { ...this.game.data.music, seed: randomUUID() }
+    }
     for (const [s, p] of Object.entries(this.saved.players)) p.deck = a.players[Number(s)]?.deck ?? null
     return { log: [{ text: `The game goes on from "${name}"`, sound: 'shuffle' }], moved: [] }
   }
@@ -499,6 +555,10 @@ export class Room {
   save() {
     clearTimeout(this.saving); this.saving = undefined; if (this.gone) return
     this.saved.game = this.game.data
+    const music = this.music
+    if (music && music.timeline.game === this.saved.game.music?.seed) {
+      this.saved.music = { timeline: music.timeline.save(performance.now() / 1000), input: music.input.save() }
+    }
     const to = join(this.s.dir, `${this.id}.json`)
     // A full disk must not end the game; the next action tries again.
     try { writeFileSync(`${to}.part`, JSON.stringify(this.saved), { mode: 0o600 }); renameSync(`${to}.part`, to) } catch (e) { console.error(`Table ${this.id} could not be saved: ${(e as Error).message}`) }
@@ -578,7 +638,7 @@ export class Rooms {
   saveAll() { for (const r of this.open.values()) r.save() }
   tick() {
     for (const r of this.open.values()) {
-      r.countPictures(); r.renewPictures()
+      r.countPictures(); r.renewPictures(); r.tickMusic()
       if (r.empty && Date.now() - r.idleSince > IDLE) { r.close(); this.open.delete(r.id) }
     }
   }
