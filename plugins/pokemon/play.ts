@@ -2867,7 +2867,7 @@ function launch(e: Effect, a: Mine, t: PlayTable) {
   for (const { effect: f } of lasting(e, by, t)) if (f.rule === 'attacks need all heads' && toss(t, e.seat, f.flips, a.name).heads < f.flips) { t.missed(e); t.say(e.seat, `: ${a.name} does nothing`); return }
   // Those that cannot follow themselves ask for it two turns later.
   if (JSON.stringify(a.line).includes('"before":true')) t.stand(e.seat, 2, { rule: 'was used', attack: a.name }, a.name)
-  t.use(`${by.id} attacks`); const starting = inForce('attack start', t).filter(({ f }) => targets(e, f.on, t).some(q => q.id === by.id)).flatMap(({ f, why }) => { t.say(e.seat, `: ${why}`); return entries(e.seat, f.steps) }); e.todo = [...starting, ...plan.steps.flatMap(q => entries(e.seat, [q as Step]))]
+  t.use(`${by.id} attacks`); const starting = inForce('attack start', t).filter(({ f }) => (!f.attack || f.attack === a.name) && targets(e, f.on, t).some(q => q.id === by.id)).flatMap(({ f, why }) => { if (f.onceTurn) { const key = `${e.seat} ${f.onceTurn} attack start`; if (t.used(key)) return []; t.use(key) } t.say(e.seat, `: ${why}`); return entries(e.seat, f.steps) }); e.todo = [...starting, ...plan.steps.flatMap(q => entries(e.seat, [q as Step]))]
 }
 
 // ---- Abilities.
