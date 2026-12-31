@@ -5,7 +5,7 @@ const ENDINGS = ['ending-rise', 'ending-fall'] as const
 type Return = typeof RETURNS[number]
 type Ending = typeof ENDINGS[number]
 type Arrangement = typeof ORDER[number] | Return | Ending
-type Pilot = 'fire' | 'blue'
+type Pilot = 'fire' | 'blue' | 'grass' | 'white'
 
 export interface Variation {
   tune: Pilot
@@ -46,6 +46,22 @@ export const PILOT_SECTIONS: Record<Pilot, Record<Arrangement, Section>> = {
     'ending-rise': section('4', '5', ['opening'], ['lead', 'duet', 'pad', 'bass'], ['lead', 'duet', 'pad', 'bass']),
     'ending-fall': section('4', '5', ['opening'], ['lead', 'duet', 'pad', 'bass'], ['lead', 'duet', 'pad', 'bass']),
   },
+  grass: {
+    opening: section('1', '5', ['bridge'], ['lead2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    bridge: section('6', '5', RETURNS, ['lead2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    light: section('1', '5', ENDINGS, ['lead2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    sparse: section('1', '5', ENDINGS, ['lead2', 'pad', 'bass2'], ['lead', 'bass']),
+    'ending-rise': section('4', '5', ['opening'], ['lead2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+    'ending-fall': section('4', '5', ['opening'], ['lead2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+  },
+  white: {
+    opening: section('1', '5', ['bridge'], ['lead', 'pad', 'figure', 'bass'], ['lead', 'pad', 'figure', 'bass']),
+    bridge: section('6', '5', RETURNS, ['leadB', 'pad', 'figure', 'bass'], ['leadB', 'pad', 'figure', 'bass']),
+    light: section('1', '5', ENDINGS, ['lead', 'pad', 'figure', 'bass'], ['lead', 'pad', 'figure', 'bass']),
+    sparse: section('1', '5', ENDINGS, ['lead', 'pad', 'bass'], ['lead', 'pad', 'bass']),
+    'ending-rise': section('4', '5', ['opening'], ['lead', 'duet', 'glory', 'pad', 'bass'], ['lead', 'duet', 'glory', 'pad', 'bass']),
+    'ending-fall': section('4', '5', ['opening'], ['lead', 'duet', 'pad', 'bass'], ['lead', 'duet', 'pad', 'bass']),
+  },
 }
 
 // This arrangement choice uses its own seed and never consumes the game's random stream.
@@ -57,9 +73,13 @@ function pick(seed: string, tune: Pilot, section: number, previous: Variation | 
   return (hash >>> 0) % 2
 }
 
+export function hasVariations(tune: string, preview = false): tune is Pilot {
+  return tune === 'fire' || tune === 'blue' || preview && (tune === 'grass' || tune === 'white')
+}
+
 /** Choose at entry. At most one previous ending and one previous return are remembered. */
-export function variation(seed: string, tune: string, section: number, previous: Variation | undefined, active: boolean): Variation | undefined {
-  if (tune !== 'fire' && tune !== 'blue') return
+export function variation(seed: string, tune: string, section: number, previous: Variation | undefined, active: boolean, preview = false): Variation | undefined {
+  if (!hasVariations(tune, preview)) return
   const history = previous?.tune === tune && previous.section <= section ? previous : undefined
   if (history?.section === section) return history
   const slot = section % ORDER.length
