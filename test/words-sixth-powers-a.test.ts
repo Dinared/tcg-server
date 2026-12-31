@@ -110,13 +110,15 @@ test('on tails the attacks on Unown Pokemon still do their damage', t => {
   assert.equal(g.harm('Unown Dee', 0), 10)
 })
 
-test('Hasten can be used while Unown Dee is Asleep, but not while two Unown Dee are in play', t => {
+test('Hasten can be used while Unown Dee is Asleep, and only one copy uses it each turn', t => {
   const ill = start(t, ['Unown Dee'], ['Hopper']); ill.card('Unown Dee')!.turn = 3; ill.room.game.coin = () => true; hasten(ill); bobHits(ill)
   assert.equal(ill.harm('Unown Dee', 0), 0, 'it works while Asleep')
   const twice = start(t, ['Unown Dee', 'Unown Dee'], ['Hopper']); twice.room.game.coin = () => true
-  const [first] = twice.data.table.filter(c => c.holder === 0 && twice.data.prints[c.print].name === 'Unown Dee')
-  twice.a.do({ do: 'ability', id: first.id }); assert.ok(!twice.q()?.choices.some(c => c.port === 'power'), 'the power only works with one Unown Dee in play')
-  assert.match(twice.notices(twice.a).at(-1)!, /no ability that you use|can't be used|not/)
+  const [first, second] = twice.data.table.filter(c => c.holder === 0 && twice.data.prints[c.print].name === 'Unown Dee')
+  twice.a.do({ do: 'ability', id: first.id }); assert.ok(twice.q()?.choices.some(c => c.port === 'power'), 'the first copy can use it')
+  const c = twice.q()!.choices.find(c => c.port === 'power')!; twice.a.do({ do: 'answer', step: twice.q()!.step, port: 'power', value: c.value })
+  twice.a.do({ do: 'ability', id: second.id }); assert.ok(!twice.q()?.choices.some(c => c.port === 'power'), 'the second copy cannot use it this turn')
+  assert.match(twice.notices(twice.a).at(-1)!, /has been used this turn/)
 })
 
 /** Coins in order; the last one repeats. */
