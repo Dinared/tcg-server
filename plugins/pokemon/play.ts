@@ -574,8 +574,8 @@ const goals = (e: Effect, m: Mon, from: string | undefined, t: PlayTable) => tar
 /** Pokémon whose damage counters can be moved. */
 const hurting = (e: Effect, m: Mon, t: PlayTable) => targets(e, m, t).filter(c => harm(t, c) > 0 && !rules(c, t, 'no moving counters').length)
 /** Pokémon that can evolve by it, or the one that was chosen. */
-/** Who evolves. A table saved by an older version has the word 'this' here. */
-const growing = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => targets(e, (s.on as unknown) === 'this' ? { who: 'this' } : s.on, t).filter(c => (!q.ids || q.ids.includes(c.id)) && (s.again || !t.shrunk(c)) && !(s.from === 'hand' && stuckAt(q.as, c, t)) && !(s.late && (t.early() || t.fresh(c))))
+/** Who evolves. A table saved by an older version has the word 'this' here. What an attack or a Pokémon Power does may evolve from the hand, unless it is said otherwise. */
+const growing = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => targets(e, (s.on as unknown) === 'this' ? { who: 'this' } : s.on, t).filter(c => (!q.ids || q.ids.includes(c.id)) && (s.again || !t.shrunk(c)) && !(s.from === 'hand' && !e.power && !e.attacked && stuckAt(q.as, c, t)) && !(s.late && (t.early() || t.fresh(c))))
 /** Cards that this Pokémon evolves into by what its text says. */
 const grows = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => {
   const [c] = growing(e, q, s, t), all = [...t.pile(q.as, s.from)].reverse(); if (!c) return { all, ok: [] }
@@ -2988,7 +2988,7 @@ function short(e: Effect, s: Step | undefined, t: PlayTable): boolean {
 }
 /** Why an ability cannot be used now, or null. */
 function hinders(e: Effect, p: Power, t: PlayTable): string | null {
-  const { line: l, card } = p, as: Effect = { ...e, by: card.id }, name = l.label === STADIUM ? l.name : `${l.name} of ${plain(t, card)}`, steps = unwrap(l.steps!)
+  const { line: l, card } = p, as: Effect = { ...e, by: card.id, ...(/^Pok[ée]mon Power|^Poke-Power/.test(l.label) ? { power: true } : {}) }, name = l.label === STADIUM ? l.name : `${l.name} of ${plain(t, card)}`, steps = unwrap(l.steps!)
   if (aimed(l) && opponents(e, t).length !== 1) return `${name} is only worked out between two players`
   if (!e.free) {
     const why = l.label === STADIUM || p.lent ? null : hushed(card, l.label, l.name, false, t); if (why) return `${plain(t, card)} can't use ${l.name}, because of ${why}`

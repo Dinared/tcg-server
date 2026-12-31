@@ -166,3 +166,50 @@ test('a Pokemon Power that adds damage for each spare Energy is used once in a t
   assert.equal(g.harm('Plain'), 30, 'one more 10 for the one spare [W] Energy, not 20')
 })
 
+/** Answers what is asked of the player, picking the card with this name when cards are offered. */
+const settle = (g: ReturnType<typeof game>, v: ReturnType<typeof game>['a'], name: string) => {
+  for (let i = 0; i < 6 && g.q(v); i++) {
+    const q = g.q(v)!, c = q.cards?.find(c => c.ok && c.front.name === name)
+    if (q.cards) { v.do({ do: 'answer', step: q.step, port: 'pick', ids: c ? [c.id] : [] }); continue }
+    const attack = q.choices?.find(c => c.port === 'attack'); if (attack) { v.do({ do: 'answer', step: q.step, port: attack.port, value: attack.value }); continue }
+    g.answer(v)
+  }
+}
+const toDeck = (g: ReturnType<typeof game>, seat: number, names: string[]) => g.room.game.add(seat, names.map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), g.deck, 'x')
+const evolveFrom = (g: ReturnType<typeof game>, seat: number, id: string, on: string) => { const v = seat ? g.b : g.a; v.do({ do: 'evolve', id, on }) }
+
+test('the Defending Pokemon that Dark Tentacle hits cannot evolve from the hand, nor with a Trainer', t => {
+  const g = game(t, ['Tentacler'], ['Foe', 'Next'], { a: ['Water Energy', 'Fire Energy'] }, [])
+  toHand(g, 1, ['Stage 1 - Foe', 'Sweet Drop'])
+  g.hit(); assert.equal(g.data.turn.seat, 1, 'the attack ended the turn')
+  const evo = g.b.hand().find(c => c.front.name === 'Stage 1 - Foe')!
+  evolveFrom(g, 1, evo.id, g.card('Foe', 1)!.id)
+  assert.ok(g.b.hand().some(c => c.front.name === 'Stage 1 - Foe'), 'it stays in the hand')
+  assert.ok(g.card('Foe', 1), 'Foe is still there')
+
+  g.put(g.b, 'Sweet Drop', 1.32, -0.72, true)
+  for (let i = 0; i < 4 && g.q(g.b); i++) {
+    const q = g.q(g.b)!; const foe = q.cards?.find(c => c.front.name === 'Foe'); if (foe) assert.equal(foe.ok, false, 'Foe cannot be chosen')
+    g.answer(g.b)
+  }
+  assert.ok(g.b.hand().some(c => c.front.name === 'Stage 1 - Foe'), 'the Trainer does not evolve it')
+  assert.ok(g.card('Foe', 1), 'Foe is still there')
+})
+
+test('a Pokemon Power or an attack that evolves the Defending Pokemon from the deck works, and so does a power from the hand', t => {
+  const d = game(t, ['Tentacler'], ['Shifter Foe'], { a: ['Water Energy', 'Fire Energy'] }, [])
+  toDeck(d, 1, ['Stage 1 - Shifter Foe', 'Fodder', 'Fodder', 'Fodder', 'Fodder', 'Fodder', 'Fodder']); d.hit(); d.b.do({ do: 'allow' })
+  const c0 = game(t, ['Plain'], ['Shifter Foe'], {}, []); toDeck(c0, 1, ['Stage 1 - Shifter Foe', 'Fodder', 'Fodder', 'Fodder', 'Fodder', 'Fodder', 'Fodder']); c0.a.do({ do: 'turnto', by: 1 }); powerUse(c0, 'Shifter Foe', 1); 
+  powerUse(d, 'Shifter Foe', 1); settle(d, d.b, 'Stage 1 - Shifter Foe')
+  assert.ok(d.card('Stage 1 - Shifter Foe', 1), 'the power evolved it from the deck')
+
+  const h = game(t, ['Tentacler'], ['Quick Foe'], { a: ['Water Energy', 'Fire Energy'] }, [])
+  toHand(h, 1, ['Stage 1 - Quick Foe']); h.hit(); h.b.do({ do: 'allow' })
+  powerUse(h, 'Quick Foe', 1)
+  settle(h, h.b, 'Stage 1 - Quick Foe')
+  assert.ok(h.card('Stage 1 - Quick Foe', 1), 'the power evolved it from the hand')
+
+  const k = game(t, ['Tentacler'], ['Grow Foe'], { a: ['Water Energy', 'Fire Energy'], b: ['Fire Energy'] }, [])
+  toDeck(k, 1, ['Stage 1 - Grow Foe', 'Fodder', 'Fodder', 'Fodder', 'Fodder', 'Fodder', 'Fodder']); k.hit(); k.b.do({ do: 'allow' }); k.b.do({ do: 'attack' }); settle(k, k.b, 'Stage 1 - Grow Foe')
+  assert.ok(k.card('Stage 1 - Grow Foe', 1), 'the attack evolved it from the deck')
+})
