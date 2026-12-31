@@ -240,7 +240,7 @@ test('the named card may be declined or missing, and is chosen among copies in t
 })
 
 test('the named card that becomes Active follows its own rules', t => {
-  const g = start(t, ['Swapper'], ['Plain'], { handA: ['Pocket Doll'], onA: ['Fire Energy', 'Fire Energy', 'Fire Energy'] })
+  const g = start(t, ['Swapper'], ['Plain'], { handA: ['Pocket Doll'], onA: ['Fire Energy', 'Fire Energy', 'Fire Energy'], deckA: ['Plain', 'Plain'] })
   g.attack('Swap Out'); g.say(0, 'yes')
   g.turn(1); g.turn(0)
   const id = g.card('Pocket Doll')!.id
@@ -248,5 +248,16 @@ test('the named card that becomes Active follows its own rules', t => {
   const q = g.q(0); assert.ok(q, 'its own ability is offered')
   const use = q.choices.find(c => c.port === 'power'); assert.ok(use)
   g.a.do({ do: 'answer', step: q.step, port: use.port, value: use.value })
-  assert.equal(g.card('Pocket Doll'), undefined); assert.deepEqual(g.deck(0).slice(0, 1), ['Pocket Doll'])
+  assert.equal(g.card('Pocket Doll'), undefined); assert.equal(g.deck(0).length, 2, 'one Plain was drawn in the new turn'); assert.equal(g.deck(0)[0], 'Pocket Doll', 'the bottom of a deck is the start of its list')
+})
+
+test('with one Benched Pokemon the named card still may be the new Active, and declining promotes that one', t => {
+  const yes = start(t, ['Swapper', 'Next'], ['Plain'], { handA: ['Pocket Doll'], onA: ['Fire Energy', 'Fire Energy', 'Fire Energy'] })
+  yes.attack('Swap Out'); yes.say(0, 'yes')
+  assert.ok(yes.card('Pocket Doll'), 'the doll is not in play'); assert.equal(yes.slot('Pocket Doll'), 'active'); assert.equal(yes.slot('Next'), 'bench')
+  assert.ok(!yes.lines(0).includes('the Active place is not empty')); assert.ok(!yes.hand(0).includes('Pocket Doll'))
+
+  const no = start(t, ['Swapper', 'Next'], ['Plain'], { handA: ['Pocket Doll'], onA: ['Fire Energy', 'Fire Energy', 'Fire Energy'] })
+  no.attack('Swap Out'); no.say(0, 'no')
+  assert.ok(no.card('Next')); assert.equal(no.slot('Next'), 'active'); assert.ok(!no.q(0))
 })

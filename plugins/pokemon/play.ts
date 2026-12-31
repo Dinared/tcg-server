@@ -1797,6 +1797,8 @@ function prehit(e: Effect, to: GameCard, t: PlayTable): Entry[] {
 /** Cards of the opponent that can be put on their Bench or into their hand. */
 /** Supporter cards whose text can be used. */
 interface Supporter { card?: GameCard; print: ReturnType<PlayTable['print']>; name: string }
+/** Whether what is still to be done puts a Pokémon in the Active place, so that the place stays open until then. */
+const playsActive = (steps: unknown): boolean => !!steps && typeof steps === 'object' && ('do' in steps && steps.do === 'play active' || Object.values(steps).some(playsActive))
 const helpers = (e: Effect, s: Step & { do: 'use supporter' }, t: PlayTable): Supporter[] => {
   // A Supporter played this turn lies in play until the turn ends, wherever its card is now.
   if (s.from === 'played') {
@@ -2857,7 +2859,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       const zone = s.to.zone === 'top' ? 'deck' : s.to.zone === 'hand' || s.to.zone === 'deck' || s.to.zone === 'bottom' ? s.to.zone : 'discard'
       if (s.with) for (const c of gone) { const kept = t.attached(c).filter(q => !q.under && s.with!.some(k => fitsCard(k, q, t))).map(q => q.id); if (kept.length) t.move(c.holder, kept, zone) }      for (const c of some) if (gone.includes(c)) {
         if (s.to.zone === 'bottom' && s.mixed && !s.alone) t.move(c.holder, mixed([c.id, ...t.attached(c).map(q => q.id)]), 'bottom')
-        else t.leave(c, s.to.zone === 'top' ? 'deck' : s.to.zone as 'bottom' | 'hand' | 'discard', s.alone)
+        else t.leave(c, s.to.zone === 'top' ? 'deck' : s.to.zone as 'bottom' | 'hand' | 'discard', s.alone, undefined, playsActive(e.todo))
       } else t.say(c.holder, `: ${plain(t, c)} is not affected`)
       if (gone.length && s.to.zone === 'deck') t.shuffle(gone[0].holder); break
     }
