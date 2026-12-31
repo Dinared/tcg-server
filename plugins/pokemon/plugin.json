@@ -34,7 +34,7 @@
     ] }
   },
   "texts": { "slot": "play", "active": "active", "bench": "bench", "damage": "white", "poisoned": "blue", "burned": "red", "asleep": 3, "confused": 2, "paralyzed": 1 },
-  "setup": { "hand": 7, "basic": { "Stage": "^(Basic|Baby)" }, "active": "active", "prizes": { "zone": "Prizes", "n": 6 } },
+  "setup": { "hand": 7, "basic": { "Stage": "^(Basic|Baby)" }, "active": "active", "prizes": { "zone": "Prizes", "n": 6 }, "auto": true },
   "limits": {
     "each": [
       { "what": "Supporter", "when": { "Stage": "^(Trainer - )?Supporter" }, "n": 1, "beginner": "If you go first, you may (use|play) this card" },

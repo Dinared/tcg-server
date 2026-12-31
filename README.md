@@ -52,7 +52,7 @@ anywhere; dropped on one of the places, it lines up with it. A click on your dec
 under `piles` in the plugin. All of this is described in
 [plugins/pokemon/plugin.json](plugins/pokemon/plugin.json), which adds to Lackey's plugin without changing it; restart the server after editing it.
 
-A new game of Pokémon ("New game" in the menu) sets itself up with questions: the coin flip and who begins, a new hand when there is no Basic Pokémon,
+A new game of Pokémon begins by itself as soon as every player at the table has loaded a deck, and whenever a deck is loaded after that ("New game" in the menu starts one too). It sets itself up with questions: the coin flip and who begins, a new hand when there is no Basic Pokémon,
 the Active Pokémon and the Bench, the prizes, and extra cards for the hands others had to show. Everybody answers at their own pace, the others only see whom the game
 waits for, and the questions are still there after the server starts again. "Set up by hand instead", in the bottom left corner, ends them for everybody and leaves all cards where they are.
 

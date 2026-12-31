@@ -513,7 +513,8 @@ export class Room {
     let d: ReturnType<typeof readDeck>
     try { d = readDeck(text, this.saved.plugin, this.s.db, this.saved.rules) } catch (e) { throw new Refused(`That deck could not be read: ${(e as Error).message}`) }
     if (!d.cards.length) throw new Refused(d.game && d.game !== this.saved.plugin ? `That is a deck for ${d.game}, and this table plays ${this.saved.plugin}` : 'None of the cards in that deck were found')
-    const o = this.game.load(seat, d.cards); o.log.push({ text: `loads a deck of ${d.cards.length} cards`, sound: 'shuffle' })
+    const o = this.game.load(seat, d.cards); o.log.unshift({ text: `loads a deck of ${d.cards.length} cards`, sound: 'shuffle' })
+    if (this.game.autoNewGame) { this.vote = null; this.all({ t: 'vote', what: null, by: '', waiting: [], ask: false }) }
     this.saved.players[seat].deck = name || 'Deck'
     this.after(seat, o); this.tellPlayers()
     if (d.missing.length) c.link.send({ t: 'notice', text: `Not found: ${d.missing.slice(0, 8).join(', ')}${d.missing.length > 8 ? ` and ${d.missing.length - 8} more` : ''}` })

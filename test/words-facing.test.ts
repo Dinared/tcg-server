@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { readPokemon } from '../plugins/pokemon/text.ts'
-import { ACTIVE, BENCH, table } from './course.ts'
+import { ACTIVE, BENCH, NO_AUTO, table } from './course.ts'
 import { match as duel } from './duel.ts'
 import type { Viewer } from './room.ts'
 
@@ -16,7 +16,7 @@ const CARDS: Record<string, Record<string, string>> = {
 }
 
 function match(t: TestContext, anns: string[], bobs: string[], hand: string[]) {
-  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game
+  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, NO_AUTO, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game
   const lay = (v: Viewer, names: string[], extra: string[]) => {
     load(v, Object.fromEntries([...names, ...extra].map(n => [n, 1]))); v.do({ do: 'draw', n: names.length + extra.length })
     names.forEach((c, i) => put(v, c, i ? BENCH[0] + (i - 1) * 0.35 : ACTIVE[0], i ? BENCH[1] : ACTIVE[1], true))

@@ -25,7 +25,8 @@ function boot(t: TestContext, o: { decks: Record<string, number>[]; shuffle?: bo
   if (typeof o.coin === 'boolean') game.coin = () => o.coin as boolean
   else if (Array.isArray(o.coin)) { const coins = [...o.coin]; game.coin = () => coins.shift() ?? true }
   for (const [i, v] of g.all.entries()) g.load(v, o.decks[i])
-  g.all[0].do({ do: 'propose', what: 'new-game' }); for (const v of g.all.slice(1)) v.do({ do: 'agree', yes: true })
+  // One player alone does not start a game by itself.
+  if (g.all.length === 1) g.all[0].do({ do: 'propose', what: 'new-game' })
   return g
 }
 
@@ -150,7 +151,6 @@ test('nobody learns what another player may play before the coin', t => {
   game.shuffle = () => {}; game.coin = () => true
   g.load(g.all[0], { Ticket: 1, Plain: 39 }); g.load(g.all[1], { Plain: 40 })
   const watcher = new Viewer(g.room, null, null, true)
-  g.all[0].do({ do: 'propose', what: 'new-game' }); g.all[1].do({ do: 'agree', yes: true })
   const qa = g.last(g.all[0])!.question!, qb = g.last(g.all[1])!.question!
   assert.ok(qa.choices.some(c => c.port === 'play') && qa.text.includes('Ticket'))
   assert.ok(!qb.choices.some(c => c.port === 'play') && !qb.text.includes('Ticket'))

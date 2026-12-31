@@ -4,7 +4,7 @@ import { usable } from '../plugins/pokemon/play.ts'
 import { readPokemon } from '../plugins/pokemon/text.ts'
 import { seats, toTable } from '../shared/layout.ts'
 import { kindOf, slotOf } from '../shared/ours.ts'
-import { ACTIVE, BENCH, plugins, table } from './course.ts'
+import { ACTIVE, BENCH, NO_AUTO, plugins, table } from './course.ts'
 import type { Viewer } from './room.ts'
 
 const mon = (Text: string, more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '100', Type: 'Fire', Text, ...more }), able = (text: string, more = {}) => mon(`Ability: Gift. ${text} | [C] Tap: 10 damage.`, more)
@@ -21,7 +21,7 @@ const CARDS: Record<string, Record<string, string>> = {
 }
 /** Ann's third turn. The first Pokémon of each is Active, and Ann holds the rest. */
 function match(t: TestContext, anns: string[], hand: string[] = [], bobs = ['Foe', 'Null2'], phases = ['Draw', 'Play', 'Attack', 'Checkup']) {
-  const g = table(t, 'pokemon', phases, undefined, undefined, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game, name = (c: { print: number }) => data.prints[c.print].name
+  const g = table(t, 'pokemon', phases, undefined, NO_AUTO, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game, name = (c: { print: number }) => data.prints[c.print].name
   const lay = (v: Viewer, names: string[], more: string[]) => { const n: Record<string, number> = {}; for (const c of [...names, ...more]) n[c] = (n[c] ?? 0) + 1; load(v, n); v.do({ do: 'draw', n: 60 }); names.forEach((c, i) => put(v, c, i ? BENCH[0] + (i - 1) * 0.66 : ACTIVE[0], i ? BENCH[1] : ACTIVE[1], true)) }
   const WATER = Array<string>(12).fill('Water Energy'); lay(a, anns, [...hand, ...WATER]); lay(b, bobs, WATER); for (const v of [a, b]) for (const c of v.hand().filter(c => c.front.name === 'Water Energy')) v.do({ do: 'pile', ids: [c.id], zone: 'Deck', at: 'top' })
   a.do({ do: 'turnto', by: 1 }); const [drawn] = a.hand().filter(c => c.front.name === 'Water Energy'); if (drawn) a.do({ do: 'pile', ids: [drawn.id], zone: 'Deck', at: 'top' }); data.turn.n = 3; g.lines(a); g.lines(b)

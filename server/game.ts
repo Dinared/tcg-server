@@ -487,10 +487,15 @@ export class Game {
   private create(seat: number, print: number, zone: string, made: boolean): GameCard {
     return { id: randomUUID(), print, owner: seat, holder: seatOf(zone, seat), zone, up: false, x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, made }
   }
+  /** Whether the plugin wants a new game by itself: at least two players at the table, and each has a deck. */
+  get autoNewGame(): boolean {
+    return !!this.rules.ours?.setup?.auto && this.seats.length > 1 && this.seats.every(s => this.data.seats[s].list.length > 0)
+  }
   /** Replaces all cards of a player by a new deck. */
   load(seat: number, cards: { print: Print; zone: string }[]): Outcome {
     const s = this.seat(seat), index = new Map<string, number>()
     s.list = cards.map(c => { const k = `${c.print.plugin}\t${c.print.name}\t${c.print.set}\t${c.print.faces}`; let n = index.get(k); if (n === undefined) { index.set(k, n = this.data.prints.length); this.data.prints.push(c.print) } return { print: n, zone: c.zone } })
+    if (this.autoNewGame) { this.stopSetup({ log: [], moved: [] }); this.tidy(); return this.carryOut('new-game') }
     const o = this.restart(seat); this.stopSetup(o); this.tidy(); return o
   }
   private restart(seat: number): Outcome {

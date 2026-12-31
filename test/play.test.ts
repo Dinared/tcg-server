@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { can, fits, playable } from '../plugins/pokemon/play.ts'
 import { type Kind, readPokemon } from '../plugins/pokemon/text.ts'
 import type { Asked } from '../shared/messages.ts'
-import { ACTIVE, BENCH, table } from './course.ts'
+import { ACTIVE, BENCH, NO_AUTO, table } from './course.ts'
 import { Viewer } from './room.ts'
 
 const SMALL = ' | You may play any number of Item cards during your turn.', item = (Text: string) => ({ Stage: 'Trainer - Item', Text: Text + SMALL }), mon = (Type: string, HP = '60', Stage = 'Basic') => ({ Stage, HP, Type, Text: '' })
@@ -19,7 +19,7 @@ const CARDS: Record<string, Record<string, string>> = {
 const TRAINER = [1.32, -0.72] as const
 /** Ann's turn, with these cards in her hand and the rest in her deck. */
 function turn(t: TestContext, hand: string[], deck: Record<string, number>) {
-  const g = table(t, 'pokemon', ['Draw', 'Play'], undefined, undefined, CARDS), { room, all: [a, b], load } = g, count: Record<string, number> = {}; for (const n of hand) count[n] = (count[n] ?? 0) + 1
+  const g = table(t, 'pokemon', ['Draw', 'Play'], undefined, NO_AUTO, CARDS), { room, all: [a, b], load } = g, count: Record<string, number> = {}; for (const n of hand) count[n] = (count[n] ?? 0) + 1
   load(a, count); a.do({ do: 'draw', n: 60 }); load(b, { Bug: 20 }); const { data } = room.game, pile = data.seats[0].piles
   // The rest goes under the cards that are already drawn.
   const c = new Viewer(room, 'Cat'); load(c, deck); const more = data.seats[2].piles.Deck; for (const q of more) Object.assign(q, { owner: 0, holder: 0 }); pile.Deck.push(...more.splice(0)); c.do({ do: 'leave' })

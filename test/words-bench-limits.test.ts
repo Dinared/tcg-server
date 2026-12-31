@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { seats as seatPlaces } from '../shared/layout.ts'
 import { slotOf } from '../shared/ours.ts'
-import { ACTIVE, BENCH, plugins, table } from './course.ts'
+import { ACTIVE, BENCH, NO_AUTO, plugins, table } from './course.ts'
 import type { Viewer } from './room.ts'
 
 const mon = (Text = '[C] Tap: 10 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '100', Type: 'Fire', Text, ...more })
@@ -26,7 +26,7 @@ for (const n of ['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'B1', 'B2
 const many = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`)
 
 function match(t: TestContext, anns: string[], bobs: string[], hand: string[] = [], bhand: string[] = []) {
-  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game
+  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, NO_AUTO, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game
   const name = (c: { print: number }) => data.prints[c.print].name
   const lay = (v: Viewer, names: string[], extra: string[]) => {
     const all = [...names, ...extra], n: Record<string, number> = {}; for (const c of all) n[c] = (n[c] ?? 0) + 1
