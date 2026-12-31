@@ -294,7 +294,7 @@ const mentions = (v: unknown, w: string): boolean => v === w || (!!v && typeof v
 /** Whether something is about the opponent, so that there has to be exactly one. */
 const aimed = (v: unknown): boolean => !!v && typeof v === 'object' && (Object.values(v).some(aimed) || ['opponent', 'defending', 'equal', 'you are behind'].some(w => mentions(v, w)))
 /** Whether a text keeps this Pokémon from evolving with a card from the hand. */
-const stuckAt = (seat: number, c: GameCard, t: PlayTable) => !!bars(seat, { name: '', fields: { Stage: 'Stage 1 - ', HP: '1' } }, t, c)
+const stuckAt = (seat: number, c: GameCard, t: PlayTable, byEffect = false) => !!bars(seat, { name: '', fields: { Stage: 'Stage 1 - ', HP: '1' } }, t, c, byEffect)
 /** Stage 2 cards in the hand, with the Basic Pokémon in play that each can go on now. */
 function leaps(t: PlayTable, seat: number, early = false): { card: GameCard; onto: GameCard[] }[] {
   if (t.early() && !early) return []
@@ -574,8 +574,8 @@ const goals = (e: Effect, m: Mon, from: string | undefined, t: PlayTable) => tar
 /** Pokémon whose damage counters can be moved. */
 const hurting = (e: Effect, m: Mon, t: PlayTable) => targets(e, m, t).filter(c => harm(t, c) > 0 && !rules(c, t, 'no moving counters').length)
 /** Pokémon that can evolve by it, or the one that was chosen. */
-/** Who evolves. A table saved by an older version has the word 'this' here. */
-const growing = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => targets(e, (s.on as unknown) === 'this' ? { who: 'this' } : s.on, t).filter(c => (!q.ids || q.ids.includes(c.id)) && (s.again || !t.shrunk(c)) && !(s.from === 'hand' && stuckAt(q.as, c, t)) && !(s.late && (t.early() || t.fresh(c))))
+/** Who evolves. A table saved by an older version has the word 'this' here. What an attack or a Pokémon Power does may evolve from the hand, unless it is said otherwise. */
+const growing = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => targets(e, (s.on as unknown) === 'this' ? { who: 'this' } : s.on, t).filter(c => (!q.ids || q.ids.includes(c.id)) && (s.again || !t.shrunk(c)) && !(s.from === 'hand' && stuckAt(q.as, c, t, !!(e.power || e.attacked))) && !(s.late && (t.early() || t.fresh(c))))
 /** Cards that this Pokémon evolves into by what its text says. */
 const grows = (e: Effect, q: Entry, s: Step & { do: 'evolve' }, t: PlayTable) => {
   const [c] = growing(e, q, s, t), all = [...t.pile(q.as, s.from)].reverse(); if (!c) return { all, ok: [] }
@@ -1319,7 +1319,7 @@ function attachPrice(steps: Step[], seat: number, card: { name: string; fields: 
   return null
 }
 /** Why somebody cannot play a card from the hand now, or null. `to` is what it would be attached to. */
-export function bars(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, to?: GameCard): string | null {
+export function bars(seat: number, card: { name: string; fields: Record<string, string> }, t: PlayTable, to?: GameCard, byEffect = false): string | null {
   if (to && !suits(textOf(card).lines, to, t, seat, card)) return `${card.name.replace(/ \([^()]*\)$/, '')} can't be attached to ${plain(t, to)}, by what it says`
   if (!to) for (const l of textOf(card).lines) if (l.kind === 'rule' && l.rule === 'together' && l.must) {
     const n = t.pile(seat, 'hand').filter(c => cardName(t.print(c).name) === cardName(card.name)).length
@@ -1337,7 +1337,7 @@ export function bars(seat: number, card: { name: string; fields: Record<string, 
   for (const s of t.standing()) { const f = s.effect as { rule: string; of: Kind[] }; if (f.rule === 'play no more' && s.seat === seat && f.of.some(k => fits(k, card))) return says(s.why) }
   for (const s of t.standing()) if (stops(s.effect as Lasting, s.seat)) return says(s.why)
   const energy = IS.energy(field(card, 'stage'), ''); if (to && t.shrunk(to) && IS.pokemon(field(card, 'stage'), field(card, 'hp'))) return `${plain(t, to)} was devolved this turn, so it can't evolve`
-  const fedBar = to && lasting(blankOf(to), to, t, [energy ? 'not fed' : 'not evolved']).find(q => q.effect.rule !== 'not fed' || fitsNow(q.effect.on as Partial<Kind>, to, t) && (!q.effect.of || q.effect.of.some(k => fits(k, card)))); if (fedBar) return `${fedBar.why} keeps you from ${energy ? 'attaching Energy to' : 'evolving'} ${plain(t, to)}`
+  const fedBar = to && lasting(blankOf(to), to, t, [energy ? 'not fed' : 'not evolved']).find(q => q.effect.rule === 'not evolved' ? !(byEffect && !!q.effect.except) : q.effect.rule !== 'not fed' || fitsNow(q.effect.on as Partial<Kind>, to, t) && (!q.effect.of || q.effect.of.some(k => fits(k, card)))); if (fedBar) return `${fedBar.why} keeps you from ${energy ? 'attaching Energy to' : 'evolving'} ${plain(t, to)}`
   for (const c of t.all()) if (!c.under) for (const l of always(c, t)) if (stops(l.effect, c.holder, t.host(c)) && (!l.needs || holdsTrue({ ...blankOf(c), by: t.host(c).id }, l.needs, t)) && !l.weak?.some(w => t.has(t.host(c), w)) && !(l.ability && hushed(c, l.label, l.name, false, t))) return says(plain(t, c))
   return null
 }
@@ -1860,13 +1860,14 @@ function open(e: Effect) {
 /** What cards in play make the player do first to play this card, such as discarding 2 cards from the hand. */
 const pricesFor = (id: string, t: PlayTable): Step[] => { const c = t.all().find(q => q.id === id); if (!c) return []; const p = t.print(c); return t.all().flatMap(h => (h.under ? [] : always(h, t).flatMap(l => (l.effect.rule === 'play price' && l.effect.of.some(k => fits(k, p)) ? l.effect.cost : [])))) }
 /** Begins with a card. Says why not, if it cannot be paid for or is about one opponent where there are several. */
+/** What a Supporter in the hand does instead of its own text, when an Ability in play gives Supporters another effect: nothing else, not even its price. */
+export function supporterInstead(seat: number, id: string, t: PlayTable): Playable | null {
+  const owned = t.all().find(q => q.id === id); if (!owned || !IS.supporter(field(t.print(owned), 'stage'), '')) return null
+  const replacing = inForce('supporter effect', t).find(q => q.owner !== seat); return replacing ? { cost: [], steps: [{ do: 'draw', n: replacing.f.n }] } : null
+}
 export function begin(card: { seat: number; id: string; name: string; text: string; fromHand?: boolean; count?: number }, play: Playable, first: number, t: PlayTable): Effect | string {
-  // A Supporter played from the hand may be given another effect by an Ability in play.
-  const owned = t.all().find(q => q.id === card.id)
-  if (card.fromHand && owned && IS.supporter(field(t.print(owned), 'stage'), '')) {
-    const replacing = inForce('supporter effect', t).find(q => q.owner !== card.seat)
-    if (replacing) play = { ...play, steps: [{ do: 'draw', n: replacing.f.n }] }
-  }
+  // A Supporter played from the hand may be given another effect by an Ability in play, and then it is only that.
+  const instead = card.fromHand ? supporterInstead(card.seat, card.id, t) : null; if (instead) play = instead
   const { cost, steps, needs } = play, extra = pricesFor(card.id, t), e: Effect = { seat: card.seat, card: card.id, name: card.name, text: card.text, step: first, heads: 0, coins: 0, did: false, looked: [], ...(card.fromHand === undefined ? {} : { fromHand: card.fromHand }), ...(card.count ? { count: card.count } : {}), todo: [...entries(card.seat, cost), ...entries(card.seat, extra), ...entries(card.seat, steps)] }
   if (opponents(e, t).length !== 1 && aimed(play)) return 'there is not exactly one opponent'
   if (needs && !holdsTrue(e, needs, t)) return "what it asks for is not so, and it can't be played then"
@@ -3002,7 +3003,7 @@ function short(e: Effect, s: Step | undefined, t: PlayTable): boolean {
 }
 /** Why an ability cannot be used now, or null. */
 function hinders(e: Effect, p: Power, t: PlayTable): string | null {
-  const { line: l, card } = p, as: Effect = { ...e, by: card.id }, name = l.label === STADIUM ? l.name : `${l.name} of ${plain(t, card)}`, steps = unwrap(l.steps!)
+  const { line: l, card } = p, as: Effect = { ...e, by: card.id, ...(/^Pok[ée]mon Power|^Poke-Power/.test(l.label) ? { power: true } : {}) }, name = l.label === STADIUM ? l.name : `${l.name} of ${plain(t, card)}`, steps = unwrap(l.steps!)
   if (aimed(l) && opponents(e, t).length !== 1) return `${name} is only worked out between two players`
   if (!e.free) {
     const why = l.label === STADIUM || p.lent ? null : hushed(card, l.label, l.name, false, t); if (why) return `${plain(t, card)} can't use ${l.name}, because of ${why}`
@@ -3150,7 +3151,7 @@ const stoppers = (t: PlayTable, but?: string) => [...new Set(t.all().filter(c =>
 interface CancelOpt { seat: number; card: string; play?: true; name: string; text: string; cost: Step[]; mark?: string }
 /** Ways that the opponent of the player using a Poke-Power may prevent all effects of it. */
 function powerCancels(e: Effect, t: PlayTable): CancelOpt[] {
-  const other = opponents(e, t)[0]; if (other === undefined) return []
+  const other = opponents(e, t)[0]; if (other === undefined || t.whose() !== e.seat) return []
   const out: CancelOpt[] = []
   for (const c of t.all()) {
     if (c.under || c.on || c.holder !== other) continue
@@ -3175,6 +3176,11 @@ function powerCancels(e: Effect, t: PlayTable): CancelOpt[] {
   }
   return out
 }
+/** What a Poke-Power still does when it is prevented: its own Pokémon is Knocked Out first, and its turn ends if it says so when it is used. */
+const prevented = (steps: Step[]): Step[] => {
+  const [first] = steps, last = steps.at(-1), kills = first?.do === 'knock out' && 'who' in first.on && first.on.who === 'this' ? [first] : []
+  return [...kills, ...(last && last !== first && last.do === 'if' && 'did' in last.test ? last.steps.filter(s => s.do === 'end turn') : [])]
+}
 function employ(e: Effect, p: Power, t: PlayTable) {
   const { line: l, card } = p, name = plain(t, card); Object.assign(e, { by: card.id, card: card.id, name: l.name, text: p.text, did: true, ...(l.label === STADIUM ? {} : { power: true, ...(/^Pok[ée]mon Power|^Poke-Power/.test(l.label) ? { pokePower: true } : {}) }), ...(l.endsTurn && !turnGoesOn(l.name, e.seat, t) ? { ends: true } : {}) })
   if (l.use === 'once') t.use(once(p)); if (l.oncePerName) t.use(sort(e, p)); if (l.perGame) t.mean(e.seat, l.perGame)
@@ -3183,7 +3189,7 @@ function employ(e: Effect, p: Power, t: PlayTable) {
   if (cancels.length) {
     const other = opponents(e, t)[0]; let branch: Step[] = []
     for (const opt of [...cancels].reverse()) branch = [{ do: 'may', text: opt.text, steps: [...opt.cost, { do: 'prevent power', name: opt.name, ...(opt.mark ? { mark: opt.mark } : {}), ...(opt.play ? { card: opt.card, seat: opt.seat } : {}) }], otherwise: branch } as Step]
-    e.todo.unshift(...entries(e.seat, l.cost ?? []), ...entries(other, branch), { as: e.seat, step: { do: 'if', test: { not: { cancelled: true } } as Test, steps } })
+    e.todo.unshift(...entries(e.seat, l.cost ?? []), ...entries(other, branch), { as: e.seat, step: { do: 'if', test: { not: { cancelled: true } } as Test, steps, else: prevented(steps) } })
   } else e.todo.unshift(...entries(e.seat, l.cost ?? []), ...entries(e.seat, steps))
   if (l.label !== 'Poke-Power') return
   // Poke-Bodies and Abilities that happen after an opponent's Poke-Power are done once it has done its part.
