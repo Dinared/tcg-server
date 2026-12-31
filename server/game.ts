@@ -815,7 +815,7 @@ export class Game {
       const w = this.data.waiting; delete this.data.waiting
       const card = this.seat(w.seat).piles[HAND].find(c => c.id === w.card)
       if (card) {
-        const r = this.act(w.seat, w.cmd)
+        const r = this.act(w.seat, w.cmd, true)
         o.log.push(...r.log); o.moved.push(...r.moved); if (r.coins) (o.coins ??= []).push(...r.coins); if (r.shown) o.shown = r.shown; if (r.shuffled) o.shuffled = r.shuffled; if (r.passing) (o.passing ??= []).push(...r.passing); if (r.cues) (o.cues ??= []).push(...r.cues); if (r.actions) (o.actions ??= []).push(...r.actions); if (r.notes) (o.notes ??= []).push(...r.notes); if (r.reply) o.reply = r.reply
       } else {
         const d = this.data; for (const k of w.counts) (d.played ??= {})[k] = (d.played[k] ?? 0) + 1
@@ -1185,7 +1185,7 @@ export class Game {
   }
 
   /** Carries out what a player asked for, or throws `Refused` without changing anything. */
-  act(seat: number, c: Command): Outcome {
+  act(seat: number, c: Command, answered = false): Outcome {
     const setup = !!this.data.setup; this.quiet = false
     const d = this.data; delete d.spared
     const cmd = d.seats[seat] && this.books.play.rules.length ? this.gather(seat, c) : c, { all, why } = this.against(seat, cmd)
@@ -1202,7 +1202,8 @@ export class Game {
       const ids = cmd.do === 'place' ? cmd.moves.map(m => m.id) : cmd.do === 'attach' || cmd.do === 'pile' ? cmd.ids : []
       const card = fresh && this.mine(seat, ids, HAND).find(c => d.prints[c.print].name === fresh.name && d.prints[c.print].fields === fresh.fields)
       const pre: Outcome = { log: [], moved: [] }
-      const before = card && fresh && this.code?.cards?.before?.(seat, { id: card.id, name: fresh.name, fields: fresh.fields }, this.desk(pre))
+      // A play that has been answered by what other cards say is not asked about again.
+      const before = !answered && card && fresh && this.code?.cards?.before?.(seat, { id: card.id, name: fresh.name, fields: fresh.fields }, this.desk(pre))
       if (before) {
         d.waiting = { seat, card: card.id, cmd, counts: all.flatMap(s => s.counts), sent: all.filter(s => s.fresh).map(s => d.prints.findIndex(p => p.name === s.name && p.fields === s.fields)).filter(i => i >= 0) }
         d.effect = before; this.goOnWith(pre); return pre
