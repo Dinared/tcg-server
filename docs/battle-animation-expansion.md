@@ -1,5 +1,7 @@
 # Battle animation plan for Hammer Time and Squirtle Gang
 
+See [attack frequency by name and card type](attack-frequency.md) for moves that can share animation parts.
+
 Use the existing [Cute Bugs playback system](battle-animations.md). First make its 27 definitions (including Tackle) reusable without changing their defaults. Then add 19 Hammer Time attacks, 11 Squirtle Gang attacks, four abilities, 12 distinct new Trainer and Stadium entries and one conditional Energy effect. That brings the registry to 74 keys.
 
 The inventory below uses the installed card text and `data/my-decks/pokemon/Hammer_Time_Tinkaton.dek` and `Squirtle_Squad.dek`. Treat Squirtle Squad as Squirtle Gang. Keep the deck files and game rules unchanged.
