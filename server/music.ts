@@ -43,6 +43,8 @@ function sameInput(a: Now | null, b: Now) {
 /** The room's unsounded position and the already-announced changes that follow it. */
 export class RoomMusic<T extends TrackTiming> {
   readonly game: string
+  // Restoring a saved score gives it a new clock. Never persist the trace ID.
+  private readonly traceId = crypto.randomUUID()
   private style: TimingStyle<T>
   private timing: MusicTiming<T>
   private seq = 0
@@ -100,7 +102,7 @@ export class RoomMusic<T extends TrackTiming> {
   snapshot(now: number): MusicSnapshot {
     this.advance(now)
     return {
-      t: 'music', version: 1, game: this.game, seq: this.seq, position: this.timing.save(),
+      t: 'music', version: 1, game: this.game, traceId: this.traceId, seq: this.seq, position: this.timing.save(),
       serverTime: this.next ?? now + this.remaining, events: [...this.events],
     }
   }

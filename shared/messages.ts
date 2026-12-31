@@ -189,6 +189,8 @@ export interface MusicSnapshot {
   t: 'music'
   version: 1
   game: string
+  /** Anonymous identifier for comparing schedules on one live timeline. */
+  traceId?: string
   seq: number
   serverTime: number
   position: MusicPosition

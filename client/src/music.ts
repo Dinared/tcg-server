@@ -1,4 +1,4 @@
-import { BAR, MedleyTiming, MusicTiming, ScoreTiming, STEP, handoffGain, isPercussion, modeGain, type MedleyFrame, type Mode, type MusicPosition, type Now, type ScoreFrame, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
+import { BAR, MedleyTiming, MusicTiming, ScoreTiming, STEP, handoffGain, isPercussion, modeGain, type MedleyFrame, type Mode, type MusicEvent, type MusicPosition, type Now, type ScoreFrame, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
 import type { MusicCue } from '../../shared/musicMemory.ts'
 import { vary } from './musicVariation.ts'
 import { options } from './options.ts'
@@ -211,6 +211,7 @@ export class Music {
   private style: Style
   private routed: boolean
   private bassReleased = false
+  private script?: { events: readonly MusicEvent[]; appliedAt?: number }
   private retiring = new Set<Instruments>()
   /** Where in which track it is, or null while nothing plays. */
   get place() { const s = this.timing.medley.now; return s && this.timer ? { track: s.track, beat: s.beat, mix: s.mix, variation: s.variation, cue: this.timing.currentCue, route: this.timing.medley.handoff?.kind } : null }
@@ -225,10 +226,12 @@ export class Music {
     for (const y of this.synths.values()) this.retire(y)
     this.synths.clear()
     this.timing = new MusicTiming(this.style, seed)
+    this.script = undefined
     this.routed = true
   }
   save() { return this.timing.save() }
-  restore(position: MusicPosition) {
+  /** Resume a saved position with optional inputs dated in absolute steps. */
+  restore(position: MusicPosition, events: readonly MusicEvent[] = []) {
     const timing = new MusicTiming(this.style)
     timing.restore(position)
     this.stop()
@@ -236,6 +239,7 @@ export class Music {
     for (const y of this.synths.values()) this.retire(y)
     this.synths.clear()
     this.timing = timing
+    this.script = events.length ? { events } : undefined
     this.routed = !!position.adaptive || !!position.medley.route
     this.go()
   }
@@ -295,6 +299,11 @@ export class Music {
     // After a pause, such as a computer that slept, it goes on from now and does not catch up.
     if (this.at < c.currentTime) this.at = c.currentTime + 0.05
     while (this.at < c.currentTime + this.ahead) {
+      const script = this.script
+      if (script && script.appliedAt !== this.timing.nextStep) {
+        script.appliedAt = this.timing.nextStep
+        this.timing.applyEvents(script.events)
+      }
       this.timing.turn(track => this.loaded(track)); if (this.silent) return this.stop()
       if (!this.loaded(this.timing.medley.now?.track) || !this.loaded(this.timing.medley.outgoing)) { this.at = c.currentTime + 0.1; return }
       const frame = this.timing.advance()
