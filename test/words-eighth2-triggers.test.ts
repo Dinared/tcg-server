@@ -17,6 +17,11 @@ const CARDS: Record<string, Record<string, string>> = {
   Berry: mon("Odd Berry: If Berry is damaged by an attack from your opponent's [F] Pokemon, remove 4 damage counters at the end of that turn. | [C] Hit: 10 damage.", { Type: 'Water' }),
   Puncher: mon('[C] Punch: 60 damage.', { Type: 'Fighting' }), Splasher: mon('[C] Splash: 60 damage.', { Type: 'Water' }), Nudger: mon('[C] Nudge: 30 damage.', { Type: 'Fighting' }),
   Arena: stadium(`Whenever a player attacks with a Pokemon with Bolt in its name, they may flip a coin. If heads, and if that Pokemon's attack does damage to the Defending Pokemon (after applying Weakness and Resistance), that attack does 10 more damage to the Defending Pokemon. If tails, the attacking Pokemon does 10 damage to itself in addition to whatever its attack usually does. | ${STADIUM_RULE}`),
+  Seer: { Stage: 'Trainer - Supporter', Text: 'The next time you flip any number of coins for the effect of an attack, Ability, or Trainer card this turn, choose heads or tails for the first coin flip. | You may play only 1 Supporter card during your turn (before your attack).' },
+  CoinItem: item('Flip a coin. If heads, draw a card. | You may play any number of Item cards during your turn.'),
+  Flipper: mon('Ability: Flip. Once during your turn, you may flip a coin. If heads, draw a card. | [C] Tap: 10 damage.'),
+  Reverse: mon('Ability: Reverse. Whenever your opponent flips a coin during their turn, treat it as tails. | [C] Tap: 10 damage.'),
+  Twice: mon('[C] Two: 10 damage. Flip a coin. If heads, this attack does 10 more damage. Flip a coin. If heads, this attack does 20 more damage.'),
   Oops: { Stage: 'Trainer - Pokemon Tool', Text: "Attach a Pokemon Tool to 1 of your Pokemon that doesn't already have a Pokemon Tool attached. | If the Pokemon this card is attached to uses an attack, if you flip any coins for the damage or effect of that attack, and if any of them are tails, draw 3 cards at the end of your turn. | You may play any number of Item cards during your turn." },
   Tosser: mon('[C] Toss: 10 damage. Flip a coin. If heads, this attack does 20 more damage.'), Mixer: mon('[C] Mix: Flip 2 coins. This attack does 10 damage times the number of heads.'),
   'Bolt Buddy': mon('[C] Zap: 30 damage.'), WeakFire: mon('[C] Nip: 10 damage.', { Type: 'Water', Weakness: 'Fire x2' }), HardFire: mon('[C] Zap: 30 damage.', { Type: 'Water', Resistance: 'Fire -30' }),
@@ -99,4 +104,33 @@ test('a Tool draws for tails flipped for its own Pokemon attack, at the end of t
   assert.equal(run('Mixer', [false]).drew, 3, 'one tail among the coins is enough'); assert.equal(run('Mixer', [true, true]).drew, 0)
   assert.equal(run('Plain', [false], true).drew, 0, 'no coins were flipped for it')
   assert.equal(run('Tosser', [false], false).drew, 0, 'no such Tool')
+})
+
+test('a Supporter chooses the first coin of a card effect once, and an effect of tails overrides it', t => {
+  const answer = (g: ReturnType<typeof game>, v: typeof g.a, coin = 1) => {
+    for (let i = 0; g.q(v) && i < 12; i++) { const q = g.q(v)!; const c = q.choices.find(c => c.port === 'coin') ?? q.choices.find(c => c.port === 'yes') ?? q.choices[0]; v.do({ do: 'answer', step: q.step, port: c.port, value: c.port === 'coin' ? coin : c.value }) }
+  }
+  const attack = (card: string, chose: number | null, coins: boolean[], bobs = ['Plain']) => {
+    const g = game(t, [card], bobs, { a: ['Fire Energy'] }, ['Seer']); let i = 0; g.room.game.coin = () => coins[Math.min(i++, coins.length - 1)]
+    if (chose !== null) g.play('Seer')
+    g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' })
+    let q = g.q(g.a); assert.ok(q?.choices.some(c => c.port === 'attack'), 'an attack is chosen first'); g.a.do({ do: 'answer', step: q!.step, port: 'attack', value: q!.choices.find(c => c.port === 'attack')!.value })
+    q = g.q(g.a)
+    if (chose !== null) { assert.ok(q?.choices.some(c => c.port === 'coin'), 'the Supporter asks'); assert.equal(g.q(g.b), null, 'only the right player is asked'); g.a.do({ do: 'answer', step: q!.step, port: 'coin', value: chose }); answer(g, g.a) }
+    else { assert.ok(!q || !q.choices.some(c => c.port === 'coin')); if (q) answer(g, g.a) }
+    return g
+  }
+  assert.equal(attack('Tosser', 1, [false]).harm('Plain', 1), 30, 'choosing heads makes the first coin heads')
+  assert.equal(attack('Tosser', 0, [true]).harm('Plain', 1), 10, 'choosing tails makes it tails')
+  assert.equal(attack('Tosser', null, [false]).harm('Plain', 1), 10, 'without it the coin is a tail')
+  assert.equal(attack('Twice', 0, [true]).harm('Plain', 1), 30, 'only the first coin was chosen and the second came up heads')
+  const reverse = attack('Tosser', 1, [false], ['Reverse']); assert.equal(reverse.harm('Reverse', 1), 10, 'a card that turns flips to tails wins')
+  // A Supporter, an Ability and a Trainer card: the next coin flip uses it, and the one after does not.
+  const g = game(t, ['Flipper'], ['Plain'], {}, ['Seer', 'CoinItem', 'CoinItem']); g.room.game.coin = () => false; g.room.game.add(0, Array.from({ length: 8 }, () => ({ plugin: 'pokemon', name: 'Plain', set: '', faces: ['x'], fields: CARDS.Plain })), g.room.game.rules.deck!, 'x')
+  g.play('Seer'); const h0 = g.data.seats[0].piles[HAND]!.length; g.play('CoinItem'); const q = g.q(g.a)!; assert.ok(q.choices.some(c => c.port === 'coin')); g.a.do({ do: 'answer', step: q.step, port: 'coin', value: 1 }); assert.equal(g.data.seats[0].piles[HAND]!.length, h0, 'the Trainer card drew a card on heads'); g.play('CoinItem'); assert.ok(!g.q(g.a)); assert.equal(g.data.seats[0].piles[HAND]!.length, h0 - 1, 'the next coin flip is not chosen')
+  // An Ability can use it too.
+  const h = game(t, ['Flipper'], ['Plain'], {}, ['Seer']); h.room.game.coin = () => false; h.room.game.add(0, Array.from({ length: 5 }, () => ({ plugin: 'pokemon', name: 'Plain', set: '', faces: ['x'], fields: CARDS.Plain })), h.room.game.rules.deck!, 'x'); h.play('Seer'); const n0 = h.data.seats[0].piles[HAND]!.length; h.a.do({ do: 'ability', id: h.card('Flipper').id }); answer(h, h.a, 1); assert.equal(h.data.seats[0].piles[HAND]!.length, n0 + 1, 'an Ability drew on the chosen heads')
+  // It ends with the turn.
+  const e = game(t, ['Tosser'], ['Plain'], { a: ['Fire Energy'] }, ['Seer']); e.room.game.coin = () => false; e.play('Seer'); e.a.do({ do: 'turnto', by: 1 }); e.a.do({ do: 'turnto', by: 1 }); assert.equal(e.data.turn.seat, 0)
+  e.a.do({ do: 'allow' }); e.a.do({ do: 'attack' }); const last = e.q(e.a)!; e.a.do({ do: 'answer', step: last.step, port: 'attack', value: last.choices.find(c => c.port === 'attack')!.value }); assert.ok(!e.q(e.a), 'nothing is asked in the next turn'); assert.equal(e.harm('Plain', 1), 10)
 })
