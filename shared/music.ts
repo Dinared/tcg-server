@@ -26,6 +26,8 @@ export interface TrackTiming {
   bpm: number
   /** Tracks with the same tune can carry the melody through a handoff. */
   tune?: string
+  /** Arrangement key when different games use the same public tune name. */
+  variationTune?: Variation['tune']
   readonly harmony?: readonly HarmonyBar[]
   calm?: { bpm: number }
   /** Calm tempos at minimum and maximum heat. */
@@ -183,6 +185,7 @@ export class ScoreTiming<T extends TrackTiming> {
   private seed?: string
   private readonly fixedArrangement: boolean
   private form?: FormPosition
+  private get variationTune() { return this.track.variationTune ?? this.track.tune ?? '' }
   get variation() { return this.form?.choice }
 
   constructor(track: T, beat = 0, seed?: string, fixedArrangement = false) {
@@ -203,7 +206,10 @@ export class ScoreTiming<T extends TrackTiming> {
     const { beat, fighting, heat, low, mix, tail, pace, fear } = position
     if (position.form && !this.fixedArrangement) {
       this.form = { ...position.form }
-      if (this.form.choice && !hasVariations(this.form.choice.tune)) this.form.choice = undefined
+      if (this.form.choice && (this.form.choice.tune !== this.variationTune || !hasVariations(this.form.choice.tune))) {
+        this.form.choice = undefined
+        this.form.section = undefined
+      }
     }
     Object.assign(this, { beat, fighting, heat, low, mix, tail, pace, fear })
   }
@@ -233,7 +239,7 @@ export class ScoreTiming<T extends TrackTiming> {
       const index = form.cycle * FORM.length + section
       if (index >= 0 && index !== form.section) {
         form.section = index
-        form.choice = variation(this.seed!, track.tune ?? '', index, form.choice, form.active >= SECTION)
+        form.choice = variation(this.seed!, this.variationTune, index, form.choice, form.active >= SECTION)
       }
       form.active = !over || this.heat >= 0.5 ? Math.min(SECTION, form.active + STEP) : 0
       if (this.beat === 0) form.cycle++
@@ -348,7 +354,7 @@ export class MusicTiming<T extends TrackTiming> {
   private callback?: Callback & { start: number }
   private ended = false
   readonly medley = new MedleyTiming<T>((track, beat) => {
-    const preview = track.tune === 'psychic' || track.tune === 'black'
+    const preview = track.variationTune === 'pokemon-colorless' || track.variationTune === 'mana-colorless'
     return new ScoreTiming(track, beat, this.seed, this.style.fixedArrangement || (preview && !this.style.previewVariations))
   })
 

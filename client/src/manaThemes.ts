@@ -228,6 +228,7 @@ export function trackNamed(id: string): Track | null {
   if (!calm || !fight || calm[0] !== fight[0]) return null
   const a = arrange('idle', calm), b = arrange('combat', fight)
   const track: Track = { len: 128, bpm: mixOf(fight, 2), pace: [mixOf(calm, 0), mixOf(calm, 1)], tune: tuneOf(id), band: { idle: a.band, combat: b.band }, idle: a.tones, combat: b.tones }
+  if (track.tune === 'colorless') track.variationTune = 'mana-colorless'
   return withHarmony(track, () => {
     const lead = calm[0]
     if (fire(lead)) {

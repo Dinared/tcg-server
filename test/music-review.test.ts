@@ -54,16 +54,18 @@ test('passage handoffs replay seeded returns and alternate endings at matched sc
 })
 
 test('preview handoffs preserve the same tune or enter a new tune on its pickup', () => {
-  for (const theme of ['water', 'green', 'lightning', 'red', 'psychic', 'black']) {
+  for (const theme of ['water', 'green', 'lightning', 'red', 'psychic', 'black', 'pokemon-colorless', 'mana-colorless']) {
     for (const mode of ['calm', 'combat']) {
-      for (const [name, arrangement] of [
-        ['sparse', 'sparse'], ['ending-fall', 'ending-fall'], ['ending-rise', 'ending-rise'], ['boundary', 'ending-fall'],
-      ]) {
-        const scenario = scenarios.find(item => item.id === `${theme}-${mode}-${name}`)!
+      for (const [name, arrangement, section] of [
+        ['sparse', 'sparse', 2], ['ending-fall', 'ending-fall', 3], ['ending-rise', 'ending-rise', 7], ['boundary', 'ending-fall', 3],
+      ] as const) {
+        const scenario = scenarios.find(item => item.id === `${theme}-${mode}-${name}`)
+        assert.ok(scenario)
         const { frame, style, event, position, to } = prepareReview(scenario, 'adaptive')
         const baseline = prepareReview(scenario, 'baseline')
         assert.equal(frame.old?.variation?.tune, theme)
         assert.equal(frame.old?.variation?.arrangement, arrangement)
+        assert.equal(frame.old?.variation?.section, section)
         assert.equal(frame.old?.bpm, baseline.frame.old?.bpm)
         assert.equal(frame.old?.mix, baseline.frame.old?.mix)
         if (mode === 'combat') {
