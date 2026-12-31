@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { HAND } from '../shared/zones.ts'
+import { readPokemon } from '../plugins/pokemon/text.ts'
+import { match as duel } from './duel.ts'
+
+const mon = (Text = '[C] Tap: 20 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
+const item = (Text: string) => ({ Stage: 'Trainer - Item', Text })
+const VEIL = "Poke-Body: Veil. Treat each Basic Pokemon and Evolution card in your deck, in your discard pile, in your hand, and in play as a Pokemon that has Delta on its card."
+const CIRCLE = '[C][C][C] Mark Circle: 20+ damage. Does 20 damage plus 10 more damage for each Pokemon you have in play that has Delta on its card.'
+const CARDS: Record<string, Record<string, string>> = {
+  Plain: mon(), Mate: mon(), Seed: mon(),
+  Sprout: mon('[C] Tap: 10 damage.', { Stage: 'Stage 1 - Plain' }),
+  DeltaPal: mon('[C] Tap: 10 damage.', { Stage: 'Basic (Delta)' }),
+  Veiler: mon(`${VEIL} | ${CIRCLE}`, { Stage: 'Stage 2 (Delta) - Sprout' }),
+  Circler: mon(CIRCLE),
+  Seeker: mon('[C] Attend: Search your deck for a Pokemon that has Delta on its card, reveal it, and put it into your hand. Shuffle your deck afterward.'),
+  Recall: mon('[C] Reclaim: Search your discard pile for a Pokemon that has Delta on its card and put it into your hand.'),
+  BenchCall: item('Put a Pokemon that has Delta on its card from your hand onto your Bench.'),
+  'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' },
+}
+
+const match = (t: TestContext, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => {
+  const g = duel(t, CARDS, anns, bobs, on, hand), { game } = g.room, { rules } = game
+  const add = (names: string[], seat = 0, zone = rules.deck!) => game.add(seat, names.map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), zone, 'x')
+  const q = (seat = 0) => g.q(seat ? g.b : g.a)
+  const pick = (...want: string[]) => {
+    const qq = q(); assert.ok(qq?.cards, 'a card choice is asked')
+    const ids: string[] = []
+    for (const n of want) { const c = qq.cards.find(o => o.ok && o.front.name === n && !ids.includes(o.id)); assert.ok(c, `${n} can be chosen among ${qq.cards.filter(o => o.ok).map(o => o.front.name)}`); ids.push(c.id) }
+    g.a.do({ do: 'answer', step: qq.step, port: 'pick', ids })
+  }
+  const attack = (name: string, seat = 0) => {
+    const v = seat ? g.b : g.a; v.do({ do: 'allow' }); v.do({ do: 'attack' })
+    const qq = q(seat); assert.ok(qq, 'an attack is offered')
+    const c = qq.choices.find(o => o.port === 'attack' && o.label.startsWith(name)); assert.ok(c, `${name} is offered`); v.do({ do: 'answer', step: qq.step, port: 'attack', value: c.value })
+  }
+  const play = (name: string) => g.put(g.a, name, 1.32, -0.72, true)
+  const handOf = (seat = 0) => g.data.seats[seat].piles[HAND].map(c => g.data.prints[c.print].name)
+  return { ...g, add, q, pick, attack, play, handOf }
+}
+
+test('the trait wording and the counting wording are read as data', () => {
+  const [ability] = readPokemon({ name: 'Veiler', text: CARDS.Veiler.Text, hp: '200' })
+  assert.equal(ability.kind, 'ability')
+  if (ability.kind === 'ability') assert.deepEqual(ability.always, { rule: 'traits in zones', who: 'you', places: ['deck', 'discard', 'hand', 'play'], of: [{ is: 'pokemon' }], traits: ['Delta'] })
+  assert.ok(readPokemon({ name: 'Veiler', text: CARDS.Veiler.Text, hp: '200' }).every(l => l.kind !== 'manual'))
+  assert.ok(readPokemon({ name: 'Seeker', text: CARDS.Seeker.Text, hp: '200' }).every(l => l.kind !== 'manual'))
+  assert.ok(readPokemon({ name: 'Recall', text: CARDS.Recall.Text, hp: '200' }).every(l => l.kind !== 'manual'))
+  assert.ok(readPokemon({ name: 'BenchCall', text: CARDS.BenchCall.Text }).every(l => l.kind !== 'manual'))
+})
+
+test('a search of a deck finds a card that only counts as Delta through the body, for its owner alone', t => {
+  const g = match(t, ['Seeker', 'Veiler'], ['Plain'], { a: ['Fire Energy'] }); g.add(['Plain', 'DeltaPal'], 0); g.add(['Seed'], 1)
+  g.attack('Attend'); assert.deepEqual(g.q()!.cards!.filter(c => c.ok).map(c => c.front.name).toSorted(), ['DeltaPal', 'Plain'])
+  g.pick('Plain'); assert.ok(g.handOf(0).includes('Plain'))
+
+  const h = match(t, ['Seeker'], ['Plain'], { a: ['Fire Energy'] }); h.add(['Plain', 'DeltaPal'], 0)
+  h.attack('Attend'); assert.deepEqual(h.q()?.cards?.filter(c => c.ok).map(c => c.front.name) ?? [], ['DeltaPal'], 'only the printed one')
+
+  const foe = match(t, ['Veiler', 'Plain'], ['Seeker'], { b: ['Fire Energy'] }); foe.add(['Plain'], 1)
+  foe.data.turn.seat = 1; foe.attack('Attend', 1); assert.deepEqual(foe.q(1)?.cards?.filter(c => c.ok) ?? [], [], 'the other player gets nothing from it')
+})
+
+test('a card in the discard pile or the hand counts as Delta for its owner', t => {
+  const g = match(t, ['Recall', 'Veiler'], ['Plain'], { a: ['Fire Energy'] }); g.add(['Plain', 'DeltaPal'], 0, g.room.game.rules.discard!)
+  g.attack('Reclaim'); assert.deepEqual(g.q()!.cards!.filter(c => c.ok).map(c => c.front.name).toSorted(), ['DeltaPal', 'Plain'])
+  g.pick('Plain'); assert.ok(g.handOf(0).includes('Plain'))
+
+  const h = match(t, ['Veiler', 'Seed'], ['Plain'], {}, ['BenchCall', 'Plain'])
+  h.play('BenchCall')
+  assert.ok(h.card('Plain', 0), 'the only card that fits goes onto the Bench without a question')
+  assert.equal(h.slot('Plain', 0), 'bench')
+})
+
+test('the counting attack sees every Pokemon that the body makes Delta in play, and not those that are not', t => {
+  const g = match(t, ['Veiler', 'Plain', 'Seed'], ['Mate'], { a: ['Fire Energy', 'Fire Energy', 'Fire Energy'] })
+  g.attack('Mark Circle'); assert.equal(g.harm('Mate'), 50, '20 plus 10 for each of the three Pokemon in play')
+
+  const h = match(t, ['Circler', 'DeltaPal', 'Plain'], ['Mate'], { a: ['Fire Energy', 'Fire Energy', 'Fire Energy'] })
+  h.attack('Mark Circle'); assert.equal(h.harm('Mate'), 30, 'only the printed Delta counts without the body')
+})
