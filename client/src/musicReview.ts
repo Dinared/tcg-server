@@ -1,10 +1,16 @@
 import { Music, type Style } from './music.ts'
 import { prepareReview, scenarios, type ReviewVersion } from './musicReviewScenarios.ts'
+import { passages, preparePassage } from './musicPassages.ts'
 import { options } from './options.ts'
 
 if (import.meta.env.DEV) {
   const review = document.querySelector<HTMLFormElement>('#review')!
   const select = document.querySelector<HTMLSelectElement>('#scenario')!
+  const type = document.querySelector<HTMLSelectElement>('#reviewType')!
+  const mode = document.querySelector<HTMLSelectElement>('#mode')!
+  const short = document.querySelector<HTMLInputElement>('#short')!
+  const modeField = document.querySelector<HTMLLabelElement>('#modeField')!
+  const shortField = document.querySelector<HTMLLabelElement>('#shortField')!
   const baseline = document.querySelector<HTMLButtonElement>('#baseline')!
   const adaptive = document.querySelector<HTMLButtonElement>('#adaptive')!
   const stop = document.querySelector<HTMLButtonElement>('#stop')!
@@ -13,15 +19,29 @@ if (import.meta.env.DEV) {
   const detail = document.querySelector<HTMLParagraphElement>('#detail')!
   let player: Music | undefined
 
-  for (const [style, name] of [['mana', 'Magic'], ['pokemon', 'Pokémon']] as const) {
-    const group = document.createElement('optgroup')
-    group.label = name
-    for (const scenario of scenarios.filter(item => item.style === style)) {
-      group.append(new Option(`${scenario.label} · Beat ${scenario.beat} · ${scenario.mode}`, scenario.id))
+  function populate() {
+    select.replaceChildren()
+    modeField.hidden = type.value === 'handoff'
+    if (type.value === 'handoff') {
+      for (const [style, name] of [['mana', 'Magic'], ['pokemon', 'Pokémon']] as const) {
+        const group = document.createElement('optgroup')
+        group.label = name
+        for (const scenario of scenarios.filter(item => item.style === style)) {
+          group.append(new Option(`${scenario.label} · Beat ${scenario.beat} · ${scenario.mode}`, scenario.id))
+        }
+        select.append(group)
+      }
+    } else {
+      for (const item of passages.filter(item => item.theme === type.value && item.mode === mode.value)) {
+        select.append(new Option(item.label, item.arrangement))
+      }
     }
-    select.append(group)
+    describeScenario()
   }
-  const chosen = () => scenarios.find(scenario => scenario.id === select.value)!
+
+  const chosen = () => scenarios.find(item => item.id === select.value)!
+  const passage = () => passages.find(item =>
+    item.theme === type.value && item.mode === mode.value && item.arrangement === select.value)!
 
   function stopPlayback() {
     player?.close()
@@ -32,27 +52,46 @@ if (import.meta.env.DEV) {
   }
 
   function describeScenario() {
-    const scenario = chosen()
-    const { route } = prepareReview(scenario, 'adaptive')
-    detail.textContent = `Adaptive route: ${route}. The change is scheduled at elapsed beat ${scenario.beat} of the loop.`
+    stopPlayback()
+    status.textContent = 'Ready to play.'
+    const ending = select.value.startsWith('ending-')
+    shortField.hidden = !ending
+    if (type.value === 'handoff') {
+      const scenario = chosen()
+      const { route } = prepareReview(scenario, 'adaptive')
+      detail.textContent = `At beat ${scenario.beat} the adaptive player uses “${route}”. Listen for abrupt cuts, lingering notes or a lost pulse.`
+    } else if (ending) {
+      detail.textContent = short.checked
+        ? 'The ending changes in the last two bars. Listen for how it leads back to the opening.'
+        : 'After one bar, the full eight-bar ending begins. Listen for how it leads back to the opening.'
+    } else {
+      detail.textContent = 'After one bar, the opening melody returns for eight bars. Listen for which parts drop out and whether the melody stays clear.'
+    }
+  }
+
+  function excerpt(version: ReviewVersion) {
+    if (type.value === 'handoff') {
+      const { style, from, to, position, event } = prepareReview(chosen(), version)
+      return { style, tracks: [from, to], position, events: [event] }
+    }
+    const { style, track, position } = preparePassage(passage(), version, !shortField.hidden && short.checked)
+    return { style, tracks: [track], position, events: [] }
   }
 
   function play(version: ReviewVersion) {
     stopPlayback()
-    const { style, from, to, position, event } = prepareReview(chosen(), version)
+    const { style, tracks, position, events } = excerpt(version)
     const label = version === 'baseline' ? 'Baseline' : 'Adaptive'
     const playing = () => { status.textContent = `Playing ${label.toLowerCase()}.` }
-    // Load both sets of instruments before starting the clock, so a late
-    // destination sample cannot move the handoff to another beat.
+    // Load every track before playback so a late sample cannot shift the comparison.
     const ready = style.ready
     let loaded = false
     const warm: Style = ready ? {
       ...style,
       ready(context) {
         if (loaded) return true
-        const fromReady = ready(context, from)
-        const toReady = ready(context, to)
-        if (fromReady && toReady) {
+        // Start all sample loads together, even when the first track is pending.
+        if (tracks.map(track => ready(context, track)).every(Boolean)) {
           loaded = true
           playing()
         }
@@ -62,7 +101,7 @@ if (import.meta.env.DEV) {
     if (ready) status.textContent = 'Preparing instruments…'
     else playing()
     player = new Music(warm)
-    player.restore(position, [event])
+    player.restore(position, events)
     stop.disabled = false
     const activeButton = version === 'baseline' ? baseline : adaptive
     activeButton.setAttribute('aria-pressed', 'true')
@@ -73,9 +112,10 @@ if (import.meta.env.DEV) {
   baseline.onclick = () => play('baseline')
   adaptive.onclick = () => play('adaptive')
   stop.onclick = () => { stopPlayback(); status.textContent = 'Stopped.' }
-  select.onchange = () => { stopPlayback(); describeScenario(); status.textContent = 'Ready to play.' }
+  type.onchange = populate
+  select.onchange = mode.onchange = short.onchange = describeScenario
   review.onsubmit = event => event.preventDefault()
   addEventListener('pagehide', stopPlayback)
-  describeScenario()
+  populate()
   review.hidden = false
 }

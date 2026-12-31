@@ -23,6 +23,17 @@ In development, open `/mana-music.html?adaptive=1` or add `adaptive=1` to a Pok�
 
 The development server supplies a match seed and confirmed winner. When a server lacks the room music protocol, the local player builds its cue history from the public board starting at page load.
 
+### Previewing Grass and White
+
+Start `npm run dev` and open `/music-review.html`. Under **Review**, choose **Pokémon · Grass** or **Magic · White**, then choose a passage and intensity. Alternate **Play baseline** and **Play adaptive**. The [presets](../client/src/musicPassages.ts) use the same match seed, tempo, intensity and starting beat for each comparison. Half field intensity makes a sparse return possible even in calm play.
+
+- **Grass** keeps the offbeat replies in the light return. The sparse return leaves more room around the lead, with one bass note per bar. Listen for the last bar moving up or down an octave before the opening comes back.
+- **White** keeps a half-bar march in the light return. The sparse return drops the marching percussion and holds the bass under the melody. Compare the high ending’s choir and raised lead with the quieter low answer.
+
+Returns begin after a one-bar lead-in. Endings start three bars before the loop wraps. Clear **Skip to the last three bars** to hear the entire eight-bar ending with a one-bar lead-in. Let playback continue for three cycles to check whether the melody stays recognizable and when repetition becomes noticeable.
+
+These arrangements are confined to the listening review. Live tables, the mana lab and the transition presets keep their previous arrangements. The [variation tests](../test/music-variation.test.ts) cover twenty minutes of solo and mixed playback at both tempos and restore the score partway through a section. Listening approval is pending.
+
 ### Reviewing the third delivery
 
 Use the same development option for both styles. The lab displays the current handoff beside the arrangement. Omit `adaptive=1` to compare with the original player. Same-tune changes keep their position. For another tune, the [router](../shared/harmony.ts) checks the two overlapping bars and the outgoing notes still ringing at the change.
@@ -33,7 +44,7 @@ Use the same development option for both styles. The lab displays the current ha
 
 Run `node tools/musicTransitions.ts > transitions.csv` for the [matrix](../test/music-matrix.test.ts). Bars start at one and beats at zero. Each row tests a possible change at that beat, independently of whether live play would defer it until after combat. Filter `conflicting_midi` for outgoing notes that may clash with the original pickup. Release times conservatively include written sample envelopes. Instrument timing, sample clipping and room echo can change what is audible.
 
-With `npm run dev`, open [the transition review](../client/music-review.html) at `/music-review.html`. Choose a scenario and alternate **Play baseline** and **Play adaptive**. Both start one bar before the loop wraps and send the same change at the selected beat. Stop playback or choose another scenario to end the comparison. The review uses its own volume setting.
+With `npm run dev`, open [the transition review](../client/music-review.html) at `/music-review.html`. Under **Theme transitions**, choose a scenario and alternate **Play baseline** and **Play adaptive**. Both start one bar before the loop wraps and send the same change at the selected beat. Stop playback or choose another scenario to end the comparison. The review uses its own volume setting.
 
 Start with White to Blue in calm at beats 1, 4 and 7 (common, pulse and stagger), then Grass to Fire at beat 8 (pulse). Try the mixed teams, combat and same-tune evolution too. For [the listening review](https://github.com/Dinared/tcg-server/issues/158), record the scenario, version and any abrupt cut, lingering pitch, doubled bass attack or lost pulse. Chromium produced non-silent audio before and after the four example changes in both versions. A by-ear comparison is still pending.
 
