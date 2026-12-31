@@ -170,7 +170,7 @@ test('when the other player uses the card instead, they pay its price and it doe
   const g = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'PayItem', 'Filler'], bHand: ['Filler'], bDeck: ['Filler', 'Filler', 'Filler'], deck: ['Filler', 'Filler'] })
   g.field(0, 'Ground'); g.game.coin = () => false
   g.play(0, 'PayItem')
-  assert.equal(g.hand(0).filter(n => n === 'Filler').length, 0, 'Ann still discarded the price before the flip')
+  assert.equal(g.hand(0).filter(n => n === 'Filler').length, 1, 'Ann did not play it, so she paid nothing')
   assert.ok(g.q(1), 'Bob may use it instead'); g.yes(1)
   assert.equal(g.hand(1).filter(n => n === 'Filler').length, 2, 'Bob paid the price from his own hand and drew 2')
   assert.ok(g.gone(0).includes('PayItem'), 'the card goes to its owner discard pile')
@@ -256,6 +256,13 @@ test('a Slowking does not answer a Pokemon played by the other player', t => {
   const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['Plain'] })
   g.game.coin = () => true
   g.place(0, 'Plain', 1); assert.ok(!g.q(1), 'not asked about a Pokemon')
+})
+test('a card that a Slowking puts back does not make its owner pay the price', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['PayItem', 'Filler'], deck: ['Filler', 'Filler'] })
+  g.game.coin = () => true
+  g.play(0, 'PayItem'); g.yes(1)
+  assert.equal(g.hand(0).filter(n => n === 'Filler').length, 1, 'the price was not discarded')
+  assert.ok(g.deck(0).includes('PayItem'), 'the card is on top of its owner deck')
 })
 test('the other player is not flipped for again when they use a card that a Stadium cancelled', t => {
   const g = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'DrawItem'], bHand: ['DrawItem'], bDeck: ['Filler'], deck: ['Filler'] })

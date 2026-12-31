@@ -2138,7 +2138,7 @@ export function supporterInstead(seat: number, id: string, t: PlayTable): Playab
 export function begin(card: { seat: number; id: string; name: string; text: string; fromHand?: boolean; count?: number }, play: Playable, first: number, t: PlayTable): Effect | string {
   // A Supporter played from the hand may be given another effect by an Ability in play, and then it is only that.
   const instead = card.fromHand ? supporterInstead(card.seat, card.id, t) : null; if (instead) play = instead
-  const { cost, steps, needs } = play, extra = pricesFor(card.id, t), e: Effect = { seat: card.seat, card: card.id, name: card.name, text: card.text, step: first, heads: 0, coins: 0, did: false, looked: [], ...(card.fromHand === undefined ? {} : { fromHand: card.fromHand }), ...(card.count ? { count: card.count } : {}), todo: [...entries(card.seat, cost), ...entries(card.seat, extra), ...(card.fromHand ? [{ as: card.seat, step: { do: 'calls' as const } }] : []), ...entries(card.seat, steps)] }
+  const { cost, steps, needs } = play, extra = pricesFor(card.id, t), e: Effect = { seat: card.seat, card: card.id, name: card.name, text: card.text, step: first, heads: 0, coins: 0, did: false, looked: [], ...(card.fromHand === undefined ? {} : { fromHand: card.fromHand }), ...(card.count ? { count: card.count } : {}), todo: [...(card.fromHand ? [{ as: card.seat, step: { do: 'calls' as const } }] : []), ...entries(card.seat, cost), ...entries(card.seat, extra), ...entries(card.seat, steps)] }
   if (opponents(e, t).length !== 1 && aimed(play)) return 'there is not exactly one opponent'
   if (needs && !holdsTrue(e, needs, t)) return "what it asks for is not so, and it can't be played then"
   // "Discard 2 cards. If you do" at the beginning is a price as well.
