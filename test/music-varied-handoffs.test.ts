@@ -33,7 +33,21 @@ function comparable(frame: MedleyFrame<Track>) {
   return { ...frame, old: score(old), now: score(now) }
 }
 
+const lightningReview = { ...HANDHELD, previewVariations: true }
+const redReview = { ...MANA, previewVariations: true }
 const handoffs = [
+  { style: lightningReview, seed: 'transition-review-1', from: 'lightning', to: 'water', beat: 80.5, arrangement: 'sparse',
+    expected: { kind: 'pulse', resume: 124, conflicts: [59, 41, 53] } },
+  { style: lightningReview, seed: 'transition-review-1', from: 'lightning', to: 'water', beat: 122.125, arrangement: 'ending-fall',
+    expected: { kind: 'common', note: 64, resume: 124, conflicts: [59, 56, 71] } },
+  { style: lightningReview, seed: 'transition-review-1', from: 'lightning', to: 'darkness', beat: 252.125, arrangement: 'ending-rise',
+    expected: { kind: 'common', note: 64, resume: 124, conflicts: [52, 59, 100, 40] } },
+  { style: redReview, seed: 'transition-review-0', from: 'red', to: 'blue', beat: 67.125, arrangement: 'sparse',
+    expected: { kind: 'pulse', resume: 124, conflicts: [60] } },
+  { style: redReview, seed: 'transition-review-0', from: 'red', to: 'blue', beat: 96.125, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [56, 68, 72, 60] } },
+  { style: redReview, seed: 'transition-review-0', from: 'red', to: 'green', beat: 252.125, arrangement: 'ending-rise',
+    expected: { kind: 'pulse', resume: 124, conflicts: [62, 74, 57, 69, 81, 38, 71, 45, 88, 59, 64, 76, 40, 56, 68] } },
   { style: HANDHELD, seed: 'transition-review-0', from: 'water', to: 'fire', beat: 69.25, arrangement: 'sparse',
     expected: { kind: 'common', note: 71, resume: 124, conflicts: [53, 43, 55] } },
   { style: HANDHELD, seed: 'transition-review-0', from: 'water', to: 'fire', beat: 123.125, arrangement: 'ending-fall',

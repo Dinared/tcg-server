@@ -1,6 +1,6 @@
 # Music over a whole match
 
-**Lightning for Pokémon and Red for Magic are next.** Water and Green passed [listening review](https://github.com/Dinared/tcg-server/issues/183).
+**Lightning for Pokémon and Red for Magic are ready for [listening review](https://github.com/Dinared/tcg-server/issues/186).** Enable each in development after approval, then move on to Psychic and Black.
 
 In development, open `/music-review.html` and choose a solo or mixed team. **Three cycles · mid-phrase combat** starts calm and enters combat at beat 16 of the opening. Playback loops until stopped. Use **Theme transitions** to compare a new lead in calm with a change of instruments in combat.
 

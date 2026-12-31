@@ -149,11 +149,84 @@ function green(tone: Tone, offset: number, choice: Arrangement): Tone | undefine
   return tone
 }
 
+function lightning(tone: Tone, offset: number, choice: Arrangement): Tone | undefined {
+  const [part, , beats, note] = tone
+  const beat = offset % 4
+  if (choice === 'light') {
+    // Let short offbeat replies come through between the melody's bursts.
+    const reply = beat === 1 || beat === 3 || beat === 3.5
+    if (part === 'extra') return
+    if (pulsed.has(part)) return reply ? shaped(tone, note, 0.65, Math.min(beats, 0.25)) : undefined
+    if (bass.has(part)) return beat === 0 || beat >= 2 && beat < 3.5 ? shaped(tone, note, 0.75, Math.min(beats, 0.5)) : undefined
+    if (drums.has(part)) {
+      const hit = part === 'k' && beat === 0 || (part === 's' || part === 'r') && beat === 3 || part === 'h' && beat === 3.5
+      return hit ? shaped(tone, note, 0.6) : undefined
+    }
+    return tone
+  }
+  if (choice === 'sparse') {
+    if (lead.has(part)) return tone
+    if (bass.has(part) && beat === 0) return shaped(tone, note, 0.74, 0.5)
+    if (part === 'pad') return shaped(tone, note, 0.62)
+    if (part === 'k' && offset % 8 === 0) return shaped(tone, note, 0.4)
+    return
+  }
+  if (offset < 24) return tone
+  if (choice === 'ending-rise') {
+    // The sixteenth-note run releases into one high stab over the drum fill.
+    if (lead.has(part) && offset >= 28) return shaped(tone, note + 12, 0.86)
+    if (part === 't') return shaped(tone, note, 1.12)
+    return tone
+  }
+  if (lead.has(part) && offset >= 25) return shaped(tone, note - 12, 0.88)
+  if (part === 'extra' && offset >= 25) return
+  if (bass.has(part) && offset >= 28) return beat === 0 ? shaped(tone, note, 0.68, 1.5) : undefined
+  if (pulsed.has(part) || drums.has(part)) return offset < 28 && beat < 1 ? shaped(tone, note, 0.5) : undefined
+  return tone
+}
+
+function red(tone: Tone, offset: number, choice: Arrangement): Tone | undefined {
+  const [part, , beats, note] = tone
+  const beat = offset % 4
+  if (choice === 'light') {
+    // Short strums on the syncopations leave room for the other color's call.
+    const stroke = beat === 0.75 || beat === 2.5 || beat === 3.5
+    if (part === 'duet') return
+    if (part === 'figure') return stroke ? shaped(tone, note, 0.78, Math.min(beats, 0.25)) : undefined
+    if (part === 'bass') return beat === 0 || stroke ? shaped(tone, note, 0.76, Math.min(beats, 0.65)) : undefined
+    if (drums.has(part)) return beat === 0 || stroke ? shaped(tone, note, 0.55) : undefined
+    if (part === 'motif') return shaped(tone, note, 0.66)
+    return tone
+  }
+  if (choice === 'sparse') {
+    if (part === 'lead') return tone
+    if (part === 'pad') return shaped(tone, note, 0.75)
+    if (part === 'bass' && beat === 0) return shaped(tone, note, 0.7, 2.75)
+    if (part === 'motif' && offset % 8 >= 6) return shaped(tone, note, 0.36)
+    return
+  }
+  if (choice === 'ending-rise') {
+    if (part === 'lead' && offset >= 28) return shaped(tone, note + 12, 0.92)
+    if (offset >= 24 && (part === 'glory' || part === 'timpani')) return shaped(tone, note, 1.14)
+    return tone
+  }
+  if (offset < 16) return tone
+  if (part === 'lead' && offset >= 28) return shaped(tone, note - 12, 0.9)
+  if (part === 'glory' || part === 'duet' && offset >= 28) return
+  if (part === 'bass' && offset >= 28) return beat === 0 ? shaped(tone, note, 0.66, 3) : undefined
+  if (part === 'motif' || part === 'figure' || drums.has(part)) {
+    return offset < 28 && beat < 2 ? shaped(tone, note, 0.48) : undefined
+  }
+  return tone
+}
+
 function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variation['tune']): Tone | undefined {
   if (tune === 'grass') return grass(tone, offset, choice)
   if (tune === 'white') return white(tone, offset, choice)
   if (tune === 'water') return water(tone, offset, choice)
   if (tune === 'green') return green(tone, offset, choice)
+  if (tune === 'lightning') return lightning(tone, offset, choice)
+  if (tune === 'red') return red(tone, offset, choice)
   const [part, , beats, note] = tone
   if (choice === 'light') {
     if (doubled.has(part)) return

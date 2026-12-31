@@ -110,3 +110,24 @@ for (const [style, theme] of [[pokemon, 'water'], [MANA, 'green']] as const) {
     assert.equal(live.medley.now?.variation?.section, 2)
   })
 }
+
+for (const [style, theme] of [[pokemon, 'lightning'], [MANA, 'red']] as const) {
+  test(`${theme} stays in listening review even when restoring a preview in play`, () => {
+    const live = new MusicTiming(style, 'match')
+    const review = new MusicTiming({ ...style, previewVariations: true }, 'match')
+    for (const timing of [live, review]) timing.follow(board(theme), true)
+    for (let step = 0; step <= (MESH + 64) / STEP; step++) {
+      review.step()
+      assert.equal(live.step().now?.variation, undefined)
+    }
+    assert.equal(review.medley.now?.variation?.section, 2)
+    live.restore(review.save())
+    for (let step = 0; step < 64 / STEP; step++) {
+      const original = live.step().now!, preview = review.step().now!
+      assert.equal(original.variation, undefined)
+      assert.ok(preview.variation)
+      assert.equal(original.beat, preview.beat)
+      assert.equal(original.bpm, preview.bpm)
+    }
+  })
+}
