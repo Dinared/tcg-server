@@ -1,10 +1,10 @@
 # Music over a whole match
 
-**Psychic for Pokémon and Black for Magic are ready for [listening review](https://github.com/Dinared/tcg-server/issues/188).** Enable each in development after approval, then move on to Colorless in both games.
+**Colorless is next for both games.** Psychic and Black passed [listening review](https://github.com/Dinared/tcg-server/issues/188).
 
 In development, open `/music-review.html` and choose a solo or mixed team. **Three cycles · mid-phrase combat** starts calm and enters combat at beat 16 of the opening. Playback loops until stopped. Use **Theme transitions** to compare a new lead in calm with a change of instruments in combat.
 
-Phases 1–4 established a [shared score](../shared/music.ts), seeded variation, musical memory, harmonic transitions and [room synchronization](../server/music.ts). In development, `adaptive=1` enables Fire, Grass, Water and Lightning at Pokémon tables and Blue, White, Green and Red in the [Magic lab](../client/mana-music.html). Production keeps the original arrangements. Magic at a live table is a separate milestone in phase 10.
+Phases 1–4 established a [shared score](../shared/music.ts), seeded variation, musical memory, harmonic transitions and [room synchronization](../server/music.ts). In development, `adaptive=1` enables Fire, Grass, Water, Lightning and Psychic at Pokémon tables and Blue, White, Green, Red and Black in the [Magic lab](../client/mana-music.html). Production keeps the original arrangements. Magic at a live table is a separate milestone in phase 10.
 
 ## 5. Expand the base arrangements
 

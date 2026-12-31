@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { HANDHELD, renderMedley, type Tone } from '../client/src/music.ts'
-import { blackTeam, lightningTeam, psychicTeam, redTeam, reviewStyles } from '../client/src/musicReviewScenarios.ts'
+import { blackTeam, lightningTeam, psychicTeam, redTeam } from '../client/src/musicReviewScenarios.ts'
 import { vary } from '../client/src/musicVariation.ts'
 import { BAR, MusicTiming, STEP } from '../shared/music.ts'
 import { PILOT_SECTIONS, variation, type Variation } from '../shared/musicVariation.ts'
@@ -16,8 +16,8 @@ const pilots = [
   { tune: 'green', style: MANA, mixed: 'green+white+blue>green+red+black' },
   { tune: 'lightning', style: HANDHELD, mixed: lightningTeam },
   { tune: 'red', style: MANA, mixed: redTeam },
-  { tune: 'psychic', style: reviewStyles.pokemon, mixed: psychicTeam },
-  { tune: 'black', style: reviewStyles.mana, mixed: blackTeam },
+  { tune: 'psychic', style: HANDHELD, mixed: psychicTeam },
+  { tune: 'black', style: MANA, mixed: blackTeam },
 ] as const
 const leads = (tones: Tone[]) => tones.filter(([part]) => part === 'lead' || part === 'lead2' || part === 'leadB')
 const notes = (tones: Tone[]) => leads(tones).map(([, at, beats, note]) => [at, beats, note])

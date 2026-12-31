@@ -348,7 +348,7 @@ export class MusicTiming<T extends TrackTiming> {
   private callback?: Callback & { start: number }
   private ended = false
   readonly medley = new MedleyTiming<T>((track, beat) => {
-    const preview = track.tune === 'psychic' || track.tune === 'black'
+    const preview = track.tune === 'colorless'
     return new ScoreTiming(track, beat, this.seed, this.style.fixedArrangement || (preview && !this.style.previewVariations))
   })
 

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { HANDHELD, renderMedley, type Track } from '../client/src/music.ts'
-import { reviewStyles } from '../client/src/musicReviewScenarios.ts'
 import { pokemonTiming } from '../plugins/pokemon/music.ts'
 import { RoomMusic } from '../server/music.ts'
 import { routeHandoff } from '../shared/harmony.ts'
@@ -35,19 +34,19 @@ function comparable(frame: MedleyFrame<Track>) {
 }
 
 const handoffs = [
-  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: 'psychic', to: 'grass', beat: 67.625, arrangement: 'sparse',
+  { style: HANDHELD, seed: 'transition-review-0', from: 'psychic', to: 'grass', beat: 67.625, arrangement: 'sparse',
     expected: { kind: 'pulse', resume: 124, conflicts: [66] } },
-  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: 'psychic', to: 'lightning', beat: 126.125, arrangement: 'ending-fall',
+  { style: HANDHELD, seed: 'transition-review-0', from: 'psychic', to: 'lightning', beat: 126.125, arrangement: 'ending-fall',
     expected: { kind: 'pulse', resume: 124, conflicts: [58, 70] } },
-  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: 'psychic', to: 'lightning', beat: 254.125, arrangement: 'ending-rise',
+  { style: HANDHELD, seed: 'transition-review-0', from: 'psychic', to: 'lightning', beat: 254.125, arrangement: 'ending-rise',
     expected: { kind: 'pulse', resume: 124, conflicts: [58, 94] } },
-  { style: reviewStyles.mana, seed: 'transition-review-0', from: 'black', to: 'red', beat: 74.125, arrangement: 'sparse',
+  { style: MANA, seed: 'transition-review-0', from: 'black', to: 'red', beat: 74.125, arrangement: 'sparse',
     expected: { kind: 'common', note: 68, resume: 124, conflicts: [44, 56, 63] } },
-  { style: reviewStyles.mana, seed: 'transition-review-0', from: 'black', to: 'green', beat: 96.125, arrangement: 'ending-fall',
+  { style: MANA, seed: 'transition-review-0', from: 'black', to: 'green', beat: 96.125, arrangement: 'ending-fall',
     expected: { kind: 'pulse', resume: 124, conflicts: [59, 62] } },
-  { style: reviewStyles.mana, seed: 'transition-review-0', from: 'black', to: 'red', beat: 124.125, arrangement: 'ending-fall',
+  { style: MANA, seed: 'transition-review-0', from: 'black', to: 'red', beat: 124.125, arrangement: 'ending-fall',
     expected: { kind: 'pulse', resume: 124, conflicts: [63] } },
-  { style: reviewStyles.mana, seed: 'transition-review-0', from: 'black', to: 'red', beat: 254.125, arrangement: 'ending-rise',
+  { style: MANA, seed: 'transition-review-0', from: 'black', to: 'red', beat: 254.125, arrangement: 'ending-rise',
     expected: { kind: 'pulse', resume: 124, conflicts: [63, 75] } },
   { style: HANDHELD, seed: 'transition-review-1', from: 'lightning', to: 'water', beat: 80.5, arrangement: 'sparse',
     expected: { kind: 'pulse', resume: 124, conflicts: [59, 41, 53] } },
@@ -191,7 +190,7 @@ for (const { style, from, to, part, note } of [
   })
 }
 
-for (const [theme, seed] of [['grass', 'alpha'], ['water', 'transition-review-0'], ['lightning', 'transition-review-1']]) {
+for (const [theme, seed] of [['grass', 'alpha'], ['water', 'transition-review-0'], ['lightning', 'transition-review-1'], ['psychic', 'transition-review-0']]) {
   test(`a listener rejoining during a ${theme} return predicts the same handoff as the room`, () => {
     const room = new RoomMusic(pokemonTiming, seed)
     room.start(0)
