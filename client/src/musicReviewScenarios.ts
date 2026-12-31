@@ -3,7 +3,12 @@ import { MANA, themeFor as manaTeam } from './manaThemes.ts'
 import { HANDHELD } from './music.ts'
 import { themeAgainst } from './themes.ts'
 
-export const reviewStyles = { mana: MANA, pokemon: HANDHELD }
+export const reviewStyles = {
+  mana: { ...MANA, previewVariations: true },
+  pokemon: { ...HANDHELD, previewVariations: true },
+}
+export const waterTeam = themeAgainst(['water', 'metal', 'lightning'], ['fire', 'grass'])
+export const greenTeam = manaTeam(['green', 'white', 'red'], ['blue', 'black'])
 type ReviewStyle = keyof typeof reviewStyles
 type ReviewMode = 'calm' | 'combat'
 export type ReviewVersion = 'baseline' | 'adaptive'
@@ -25,14 +30,19 @@ const blueChanges = [1, 4, 7].map(beat => ({
 } as const))
 
 const passageChanges: Scenario[] = ([
-  { style: 'mana', label: 'White → Blue', outgoing: 'white', incoming: 'blue', seed: 'transition-review-0' },
-  { style: 'pokemon', label: 'Grass → Fire', outgoing: 'grass', incoming: 'fire', seed: 'transition-review-1' },
-] as const).flatMap(({ seed, ...change }) => [
-  { id: 'sparse', label: 'Sparse return', beat: change.style === 'mana' ? 70.25 : 69, cycle: 0 },
+  { id: 'white-blue', style: 'mana', label: 'White → Blue', outgoing: 'white', incoming: 'blue', mode: 'calm', seed: 'transition-review-0', boundary: false },
+  { id: 'grass-fire', style: 'pokemon', label: 'Grass → Fire', outgoing: 'grass', incoming: 'fire', mode: 'calm', seed: 'transition-review-1', boundary: false },
+  { id: 'water-calm', style: 'pokemon', label: 'Water → Fire', outgoing: 'water', incoming: 'fire', mode: 'calm', seed: 'transition-review-0', boundary: true },
+  { id: 'water-combat', style: 'pokemon', label: 'Water → Water team', outgoing: 'water', incoming: waterTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
+  { id: 'green-calm', style: 'mana', label: 'Green → Blue', outgoing: 'green', incoming: 'blue', mode: 'calm', seed: 'transition-review-0', boundary: true },
+  { id: 'green-combat', style: 'mana', label: 'Green → Green team', outgoing: 'green', incoming: greenTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
+] as const).flatMap(({ seed, boundary, ...change }) => [
+  { id: 'sparse', label: 'Sparse return', beat: change.outgoing === 'grass' ? 69 : 70.25, cycle: 0 },
   { id: 'ending-fall', label: 'Low ending', beat: 126.25, cycle: 0 },
   { id: 'ending-rise', label: 'High ending', beat: 126.25, cycle: 1 },
+  ...(boundary ? [{ id: 'boundary', label: 'Just after the ending begins', beat: 96 + STEP, cycle: 0 }] : []),
 ].map(({ id, label, beat, cycle }) => ({
-  ...change, id: `${change.outgoing}-${change.incoming}-${id}`, beat, mode: 'calm',
+  ...change, id: `${change.id}-${id}`, beat,
   passage: { label, cycle, seed },
 })))
 

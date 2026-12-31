@@ -1,6 +1,6 @@
-import { BAR, MESH, MusicTiming, STEP } from '../../shared/music.ts'
+import { BAR, MESH, MusicTiming, STEP, type MusicEvent } from '../../shared/music.ts'
 import type { Style } from './music.ts'
-import { reviewStyles, type ReviewVersion } from './musicReviewScenarios.ts'
+import { greenTeam, reviewStyles, waterTeam, type ReviewVersion } from './musicReviewScenarios.ts'
 
 const labels = {
   light: 'Light return',
@@ -10,10 +10,20 @@ const labels = {
 }
 
 type Arrangement = keyof typeof labels
+const themes = [
+  ['mana', 'white', 'white'],
+  ['pokemon', 'grass', 'grass'],
+  ['pokemon', 'water', 'water'],
+  ['pokemon', 'water-mixed', waterTeam],
+  ['mana', 'green', 'green'],
+  ['mana', 'green-mixed', greenTeam],
+] as const
+
 interface Passage {
   id: string
   style: keyof typeof reviewStyles
-  theme: 'white' | 'grass'
+  theme: typeof themes[number][1]
+  trackId: string
   mode: 'calm' | 'combat'
   arrangement: Arrangement
   label: string
@@ -21,17 +31,22 @@ interface Passage {
 
 const modes = ['calm', 'combat'] as const
 const arrangements = Object.keys(labels) as Arrangement[]
-export const passages: Passage[] = ([['mana', 'white'], ['pokemon', 'grass']] as const).flatMap(([style, theme]) =>
+export const passages: Passage[] = themes.flatMap(([style, theme, trackId]) =>
   modes.flatMap(mode => arrangements.map(arrangement => ({
-    id: `${theme}-${mode}-${arrangement}`, style, theme, mode, arrangement, label: labels[arrangement],
+    id: `${theme}-${mode}-${arrangement}`, style, theme, trackId, mode, arrangement, label: labels[arrangement],
   }))),
 )
 
-export function preparePassage(passage: Passage, version: ReviewVersion, shortEnding = false) {
-  const { theme, mode, arrangement } = passage
+function passageTrack(passage: Passage) {
   const style = reviewStyles[passage.style]
-  const track = style.find(theme)
+  const track = style.find(passage.trackId)
   if (!track) throw new Error(`Unknown theme in ${passage.id}`)
+  return { style, track }
+}
+
+export function preparePassage(passage: Passage, version: ReviewVersion, shortEnding = false) {
+  const { trackId: theme, mode, arrangement } = passage
+  const { style, track } = passageTrack(passage)
   const ending = arrangement === 'ending-rise' || arrangement === 'ending-fall'
   const sectionBeats = 8 * BAR
   const entry = (ending ? 3 : 2) * sectionBeats
@@ -60,4 +75,17 @@ export function preparePassage(passage: Passage, version: ReviewVersion, shortEn
     return { track, ...(version === 'adaptive' ? adaptive : simulate({ ...style, fixedArrangement: true }, seed)) }
   }
   throw new Error(`No matching arrangement for ${passage.id}`)
+}
+
+export function prepareCycles(passage: Passage, version: ReviewVersion) {
+  const { style: preview, track } = passageTrack(passage)
+  const style = version === 'adaptive' ? preview : { ...preview, fixedArrangement: true }
+  const timing = new MusicTiming(style, 'cycle-review')
+  const input = { theme: passage.trackId, fighting: false, attacks: 0, heat: 0.25, low: false }
+  timing.follow(input, true)
+  const events: MusicEvent[] = [{
+    at: (MESH + 4 * BAR) / STEP,
+    input: { ...input, fighting: true, heat: 0.65 },
+  }]
+  return { style, track, position: timing.save(), events }
 }
