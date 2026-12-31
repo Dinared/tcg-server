@@ -153,6 +153,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'clear markers': return !s.by && mon(q.on, s)
       case 'combine': return !s.by && !!s.ability
       case 'fall to hand': return (!!s.tied || !!s.ability) && !!s.hurt && !s.by
+      case 'rescue': return !!s.ability && !!s.hurt && !s.by && mon(q.on, s)
       case 'so many': return amount(q.n, s) && ['take', 'plant'].includes(q.of.do) && can([q.of], s)
       case 'pick out': case 'stand in': return !s.by && picks(q.take) && (q.do === 'pick out' || mon(q.on, s))
       case 'glance': case 'they pick': return !s.by; case 'sort top': return !s.by && q.of.every(known); case 'place picked': return !s.by && (q.to === 'discard' || places(q.to, s)); case 'cross energy': return !s.by && 'side' in q.on && q.on.side !== 'both' && mon(q.on, s)
@@ -2326,6 +2327,13 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       if (s.from === 'discard') { t.mean(e.seat, `combine ${plain(t, first)}`); t.bench(as, [more[0].id]); let on = more[0].id; for (const c of [...more.slice(1), first]) { t.evolve(as, c.id, on); on = c.id } e.by = on } else { t.evolve(as, more[0].id, first.id); e.by = more[0].id } break
     }
     case 'fall to hand': { const [c] = targets(e, { who: 'this' }, t); if (!c) break; if (staysCard(e, c, 'hand', t)) { t.say(c.holder, `: ${plain(t, c)} is not affected`); break } const seat = c.holder, ids = [c.id, ...t.attached(c).filter(q => q.under).map(q => q.id)]; t.beat(c); t.move(seat, ids, 'hand'); break }
+    case 'rescue': {
+      const [c] = targets(e, s.on, t); did(false); if (!c) break
+      const seat = t.seats().includes(c.holder) ? c.holder : c.owner, ids = [c.id, ...t.attached(c).map(q => q.id)]
+      t.beat(c)
+      const gone = t.pile(seat, 'discard').filter(q => ids.includes(q.id)); if (!gone.length) break
+      t.move(seat, gone.map(q => q.id), 'hand'); did(true); break
+    }
     case 'give back': { const c = t.pile(e.seat, 'discard').find(q => q.id === s.id), to = s.on && t.mons(e.seat).find(m => m.card.id === s.on); if (c && s.on === undefined) t.move(e.seat, [c.id], 'hand'); else if (c && to) t.attach(e.seat, [c.id], s.on!); break }
     case 'as many as': { const n = number(e, s.n, t, as); if (!n) did(false); else e.todo.unshift(...entries(as, filled(s.steps, n))); break }
     case 'point out': e.looked = cards(s.take[0], { zone: 'discard', who: 'you' }); did(e.looked.length > 0); t.say(as, `chooses ${chosenOnes(e, as, t)} from their discard pile`); break

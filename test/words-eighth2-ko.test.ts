@@ -8,6 +8,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Thumper: mon('[C] Whack: 60 damage.'), Tapper: mon('[C] Whack: 50 damage.'), Slammer: mon('[C] Whack: 100 damage.'),
   Scrammer: mon("Pokemon Power: Scram. If Scrammer ever has exactly 10 HP left, shuffle it and all cards attached to it into your deck. This power stops working while Scrammer is Asleep, Confused, or Paralyzed. | [F][F][F] Thrash: 60 damage.", { HP: '70', Type: 'Fighting' }),
   Shifter: mon("Poke-Power: Energy Shift. Once during your turn, if Shifter would be Knocked Out by damage from an attack, you may use this power. Shifter isn't discarded. Instead, attach it as an Energy card to 1 of your Pokemon. While attached, this card is a Special Energy card and provides every type of Energy but provides only 1 Energy at a time. (Has no effect other than providing Energy.) | [L][C] Zap: 40 damage.", { HP: '100', Type: 'Lightning' }),
+  Gusher: mon(undefined, { HP: '100', Type: 'Water' }), Rescuer: mon(undefined, { HP: '100', Type: 'Water' }), Ember: mon(undefined, { HP: '100', Type: 'Fire' }),
+  'Rescuer LV.X': mon("Poke-Body: Water Rescue. Whenever any of your [W] Pokemon (excluding any Rescuer) is Knocked Out by damage from your opponent's attack, you may put that Pokemon and all cards that were attached to it from your discard pile into your hand.", { Stage: 'Level-Up - Rescuer', HP: '110', Type: 'Water' }),
 }
 const match = (t: Parameters<typeof duel>[0], anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) => duel(t, CARDS, anns, bobs, on, hand)
 type Q = { step: number; choices: { port: string; value?: number }[]; cards?: { id: string; ok: boolean }[]; least?: number }
@@ -93,4 +95,34 @@ test('declining the power leaves the Pokemon Knocked Out and discarded, and it i
   assert.ok(!h.q(h.b)?.choices.some(c => c.port === 'yes'), 'the power is not offered when there is no other Pokemon to attach it to')
   rest(h)
   assert.ok(!h.card('Shifter', 1))
+})
+
+test('a beaten Water Pokemon and all cards attached to it come back from the discard pile to the hand', t => {
+  const g = match(t, ['Slammer'], ['Gusher', 'Rescuer LV.X'], { a: ['Fire Energy'], b: ['Water Energy', 'Water Energy'] })
+  g.room.game.add(0, Array.from({ length: 4 }, () => ({ plugin: 'pokemon', name: 'Plain', set: '', faces: ['x'], fields: CARDS.Plain })), 'Deck', 'x')
+  g.a.do({ do: 'transfer', from: 'Deck', pick: 'top', to: 'Prizes', at: 'top', up: false, n: 3 })
+  g.hit()
+  const q = g.q(g.b); assert.ok(q, 'the owner of the Water Pokemon is asked')
+  assert.ok(!g.q(g.a), 'the opponent is not asked')
+  answer(g.b, q!)
+  rest(g)
+  assert.equal(g.data.seats[0].piles.Prizes.length, 2, 'the Knock Out still gives a Prize card')
+  assert.deepEqual(g.data.seats[1].piles.hand.map(c => g.data.prints[c.print].name).sort(), ['Gusher', 'Water Energy', 'Water Energy'])
+  assert.ok(!g.data.seats[1].piles[g.room.game.rules.discard!].some(c => ['Gusher', 'Water Energy'].includes(g.data.prints[c.print].name)), 'nothing of it is left in the discard pile')
+  assert.ok(g.card('Rescuer LV.X', 1), 'the other Pokemon becomes Active')
+})
+
+test('Water Rescue is not used when it is declined, for another type, or for a namesake', t => {
+  const g = match(t, ['Slammer'], ['Gusher', 'Rescuer LV.X'], { a: ['Fire Energy'], b: ['Water Energy'] })
+  g.hit(); const q = g.q(g.b); assert.ok(q); answer(g.b, q!, 1)
+  rest(g)
+  assert.ok(g.data.seats[1].piles[g.room.game.rules.discard!].some(c => g.data.prints[c.print].name === 'Gusher'), 'declined: the Pokemon stays in the discard pile')
+  assert.ok(!g.data.seats[1].piles.hand.some(c => g.data.prints[c.print].name === 'Gusher'))
+  for (const victim of ['Ember', 'Rescuer']) {
+    const h = match(t, ['Slammer'], [victim, 'Rescuer LV.X'], { a: ['Fire Energy'], b: ['Water Energy'] })
+    h.hit()
+    assert.ok(!h.q(h.b)?.choices.some(c => c.port === 'yes'), `not offered for ${victim}`)
+    rest(h)
+    assert.ok(h.data.seats[1].piles[h.room.game.rules.discard!].some(c => h.data.prints[c.print].name === victim), `${victim} is discarded`)
+  }
 })
