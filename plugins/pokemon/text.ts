@@ -3775,3 +3775,21 @@ say('test', 'your opponent <has|have> {n:n} or more Pokemon in the Lost Zone', s
 say('block', "for each Energy card you discarded, flip a coin. This attack does {n:n} damage times the number of heads.", s => [{ do: 'flip', coins: { each: 1, per: { count: 'discarded', of: { is: 'energy' } } } }, { do: 'base', n: { each: s.n, per: { count: 'heads' } } }])
 passive('{on:mon} can use the VSTAR Power on this card.< (You still need the necessary Energy to use this attack.)|>', s => ({ rule: 'borrows', on: s.on, from: [], own: true }))
 say('block', "during this turn, if your opponent's Active Pokemon VSTAR or Active Pokemon VMAX is Knocked Out by damage from an attack from your Basic Pokemon V, take 1 more Prize card.", () => ['VSTAR', 'VMAX'].map(tag => ({ do: 'lasting', until: 'end of turn', effect: { rule: 'prizes', on: { side: 'opponent', tag, at: 'active' }, n: 1, attack: true, from: [{ is: 'pokemon', stage: 'basic', tag: 'V' }] } }) as Step))
+
+// ---- Seventh batch: abilities
+{
+// A name with the Prism Star mark beside it, written with the mark after the name.
+g.sign('abStarName', /[A-Z][\w'é-]*(?: [A-Z][\w'é-]*)* \{star\}/, m => m[0])
+// A name before " ex", without the " ex".
+g.sign('abBeforeEx', /[A-Z][\w'é-]*(?: [A-Z][\w'é-]*)*?(?= ex\b)/, m => m[0])
+// When it is Knocked Out, a Pokemon may go back to its player's hand after being discarded.
+say('ability', "when this Pokemon is Knocked Out, you may return it to your hand after discarding it. This power can't be used if this Pokemon is Asleep, Confused, or Paralyzed when it is Knocked Out.", () => ({ when: 'beaten', any: true, notSpecial: 'turned', steps: [{ do: 'may', steps: [{ do: 'fall to hand' }] }] }))
+// A power that evolves this Pokemon when played from the hand to evolve another one.
+say('ability', "once during your turn (before your attack), when you play this Pokemon from your hand to evolve 1 of your Pokemon, you may choose as many of your {a:type} Pokemon in play as you like. For each {b:type} Pokemon you choose, search your deck for an Evolution card that evolves from that Pokemon and evolve it. Shuffle your deck afterward.", s => (s.a !== s.b ? undefined : { when: 'evolve', use: 'once', steps: [{ do: 'may', steps: [{ do: 'each', on: { side: 'you', type: s.a, pick: 'all', upTo: true }, steps: [{ do: 'evolve', on: { who: 'that' }, from: 'deck' }] }, { do: 'shuffle', who: 'you' }] }] }))
+// A power that discards its Pokemon from the one beneath it, then searches for itself or its ex to put back in its place.
+say('ability', 'once during your turn (before your attack), you may remove {n:n} damage counters from this Pokemon and discard this Pokemon from {a:monName}. If you do, search your deck for this Pokemon or {b:abBeforeEx} ex and put it onto {c:monName} (this counts as evolving {c:monName}). Shuffle your deck afterward.', s => (s.a !== s.c ? undefined : { use: 'once', steps: [{ do: 'may', steps: [{ do: 'heal', n: s.n * 10, on: { who: 'this' } }, { do: 'devolve', on: { who: 'this' }, to: 'discard' }] }, { do: 'if', test: { did: true }, steps: [{ do: 'evolve', on: { who: 'this' }, from: 'deck', again: true, of: { is: 'pokemon', any: [{ is: 'pokemon', named: SELF }, { is: 'pokemon', named: `${SELF} ex` }] } }, { do: 'shuffle', who: 'you' }] }] }))
+// A power that may evolve this Pokemon from the deck whenever a Pokemon evolves.
+say('ability', 'this power can only be used when a Pokemon evolves. Search your deck for a card that evolves from this Pokemon and attach it to this Pokemon. This counts as evolving this Pokemon. Shuffle your deck afterward. This power can\'t be used if this Pokemon is Asleep, Confused, or Paralyzed.', () => ({ when: 'watch', watch: { how: 'evolve', who: 'both' }, notSpecial: 'turned', steps: [{ do: 'may', steps: [{ do: 'evolve', on: { who: 'this' }, from: 'deck' }, { do: 'shuffle', who: 'you' }] }] }))
+// A power that is used when this Pokemon is put onto the Bench from the hand, with a Prism Star mark in its name.
+say('ability', 'once during your turn, when you put {a:abStarName} from your hand onto your Bench, you may {b:text}', s => ({ when: 'bench', use: 'once', steps: [{ do: 'may', steps: s.b }] }))
+}
