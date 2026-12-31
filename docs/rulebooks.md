@@ -41,7 +41,7 @@ No rules.
 ## A phase begins
 
 - **Asks:** When the turn moves on into a phase by "Next phase" or "Next turn", but not when somebody picks one by hand: what happens by itself, and does it wait for the players?
-- **Decides:** `untap`, `draw`, `between` and then `recovers` for what happens, `goesOn` if the next phase follows at once, and `waits` with reasons why it does not after all. Nothing happens and it waits when no rule says so.
+- **Decides:** `untap`, `draw`, `loses` and `between` and then `recovers` for what happens, `goesOn` if the next phase follows at once, and `waits` with reasons why it does not after all. Nothing happens and it waits when no rule says so.
 - **When a rule stops:** The rules after it have no say about this phase.
 
 **magic**
@@ -64,12 +64,13 @@ No rules.
 **pokemon**
 
 1. Draw: the player draws a card
-2. Checkup: counters such as Poison do what they do between turns
-3. Checkup: Burned ends if a coin shows heads for any card
-4. Checkup: Asleep ends if a coin shows heads for any card
-5. Checkup: Paralyzed ends for cards of the player
-6. Draw: goes on by itself
-7. Checkup: goes on by itself
+2. Draw: the player loses the game when there are no cards left to draw
+3. Checkup: counters such as Poison do what they do between turns
+4. Checkup: Burned ends if a coin shows heads for any card
+5. Checkup: Asleep ends if a coin shows heads for any card
+6. Checkup: Paralyzed ends for cards of the player
+7. Draw: goes on by itself
+8. Checkup: goes on by itself
 
 ## A card is played
 
