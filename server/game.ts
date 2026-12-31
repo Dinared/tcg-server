@@ -665,6 +665,7 @@ export class Game {
       },
       laid: c => c.laid === d.turn.n,
       flip: (seat, n, why, as) => this.flip(o, seat, n, why, as),
+      secretCoin: () => this.coin(),
       lying: (seat, label) => labelled(seat, label)?.cards ?? [],
       turnUp: (seat, label, ids) => {
         const z = labelled(seat, label); if (!z) return []

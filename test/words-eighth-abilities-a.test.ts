@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { match as duel } from './duel.ts'
+
+const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '100', Type: 'Psychic', Text, ...more })
+const CARDS: Record<string, Record<string, string>> = {
+  Plain: mon(), Striker: mon('[C] Smash: 120 damage.'),
+  'Psychic Energy': { Stage: 'Energy' }, 'Fire Energy': { Stage: 'Energy' },
+  Seer: mon("Poke-Power: Glimpse. Once during your turn (before your attack), if Seer is on your Bench, you may use this power. Put a coin next to your Active Pokemon without showing your opponent and cover it with your hand. Your opponent guesses if the coin is heads or tails. If he or she is wrong, draw a card. | [P] Tap: 10 damage."),
+  Jester: mon("[P][C] Trick: Put a coin next to your Active Pokemon without showing your opponent and cover it with your hand. Your opponent guesses if the coin is heads or tails. If he or she is wrong, this attack does 50 damage to the Defending Pokemon. If he or she is right, Jester does 20 damage to itself, and this attack's damage isn't affected by Weakness or Resistance."),
+}
+const guess = (g: ReturnType<typeof duel>, heads: boolean, seat = 1) => {
+  const q = g.q(seat === 0 ? g.a : g.b)!; assert.ok(q, 'the opponent is asked to guess')
+  assert.ok(q.choices.some(c => c.port === 'coin' && c.label === 'Heads') && q.choices.some(c => c.port === 'coin' && c.label === 'Tails'), 'both guesses are offered')
+  assert.ok(!g.q(seat === 0 ? g.b : g.a), 'only the guessing player is asked')
+  const c = q.choices.find(c => c.label === (heads ? 'Heads' : 'Tails'))!
+  ;(seat === 0 ? g.a : g.b).do({ do: 'answer', step: q.step, port: c.port, value: c.value })
+}
+const attackWith = (g: ReturnType<typeof duel>, v = g.a, label = 'Trick') => {
+  v.do({ do: 'allow' }); v.do({ do: 'attack' })
+  const q = g.q(v)
+  if (q?.choices?.some(c => c.port === 'attack')) { const c = q.choices.find(c => c.label.startsWith(label))!; v.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) }
+}
+
+test('a hidden coin wrong guess lets the power draw, and no result is logged before the guess', t => {
+  const g = duel(t, CARDS, ['Plain', 'Seer'], ['Plain'])
+  g.room.game.add(0, [{ plugin: 'pokemon', name: 'Striker', set: '', faces: ['x'], fields: CARDS.Striker }], 'Deck', 'x')
+  g.room.game.coin = () => true
+  g.a.do({ do: 'ability', id: g.card('Seer')!.id })
+  g.answer(g.a)
+  guess(g, false)
+  assert.ok(g.a.hand().some(c => c.front.name === 'Striker'), 'a wrong guess draws a card')
+  assert.ok(g.lines(g.b).some(l => /guesses tails/.test(l)), 'the guess is logged')
+  assert.ok(!g.a.got.concat(g.b.got).some(m => m.t === 'log' && m.lines.some(l => /flips a coin/i.test(l.text))), 'the hidden coin result is never logged')
+})
+
+test('a hidden coin right guess does not draw, and a tails coin with a wrong guess false still draws', t => {
+  const right = duel(t, CARDS, ['Plain', 'Seer'], ['Plain'])
+  right.room.game.add(0, [{ plugin: 'pokemon', name: 'Striker', set: '', faces: ['x'], fields: CARDS.Striker }], 'Deck', 'x')
+  right.room.game.coin = () => true
+  right.a.do({ do: 'ability', id: right.card('Seer')!.id }); right.answer(right.a)
+  guess(right, true)
+  assert.ok(!right.a.hand().some(c => c.front.name === 'Striker'), 'a right guess draws nothing')
+
+  const tails = duel(t, CARDS, ['Plain', 'Seer'], ['Plain'])
+  tails.room.game.add(0, [{ plugin: 'pokemon', name: 'Striker', set: '', faces: ['x'], fields: CARDS.Striker }], 'Deck', 'x')
+  tails.room.game.coin = () => false
+  tails.a.do({ do: 'ability', id: tails.card('Seer')!.id }); tails.answer(tails.a)
+  guess(tails, true)
+  assert.ok(tails.a.hand().some(c => c.front.name === 'Striker'), 'tails with a heads guess is wrong, so draw')
+})
+
+test('the hidden coin power is not used while its card is the Active Pokemon', t => {
+  const g = duel(t, CARDS, ['Seer'], ['Plain'])
+  g.room.game.coin = () => true
+  g.a.do({ do: 'ability', id: g.card('Seer')!.id })
+  assert.ok(!g.q(g.a), 'its power is not offered from the Active Spot')
+  assert.ok(!g.q(g.b), 'nobody is asked for a guess')
+})
+
+test('a hidden coin wrong guess makes the attack do 50 to the Defending Pokemon, for either coin result', t => {
+  for (const coin of [true, false]) {
+    const g = duel(t, CARDS, ['Jester'], ['Plain'], { a: ['Psychic Energy', 'Fire Energy'] })
+    g.room.game.coin = () => coin
+    attackWith(g)
+    guess(g, !coin)
+    assert.equal(g.harm('Plain', 1), 50, `wrong guess after ${coin ? 'heads' : 'tails'}`)
+    assert.equal(g.harm('Jester', 0), 0, 'the attacker does not hurt itself')
+  }
+})
+
+test('a hidden coin right guess makes the attacker do 20 damage to itself and nothing to the Defending Pokemon', t => {
+  for (const coin of [true, false]) {
+    const g = duel(t, CARDS, ['Jester'], ['Plain'], { a: ['Psychic Energy', 'Fire Energy'] })
+    g.room.game.coin = () => coin
+    attackWith(g)
+    guess(g, coin)
+    assert.equal(g.harm('Plain', 1), 0, 'no damage to the Defending Pokemon')
+    assert.equal(g.harm('Jester', 0), 20, 'the attacker does 20 to itself')
+  }
+})

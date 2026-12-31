@@ -187,6 +187,8 @@ export interface PlayTable {
   /** It was put on an earlier stage this turn. */ grew(c: GameCard): boolean; /** Remembers what a player did in this turn, and tells what they did so many turns ago. Both are forgotten after a round. */ note(seat: number, what: unknown): void; noted(seat: number, ago: number): unknown[]
   /** Flips coins that everybody sees: so many, or until tails or heads. How many were heads. `as` is what a card makes them show. */
   flip(seat: number, n: number | 'until tails' | 'until heads', why: string, as?: 'heads' | 'tails'): { coins: number; heads: number }
+  /** A coin that nobody sees, for a card that keeps it hidden: whether it shows heads. */
+  secretCoin(): boolean
   /** Cards of a player in the zone with this label, and how they get there: some of them, or one in play with all that is on it. */
   lying(seat: number, label: string): GameCard[]; banish(c: GameCard, label: string): void
   /** Turns cards in a zone of a player face up, all of them or only those with these ids, and gives back those that were turned. */

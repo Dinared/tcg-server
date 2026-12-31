@@ -160,6 +160,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'show hand card': case 'swap prize': return !s.by && (q.do !== 'show hand card' || !q.discardIf || known(q.discardIf)) && (q.who === 'you' || q.who === 'opponent')
       case 'guess hand': return !s.by
       case 'guess prize': return !s.by && (q.who === 'you' || q.who === 'opponent') && q.of.every(known)
+      case 'hide coin': return !s.by
     case 'recall discarded': return !s.by && mon(q.on, s) && q.of.every(known)
       case 'keep': case 'put back': case 'they choose': case 'step up': case 'remember': return !s.by
       case 'look below': return true
@@ -1540,6 +1541,11 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
       const seat = prizeSeat(s.who, q.as, e, t), l = t.lying(seat, PRIZES).map((card, i) => ({ card, i })).filter(({ card }) => !card.up); if (s.at !== undefined || l.length <= 1) return null
       return { seat: q.as, text: 'Which Prize card?', choices: l.map(({ i }) => ({ port: 'n', value: i, label: String(i + 1) })) }
     }
+    case 'hide coin': {
+      if (s.heads === undefined) q.step = { ...s, heads: tailsOnly(q.as, t) ? false : headsFor(e, t) ? true : t.secretCoin() }
+      const h = q.step as Extract<Step, { do: 'hide coin' }>, foe = opponents(e, t)[0]
+      return h.guess !== undefined || foe === undefined ? null : { seat: foe, text: 'Guess whether the coin is heads or tails.', choices: [{ port: 'coin', value: 0, label: 'Heads' }, { port: 'coin', value: 1, label: 'Tails' }] }
+    }
     case 'guess hand': {
       const pool = guessPool(q.as, s, t)
       if (!q.ids) return pool.length ? choose(q.as, 'Choose a card to put face down.', pool.map(card => ({ card, ok: true })), 1, 1) : null
@@ -1761,6 +1767,7 @@ export function answer(e: Effect, seat: number, a: { port: string; value?: numbe
     return true
   }
   if (s.do === 'guess hand' && a.port === 'guess') { first.step = { ...s, guess: a.value }; return true }
+  if (s.do === 'hide coin' && a.port === 'coin') { first.step = { ...s, guess: a.value }; return true }
   if (s.do === 'guess prize' && a.port === 'n') { first.step = { ...s, at: a.value }; return true }
   if (s.do === 'guess prize' && a.port === 'kind') { first.step = { ...s, guess: a.value }; return true }
   if (s.do === 'turn prize' && a.port === 'n') { first.step = { ...s, at: [...(s.at ?? []), a.value!] }; return true }
@@ -2372,6 +2379,12 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'swap prize': {
       const seat = s.who === 'you' ? as : opponents(e, t)[0], l = t.lying(seat, PRIZES), id = e.turned?.at(-1), at = id ? l.findIndex(c => c.id === id) : -1
       const got = at >= 0 && e.picked ? t.swapPrize(seat, at, e.picked, s.up) : false; did(got); break
+    }
+    case 'hide coin': {
+      if (s.guess === undefined || s.heads === undefined) { e.guessed = false; did(false); break }
+      e.guessed = (s.guess === 0) === s.heads; did(true)
+      const foe = opponents(e, t)[0]; if (foe !== undefined) t.say(foe, `: guesses ${s.guess === 0 ? 'heads' : 'tails'}`)
+      break
     }
     case 'guess hand': {
       const card = guessPool(as, s, t).find(c => c.id === q.ids?.[0])
