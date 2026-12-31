@@ -8,7 +8,8 @@ import { CONDITION_COLOR, LOOKS } from '../client/src/battle/parts.ts'
 import { RECIPES, play } from '../client/src/battle/sounds.ts'
 import { Stage } from '../client/src/battle/stage.ts'
 import type { Cast, Motion, Prop, SoundName, Timeline } from '../client/src/battle/types.ts'
-import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, type BattleKey } from '../shared/battle.ts'
+import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, battleKey, type BattleKey } from '../shared/battle.ts'
+import { PRESETS } from '../client/src/battle/catalog.ts'
 import type { BattleAction, BattleOutcome, BattlePlace, Condition } from '../shared/battle.ts'
 import type { ActionCue } from '../shared/messages.ts'
 import type { CardFront } from '../shared/types.ts'
@@ -16,15 +17,16 @@ import { CARD_H, CARD_W, seats } from '../shared/layout.ts'
 import { options } from '../client/src/options.ts'
 import { ActionCam, TRAVEL_MS } from '../client/src/actionCam.ts'
 import { SeatCamera } from '../client/src/camera.ts'
+import { BATTLE_KEY_FIXTURES, fixtureOf } from './battle-keys.ts'
+import { SHARED } from '../client/src/battle/authoring.ts'
 
 const UP = new Vector3(0, 1, 0)
 const KEYS: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
-const SOUNDS: SoundName[] = ['dart', 'tick', 'whoosh', 'thump', 'swish', 'shield', 'bubble', 'crunch', 'knock', 'flutter', 'pop', 'whistle', 'coil', 'gale', 'ping', 'slap', 'zip', 'hiss', 'chime', 'airbeat', 'shimmer', 'rattle', 'paper', 'tap', 'whisper', 'click', 'plume', 'rustle', 'slide', 'ratchet', 'breeze']
+const SOUNDS: SoundName[] = ['dart', 'tick', 'whoosh', 'thump', 'swish', 'shield', 'bubble', 'crunch', 'knock', 'flutter', 'pop', 'whistle', 'coil', 'gale', 'ping', 'slap', 'zip', 'hiss', 'chime', 'airbeat', 'shimmer', 'rattle', 'paper', 'tap', 'whisper', 'click', 'plume', 'rustle', 'slide', 'ratchet', 'breeze', 'trill', 'rubber', 'flick', 'snap', 'clink', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'twinkle', 'plink', 'pulse', 'chirp', 'grind', 'patter', 'whirl', 'squeeze', 'splash', 'spurt', 'rush', 'wetthud', 'roar', 'bloop', 'buzz', 'swash', 'crack', 'breaker', 'sweep', 'glassy', 'squall', 'spring', 'rise', 'cleanse', 'riffle', 'sizzle', 'plop', 'glass', 'brush', 'release', 'tinkle', 'recede', 'latch', 'slosh', 'trickle']
 /** The sounds that mean contact with something. A miss has none of them. */
-const CONTACT_SOUNDS: SoundName[] = ['thump', 'knock', 'tick', 'slap', 'crunch', 'shield']
+const CONTACT_SOUNDS: SoundName[] = ['thump', 'knock', 'tick', 'slap', 'crunch', 'shield', 'trill', 'rubber', 'snap', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'plink', 'pulse', 'grind', 'whirl', 'splash', 'spurt', 'rush', 'wetthud', 'roar', 'buzz', 'swash', 'crack', 'breaker']
 const front = { name: 'Test card', text: '', url: '' } as unknown as CardFront
-/** The keys whose animation shows its defender, so that conditions on it are visible. */
-const TARGETED = new Set<BattleKey>([...ATTACK_KEYS.filter(k => k !== 'UNB_009/Radar Eyes'), 'UNB_177', 'FST_003/Tricolored Scales', TACKLE])
+const CONDITION_ORDER: Condition[] = ['poisoned', 'confused', 'burned', 'asleep', 'paralyzed']
 
 /** A pose lying flat at (x, z) and turned `yaw` radians. */
 const pose = (x: number, z: number, yaw = 0, s = 1): CardPose => ({ p: new Vector3(x, 0.01, z), q: new Quaternion().setFromAxisAngle(UP, yaw), s })
@@ -41,15 +43,17 @@ function fakeCast(key: BattleKey, outcomes: BattleOutcome[], o: { missed?: true;
   const at = (place: BattlePlace): CardPose => {
     if (place.at === 'card' && world[place.id]) return world[place.id]
     if (place.at === 'card') return { p: new Vector3(place.x, 0.01, place.z), q: new Quaternion().setFromAxisAngle(UP, yaw + place.turn * Math.PI / 2), s: 1 }
-    const [x, z] = place.zone === 'deck' ? [-3, 0] : [3, 0.5]; const [wx, wz] = seat(x, z)
+    const [x, z] = place.zone === 'deck' ? [-3, 0] : place.zone === 'discard' ? [3, -1] : [3, 0.5]; const [wx, wz] = seat(x, z)
     return { p: new Vector3(wx, 0.01, wz), q: new Quaternion().setFromAxisAngle(UP, yaw), s: 1 }
   }
   return { action, source: at(source), at, calm: !!o.calm }
 }
 const tgt = (id = 'tgt'): BattlePlace => ({ at: 'card', id, seat: 1, x: 0, z: -1.5, turn: 1, front })
 const hit = (target: BattlePlace = tgt(), damage = 30, extra: Partial<{ prevented: true }> = {}): BattleOutcome => ({ what: 'hit', target, damage, ...extra })
-/** The outcomes for what each key is meant to show: a hit on the defender, and the Bench card for Assassin Flight. */
-const outcomesOf = (key: BattleKey): BattleOutcome[] => key === 'UNB_011/Assassin Flight' ? [hit({ at: 'card', id: 'bench', seat: 1, x: 2, z: -1.5, turn: 0, front })] : key === 'UNB_009/Radar Eyes' || key === 'SSH_178' || key === 'SSH_165' || key === 'LOT_187' ? [{ what: 'cards', from: { at: 'zone', seat: 0, zone: 'deck' }, to: { at: 'zone', seat: 0, zone: 'hand' }, n: 3 }] : [hit()]
+/** The explicit outcome sample of each key, from the checked-in fixture. */
+const outcomesOf = (key: BattleKey): BattleOutcome[] => [...fixtureOf(key).outcomes]
+/** The keys whose sample reaches a defender, so that conditions on it are visible. */
+const TARGETED = new Set<BattleKey>(KEYS.filter(key => outcomesOf(key).some(o => (o.what === 'hit' || o.what === 'condition' || o.what === 'recovery') && o.target.at === 'card')))
 
 const near = (a: Vector3, b: Vector3) => a.distanceTo(b) < 1e-9
 const finite = (n: number) => assert.ok(Number.isFinite(n), `not finite: ${n}`)
@@ -71,9 +75,34 @@ function gapAlong(a: CardPose, b: CardPose, u: { x: number; z: number }): number
 const burstAt = (tl: Timeline, p: CardPose) => tl.markers.filter(m => m.burst && near(new Vector3(m.burst.pose.p.x, 0, m.burst.pose.p.z), new Vector3(p.p.x, 0, p.p.z)))
 const motionOf = (tl: Timeline, id: string): Motion | undefined => tl.motions.find(m => m.id === id)
 
-test('every key has a definition, and calm and main sounds are distinct within attacks and within effects', () => {
-  assert.equal(KEYS.length, 27)
+test('the registry reaches exactly 74 keys, and every fixture printing and line maps back through battleKey', () => {
+  assert.equal(ATTACK_KEYS.length, 43)
+  assert.equal(EFFECT_KEYS.length, 30)
+  assert.equal(KEYS.length, 74)
+  for (const entry of BATTLE_KEY_FIXTURES) {
+    if (entry.category === 'tackle') {
+      assert.equal(battleKey({ faces: ['Any card'] }, 'Tackle'), entry.key)
+    } else if (entry.category === 'attack' || entry.category === 'ability') {
+      assert.equal(battleKey({ faces: [entry.printing] }, entry.line), entry.key, `${entry.printing} / ${entry.line}`)
+    } else {
+      assert.equal(battleKey({ faces: [entry.printing] }), entry.key, entry.printing)
+      assert.equal(entry.line, undefined)
+    }
+  }
+})
+test('every key has a definition, a printing and line fixture, and calm and main sounds are distinct within attacks and within effects', () => {
   for (const k of KEYS) assert.equal(typeof ANIMATIONS[k], 'function', k)
+  const fixtureKeys = BATTLE_KEY_FIXTURES.map(entry => entry.key)
+  assert.equal(new Set(fixtureKeys).size, fixtureKeys.length, 'no duplicate fixture keys')
+  assert.deepEqual([...fixtureKeys].sort(), [...KEYS].sort(), 'the fixture covers exactly the registry')
+  for (const entry of BATTLE_KEY_FIXTURES) {
+    assert.ok(entry.printing.length > 0, entry.key)
+    assert.ok(entry.card.length > 0, entry.key)
+    assert.ok(Array.isArray(entry.outcomes), entry.key)
+    if (entry.category === 'tackle') { assert.equal(entry.key, TACKLE); assert.equal(entry.line, 'Tackle') }
+    else if (entry.category === 'attack' || entry.category === 'ability') { assert.ok(entry.line, entry.key); assert.equal(entry.key, `${entry.printing}/${entry.line}`) }
+    else { assert.equal(entry.line, undefined, entry.key); assert.equal(entry.key, entry.printing) }
+  }
   assert.equal(new Set(ATTACK_KEYS.map(k => MAIN[k])).size, ATTACK_KEYS.length)
   assert.equal(new Set(EFFECT_KEYS.map(k => MAIN[k])).size, EFFECT_KEYS.length)
   assert.equal(MAIN[TACKLE], 'thump')
@@ -102,7 +131,7 @@ test('every key, from both seats, is finite, covers all of its parts and stays i
   }
 })
 test('the attacker begins and ends at exactly the pose of the source, the defender at its own', () => {
-  for (const key of [TACKLE, 'RCL_002/Ram'] as BattleKey[]) for (const yaw of [0, Math.PI]) {
+  for (const key of [TACKLE, 'RCL_002/Ram', 'ASR_028/Ram'] as BattleKey[]) for (const yaw of [0, Math.PI]) {
     const cast = fakeCast(key, outcomesOf(key), { yaw }), tl = animate(cast), lunged = motionOf(tl, 'src')!
     assert.ok(lunged, key)
     const out = { p: new Vector3(), q: new Quaternion(), s: 1 }
@@ -176,23 +205,109 @@ test('Tackle makes exactly one thump, at contact, after one whoosh from 500 ms',
 })
 test('conditions are shown only where the outcomes give them', () => {
   const colors = (tl: Timeline) => tl.props.map(p => p.color)
+  const shows = (tl: Timeline, c: Condition) => colors(tl).includes(CONDITION_COLOR[c]) || (c === 'burned' && tl.markers.some(m => m.burst?.look === LOOKS.burn))
   for (const key of KEYS) {
-    const first = outcomesOf(key).find(o => o.what === 'hit'), where = first?.what === 'hit' ? first.target : tgt()
-    const cast = fakeCast(key, [...outcomesOf(key), { what: 'condition', target: where, which: 'poisoned' }]), tl = animate(cast)
-    const others = (['confused', 'burned', 'asleep', 'paralyzed'] as Condition[]).map(c => CONDITION_COLOR[c])
-    for (const c of others) assert.ok(!colors(tl).includes(c), `${key} shows ${c}`)
-    if (TARGETED.has(key)) assert.ok(colors(tl).includes(CONDITION_COLOR.poisoned), `${key} has no poison`)
-  }
-  for (const key of KEYS) {
-    const tl = animate(fakeCast(key, outcomesOf(key)))
-    for (const c of Object.values(CONDITION_COLOR)) assert.ok(!colors(tl).includes(c), `${key} without conditions shows ${c}`)
-    assert.ok(!tl.markers.some(m => m.burst?.look === LOOKS.burn), `${key} burns without a condition`)
+    const sample = outcomesOf(key), applied = new Set(sample.flatMap(o => (o.what === 'condition' ? [o.which] : [])))
+    const tl = animate(fakeCast(key, sample))
+    for (const c of CONDITION_ORDER) assert.equal(shows(tl, c), applied.has(c), `${key}: ${c} is shown only when applied`)
+    assert.equal(tl.markers.some(m => m.burst?.look === LOOKS.burn), applied.has('burned'), `${key} burns only when applied`)
+    const extra = CONDITION_ORDER.find(c => !applied.has(c))!
+    const where = sample.find(o => o.what === 'hit' || o.what === 'condition')
+    const target = where && (where.what === 'hit' || where.what === 'condition') ? where.target : tgt()
+    const tl2 = animate(fakeCast(key, [...sample, { what: 'condition', target, which: extra }]))
+    if (TARGETED.has(key)) assert.ok(shows(tl2, extra), `${key} does not show the added ${extra}`)
+    else assert.ok(!shows(tl2, extra), `${key} should not show ${extra}`)
+    for (const c of CONDITION_ORDER) if (c !== extra) assert.equal(shows(tl2, c), applied.has(c), `${key}: adding ${extra} must not add ${c}`)
   }
 })
 test('Miracle Powder tints its finish from the condition that applied', () => {
   const tl = animate(fakeCast('SIT_002/Miracle Powder', [hit(), { what: 'condition', target: tgt(), which: 'asleep' }]))
   assert.ok(tl.props.some(p => p.look === 'glow' && p.color === CONDITION_COLOR.asleep), 'finish is not tinted')
   assert.ok(tl.props.some(p => p.color === CONDITION_COLOR.asleep))
+})
+test('Shining Fingers shows sleep only when it was applied, with no damage impact', () => {
+  const without = animate(fakeCast('RCL_074/Shining Fingers', []))
+  assert.ok(!without.props.some(p => p.color === CONDITION_COLOR.asleep), 'sleep shown without an outcome')
+  assert.equal(without.markers.some(m => m.burst), false, 'no damage burst')
+  assert.ok(!without.props.some(p => p.look === 'ring' || p.look === 'starburst'), 'no damage impact shapes')
+  assert.ok(without.props.filter(p => p.look === 'star').length >= 5, 'fans small stars')
+  const withSleep = animate(fakeCast('RCL_074/Shining Fingers', [{ what: 'condition', target: tgt(), which: 'asleep' }]))
+  assert.ok(withSleep.props.some(p => p.look === 'cloud' && p.color === CONDITION_COLOR.asleep), 'sleep cloud')
+  assert.equal(withSleep.markers.some(m => m.burst), false, 'no damage burst with sleep')
+  assert.ok(!withSleep.props.some(p => p.look === 'ring' || p.look === 'starburst'), 'no damage impact shapes with sleep')
+  assert.ok(withSleep.markers.some(m => m.sound === 'twinkle'), 'soft twinkle')
+})
+test('Crushing Blow and Crunch show their falling chip only with a detach outcome', () => {
+  for (const key of ['PAR_085/Crushing Blow', 'SSH_129/Crunch'] as BattleKey[]) {
+    const sample = outcomesOf(key)
+    assert.ok(sample.some(o => o.what === 'detach'), `${key} sample has a detach`)
+    const withDetach = animate(fakeCast(key, sample))
+    assert.ok(withDetach.props.filter(p => p.look === 'leaf').length > 0, `${key} has no falling chips`)
+    const without = animate(fakeCast(key, sample.filter(o => o.what !== 'detach')))
+    assert.equal(without.props.filter(p => p.look === 'leaf').length, 0, `${key} shows chips without detach`)
+    assert.ok(without.markers.some(m => m.sound === (key === 'PAR_085/Crushing Blow' ? 'clank' : 'grind')), `${key} keeps its hit sound`)
+  }
+})
+test('Spin Turn shows crossing trails only for a confirmed swap', () => {
+  const hitOnly = animate(fakeCast('PAF_036/Spin Turn', [hit(tgt(), 50)]))
+  assert.equal(hitOnly.props.filter(p => p.look === 'trail').length, 0, 'trails without a switch')
+  assert.equal(hitOnly.markers.some(m => m.sound === 'slide'), false, 'switch sound without a switch')
+  assert.ok(hitOnly.markers.some(m => m.sound === 'whirl'), 'whirling slap')
+  const sample = outcomesOf('PAF_036/Spin Turn')
+  assert.ok(sample.some(o => o.what === 'switch'), 'sample has a switch')
+  const swapped = animate(fakeCast('PAF_036/Spin Turn', sample))
+  assert.ok(swapped.props.filter(p => p.look === 'trail').length >= 2, 'crossing trails for the swap')
+  assert.ok(swapped.markers.some(m => m.sound === 'slide'), 'switch slide sound')
+})
+test('Play Rough scales its dust bonus by resolved damage and caps at the full bonus', () => {
+  const sizeOf = (damage: number) => {
+    const tl = animate(fakeCast('PAL_104/Play Rough', [hit(tgt(), damage)])), cloud = tl.props.find(p => p.look === 'cloud')!
+    const out = { p: new Vector3(), q: new Quaternion(), s: 1 }
+    cloud.sample(0.5, out)
+    return out.s
+  }
+  const base = sizeOf(30), bonus = sizeOf(60), over = sizeOf(180)
+  assert.ok(bonus > base, 'the 60 damage bonus is larger than the 30 base')
+  assert.ok(Math.abs(over - bonus) < 1e-12, 'the bonus scale is capped')
+  const cast = fakeCast('PAL_104/Play Rough', [hit(tgt(), 30)]), tails = animate(cast)
+  assert.ok(burstAt(tails, cast.at(tgt())).length > 0, 'the base hit on tails still impacts')
+  assert.equal(tails.markers.some(m => m.sound === 'bump'), true)
+})
+test('Big Hammer scales its shockwave by resolved damage with a cap', () => {
+  const sizeOf = (damage: number) => {
+    const tl = animate(fakeCast('PAL_240/Big Hammer', [hit(tgt(), damage)])), ring = tl.props.find(p => p.look === 'ring' && p.color !== SHARED.contact.ring.color)!
+    assert.ok(ring, 'a shockwave ring')
+    const out = { p: new Vector3(), q: new Quaternion(), s: 1 }
+    ring.sample(0, out)
+    return out.s
+  }
+  const low = sizeOf(30), mid = sizeOf(90), high = sizeOf(180), over = sizeOf(900)
+  assert.ok(low < mid && mid < high, 'grows with resolved damage')
+  assert.ok(Math.abs(high - over) < 1e-12, 'the shockwave scale is capped')
+})
+test('card-flow entries use their real outcome samples', () => {
+  const collect = animate(fakeCast('PAL_100/Collect', outcomesOf('PAL_100/Collect')))
+  assert.equal(collect.props.filter(p => p.look === 'cardback').length, 1)
+  assert.ok(collect.props.some(p => p.look === 'sweep'), 'paper flick')
+  assert.ok(collect.markers.some(m => m.sound === 'flick'))
+  const scrap = animate(fakeCast('PAL_101/Scrap Pickup', outcomesOf('PAL_101/Scrap Pickup')))
+  assert.equal(scrap.props.filter(p => p.look === 'cardback').length, 1)
+  assert.ok(scrap.props.some(p => p.look === 'trail'), 'reel line')
+  assert.ok(scrap.markers.some(m => m.sound === 'clink'))
+  const find = animate(fakeCast('SSH_129/Find a Friend', outcomesOf('SSH_129/Find a Friend')))
+  assert.ok(find.props.some(p => p.look === 'sweep') && find.props.some(p => p.look === 'ring' && p.color !== SHARED.contact.ring.color), 'scanning arc and ring')
+  assert.equal(find.props.filter(p => p.look === 'cardback').length, 1)
+  assert.ok(find.props.some(p => p.look === 'star'), 'revealed card sparkle')
+  assert.ok(find.markers.some(m => m.sound === 'chirp'))
+  const minor = animate(fakeCast('PAF_036/Minor Errand-Running', outcomesOf('PAF_036/Minor Errand-Running')))
+  assert.equal(minor.props.filter(p => p.look === 'cardback').length, 2, 'two revealed cards hop')
+  assert.ok(minor.markers.filter(m => m.sound === 'patter').length >= 3, 'quick pattering taps')
+  assert.ok(minor.props.some(p => p.look === 'star'), 'revealed energy sparkle')
+  for (const key of ['PAL_100/Collect', 'PAL_101/Scrap Pickup', 'SSH_129/Find a Friend', 'PAF_036/Minor Errand-Running'] as BattleKey[]) {
+    const tl = animate(fakeCast(key, outcomesOf(key)))
+    assert.equal(tl.motions.some(m => m.id === 'tgt'), false, `${key} does not move the defender`)
+    assert.equal(tl.markers.some(m => m.burst), false, `${key} has no damage burst`)
+  }
 })
 test('effects with no usable outcome still have a timeline from the source alone', () => {
   for (const key of KEYS) {
@@ -215,7 +330,7 @@ test('calm has no motion, only still glows and the main sound, for 900 ms', () =
 test('the stage fires each marker once, with large steps, and leaves nothing drawn at the end', () => {
   const scene = new Scene(), bursts: number[] = []
   const stage = new Stage(scene, { at: (_pose, _look, _tune) => { bursts.push(1) } })
-  for (const key of ['RCL_002/Ram', 'UNB_177', 'SIT_002/Miracle Powder'] as BattleKey[]) {
+  for (const key of ['RCL_002/Ram', 'UNB_177', 'SIT_002/Miracle Powder', 'PAR_084/Alloy Aswing', 'PAL_105/Special Hammer', 'RCL_074/Magical Shot'] as BattleKey[]) {
     bursts.length = 0
     const tl = animate(fakeCast(key, outcomesOf(key))), expect = tl.markers.filter(m => m.burst).length
     let before = -1
@@ -307,4 +422,78 @@ test('on a narrow window the shot of Ram fits both cards and their figures above
     const x0 = box.left / W * 2 - 1, x1 = box.right / W * 2 - 1, y0 = 1 - box.bottom / H * 2, y1 = 1 - box.top / H * 2
     assert.ok(x0 >= -0.9 - 1e-6 && x1 <= 0.9 + 1e-6, `across: ${x0} ${x1}`); assert.ok(y0 >= -0.45 - 1e-6 && y1 <= 0.84 + 1e-6, `up: ${y0} ${y1}`)
   }
+})
+test('Hydro Tackle marks self-damage only for a source hit, on the return, distinct from the opponent impact', () => {
+  const key: BattleKey = 'TEU_025/Hydro Tackle', self = (PRESETS[key] as unknown as { self: { ring: { color: string }; sound: string } }).self
+  const sample = outcomesOf(key), isSelf = (o: BattleOutcome) => o.what === 'hit' && o.target.at === 'card' && o.target.id === 'src'
+  assert.ok(sample.some(isSelf), 'sample has a source hit')
+  const fullCast = fakeCast(key, sample), full = animate(fullCast)
+  assert.ok(burstAt(full, fullCast.at(tgt())).length > 0, 'opponent impact is distinct')
+  assert.ok(full.markers.some(m => m.sound === self.sound), 'self-damage sound on the return')
+  assert.ok(full.props.some(p => p.look === 'ring' && p.color === self.ring.color), 'self-damage ring')
+  const oppOnly = animate(fakeCast(key, sample.filter(o => !isSelf(o))))
+  assert.equal(oppOnly.markers.some(m => m.sound === self.sound), false, 'no self-damage sound without a source hit')
+  assert.equal(oppOnly.props.some(p => p.look === 'ring' && p.color === self.ring.color), false, 'no self-damage ring without a source hit')
+})
+test('Spacing Out shows a healing ring only when HP is actually restored', () => {
+  const key: BattleKey = 'ASR_028/Spacing Out', healColor = (PRESETS[key] as unknown as { heal: { color: string } }).heal.color
+  const healed = animate(fakeCast(key, outcomesOf(key)))
+  assert.ok(healed.markers.some(m => m.sound === 'bloop'), 'hollow bloop')
+  assert.ok(healed.props.some(p => p.look === 'bubble'), 'bubble above the user')
+  assert.ok(healed.props.some(p => p.look === 'ring' && p.color === healColor), 'healing ring for restored HP')
+  assert.equal(healed.markers.some(m => m.burst), false, 'no damage impact')
+  const cureOnly = animate(fakeCast(key, [{ what: 'recovery', target: tgt(), healed: 0, cured: ['poisoned'] }]))
+  assert.equal(cureOnly.props.some(p => p.look === 'ring' && p.color === healColor), false, 'no healing ring when healed is 0')
+  const empty = animate(fakeCast(key, [{ what: 'recovery', target: tgt(), healed: 0, cured: [] }]))
+  assert.equal(empty.props.some(p => p.look === 'ring' && p.color === healColor), false, 'no healing ring for zero healing')
+})
+test('Psybeam shows Confusion only when it is applied', () => {
+  const key: BattleKey = 'EVS_025/Psybeam', cast = fakeCast(key, [hit(tgt(), 20)]), hitOnly = animate(cast)
+  assert.ok(hitOnly.markers.some(m => m.sound === 'buzz'), 'wavering buzz')
+  assert.ok(burstAt(hitOnly, cast.at(tgt())).length > 0, 'damage impact')
+  assert.equal(hitOnly.props.some(p => p.color === CONDITION_COLOR.confused), false, 'no Confusion without a condition outcome')
+  const applied = animate(fakeCast(key, outcomesOf(key)))
+  assert.ok(applied.props.some(p => p.color === CONDITION_COLOR.confused), 'Confusion shown when applied')
+})
+test('Ice Beam keeps damage impact on tails and shows Paralysis only when it is applied', () => {
+  const key: BattleKey = 'PGO_023/Ice Beam', tailsCast = fakeCast(key, [hit(tgt(), 20)]), tails = animate(tailsCast)
+  assert.ok(tails.markers.some(m => m.sound === 'crack'), 'crystalline crack')
+  assert.ok(burstAt(tails, tailsCast.at(tgt())).length > 0, 'damage impact on tails')
+  assert.equal(tails.props.some(p => p.color === CONDITION_COLOR.paralyzed), false, 'no Paralysis on tails')
+  const headsCast = fakeCast(key, outcomesOf(key)), heads = animate(headsCast)
+  assert.ok(heads.markers.some(m => m.sound === 'crack'), 'crystalline crack on heads')
+  assert.ok(burstAt(heads, headsCast.at(tgt())).length > 0, 'damage impact still shows with Paralysis')
+  assert.ok(heads.props.some(p => p.color === CONDITION_COLOR.paralyzed), 'Paralysis shown when applied')
+})
+test('PGO_017 Hydro Pump scales its spray by resolved damage with a cap and shows no spray or impact on a miss', () => {
+  const key: BattleKey = 'PGO_017/Hydro Pump'
+  const sizeOf = (damage: number) => {
+    const tl = animate(fakeCast(key, [hit(tgt(), damage)])), spray = tl.props.find(p => p.look === 'bubble')!
+    assert.ok(spray, 'spray bubbles')
+    const out = { p: new Vector3(), q: new Quaternion(), s: 1 }
+    spray.sample(0, out)
+    return out.s
+  }
+  const low = sizeOf(30), mid = sizeOf(90), high = sizeOf(900), over = sizeOf(5000)
+  assert.ok(low < mid && mid < high, 'spray grows with resolved damage')
+  assert.ok(Math.abs(high - over) < 1e-12, 'spray scale is capped')
+  const missCast = fakeCast(key, outcomesOf(key), { missed: true }), miss = animate(missCast)
+  assert.equal(burstAt(miss, missCast.at(tgt())).length, 0, 'no impact on a miss')
+  assert.equal(motionOf(miss, 'tgt'), undefined, 'no recoil on a miss')
+  assert.equal(miss.props.length, 0, 'no spray on a miss')
+  assert.equal(miss.markers.some(m => CONTACT_SOUNDS.includes(m.sound!)), false, 'no contact sound on a miss')
+  assert.ok(miss.markers.some(m => m.sound === 'swish'), 'shared swish on a miss')
+})
+test('Surf keys use the breaking-wave silhouette with a foam rim and the stage draws it', () => {
+  for (const key of ['EVS_025/Surf', 'PGO_023/Surf'] as BattleKey[]) {
+    const tl = animate(fakeCast(key, outcomesOf(key)))
+    assert.ok(tl.props.some(p => p.look === 'wave' && p.rim), `${key} has a breaking wave with foam`)
+  }
+  const scene = new Scene(), stage = new Stage(scene, { at: () => {} }), tl = animate(fakeCast('EVS_025/Surf', outcomesOf('EVS_025/Surf')))
+  let before = -1, seen = 0
+  for (const ms of [0, 200, 400, 700, 1500]) { stage.show(tl, before, ms); seen = Math.max(seen, stage.count); before = ms }
+  assert.ok(seen > 0, 'wave props are drawn')
+  stage.show(tl, before, tl.length + 500)
+  assert.equal(stage.count, 0)
+  stage.dispose()
 })

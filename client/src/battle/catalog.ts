@@ -1,0 +1,38 @@
+import type { BattleKey } from '../../../shared/battle.ts'
+import {
+  assassin, attachFlow, benchBounce, blasting, bugCatching, cardFlow, cardLift, charge, cutting, dizzying, dustBump, evolveBands, fanFlow, flop, gather, gnaw, gust, gustSit, hammerPress,
+  hammerSwing, helixJab, hopping, hydroTackle, incense, janine, jaws, koga, leafCurl, miracle, mist, netBall, panic, prismGather, professor, radar, ray, recovery, ribbonFlow, rod,
+  scanSearch, shellSplit, spacingOut, spinTurn, splitSparks, stadiumBench, starShot, surfWave, switchTrails, tricolored, turffield, waterJet,
+} from './builders.ts'
+import { PRESETS } from './presets.ts'
+import type { BuiltDefinition } from './types.ts'
+
+type AnyBuilder = (preset: never) => BuiltDefinition
+/** Every key's reusable builder, by key. */
+export const BUILDERS: Record<BattleKey, AnyBuilder> = {
+  'RCL_001/Gnaw': gnaw, 'RCL_002/Ram': charge, 'FST_003/Gust': gust, 'RCL_003/Panic Poison': panic, 'RCL_003/Cutting Wind': cutting,
+  'DAA_001/Dizzying Poison': dizzying, 'DAA_001/Blasting Wind': blasting, 'UNB_009/Radar Eyes': radar, 'UNB_009/Flop': flop,
+  'UNB_011/Assassin Flight': assassin, 'UNB_011/Poison Powder': mist, 'SIT_002/Miracle Powder': miracle, 'SIT_002/Gust': gustSit,
+  'RCL_001/Adaptive Evolution': leafCurl, 'RCL_002/Adaptive Evolution': shellSplit, 'FST_003/Tricolored Scales': tricolored, 'UNB_177': koga,
+  'SSH_178': professor, 'SSH_165': hopping, 'UNB_176': janine, 'LOT_187': netBall, 'SSH_163': incense, 'TWM_143': bugCatching,
+  'SSH_183': switchTrails, 'SSH_171': rod, 'RCL_170': turffield, Tackle: charge,
+  'PAL_100/Collect': cardLift, 'PAL_100/Corkscrew Punch': helixJab, 'PAL_101/Scrap Pickup': cardLift, 'PAL_101/Fairy Wind': mist, 'PAR_084/Alloy Aswing': hammerSwing,
+  'PAL_104/Play Rough': dustBump, 'PAL_104/Pulverizing Press': hammerPress, 'PAL_105/Special Hammer': hammerPress, 'PAR_085/Crushing Blow': hammerPress,
+  'PAR_085/Alloyed Hammer': hammerSwing, 'PAL_240/Big Hammer': hammerPress, 'PAL_240/Pulverizing Press': hammerPress, 'RCL_074/Shining Fingers': starShot,
+  'RCL_074/Magical Shot': starShot, 'VIV_064/Magical Shot': starShot, 'SSH_129/Find a Friend': scanSearch, 'SSH_129/Crunch': jaws,
+  'PAF_036/Minor Errand-Running': scanSearch, 'PAF_036/Spin Turn': spinTurn, 'ASR_028/Ram': charge,
+  'PGO_015/Water Gun': waterJet, 'PGO_016/Water Gun': waterJet, 'PGO_016/Hydro Pump': waterJet, 'TEU_025/Hydro Tackle': hydroTackle,
+  'PGO_017/Hydro Pump': waterJet, 'ASR_028/Spacing Out': spacingOut, 'EVS_025/Psybeam': ray, 'EVS_025/Surf': surfWave,
+  'PGO_023/Ice Beam': ray, 'PGO_023/Surf': surfWave,
+  'PAL_105/Gather Materials': gather, 'VIV_064/Lunar Blessing': recovery, 'TEU_025/Powerful Squall': attachFlow, 'PGO_017/Vitality Spring': attachFlow,
+  'CRZ_141': evolveBands, 'RCL_159': recovery, 'SVI_175': fanFlow, 'SCR_133': splitSparks, 'TEF_144': benchBounce, 'CRE_140': prismGather,
+  'PAL_171': stadiumBench, 'PAL_193': recovery, 'ASR_147': ribbonFlow, 'CRZ_136': cardFlow, 'BST_129': cardFlow, 'RCL_156': cardFlow, 'GRI_120': stadiumBench,
+}
+/** The preset of each key, already frozen. */
+export { PRESETS }
+/** Builds the definition of a key, with the default preset or a temporary override. */
+export function build(key: BattleKey, preset: object = PRESETS[key]): BuiltDefinition {
+  const builder = BUILDERS[key]
+  if (!builder) throw new Error(`no battle animation builder for ${key}`)
+  return (builder as unknown as (p: object) => BuiltDefinition)(preset)
+}

@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three'
-import type { BattleAction, BattlePlace } from '../../../shared/battle.ts'
+import type { BattleAction, BattlePlace, Condition } from '../../../shared/battle.ts'
 import type { CardPose } from '../actionCam.ts'
 import type { Emitter } from '../effects.ts'
 
@@ -9,6 +9,9 @@ import type { Emitter } from '../effects.ts'
 export type SoundName =
   | 'dart' | 'tick' | 'whoosh' | 'thump' | 'swish' | 'shield' | 'bubble' | 'crunch' | 'knock' | 'flutter' | 'pop' | 'whistle' | 'coil' | 'gale' | 'ping' | 'slap' | 'zip'
   | 'hiss' | 'chime' | 'airbeat' | 'shimmer' | 'rattle' | 'paper' | 'tap' | 'whisper' | 'click' | 'plume' | 'rustle' | 'slide' | 'ratchet' | 'breeze'
+  | 'trill' | 'rubber' | 'flick' | 'snap' | 'clink' | 'clang' | 'bump' | 'smack' | 'bell' | 'clank' | 'anvil' | 'slam' | 'crash' | 'twinkle' | 'plink' | 'pulse' | 'chirp' | 'grind' | 'patter' | 'whirl'
+  | 'squeeze' | 'splash' | 'spurt' | 'rush' | 'wetthud' | 'roar' | 'bloop' | 'buzz' | 'swash' | 'crack' | 'breaker'
+  | 'sweep' | 'glassy' | 'squall' | 'spring' | 'rise' | 'cleanse' | 'riffle' | 'sizzle' | 'plop' | 'glass' | 'brush' | 'release' | 'tinkle' | 'recede' | 'latch' | 'slosh' | 'trickle'
 
 /** An action with every place in the world, ready to be animated. */
 export interface Cast {
@@ -22,8 +25,10 @@ export interface Cast {
 }
 /** Something drawn for a while that is not a card of the game. */
 export interface Prop {
-  look: 'dart' | 'trail' | 'ring' | 'starburst' | 'arc' | 'blade' | 'spiral' | 'cloud' | 'bubble' | 'leaf' | 'net' | 'shield' | 'glow' | 'cardback' | 'sweep'
+  look: 'dart' | 'trail' | 'ring' | 'starburst' | 'arc' | 'blade' | 'spiral' | 'cloud' | 'bubble' | 'leaf' | 'net' | 'shield' | 'glow' | 'cardback' | 'sweep' | 'hammer' | 'star' | 'wave' | 'crescent' | 'prism'
   color: string
+  /** A secondary colour, such as the lighter edge of a card back. */
+  rim?: string
   from: number; to: number
   /** Where it is at `k`, from 0 at `from` to 1 at `to`. `opacity` is 1 when left out. */
   sample(k: number, out: CardPose): { opacity?: number } | void
@@ -36,7 +41,7 @@ export interface Motion {
   from: number; to: number
 }
 /** Something that begins once, when its time is passed. */
-export interface Marker { at: number; sound?: SoundName; burst?: { look: Emitter[]; pose: CardPose; tune?: { amount?: number; size?: number; spread?: number } } }
+export interface Marker { at: number; sound?: SoundName; burst?: { look: Emitter[]; pose: CardPose; tune?: { amount?: number; size?: number; spread?: number; rate?: number }; rate?: number } }
 export interface Timeline {
   /** When all of it is over: motion, props, and particles that fade. Never waits for sound. */
   length: number
@@ -46,6 +51,32 @@ export interface Timeline {
 }
 /** Makes the animation of one action. It must not keep or change what is in `cast`. */
 export type Definition = (cast: Cast) => Timeline
+
+/** Visuals that are shared by every action, and can be overridden as a group. */
+export interface SharedDefaults {
+  /** Colours of the conditions, the same wherever they are shown. */
+  conditions: Record<Condition, string>
+  /** What a hit shows around contact. */
+  contact: {
+    starburst: { color: string; durationMs: number; size0: number; size1: number }
+    ring: { color: string; durationMs: number; r0: number; r1: number }
+    shield: { color: string; sound: SoundName; durationMs: number; r0: number; r1: number }
+    conditionsDelayMs: number
+    conditionsSpanMs: number
+    recoil: { amount: number; durationMs: number }
+  }
+  /** A prevented hit that the action itself did not draw. */
+  fallbackShield: { at: number; durationMs: number; color: string; sound: SoundName; r0: number; r1: number }
+  /** The sound and time of a miss when the action did not draw one. */
+  miss: { sound: SoundName; fallbackAt: number }
+  /** Reduced motion: still glows on the source and targets, and the main sound. */
+  calm: { ms: number; color: string; size: number; opacity: number }
+  /** The lighter edge of a card back. */
+  cardbackRim: string
+}
+
+/** A definition made by a builder: it may carry the shared visual defaults its preset resolved. */
+export type BuiltDefinition = Definition & { readonly shared?: SharedDefaults }
 
 /** Draws timelines. It knows nothing of cameras or of queues. */
 export interface BattleStage {
