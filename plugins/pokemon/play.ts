@@ -716,7 +716,7 @@ function holdsTrue(e: Effect, c: Test, t: PlayTable): boolean {
   return targets(e, c.on, t).some(q => {
     if ('weak' in c) { const [foe] = targets({ ...e, hit: undefined }, { side: 'opponent', at: 'active' }, t), theirs = lasting(blankOf(q), q, t, ['no weakness', 'weakness is']), foeTypes = foe ? field(face(t, foe), 'type').split('/').filter(Boolean) : [], w = theirs.some(x => x.effect.rule === 'no weakness' && (!x.effect.weak || foeTypes.includes(TYPES[x.effect.weak]))) ? '' : weaknessText(face(t, q), theirs.map(x => x.effect)); return c.weak === 'any' ? /\d/.test(w) : !!foe && weakTo({ to: face(t, q), theirs }, face(t, foe)) }
     if ('carries' in c) return stuck(t, q, { n: 1, of: [c.carries] }).length > 0
-    if ('grew' in c) return t.grew(q) && (c.grew === true || (b => !!b && sameName(plain(t, b), c.grew))(t.attached(q).filter(k => k.under).at(-1)));
+    if ('grew' in c) { const below = t.attached(q).filter(k => k.under).at(-1), from = t.grew(q) && (c.grew === true || (!!below && sameName(plain(t, below), c.grew))); if (!from || !('had' in c)) return from; return (t.marks(q) as { rule?: string; under?: string; which?: string[] }[]).some(f => f.rule === 'was' && f.under !== undefined && !!f.which?.includes(c.had!) && (c.grew === true || sameName(f.under, c.grew))) };
     if ('resists' in c) { const r = resistanceText(t.print(q), lasting(blankOf(q), q, t, ['resistance is']).map(x => x.effect)); return c.resists === 'any' ? /\d/.test(r) : r.includes(TYPES[c.resists]) }
     if ('life' in c) { const [o] = targets(e, c.than, t); if (!o) return false; const [a, b] = [remains(q, t), remains(o, t)]; return c.life === 'less' ? a < b : c.life === 'more' ? a > b : a === b }
     if ('fare' in c) { const n = fare(blankOf(q), t); return c.least ? n >= c.fare : n === c.fare }
@@ -1260,8 +1260,10 @@ export function recover(c: GameCard, why: string, coin: boolean, _counter: strin
   return { recovers: heads === coins && !changes.some(f => f.rule === 'condition recovery' && f.stays) }
 }
 /** Which conditions of a card stay when it evolves or devolves. */
-export function keeps(c: GameCard, _change: 'evolve' | 'devolve', t: PlayTable): string[] {
+export function keeps(c: GameCard, change: 'evolve' | 'devolve', t: PlayTable): string[] {
   const l = lasting(blankOf(c), c, t, ['keeps conditions'])
+  // The condition is gone once it evolves, but what the earlier stage had stays known for this turn.
+  if (change === 'evolve') { const had = SPECIAL.filter(w => t.has(c, w)); if (had.length) t.mark(c, 0, { rule: 'was', on: { who: 'this' }, under: plain(t, c), which: had }, true) }
   return SPECIAL.filter(w => t.has(c, w) && l.some(({ effect: f }) => f.rule === 'keeps conditions' && (!f.which || f.which.includes(w))))
 }
 /** Whether a card is Energy of this kind, with Special Energy that provides nothing else. */
