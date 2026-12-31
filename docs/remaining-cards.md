@@ -4,7 +4,7 @@ For an agent that continues this work. It tells you what is left, where things a
 
 ## Where it stands
 
-See [card-rules.md](card-rules.md) for the count of cards with text. The latest December 2026 audit after the eighth batch found 40 incomplete cards, 38 held back by a single line. See the [implementation plan](remaining-plan.md) for the next groups and checks. Look for **parts that several texts share**, such as a condition, a way to choose or something that lasts.
+See [card-rules.md](card-rules.md) for the count of cards with text. The latest December 2026 audit after the ninth batch found 35 incomplete cards, 33 held back by a single line. See the [implementation plan](remaining-plan.md) for the next groups and checks. Look for **parts that several texts share**, such as a condition, a way to choose or something that lasts.
 
 ## The rules
 
