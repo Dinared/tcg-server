@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { readPokemon } from '../plugins/pokemon/text.ts'
 import { HAND } from '../shared/zones.ts'
 import { match as duel } from './duel.ts'
+import { Viewer } from './room.ts'
 
 const mon = (Text = '[C] Tap: 10 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '80', Type: 'Fire', Text, ...more })
 const energy = { Stage: 'Energy' }
@@ -30,6 +31,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Zapper: mon('[L] Zap: 30 damage. | [L] Bolt: 40 damage.', { Type: 'Lightning' }),
   Dryad: mon('[C] Tap: 10 damage.', { Type: 'Fire', Weakness: 'Water x2' }),
   Crusher: mon("[C] Crush: 10 damage. If your opponent's Active Pokemon is an evolved Pokemon, devolve it by putting all of the Evolution cards on it into your opponent's hand."),
+  Venomling: mon('[C] Venom: The Defending Pokemon is now Poisoned.', { HP: '60', Type: 'Grass' }),
+  'Blazer ex': mon('[C] Tap: 10 damage. | When this Pokemon is Knocked Out, your opponent takes 2 Prize cards.', { HP: '60', Type: 'Fire' }),
   'Fire Energy': energy, 'Water Energy': energy, 'Lightning Energy': energy, 'Fighting Energy': energy, 'Grass Energy': energy,
 }
 
@@ -273,6 +276,61 @@ test('Shapeshift: once a turn, no evolving or devolving while copied, and a Spec
   assert.deepEqual(s.attacks(), ['Ember'])
 })
 
+test('a copy of a Pokemon-ex gives up the Prize cards of that ex', t => {
+  // Doppeling copies Blazer ex: 60 HP and 2 Prize cards. 50 damage is on it, so Blazer's Tap (10) Knocks it Out.
+  const g = match(t, ['Doppeling', 'Sprig'], ['Blazer ex'], { on: { b: ['Fire Energy'] } })
+  g.card('Doppeling')!.counters.white = 5
+  g.turn(); g.attack('Tap', 1)
+  const q = g.q(g.a)!; assert.equal(q.choices[0].port, 'out', 'the owner is asked whether it is Knocked Out')
+  g.answer(g.a, q, 'out')
+  assert.match(g.lines(g.a).join('\n'), /may take 2 Prize cards/, 'two Prize cards are taken, as for Blazer ex')
+})
+
+test('a copy Knocked Out by its own HP, once it is Asleep, Confused or Paralyzed, and then its own card has 50 HP', t => {
+  for (const move of ['Slumber', 'Daze', 'Shock']) {
+    const g = match(t, ['Doppeling', 'Sprig'], ['Jabberling'], { on: { a: ['Water Energy'], b: ['Fire Energy'] } })
+    g.card('Doppeling')!.counters.white = 6
+    g.turn(); g.attack(move, 1)
+    const q = g.q(g.a)
+    assert.ok(q?.choices.some(c => c.port === 'out'), `${move}: its own 50 HP is exceeded by 60 damage, so the owner is asked about its Knock Out`)
+    g.answer(g.a, q!, 'out')
+    assert.equal(g.card('Doppeling'), undefined, `${move}: Doppeling is Knocked Out`)
+  }
+})
+
+test('a copy on the Bench is not a copy, so damage above its own HP Knocks it Out when it is retreated', t => {
+  // Copying Jabberling (100 HP, Retreat Cost 2) with 60 damage on it. Once on the Bench its own 50 HP is exceeded.
+  const g = match(t, ['Doppeling', 'Sprig'], ['Jabberling'], { on: { a: ['Water Energy', 'Water Energy'] } })
+  g.card('Doppeling')!.counters.white = 6
+  g.a.do({ do: 'retreat' }); while (g.q(g.a)) g.choose(g.a, ['Sprig'])
+  assert.equal(g.card('Doppeling'), undefined, 'at once: 60 damage on its own 50 HP')
+})
+
+test('an Energy attached to a copy counts as any type only while the copy works', t => {
+  // Two Fire Energy pay [W][W] for Torrent while Doppeling copies Zap Emberling.
+  const g = match(t, ['Doppeling'], ['Zap Emberling'], { on: { a: ['Fire Energy', 'Fire Energy'] } })
+  assert.ok(g.attacks().includes('Torrent'))
+  // Asleep, the copy is gone: the same Fire Energy does not pay Torrent, and Doppeling has no attack of its own.
+  const s = match(t, ['Doppeling'], ['Zap Emberling'], { on: { a: ['Fire Energy', 'Fire Energy'] } })
+  s.turn(); s.attack('Slumber', 1)
+  assert.deepEqual(s.attacks(), [], 'no copied attack is left, so no Torrent')
+})
+
+test('two Doppeling facing each other copy nothing, and neither loops', t => {
+  const g = match(t, ['Doppeling'], ['Doppeling'])
+  assert.deepEqual(g.attacks(0), [])
+  assert.deepEqual(g.attacks(1), [])
+  assert.ok(g.card('Doppeling', 0) && g.card('Doppeling', 1))
+})
+
+test('a copy keeps its state when the game is saved and reloaded', t => {
+  const g = match(t, ['Doppeling'], ['Zap Emberling'], { on: { a: ['Water Energy'] } })
+  const room = g.again(), v = new Viewer(room, null, g.a.key)
+  v.do({ do: 'allow' }); v.do({ do: 'attack' })
+  const names = (g.last(v)?.question?.choices ?? []).filter(c => c.port === 'attack').map(c => c.label.split(' ')[0]).sort()
+  assert.deepEqual(names, ['Call', 'Daze', 'Grow', 'Probe', 'Pulse', 'Shock', 'Slam', 'Slumber', 'Torrent'], 'the copy of Zap Emberling is still there after reloading')
+})
+
 test('the power is named as its card names it, not as Shapeshift', () => {
   const text = CARDS.Shiftling.Text.replace('Pokemon Power: Shapeshift.', 'Pokemon Power: Morph.')
   const [line] = readPokemon({ name: 'Shiftling', text, hp: '70' })
@@ -283,4 +341,134 @@ test('the power is named as its card names it, not as Shapeshift', () => {
     assert.equal(discard.kind === 'ability' && discard.name, 'Morph')
     assert.equal(attach.kind === 'ability' && attach.label, 'Pokemon Power')
   }
+})
+
+test('Shapeshift is optional, and only an Evolution Pokemon from the hand can be attached, of any stage', t => {
+  const decline = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Steamling'] })
+  delete decline.card('Sprig')!.since; decline.evolve('Sprig', 'Shiftling')
+  decline.a.do({ do: 'ability', id: decline.card('Shiftling')!.id })
+  const yes = decline.q(decline.a)!; decline.answer(decline.a, yes, 'no')
+  assert.deepEqual(decline.attached('Shiftling'), [], 'declined: nothing is attached')
+  assert.ok(decline.a.hand().some(c => c.front.name === 'Steamling'), 'and the card stays in the hand')
+  const any = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Steamling', 'Big Shiftling', 'Dryad', 'Fire Energy'] })
+  delete any.card('Sprig')!.since; any.evolve('Sprig', 'Shiftling')
+  any.a.do({ do: 'ability', id: any.card('Shiftling')!.id })
+  const may = any.q(any.a)!, use = may.choices.find(c => c.port === 'power')!; any.answer(any.a, may, use.port, use.value)
+  const pick = any.q(any.a)!, offered = pick.cards!.filter(c => c.ok).map(c => c.front.name).sort()
+  assert.deepEqual(offered, ['Big Shiftling', 'Steamling'], 'a Basic, an Energy and a Trainer are not offered; Stage 1 and Stage 2 are')
+  any.answer(any.a, pick, 'pick', undefined, [pick.cards!.find(c => c.front.name === 'Big Shiftling')!.id])
+  assert.deepEqual(any.attached('Shiftling'), ['Big Shiftling'])
+  assert.deepEqual(any.attacks(), ['Tap'], 'it is Big Shiftling, with its attack')
+})
+
+test('discarding the attached card needs a card attached, and is refused on the other turn', t => {
+  const none = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling'] })
+  delete none.card('Sprig')!.since; none.evolve('Sprig', 'Shiftling')
+  none.a.do({ do: 'ability', id: none.card('Shiftling')!.id })
+  assert.equal(none.q(none.a), undefined, 'nothing is attached, and no Evolution card is in hand: nothing is offered')
+  const other = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Steamling'] })
+  delete other.card('Sprig')!.since; other.evolve('Sprig', 'Shiftling')
+  other.use('Shiftling', 0, 'Steamling')
+  other.turn()
+  other.a.do({ do: 'ability', id: other.card('Shiftling')!.id })
+  assert.deepEqual(other.attached('Shiftling'), ['Steamling'], 'on the other turn the card cannot be discarded')
+})
+
+test('a second Evolution card can be attached on a later turn, but not twice in one turn', t => {
+  const g = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Steamling', 'Steamling'] })
+  delete g.card('Sprig')!.since; g.evolve('Sprig', 'Shiftling')
+  g.use('Shiftling', 0, 'Steamling'); g.use('Shiftling', 0)
+  g.use('Shiftling', 0, 'Steamling')
+  assert.deepEqual(g.attached('Shiftling'), [], 'the power was used this turn already')
+  g.turn(); g.attack('Strike', 1)
+  g.use('Shiftling', 0, 'Steamling')
+  assert.deepEqual(g.attached('Shiftling'), ['Steamling'], 'on a later turn it can be used again')
+})
+
+test('Asleep, Confused or Paralyzed discards the attached card at once, while Poisoned does not', t => {
+  for (const move of ['Slumber', 'Daze', 'Shock']) {
+    const g = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Steamling'] })
+    delete g.card('Sprig')!.since; g.evolve('Sprig', 'Shiftling')
+    g.use('Shiftling', 0, 'Steamling')
+    g.turn(); g.attack(move, 1)
+    assert.deepEqual(g.attached('Shiftling'), [], `${move}: the attached card is discarded`)
+    assert.ok(g.pile('Discard').includes('Steamling'), `${move}: and it is in the discard pile`)
+  }
+  const p = match(t, ['Sprig'], ['Venomling'], { hand: ['Shiftling', 'Steamling'] })
+  delete p.card('Sprig')!.since; p.evolve('Sprig', 'Shiftling')
+  p.use('Shiftling', 0, 'Steamling')
+  p.turn(); p.attack('Venom', 1)
+  assert.deepEqual(p.attached('Shiftling'), ['Steamling'], 'Poisoned: the card stays attached')
+  assert.ok(p.card('Shiftling'))
+})
+
+test('a Knocked Out Shapeshift card takes the attached Evolution card to the discard pile', t => {
+  const g = match(t, ['Sprig', 'Dryad'], ['Zapper'], { hand: ['Shiftling', 'Steamling'], on: { b: ['Lightning Energy'] } })
+  delete g.card('Sprig')!.since; g.evolve('Sprig', 'Shiftling')
+  g.use('Shiftling', 0, 'Steamling')
+  g.card('Shiftling')!.counters.white = 10
+  g.turn(); g.attack('Bolt', 1)
+  const q = g.q(g.a)!; g.answer(g.a, q, 'out')
+  while (g.q(g.a)) g.choose(g.a, ['Dryad'])
+  assert.ok(g.pile('Discard').includes('Steamling'), 'the attached card goes with it')
+  assert.ok(!g.card('Shiftling'))
+})
+
+test('retreat takes the attached Evolution card along to the Bench', t => {
+  const g = match(t, ['Sprig', 'Dryad'], ['Jabberling'], { hand: ['Shiftling', 'Steamling'], on: { a: ['Fire Energy'] } })
+  delete g.card('Sprig')!.since; g.evolve('Sprig', 'Shiftling')
+  g.use('Shiftling', 0, 'Steamling')
+  g.a.do({ do: 'retreat' }); while (g.q(g.a)) g.choose(g.a, ['Dryad'])
+  assert.ok(g.card('Shiftling'), 'it is on the Bench')
+  assert.ok(g.attached('Shiftling').includes('Steamling'), 'and the card is still attached to it')
+})
+
+test('a Shapeshift question open while the game is saved is still there after it is reloaded', t => {
+  const g = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Steamling', 'Big Shiftling'] })
+  delete g.card('Sprig')!.since; g.evolve('Sprig', 'Shiftling')
+  g.a.do({ do: 'ability', id: g.card('Shiftling')!.id })
+  const may = g.q(g.a)!, use = may.choices.find(c => c.port === 'power')!; g.answer(g.a, may, use.port, use.value)
+  const room = g.again(), v = new Viewer(room, null, g.a.key)
+  const q = g.last(v)?.question
+  assert.ok(q?.cards?.some(c => c.ok && c.front.name === 'Steamling'), 'the question to pick the card is still open')
+  v.do({ do: 'answer', step: q!.step, port: 'pick', ids: [q!.cards!.find(c => c.ok && c.front.name === 'Steamling')!.id] })
+  const on = room.game.data.table.filter(c => c.on === g.card('Shiftling')!.id && !c.under).map(c => room.game.data.prints[c.print].name)
+  assert.deepEqual(on, ['Steamling'], 'and the card goes on after reloading')
+})
+
+/** An attack the way a player makes it: no `allow`, so its Energy cost is checked. False if it is refused. */
+const paid = (g: ReturnType<typeof match>, name: string, seat = 0) => {
+  const v = seat ? g.b : g.a
+  v.do({ do: 'attack' })
+  const q = g.q(v), c = q?.choices.find(o => o.port === 'attack' && o.label.startsWith(name))
+  if (!q || !c) return false
+  g.answer(v, q, 'attack', c.value)
+  for (let i = 0; i < 20 && g.q(v); i++) {
+    const qq = g.q(v)!
+    if (qq.cards) { g.answer(v, qq, 'pick', undefined, qq.cards.filter(o => o.ok).slice(0, qq.least ?? 0).map(o => o.id)); continue }
+    const c2 = qq.choices.find(o => o.port === 'yes') ?? qq.choices[0]; g.answer(v, qq, c2.port, c2.value)
+  }
+  return true
+}
+
+test('an attack is refused without the Energy it costs, and a Shapeshift card does not pay for it', t => {
+  const basic = match(t, ['Sprig'], ['Jabberling'])
+  assert.equal(paid(basic, 'Nudge'), false, 'a Basic with no Energy cannot use a [C] attack')
+  const g = match(t, ['Sprig'], ['Jabberling'], { hand: ['Shiftling', 'Steamling'] })
+  delete g.card('Sprig')!.since; g.evolve('Sprig', 'Shiftling')
+  g.use('Shiftling', 0, 'Steamling')
+  assert.deepEqual(g.attached('Shiftling'), ['Steamling'])
+  assert.equal(paid(g, 'Steam'), false, 'Steam costs [C]: the attached Steamling is not Energy')
+  assert.equal(g.harm('Jabberling'), 0)
+})
+
+test('the Energy of a copy pays for the copied attacks as any type, and only while the copy works', t => {
+  const two = match(t, ['Doppeling'], ['Zap Emberling'], { on: { a: ['Fire Energy', 'Fire Energy'] } })
+  assert.equal(paid(two, 'Torrent'), true, 'two Fire Energy pay [W][W]')
+  assert.equal(two.harm('Zap Emberling'), 100, 'and Torrent does its damage')
+  const one = match(t, ['Doppeling'], ['Zap Emberling'], { on: { a: ['Fire Energy'] } })
+  assert.equal(paid(one, 'Torrent'), false, 'one Fire Energy does not pay [W][W]')
+  const asleep = match(t, ['Doppeling'], ['Zap Emberling'], { on: { a: ['Fire Energy', 'Fire Energy'] } })
+  asleep.turn(); asleep.attack('Slumber', 1)
+  assert.equal(paid(asleep, 'Torrent'), false, 'once Asleep, the copy is gone and so is Torrent')
 })
