@@ -131,6 +131,17 @@ test('search finds parts of words, columns, accents and odd input', async t => {
   for (const q of ['"', '* OR (', "'; DROP TABLE card; --", 'NEAR(', 'set:', ':', '-']) assert.doesNotThrow(() => names(q), q)
   assert.equal(db.find('p', { name: 'mim', set: 'nope' })?.set, 'PR')
 })
+test('the names that cards evolve from are read once for each edition of the cards', async t => {
+  const { db } = setup(t), row = (name: string, stage: string) => ({ name, set: 'S', faces: [name], fields: { Stage: stage } })
+  const read = (fields: Record<string, string>) => { reads++; const m = /^Stage \d - (.+)$/.exec(fields.Stage ?? ''); return m ? [m[1].toLowerCase()] : [] }
+  let reads = 0
+  await db.replace('p', '1', [row('Sprout', 'Basic'), row('Stem', 'Stage 1 - Sprout')])
+  assert.deepEqual([...db.evolvedFrom('p', read)], ['sprout'])
+  assert.deepEqual([...db.evolvedFrom('p', read)], ['sprout']); assert.equal(reads, 2, 'kept while the edition stays')
+  await db.replace('p', '2', [row('Sprout', 'Basic'), row('Stem', 'Stage 1 - Sprout'), row('Bloom', 'Stage 2 - Stem')])
+  assert.deepEqual([...db.evolvedFrom('p', read)].sort(), ['sprout', 'stem'], 'a new edition is read again')
+  assert.deepEqual([...db.evolvedFrom('other', read)], [], 'a plugin without cards knows no names')
+})
 test('pictures the plugin does not have come from elsewhere, and only of the right card', async () => {
   const pic = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(80)]), asked: string[] = [], json = (o: object) => Buffer.from(JSON.stringify(o)), large = (u: string) => ({ image_uris: { large: u } })
   const cards: Record<string, object> = { '/cards/tle/245': { name: 'Zhao, the Seething Flame', ...large('zhao') }, '/cards/sld/762': { name: 'Mossy Vanguard', ...large('elf') }, '/cards/isd/51': { name: 'Digger of Riddles // Insectile Aberration', card_faces: [{ name: 'Digger of Riddles', ...large('delver') }, { name: 'Insectile Aberration', ...large('insect') }] } }

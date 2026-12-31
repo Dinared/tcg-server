@@ -97,6 +97,8 @@ export class Room {
 
   constructor(saved: Saved, s: Services) { this.saved = saved; this.s = s; this.game = new Game(saved.rules, saved.game)
     this.game.before = name => { const o = saved.rules.ours; return o ? [...new Set(this.s.db.printings(saved.plugin, name).flatMap(fields => kindOf(o, fields).from ?? []))] : [] }
+    // Read once for each edition of the cards; with no cards known, nothing is blocked.
+    this.game.evolves = name => { const o = saved.rules.ours, from = o && this.s.db.evolvedFrom(saved.plugin, fields => (kindOf(o, fields).from ?? '').toLowerCase().split(' or ').map(n => n.trim())); return !from || !from.size || from.has(name) }
     this.lying = this.hosts()
     if (saved.rules.ours?.cries) void s.voices?.get(saved.plugin)?.open()
     if (s.records) {
