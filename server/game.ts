@@ -737,7 +737,7 @@ export class Game {
       recast: change => {
         const over = <T extends { effect: unknown }>(l: T[] | undefined, at: (m: T) => Parameters<typeof change>[1]) => l?.flatMap(m => { const effect = change(m.effect, at(m)); return effect === null ? [] : [{ ...m, effect }] })
         if (d.marks) d.marks = over(d.marks, m => ({ card: m.card })); if (d.standing) d.standing = over(d.standing, m => ({ seat: m.seat }))
-      }, beat: c => this.knockOut(o, c.holder, c),
+      }, beat: (c, how) => this.knockOut(o, c.holder, c, how),
       carry: (a, b, n) => { const worth = this.rules.worth[x.damage] ?? 1, k = Math.min(a.counters[x.damage] ?? 0, Math.round(n / worth)); if (!k || a === b) return; if (!(a.counters[x.damage] -= k)) delete a.counters[x.damage]; b.counters[x.damage] = Math.min(9999, (b.counters[x.damage] ?? 0) + k); say(a.holder, `: ${k * worth} damage goes from ${this.names([a])} to ${this.names([b])}, which now has ${b.counters[x.damage] * worth}`) },
       exchange: (c, id) => { const q = [deck, HAND, ...(discard ? [discard] : [])].flatMap(z => piles(c.holder)[z]).find(k => k.id === id); if (!q || q.owner !== c.owner) return; const was = this.names([c]); [c.print, q.print] = [q.print, c.print]; this.note(o, c, 'switch'); say(c.holder, `: ${this.names([c])} takes the place of ${was}`) },
       later: (c, how, by, victim) => { (d.came ??= []).push({ card: c.id, how, by: by.id, ...(victim ? { victim: victim.id } : {}) }) },
@@ -951,23 +951,25 @@ export class Game {
     const { ours } = this.rules, at = ours!.slots.find(s => s.key === ours!.texts!.active)!.at; this.also(o, seat, { do: 'place', moves: [{ id: c.id, ...toTable(SEATS[seat], ...at) }] })
     o.log.push({ ...this.line(`: ${this.code!.words.next.came(this.names([c]))}`), seat }); this.data.fallen = this.data.fallen?.filter(s => s !== seat); if (this.data.chooser) delete this.data.chooser[seat]
   }
-  private knockOut(o: Outcome, seat: number, c: GameCard) {
+  private knockOut(o: Outcome, seat: number, c: GameCard, how?: { stays?: true; plain?: true }) {
     const d = this.data, print = d.prints[c.print], text = field(print, 'text'), others = this.seats.filter(s => s !== seat && !d.seats[s].out), taker = others.length === 1 ? others[0] : d.turn.seat !== seat ? d.turn.seat : null
-    const s = c.struck, hit = s && s.turn === d.turn.n && s.damage === this.damageOn(c) ? this.cards().find(q => q.id === s.by) ?? null : null, own = this.code!.prizes!(text), front = this.mons(seat).some(m => m.card === c && m.active), depart = this.code!.cards?.departs?.(c, hit, this.desk(o)), n = depart?.free ? 0 : this.code!.cards?.spoils?.(c, hit, own, this.desk(o)) ?? own, binned = this.code!.cards?.prizeTo?.(c, hit, this.desk(o)) ?? null, { beaten, prize } = this.code!.words
+    const s = c.struck, hit = s && s.turn === d.turn.n && s.damage === this.damageOn(c) ? this.cards().find(q => q.id === s.by) ?? null : null, own = this.code!.prizes!(text), front = this.mons(seat).some(m => m.card === c && m.active), depart = how?.stays || how?.plain ? null : this.code!.cards?.departs?.(c, hit, this.desk(o)), n = depart?.free ? 0 : this.code!.cards?.spoils?.(c, hit, own, this.desk(o)) ?? own, binned = this.code!.cards?.prizeTo?.(c, hit, this.desk(o)) ?? null, { beaten, prize } = this.code!.words
     if (!d.turn.between) { const all = d.lost ??= {}; if (all[seat]?.turn !== d.turn.n) all[seat] = { turn: d.turn.n, cards: [] }; all[seat].cards.push({ print: c.print, ...(hit && hit.holder !== seat ? { attack: true as const } : {}) }) }
     const cardTo = depart?.card ?? 'discard', attachedTo = depart?.attached ?? 'discard', keyOf = (to: 'discard' | 'lost' | 'deck') => to === 'deck' ? this.rules.deck : (to === 'lost' ? this.rules.zones.find(z => z.label === this.code?.cards?.lost)?.key : undefined) ?? this.rules.discard ?? this.rules.deck
     o.log.push({ ...this.line(`: ${beaten.gone(this.names([c]))}`), seat })
-    if (cardTo === attachedTo) this.also(o, seat, { do: 'pile', ids: [c.id], zone: keyOf(cardTo), at: 'top', all: true })
-    else {
-      const on = d.table.filter(a => a.on === c.id), rest = on.filter(a => !a.under).map(a => a.id), under = on.filter(a => a.under).map(a => a.id)
-      if (rest.length) this.also(o, seat, { do: 'pile', ids: rest, zone: keyOf(attachedTo), at: 'top' })
-      this.also(o, seat, { do: 'pile', ids: [...under, c.id], zone: keyOf(cardTo), at: 'top' })
+    if (!how?.stays) {
+      if (cardTo === attachedTo) this.also(o, seat, { do: 'pile', ids: [c.id], zone: keyOf(cardTo), at: 'top', all: true })
+      else {
+        const on = d.table.filter(a => a.on === c.id), rest = on.filter(a => !a.under).map(a => a.id), under = on.filter(a => a.under).map(a => a.id)
+        if (rest.length) this.also(o, seat, { do: 'pile', ids: rest, zone: keyOf(attachedTo), at: 'top' })
+        this.also(o, seat, { do: 'pile', ids: [...under, c.id], zone: keyOf(cardTo), at: 'top' })
+      }
+      if (cardTo === 'deck' || attachedTo === 'deck') this.also(o, seat, { do: 'shuffle', zone: this.rules.deck })
     }
-    if (cardTo === 'deck' || attachedTo === 'deck') this.also(o, seat, { do: 'shuffle', zone: this.rules.deck })
     const zone = this.prizeZone, prizes = prize.some(n); let won = false
     if (n && (taker === null || !zone || !d.seats[taker].piles[zone].length)) { if (others.length) o.log.push({ text: `: ${taker === null ? 'somebody' : seatName(taker)} may take ${prizes}` }) }
     else if (n) { const got = Math.min(n, d.seats[taker!].piles[zone!].length); this.also(o, taker!, { do: 'transfer', from: zone!, pick: 'top', to: binned ? keyOf(binned) : HAND, at: 'top', up: true, n: got }); if (binned === 'discard') (d.binned ??= {})[taker!] = (d.binned[taker!] ?? 0) + got; if (!d.seats[taker!].piles[zone!].length) { won = true; this.victory(taker!); delete d.halted; o.log.push({ seat: taker!, text: prize.last }) } }
-    this.succeed(o, seat, won, front)
+    if (!how?.stays) this.succeed(o, seat, won, front)
   }
   /** Somebody may have lost the card in the place in front: another one takes it. */
   private succeed(o: Outcome, seat: number, won = false, beaten = false) {
