@@ -35,7 +35,7 @@ export type Count =
 export type Amount = number | { each: number; per: Count; plus?: number; /** No more than that. */ cap?: number }
 export interface Place { zone: 'deck' | 'hand' | 'discard' | 'bench' | 'top' | 'bottom' | 'lost' | /** In play, instead of the Stadium that is there. */ 'stadium'; who: Who }
 export type Test =
-  | { /** There is a free place on the Bench. */ freePlaces: Who } | { on: Mon; /** An earlier stage with this name lies under it. */ under: string } | { /** Pokémon with these names are on the Bench. */ onBench: string[] } | { on: Mon; /** It has an ability with this name. */ skilled: string }
+  | { /** There is a free place on the Bench. */ freePlaces: Who } | { /** This card itself is the Stadium card in play. */ groundThis: true } | { on: Mon; /** An earlier stage with this name lies under it. */ under: string } | { /** Pokémon with these names are on the Bench. */ onBench: string[] } | { on: Mon; /** It has an ability with this name. */ skilled: string }
   | { on: Mon; /** It retreated from the Active Spot this turn, or in the last turn of its player. */ retreated: 'now' | 'last' }
   | { on: Mon; /** It came into play or evolved this turn. */ fresh: true } | { on: Mon; /** A card of this kind is attached to it. */ fuelled: Kind }
   | { /** So many heads, or more. */ heads: number; least?: true } | { /** The attack did damage. */ struck: true; /** To one that had no damage before. */ clean?: true } | { /** So many cards in their deck, or fewer. */ deck: number }
@@ -178,7 +178,7 @@ export type Step =
   | { do: 'pick up'; take: Mon | Pick[]; from?: Mon; to: Place; /** What is attached to it is discarded. */ alone?: true; /** Besides these attached cards, which go with it. */ with?: Kind[]; /** Shuffled among themselves before they go under the deck. */ mixed?: true }  | { /** Discards the card whose text it is. */ do: 'shed' }
   | { do: 'discard stadium'; /** Instead of discarding it, return it to its player's hand. */ to?: 'hand' } | { do: 'switch'; who: Who; /** Who chooses the new Active Pokémon. */ by: Who; /** Before the damage. */ first?: true; what?: 'this' | /** It goes to the Active Spot itself. */ 'this up'; /** Which ones can come to the Active Spot, and which can leave it. */ of?: Kind; out?: Kind; except?: 'namesakes'; left?: number; /** Only one with this maximum HP or more. */ hpAtLeast?: number; /** It is the move of retreating. */ retreat?: true; /** Only this one comes to the Active Spot. */ up?: Mon }
   | { /** Another card from the deck takes its place, with all that is on it. */ do: 'exchange'; take: Pick[]; /** Not from the deck. */ from?: 'hand' | 'discard' }
-  | { do: 'move counters'; n: number | 'any' | 'all'; upTo?: true; from: Mon; to: Mon } | { do: 'knock out'; on: Mon }
+  | { do: 'move counters'; n: number | 'any' | 'all'; upTo?: true; from: Mon; to: Mon } | { do: 'knock out'; on: Mon; /** It stays where it is, and still counts as Knocked Out. */ stays?: true; /** It goes where the plain rule sends it, whatever another card would do instead. */ plain?: true } | { /** It leaves the Pokémon place and is put into play as a Stadium card. */ do: 'become stadium'; on: Mon }
   | { /** Uses an attack of another one as this one. */ do: 'copy'; from: Mon; /** Only if it has the Energy for it. */ paid?: true } | { /** One of its attacks cannot be used, or only that one can. */ do: 'forbid'; on: Mon; until: 'your next turn' | "opponent's next turn"; only?: true }
   | { /** Puts a Basic Pokemon from the hand on top of it, which is that Pokemon from then on, with all that is on it and does not count as playing or evolving. */ do: 'cover'; take: Pick[]; on: Mon }
   | { do: 'evolve'; on: Mon; from: 'deck' | 'hand' | 'discard'; /** Only by one of these. */ of?: Kind; /** Not in the first turn, and not one that came into play this turn. */ late?: true; /** Only by the card with this name, whatever it evolves from. */ by?: string; /** By any of these, whatever it evolves from. */ whatever?: true; /** Only a card of the type of the Energy that was just attached. */ alike?: true; /** Also right after a stage was taken off it. */ again?: true; /** Only one with such a name. */ named?: string[]; /** A card that evolves from this name, and not from its own. */ after?: string } | { do: 'skip stage'; /** In the first turn, or on one that came into play this turn. */ early?: true }
@@ -222,6 +222,7 @@ export type Line =
   | { /** When it is attached from the hand. */ kind: 'attached'; at?: 'active' | 'bench'; /** Only to one of these. */ to?: Kind; /** What must be done first to attach it from the hand. */ price?: Step[]; steps: Step[] } | { /** What it can be attached to. */ kind: 'only'; of: Kind[]; /** Only when it is attached, not while it stays attached. */ entry?: true } | { /** When it is discarded. */ kind: 'leaves'; after?: 'your turn' | "opponent's turn"; /** When its Pokemon goes to the Bench instead. */ when?: 'bench'; /** To the hand instead of the discard pile. */ to?: 'hand' }
   | { /** When its Pokémon is Knocked Out by an attack of the opponent. */ kind: 'beaten'; /** With a side it is about another one, which is `that` in the steps. */ on: Mon; needs?: Test; /** It had no damage before. */ full?: true; /** Also by an attack of its own player. */ any?: true; steps: Step[] }
   | { /** Discarded at the end of a turn in which its Pokémon did this. */ kind: 'spent'; if: 'attacks' | 'hits' | 'hits the front' | 'is hit' } | { /** Discarded when its Pokémon retreats. */ kind: 'retreated' } | { /** It goes to the hand instead of the discard pile. */ kind: 'returns' }
+  | { /** From the Stadium place, it returns to the hand when another Stadium takes its place, or when discarded by these effects. */ kind: 'groundReturns'; by: ('attack' | 'power' | 'trainer' | 'supporter')[] }
   | { /** The same if an attack of its own Pokémon, of this kind, discards it: to the hand, or to that Pokémon again. */ kind: 'saved'; of: Kind; to: 'hand' | 'again' } | { /** Cannot be attached to one of these with so many HP left, or fewer. */ kind: 'not on'; of: Kind; left: number }
   | { /** After coins are flipped for an attack, they may be flipped again. */ kind: 'reroll'; /** Only while attached to this Pokemon, or while this Stadium is in play. */ on?: 'attached' | 'stadium'; /** Only for an attack of this kind of Pokemon. */ of?: Kind; /** It is this Ability, which can be turned off. */ ability?: { label: string; name: string }; /** The Ability can be used only once each turn, with others of its name. */ oncePerName?: true; /** The name its own limit names. */ limit?: string }
   /** The small print, which every card of a kind has. */
@@ -3658,7 +3659,7 @@ export function readPokemon(card: { name: string; text: string; /** Trainers and
     if (head && /\(You can't use this attack if your Bench is full\.\)/i.test(rest)) { const needs = (r.value as Slots).needs as Test | undefined, bench: Test = { freePlaces: 'you' }; r.value = { ...(r.value as Slots), needs: needs ? { both: [needs, bench] } : bench } }
     const v = knockTails(handGuard((holds(r.value, o => o.do === 'reveal') ? shown : (q: any) => q)(resolve(noted(head ? gathered(r.value, rest) : r.value))))) as Slots; if (!sound(v, names, n, price && !head) || holds(v, o => typeof o.short === 'string' && !own.startsWith(`${o.short} `)) || turn && holds(v, o => o.who === 'this')) return manual('odd', rest)
     if (!head && !able && v.kind === 'play' && /\(you can't play [^()]* if your Bench is full\.\)/i.test(rest)) v.needs = v.needs ? { both: [v.needs, { freePlaces: 'you' }] } : { freePlaces: 'you' }
-    if (able) { if (v.when === 'flip' && holds(v.steps, o => o.do === 'reroll')) { if ([v.limit, v.stack].some(q => q !== undefined && q !== able[2])) return manual('odd', rest); return clean({ kind: 'reroll', ability: { label: able[1], name: able[2] }, ...yes(v.limit, { limit: v.limit, oncePerName: true }) }) } if ([v.limit, v.stack].some(q => q !== undefined && q !== able[2])) return manual('odd', rest); if (v.shares && !able[2].includes(v.shares)) return manual('odd', rest); const { limit, stack, ...more } = v; return clean({ kind: 'ability', label: able[1], name: able[2], ...more, ...yes(limit ?? stack ?? v.shares, { oncePerName: true }) }) }
+    if (able) { if (v.when === 'flip' && holds(v.steps, o => o.do === 'reroll')) { if ([v.limit, v.stack].some(q => q !== undefined && q !== able[2])) return manual('odd', rest); return clean({ kind: 'reroll', ability: { label: able[1], name: able[2] }, ...yes(v.limit, { limit: v.limit, oncePerName: true }) }) } if ([v.limit, v.stack].some(q => q !== undefined && q !== able[2])) return manual('odd', rest); if (v.shares && !able[2].includes(v.shares)) return manual('odd', rest); const { limit, stack, parts, ...more } = v; if (Array.isArray(parts)) return clean({ kind: 'several', parts: [{ kind: 'ability', label: able[1], name: able[2], ...more, ...yes(limit ?? stack ?? v.shares, { oncePerName: true }) }, ...parts] }); return clean({ kind: 'ability', label: able[1], name: able[2], ...more, ...yes(limit ?? stack ?? v.shares, { oncePerName: true }) }) }
     if (!head) return clean(v)
     if (muddled(v.steps ?? [], rest, n)) return manual('odd', rest)
     const told = /this attack's base damage is (?:\d|doubled)|this attack does \d+ damage instead/i.test(rest)
@@ -4125,4 +4126,31 @@ say('line', "whenever an attack, Pokemon Power, or Trainer card discards another
 const blindTo = (n: number | 'all', upTo?: true, random?: true): Step => ({ do: 'set aside', take: [{ n, ...yes(upTo, { upTo: true }), of: [{ is: 'card' }] }], from: { zone: 'hand', who: 'opponent' }, hidden: true, ...yes(random, { random: true }), until: "opponent's next turn" })
 say('line', "flip a coin. if heads, your opponent sets aside all the cards in their hand face down. nobody may look at those cards. at the end of your opponent's next turn, your opponent puts those cards back into their hand. if tails, your turn ends immediately (you can't attack this turn).", () => ({ kind: 'play', steps: [{ do: 'flip', coins: 1 }, { do: 'if', test: { coins: 'heads' }, steps: [blindTo('all')] }, { do: 'if', test: { coins: 'tails' }, steps: [{ do: 'end turn' }] }] }))
 say('ability', "once during your turn (before your attack), you may choose up to {n:n} cards from your opponent's hand without looking and put them face down next to the Defending Pokemon. (These cards are not in play or in your opponent's hand.) At the end of your opponent's next turn, return those cards to your opponent's hand. this power can't be used if this Pokemon is affected by a Special Condition.", s => ({ use: 'once', notSpecial: true, steps: [{ do: 'may', steps: [blindTo(s.n, true, true)] }] }))
+}
+
+// ---- Tenth batch: a Knock Out replaced, for a card that stays or becomes a Stadium.
+{
+const ME: Mon = { who: 'this' }
+const wholeOp = (wording: string, build: (s: Slots) => Slots | undefined) => say('ability', wording, s => (l => l && { ...l, sure: true })(build(s)))
+// A power that keeps its Pokemon in play, clears it, and still counts as Knocked Out.
+wholeOp("once during your opponent's turn, if this Pokemon would be Knocked Out by damage from an attack, you may flip a coin. If heads, this Pokemon isn't discarded. Instead, remove all damage counters, Special Conditions, and other effects from this Pokemon. Then, discard all cards attached to this Pokemon (except for Energy cards). This counts as this Pokemon being Knocked Out and your opponent takes a Prize card.", () => ({
+  use: 'once', turn: 'theirs', when: 'beaten', steps: [{ do: 'may', steps: [
+    { do: 'flip', coins: 1 },
+    { do: 'if', test: { coins: 'heads' }, steps: [
+      { do: 'strip', take: [{ n: 'all', of: [{ is: 'card', but: [{ is: 'energy' }] }] }], from: ME },
+      { do: 'knock out', on: ME, stays: true },
+      { do: 'heal', n: 'all', on: ME },
+      { do: 'cure', on: ME },
+      { do: 'clear effects', who: 'you', on: ME },
+    ] },
+  ] }],
+}))
+// A power that puts its Pokemon into play as a Stadium card, where it lasts and can come back to the hand.
+wholeOp("if this Pokemon is your Active Pokemon and would be Knocked Out by damage from your opponent's attack, you may discard all cards attached to this Pokemon and put this Pokemon as a Stadium card into play instead of discarding it. This counts as this Pokemon being Knocked Out and your opponent takes a Prize card. As long as you have this Pokemon as a Stadium card in play, put {n:n} damage counter<s|> on each of your opponent's Pokemon between turns. If another Stadium card comes into play or this Pokemon is discarded by the effects of any attacks, Poke-Powers, Poke-Bodies, Trainer, or Supporter cards, return this Pokemon to your hand.", s => ({
+  needs: { on: ME, at: 'active' }, when: 'beaten', steps: [{ do: 'may', steps: [
+    { do: 'knock out', on: ME, plain: true },
+    { do: 'become stadium', on: ME },
+  ] }],
+  parts: [{ kind: 'checkup', needs: { groundThis: true }, steps: [{ do: 'counters', n: s.n, on: { side: 'opponent', pick: 'all' } }] }, { kind: 'groundReturns', by: ['attack', 'power', 'trainer', 'supporter'] }],
+}))
 }
