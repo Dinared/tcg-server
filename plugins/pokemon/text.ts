@@ -3793,3 +3793,41 @@ say('ability', 'this power can only be used when a Pokemon evolves. Search your 
 // A power that is used when this Pokemon is put onto the Bench from the hand, with a Prism Star mark in its name.
 say('ability', 'once during your turn, when you put {a:abStarName} from your hand onto your Bench, you may {b:text}', s => ({ when: 'bench', use: 'once', steps: [{ do: 'may', steps: s.b }] }))
 }
+// ---- Seventh batch: other
+{
+// Trainers, Stadiums, Energy and special rule lines of older cards that are read with what is already there.
+say('line', "each player shuffles their hand into their deck, and you and your opponent play ''rock-paper-scissors.'' the player who wins draws up to {a:n} cards. the player who loses draws up to {b:n} cards. (you draw your cards first.)", s => ({
+  kind: 'play', steps: [
+    { do: 'by', who: 'each', steps: [{ do: 'shuffle in', from: { zone: 'hand', who: 'them' } }] },
+    { do: 'flip', coins: 1 },
+    { do: 'if', test: { coins: 'heads' }, steps: [{ do: 'draw some', n: s.a }, { do: 'by', who: 'opponent', steps: [{ do: 'draw some', n: s.b }] }], else: [{ do: 'draw some', n: s.b }, { do: 'by', who: 'opponent', steps: [{ do: 'draw some', n: s.a }] }] },
+  ],
+}))
+say('line', "your opponent may choose {p:pick} in their discard pile. (if your opponent doesn't have that many, they chooses all of them.) if your opponent chooses any cards, they shuffles them into their deck. either way, you may do the same, and you can't play any more trainer cards this turn.", s => ({
+  kind: 'play', steps: [
+    { do: 'by', who: 'opponent', steps: [{ do: 'may', otherwise: [], steps: [{ do: 'shuffle in', from: { zone: 'discard', who: 'them' }, take: [s.p] }] }] },
+    { do: 'may', otherwise: [], steps: [{ do: 'shuffle in', from: { zone: 'discard', who: 'you' }, take: [s.p] }] },
+    { do: 'play no more', of: [{ is: 'trainer' }] },
+  ],
+}))
+say('line', "move 1 energy card attached to the defending pokemon to another of your opponent's pokemon. or, switch 1 of your opponent's benched pokemon with 1 of the defending pokemon. your opponent chooses the defending pokemon to switch.", () => ({
+  kind: 'play', steps: [{ do: 'choose', n: 1, names: ['Move an Energy card', 'Switch the Defending Pokemon'], of: [
+    [{ do: 'move energy', take: [{ n: 1, of: [{ is: 'energy' }] }], from: { side: 'opponent', at: 'active' }, to: { side: 'opponent', pick: 1, other: true } }],
+    [{ do: 'switch', who: 'opponent', by: 'opponent' }],
+  ] }],
+}))
+say('line', "attach this card to 1 of your {k:pk} with {w:titleWord} in its name. at the end of your turn, discard this card. if that pokemon uses <and|an> attack that involves flipping coins, this card lets you re-flip those coins once. if you do, re-flip all the coins.", s => ({
+  kind: 'several', parts: [
+    { kind: 'only', of: [{ ...s.k, titled: s.w }] },
+    { kind: 'leaves', after: 'your turn' },
+    { kind: 'reroll', on: 'attached' },
+  ],
+}))
+say('piece', 'attach {x:selfName} to 1 of your pokemon.', () => ({ kind: 'joins' }))
+say('line', "you may play a pokemon card that evolves from {n:monName} on top of this pokemon. (this counts as evolving this pokemon.) this pokemon can't be affected by special conditions.", s => ({
+  kind: 'always', effect: { rule: 'evolves from hand', on: { who: 'this' }, from: s.n, into: { is: 'pokemon' } }, also: [{ rule: 'no conditions', on: { who: 'this' } }],
+}))
+say('line', "play this pokemon as if it were a basic pokemon. while in play, this pokemon counts as a pokemon (instead of a trainer card). this pokemon has no attacks, can't retreat, and can't be affected by special conditions. if this pokemon is knocked out, it doesn't count as a knocked out pokemon. (discard it anyway.) at any time during your turn before your attack, you may discard this pokemon from play. you can put pokemon that evolve from this pokemon on this card.", () => ({
+  kind: 'always', effect: { rule: 'no conditions', on: { who: 'this' } }, also: [{ rule: 'no retreat', on: { who: 'this' } }, { rule: 'prizes', on: { who: 'this' }, n: 'none' }],
+}))
+}
