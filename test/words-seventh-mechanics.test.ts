@@ -158,7 +158,7 @@ test('with tails the power lets the Knock Out happen, and the opponent takes a P
   g.add(1, ['A', 'B'], 'Prizes')
   g.pass(0); g.attack(1, 'Smash'); g.yes(0, 'yes')
   const q = g.q(g.a); assert.ok(q?.choices.some(c => c.port === 'out'), 'the usual Knock Out question comes')
-  g.a.do({ do: 'answer', step: q.step, port: 'out' })
+  g.a.do({ do: 'answer', step: q!.step, port: 'out' })
   assert.equal(g.piles(1).Prizes.length, 1, 'the opponent takes a Prize card')
   assert.ok(g.names(0, g.rules.discard!).includes('Time Star'), 'it is in the discard pile')
 })
