@@ -103,3 +103,24 @@ test('the Hidden Power attack that does nothing still does nothing with heads fr
   g.attack(g.a, 'Hidden')
   assert.equal(g.harm('Foe', 1), 0, 'the attack does nothing')
 })
+
+const evolve = (g: ReturnType<typeof start>, from: string, to: string) => {
+  const c = g.card(from)!; delete (c as unknown as { since?: number }).since
+  g.a.do({ do: 'evolve', id: g.a.hand().find(h => h.front.name === to)!.id, on: c.id })
+}
+test('a Pokemon whose second attack is cut off by a Special Condition from its first attack gets no second attack', t => {
+  const g = start(t, ['Zing'], ['Thorny'], { a: ['Fire Energy'] }, ['Zing LV.X'], [], true)
+  g.game.coin = () => true; evolve(g, 'Zing', 'Zing LV.X')
+  g.attack(g.a, 'First')
+  assert.equal(g.card('Zing LV.X', 0)!.turn, 2, 'Thorn confused it')
+  assert.equal(g.data.turn.n, 4, 'the turn ends as usual, no second attack')
+})
+
+test('a second attack of the same name follows a first attack that leaves no Special Condition', t => {
+  const g = start(t, ['Zing'], ['Plain'], { a: ['Fire Energy'] }, ['Zing LV.X'], [], true)
+  evolve(g, 'Zing', 'Zing LV.X')
+  g.attack(g.a, 'First')
+  assert.equal(g.data.turn.n, 3, 'the turn is still going after the first attack')
+  g.attack(g.a, 'First')
+  assert.equal(g.harm('Plain', 1), 40, 'the same attack again')
+})

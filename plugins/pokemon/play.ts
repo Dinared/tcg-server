@@ -1882,6 +1882,8 @@ function unpaid(e: Effect, t: PlayTable): boolean {
 /** Goes on until somebody has to be asked, and says whether it is over. */
 export function run(e: Effect, t: PlayTable): boolean {
   for (let n = 0; e.todo.length; n++) { if (n > 500) throw new Error(`"${e.name}" goes on forever`); open(e); if (unpaid(e, t)) continue; if (asks(e, t)) return false; carry(e, t, null) }
+  // What happened in the attack may have ended the power that gave another one, such as a Special Condition.
+  if (e.again) { const [by] = targets(e, { who: 'this' }, t); if (!by || !lasting(e, by, t, ['attacks twice']).some(q => q.effect.rule === 'attacks twice' && (!q.effect.attack || q.effect.attack === e.name))) delete e.again }
   return true
 }
 /** Whether all of them have a type of their own. */
