@@ -2528,11 +2528,15 @@ function printed(c: GameCard, t: PlayTable): Attack[] {
 }
 /** Attacks of others that it can use as its own. */
 function lent(e: Effect, c: GameCard, t: PlayTable): Attack[] {
-  return lasting(e, c, t, ['borrows']).flatMap(({ effect: f, card }) => (f.rule !== 'borrows' ? [] : [
-    ...f.from.flatMap(m => targets({ ...e, seat: c.holder, by: c.id }, m, t)).filter(q => q.id !== c.id).flatMap(q => printed(q, t)), ...(f.stages ? t.attached(c).filter(q => q.under).flatMap(q => printed(q, t)) : []),
-    ...(f.own ? t.all().filter(q => q.id === card).flatMap(q => printed(q, t)) : []),
-    ...(f.pile ? (f.lost ? (f.both ? t.seats() : [c.holder]) : [c.holder]).flatMap(seat => f.lost ? t.lying(seat, LOST) : t.pile(seat, 'discard')).map(t.print).filter(p => f.pile!.some(k => fits(k, p))).flatMap(p => textOf(p).attacks) : []),
-  ]))
+  return lasting(e, c, t, ['borrows']).flatMap(({ effect: f, card }) => {
+    if (f.rule !== 'borrows') return []
+    const source = t.all().find(q => q.id === card), ok = (a: Attack) => !f.sourceFuel || (!!source && pays(unitsOn(t, source), a.cost)), mark = (a: Attack): Attack => (f.free ? { ...a, free: true } : a)
+    return [
+      ...f.from.flatMap(m => targets({ ...e, seat: c.holder, by: c.id }, m, t)).filter(q => q.id !== c.id).flatMap(q => printed(q, t).filter(ok).map(mark)), ...(f.stages ? t.attached(c).filter(q => q.under).flatMap(q => printed(q, t).filter(ok).map(mark)) : []),
+      ...(f.own && source ? printed(source, t).filter(ok).map(mark) : []),
+      ...(f.pile ? (f.lost ? (f.both ? t.seats() : [c.holder]) : [c.holder]).flatMap(seat => f.lost ? t.lying(seat, LOST) : t.pile(seat, 'discard')).map(t.print).filter(p => f.pile!.some(k => fits(k, p))).flatMap(p => textOf(p).attacks.filter(ok).map(mark)) : []),
+    ]
+  })
 }
 /** Once it has left play it is another card, so then it can be used again. */
 const spentOn = (c: GameCard, attack: string) => `spent ${c.id} ${attack}`
@@ -2550,6 +2554,7 @@ function attacksOf(e: Effect, c: GameCard, t: PlayTable): Attack[] {
   const l = lasting(e, c, t), have = unitsOn(t, c, true), costs = lasting(e, c, t, ['alternate cost', 'cost changes', 'costs nothing', 'cost any less']), once = t.opening() && lasting(e, c, t, ['attacks at once']).length > 0
   const less = (a: Attack): Attack => { const q = a.line.kind === 'attack' && a.line.cheap; return q && tests(q.needs, { attack: true }) && holdsTrue({ ...e, by: c.id }, q.needs, t) ? { ...a, cost: q.cost } : a }
   return all.map(a => {
+    if (a.free) return { ...a, cost: [] }
     for (const { effect: f } of costs) if (f.rule === 'alternate cost' && f.attack === a.name) {
       const cost = priced({ ...a, cost: f.cost }, costs, have)
       if (f.fixed || pays(have, cost)) return { ...a, cost }

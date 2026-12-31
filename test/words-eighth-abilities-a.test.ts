@@ -209,3 +209,30 @@ test('the second attack does not come without the earlier stage this turn, the n
   attackWith(sick, sick.a, 'First Shot')
   assert.equal(sick.data.turn.n, 4, 'a Special Condition stops the power')
 })
+
+const DARK_CARDS = {
+  ...CARDS,
+  'Darkness Energy': { Stage: 'Energy' }, 'Fire Energy': { Stage: 'Energy' },
+  Fledgling: mon('[C] Peck: 10 damage.'),
+  Patron: mon("Poke-Body: Dark Gift. As long as Patron has the Energy necessary to use its attack, each of your Fledgling can use Patron's attack as its own without the Energy necessary to use that attack. | [D][D][C] Wing Slap: 50 damage."),
+}
+const attachTo = (g: ReturnType<typeof duel>, names: string[], to: string) => {
+  for (const n of names) { g.a.do({ do: 'allow' }); g.a.do({ do: 'attach', ids: [g.a.hand().find(h => h.front.name === n)!.id], to: g.card(to)!.id }) }
+}
+test('a Pokemon lends its attack for free to each named Pokemon while it has the Energy for it', t => {
+  const g = duel(t, DARK_CARDS, ['Fledgling', 'Patron'], ['Plain'], {}, ['Darkness Energy', 'Darkness Energy', 'Fire Energy'])
+  attachTo(g, ['Darkness Energy', 'Darkness Energy', 'Fire Energy'], 'Patron')
+  attackWith(g, g.a, 'Wing Slap')
+  assert.equal(g.harm('Plain', 1), 50, 'the named Pokemon attacks without paying its cost')
+  assert.equal(g.data.turn.n, 4)
+})
+
+test('the lent attack is not offered when the source lacks the Energy or is not in play', t => {
+  const short = duel(t, DARK_CARDS, ['Fledgling', 'Patron'], ['Plain'], {}, ['Darkness Energy', 'Darkness Energy'])
+  attachTo(short, ['Darkness Energy', 'Darkness Energy'], 'Patron')
+  short.a.do({ do: 'allow' }); short.a.do({ do: 'attack' })
+  assert.ok(!(short.q(short.a)?.choices ?? []).some(c => c.label.startsWith('Wing Slap')), 'two Energy are not enough for the source attack')
+  const gone = duel(t, DARK_CARDS, ['Fledgling'], ['Plain'])
+  gone.a.do({ do: 'allow' }); gone.a.do({ do: 'attack' })
+  assert.ok(!(gone.q(gone.a)?.choices ?? []).some(c => c.label.startsWith('Wing Slap')), 'no source, no lent attack')
+})
