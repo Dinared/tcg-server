@@ -1,5 +1,6 @@
 import { PILOT_SECTIONS, type Variation } from '../../shared/musicVariation.ts'
 import type { Tone, Track } from './music.ts'
+import { inheritHarmony } from './musicHarmony.ts'
 
 type Arrangement = Variation['arrangement']
 const variants = new WeakMap<Track, Map<Arrangement, Track>>()
@@ -13,7 +14,75 @@ function shaped(tone: Tone, note: number, loud: number, beats = tone[2]): Tone {
   return [tone[0], tone[1], beats, note, tone[4] * loud]
 }
 
+function grass(tone: Tone, offset: number, choice: Arrangement): Tone | undefined {
+  const [part, , , note] = tone
+  const beat = offset % 4
+  if (choice === 'light') {
+    if (part === 'extra') return
+    // Keep the offbeat replies in the synth accompaniment over a two-beat bass.
+    if (pulsed.has(part)) return beat % 1 === 0.5 || beat % 2 === 1 ? shaped(tone, note, 0.68) : undefined
+    if (bass.has(part)) return beat % 2 === 0 ? tone : undefined
+    if (drums.has(part)) return part === 'k' || part === 'r' || part === 's' ? shaped(tone, note, 0.62) : undefined
+    return tone
+  }
+  if (choice === 'sparse') {
+    if (lead.has(part)) return shaped(tone, note, 0.9)
+    if (bass.has(part) && beat === 0) return shaped(tone, note, 0.76, 1.5)
+    if (part === 'pad') return shaped(tone, note, 0.6)
+    if (pulsed.has(part) && offset % 8 === 6.5) return shaped(tone, note, 0.5)
+    if (part === 'k' && offset % 8 === 0) return shaped(tone, note, 0.4)
+    return
+  }
+  if (offset < 24) return tone
+  if (choice === 'ending-rise') {
+    if (lead.has(part) && offset >= 28) return shaped(tone, note + 12, 1)
+    if (part === 'extra' || part === 't') return shaped(tone, note, 1.1)
+    return tone
+  }
+  // Let the bass and the last low answer carry the cadence into the opening.
+  if (lead.has(part)) return shaped(tone, offset >= 28 ? note - 12 : note, 0.84)
+  if (part === 'extra' && offset >= 28) return
+  if (bass.has(part)) return beat % 2 === 0 ? shaped(tone, note, 0.7) : undefined
+  if (drums.has(part) || pulsed.has(part)) return beat < 2 ? shaped(tone, note, 0.5) : undefined
+  return tone
+}
+
+function white(tone: Tone, offset: number, choice: Arrangement): Tone | undefined {
+  const [part, , , note] = tone
+  const beat = offset % 4
+  if (choice === 'light') {
+    // Leave room for the second color's call between the half-bar march pulses.
+    if (part === 'duet') return
+    if (part === 'figure' || part === 'bass' || drums.has(part)) {
+      return beat % 2 === 0 ? shaped(tone, note, 0.72) : undefined
+    }
+    return tone
+  }
+  if (choice === 'sparse') {
+    if (lead.has(part)) return shaped(tone, note, 0.9)
+    if (part === 'pad') return tone
+    if (part === 'bass') return beat === 0 ? shaped(tone, note, 0.7, 3) : undefined
+    if (part === 'motif') return shaped(tone, note, 0.45)
+    if (part === 'duet' || part === 'figure' || drums.has(part)) return
+    return tone
+  }
+  if (choice === 'ending-rise') {
+    // The tonic bar opens the fanfare, with the existing choir and drums in support.
+    if (lead.has(part) && offset >= 24) return shaped(tone, note + 12, 1)
+    if (part === 'glory' && offset >= 24) return shaped(tone, note, 1.18)
+    return tone
+  }
+  if (offset < 16) return tone
+  if (lead.has(part) && offset >= 28) return shaped(tone, note - 12, 0.8)
+  if (part === 'glory') return
+  if (part === 'duet' && offset >= 28) return
+  if (drums.has(part) || part === 'figure') return beat === 0 ? shaped(tone, note, 0.45) : undefined
+  return tone
+}
+
 function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variation['tune']): Tone | undefined {
+  if (tune === 'grass') return grass(tone, offset, choice)
+  if (tune === 'white') return white(tone, offset, choice)
   const [part, , beats, note] = tone
   if (choice === 'light') {
     if (doubled.has(part)) return
@@ -61,6 +130,7 @@ export function vary(track: Track, variation: Variation): Track {
     return changed ? [changed] : []
   })
   const result = { ...track, idle: apply(track.idle), combat: apply(track.combat) }
+  if (tune === 'grass' || tune === 'white') inheritHarmony(result, track)
   cached.set(arrangement, result)
   return result
 }

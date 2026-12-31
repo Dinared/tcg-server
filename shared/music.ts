@@ -1,6 +1,6 @@
 import { BAR, routeHandoff, type HarmonyBar, type Handoff } from './harmony.ts'
 import { MusicMemory, type MusicMemoryPosition, type MusicCue, type Callback } from './musicMemory.ts'
-import { variation, type Variation } from './musicVariation.ts'
+import { hasVariations, variation, type Variation } from './musicVariation.ts'
 
 export { BAR } from './harmony.ts'
 
@@ -38,6 +38,8 @@ export interface TimingStyle<T extends TrackTiming> {
   /** A new tune can begin its handoff during combat. */
   atOnce?: true
   waiting?: string
+  /** Include arrangements under review only when playing the listening previews. */
+  previewVariations?: boolean
 }
 
 /** Events arrive in public order. The date is the step before which to apply the input. */
@@ -175,10 +177,12 @@ export class ScoreTiming<T extends TrackTiming> {
   beat: number
 
   private seed?: string
+  private readonly previewVariations: boolean
   private form?: FormPosition
   get variation() { return this.form?.choice }
 
-  constructor(track: T, beat = 0, seed?: string) {
+  constructor(track: T, beat = 0, seed?: string, previewVariations = false) {
+    this.previewVariations = previewVariations
     this.track = track
     this.beat = beat
     this.seed = seed
@@ -193,7 +197,10 @@ export class ScoreTiming<T extends TrackTiming> {
 
   restore(position: ScorePosition) {
     const { beat, fighting, heat, low, mix, tail, pace, fear } = position
-    if (position.form) this.form = { ...position.form }
+    if (position.form) {
+      this.form = { ...position.form }
+      if (this.form.choice && !hasVariations(this.form.choice.tune, this.previewVariations)) this.form.choice = undefined
+    }
     Object.assign(this, { beat, fighting, heat, low, mix, tail, pace, fear })
   }
 
@@ -222,7 +229,7 @@ export class ScoreTiming<T extends TrackTiming> {
       const index = form.cycle * FORM.length + section
       if (index >= 0 && index !== form.section) {
         form.section = index
-        form.choice = variation(this.seed!, track.tune ?? '', index, form.choice, form.active >= SECTION)
+        form.choice = variation(this.seed!, track.tune ?? '', index, form.choice, form.active >= SECTION, this.previewVariations)
       }
       form.active = !over || this.heat >= 0.5 ? Math.min(SECTION, form.active + STEP) : 0
       if (this.beat === 0) form.cycle++
@@ -328,7 +335,7 @@ export class MusicTiming<T extends TrackTiming> {
   private memory?: MusicMemory
   private callback?: Callback & { start: number }
   private ended = false
-  readonly medley = new MedleyTiming<T>((track, beat) => new ScoreTiming(track, beat, this.seed))
+  readonly medley = new MedleyTiming<T>((track, beat) => new ScoreTiming(track, beat, this.seed, this.style.previewVariations))
 
   constructor(style: TimingStyle<T>, seed?: string) {
     this.style = style
