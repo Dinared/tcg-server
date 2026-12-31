@@ -6,10 +6,10 @@ const mon = (Text = '[C] Tap: 10 damage.', more: Record<string, string> = {}) =>
 const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Next: mon('[W] Blast: 40 damage.'), Greedy: mon('[W][L] Zap: 70 damage.'), 'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' },
   Thumper: mon('[C] Whack: 60 damage.'), Tapper: mon('[C] Whack: 50 damage.'), Slammer: mon('[C] Whack: 100 damage.'),
-  Scrammer: mon("Pokemon Power: Scram. If Scrammer ever has exactly 10 HP left, shuffle it and all cards attached to it into your deck. This power stops working while Scrammer is Asleep, Confused, or Paralyzed. | [F][F][F] Thrash: 60 damage.", { HP: '70', Type: 'Fighting' }),
-  Shifter: mon("Poke-Power: Energy Shift. Once during your turn, if Shifter would be Knocked Out by damage from an attack, you may use this power. Shifter isn't discarded. Instead, attach it as an Energy card to 1 of your Pokemon. While attached, this card is a Special Energy card and provides every type of Energy but provides only 1 Energy at a time. (Has no effect other than providing Energy.) | [L][C] Zap: 40 damage.", { HP: '100', Type: 'Lightning' }),
+  Scrammer: mon("Pokemon Power: Tumble. If Scrammer ever has exactly 10 HP left, shuffle it and all cards attached to it into your deck. This power stops working while Scrammer is Asleep, Confused, or Paralyzed. | [F][F][F] Thrash: 60 damage.", { HP: '70', Type: 'Fighting' }),
+  Shifter: mon("Poke-Power: Spark Shift. Once during your turn, if Shifter would be Knocked Out by damage from an attack, you may use this power. Shifter isn't discarded. Instead, attach it as an Energy card to 1 of your Pokemon. While attached, this card is a Special Energy card and provides every type of Energy but provides only 1 Energy at a time. (Has no effect other than providing Energy.) | [L][C] Zap: 40 damage.", { HP: '100', Type: 'Lightning' }),
   Gusher: mon(undefined, { HP: '100', Type: 'Water' }), Rescuer: mon(undefined, { HP: '100', Type: 'Water' }), Ember: mon(undefined, { HP: '100', Type: 'Fire' }),
-  'Rescuer LV.X': mon("Poke-Body: Water Rescue. Whenever any of your [W] Pokemon (excluding any Rescuer) is Knocked Out by damage from your opponent's attack, you may put that Pokemon and all cards that were attached to it from your discard pile into your hand.", { Stage: 'Level-Up - Rescuer', HP: '110', Type: 'Water' }),
+  'Rescuer LV.X': mon("Poke-Body: Wave Return. Whenever any of your [W] Pokemon (excluding any Rescuer) is Knocked Out by damage from your opponent's attack, you may put that Pokemon and all cards that were attached to it from your discard pile into your hand.", { Stage: 'Level-Up - Rescuer', HP: '110', Type: 'Water' }),
   Target: mon(), 'Tool-X': { Stage: 'Pokemon Tool', Text: 'Nothing.' }, Ground: { Stage: 'Trainer - Stadium', Text: 'Nothing.' }, Note: { Stage: 'Trainer - Supporter', Text: 'Draw a card.' },
   Sander: mon("Poke-Power: Dust Reset. Once during a game on your turn (before your attack), each player shuffles all cards in play (excluding Pokemon and Supporter cards) into his or her deck. You can't use more than 1 Dust Reset Poke-Power each game. | [C] Chores: 10 damage.", { HP: '140', Type: 'Fighting' }),
 }
@@ -114,7 +114,7 @@ test('a beaten Water Pokemon and all cards attached to it come back from the dis
   assert.ok(g.card('Rescuer LV.X', 1), 'the other Pokemon becomes Active')
 })
 
-test('Water Rescue is not used when it is declined, for another type, or for a namesake', t => {
+test('Wave Return is not used when it is declined, for another type, or for a namesake', t => {
   const g = match(t, ['Slammer'], ['Gusher', 'Rescuer LV.X'], { a: ['Fire Energy'], b: ['Water Energy'] })
   g.hit(); const q = g.q(g.b); assert.ok(q); answer(g.b, q!, 1)
   rest(g)
