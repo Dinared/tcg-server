@@ -655,7 +655,7 @@ const attackerUnits = (e: Effect, t: PlayTable): string[] => { const [me] = targ
 function holdsTrue(e: Effect, c: Test, t: PlayTable): boolean {
   if ('sameNames' in c) { const l = t.pile(c.zone.who === 'you' ? e.seat : opponents(e, t)[0], 'discard').filter(q => fits(c.sameNames, t.print(q))); return new Set(l.map(q => plain(t, q))).size <= 1 }
   if ('gained' in c) { const k = t.all().find(q => q.id === e.fed); return !!k && countUnits(given(t, k).most, c.gained) > 0 }
-  if ('allProvide' in c) return targets(e, c.on, t).some(q => energy(t, q).every(k => { const n = countUnits(given(t, k).units, c.allProvide.type); return c.allProvide.type ? n === c.allProvide.n : given(t, k).units.length === c.allProvide.n }))
+  if ('allProvide' in c) return targets(e, c.on, t).some(q => energy(t, q).length > 0 && energy(t, q).every(k => { const n = countUnits(given(t, k).units, c.allProvide.type); return c.allProvide.type ? n === c.allProvide.n : given(t, k).units.length === c.allProvide.n }))
   if ('gone' in c) return c.least ? (e.gone ?? 0) >= c.gone : (e.gone ?? 0) === c.gone; if ('paid' in c) return !!e.paid; if ('field' in c) return stadium(t).some(q => fits(c.field, t.print(q)))
   if ('inPlayCards' in c) { const seats = c.who === 'you' ? [e.seat] : c.who === 'opponent' ? opponents(e, t) : undefined; return fieldCount(t, c.of, seats) >= c.inPlayCards }
   if ('threw' in c) return t.seats().flatMap(s => t.pile(s, 'discard')).some(q => !!e.thrown?.includes(q.id) && c.threw.some(k => fits(k, t.print(q))))
@@ -2692,7 +2692,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'use effect': {
       const ok = there(e, s.from, [s.of], t, !!s.milled), c = chosen ? ok.find(k => k.id === chosen[0]) : ok[0]; did(!!c); if (!c) { t.say(as, `: there is no card whose effect ${e.name} can use`); break }
       const p = t.print(c), name = plain(t, c), play = playable(textOf(p).lines); if (s.drop) t.move(c.holder, [c.id], 'discard'); t.say(as, `: ${e.name} uses the effect of ${name}`)
-      Object.assign(e, { name, text: field(p, 'text').split(' | ')[0], heads: 0, coins: 0, gone: 0 }); delete e.milled; delete e.thrown; if (!play) { e.todo.unshift({ as, step: { do: 'by hand' } }); break }
+      Object.assign(e, { name, text: field(p, 'text').split(' | ')[0], heads: 0, coins: 0, gone: 0 }); delete e.milled; delete e.thrown; delete e.discardedUnits; if (!play) { e.todo.unshift({ as, step: { do: 'by hand' } }); break }
       const now = begin({ seat: as, id: e.card, name, text: e.text, fromHand: false }, play, e.step, t); if (typeof now === 'string') t.say(as, `: ${name} does nothing: ${now}`); else e.todo.unshift(...now.todo); break
     }
     case 'by hand': t.say(as, `: do what ${e.name} says by hand, then go on with the next phase`); delete e.ends; break
@@ -2875,6 +2875,7 @@ function reuse(e: Effect, m: { c: GameCard; a: Attack } | undefined, t: PlayTabl
 }
 /** From here on it is this attack, with nothing counted yet. */
 function begins(e: Effect, a: Attack, t: PlayTable) {
+  delete e.discardedUnits // Only what this attack discards counts, also when it is used as another attack.
   if (!e.hit) { const [to] = targets(e, { side: 'opponent', at: 'active' }, t); e.hit = { to: to?.id ?? null, cost: [], name: '', n: 0, ignore: [], done: 0 } }
   Object.assign(e.hit, { name: a.name, n: a.damage && a.damage.op !== 'x' ? a.damage.n : 0, gx: a.line.kind === 'attack' && !!a.line.gx || /more than 1 GX attack/.test(a.text), ...(a.fromBasic ? { fromBasic: true as const } : {}) }); Object.assign(e, { name: a.name, text: a.text, heads: 0, coins: 0, did: false, gone: 0 }); delete e.hit.early; delete e.tosses; delete e.rewind; delete e.picked; delete e.guessed; delete e.shields; delete e.tails; delete e.cut; delete e.cutWhy; delete e.protect; if (!a.fromBasic) delete e.hit.fromBasic
   if (e.power) e.attacked = true
