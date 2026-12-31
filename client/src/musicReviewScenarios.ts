@@ -11,6 +11,8 @@ export const waterTeam = themeAgainst(['water', 'metal', 'lightning'], ['fire', 
 export const greenTeam = manaTeam(['green', 'white', 'red'], ['blue', 'black'])
 export const lightningTeam = themeAgainst(['lightning', 'metal', 'water'], ['grass', 'fire'])
 export const redTeam = manaTeam(['red', 'white', 'green'], ['blue', 'black'])
+export const psychicTeam = themeAgainst(['psychic', 'water', 'lightning'], ['darkness', 'metal'])
+export const blackTeam = manaTeam(['black', 'blue', 'red'], ['white', 'green'])
 type ReviewStyle = keyof typeof reviewStyles
 type ReviewMode = 'calm' | 'combat'
 export type ReviewVersion = 'baseline' | 'adaptive'
@@ -42,6 +44,10 @@ const passageChanges: Scenario[] = ([
   { id: 'lightning-combat', style: 'pokemon', label: 'Lightning → Lightning team', outgoing: 'lightning', incoming: lightningTeam, mode: 'combat', seed: 'transition-review-1', boundary: true },
   { id: 'red-calm', style: 'mana', label: 'Red → Blue', outgoing: 'red', incoming: 'blue', mode: 'calm', seed: 'transition-review-0', boundary: true },
   { id: 'red-combat', style: 'mana', label: 'Red → Red team', outgoing: 'red', incoming: redTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
+  { id: 'psychic-calm', style: 'pokemon', label: 'Psychic → Water', outgoing: 'psychic', incoming: 'water', mode: 'calm', seed: 'transition-review-0', boundary: true },
+  { id: 'psychic-combat', style: 'pokemon', label: 'Psychic → Psychic team', outgoing: 'psychic', incoming: psychicTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
+  { id: 'black-calm', style: 'mana', label: 'Black → Blue', outgoing: 'black', incoming: 'blue', mode: 'calm', seed: 'transition-review-0', boundary: true },
+  { id: 'black-combat', style: 'mana', label: 'Black → Black team', outgoing: 'black', incoming: blackTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
 ] as const).flatMap(({ seed, boundary, ...change }) => [
   { id: 'sparse', label: 'Sparse return', beat: change.outgoing === 'grass' ? 69 : 70.25, cycle: 0 },
   { id: 'ending-fall', label: 'Low ending', beat: 126.25, cycle: 0 },

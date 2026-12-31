@@ -16,6 +16,7 @@ for (const passage of passages) {
       assert.equal(adaptive.startAt, baseline.startAt)
       assert.equal(adaptive.endAt, baseline.endAt)
       assert.equal(adaptive.frame.now?.beat, shortEnding ? 120 : ending ? 96 : 64)
+      assert.equal(adaptive.frame.now?.variation?.tune, passage.theme.replace(/-mixed$/, ''))
       assert.equal(adaptive.frame.now?.variation?.arrangement, passage.arrangement)
 
       if (shortEnding) {

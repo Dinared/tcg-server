@@ -2,13 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { HANDHELD, renderMedley, type Tone } from '../client/src/music.ts'
-import { lightningTeam, redTeam } from '../client/src/musicReviewScenarios.ts'
+import { blackTeam, lightningTeam, psychicTeam, redTeam, reviewStyles } from '../client/src/musicReviewScenarios.ts'
 import { vary } from '../client/src/musicVariation.ts'
 import { BAR, MusicTiming, STEP } from '../shared/music.ts'
 import { PILOT_SECTIONS, variation, type Variation } from '../shared/musicVariation.ts'
 
-const lightningPreview = { ...HANDHELD, previewVariations: true }
-const redPreview = { ...MANA, previewVariations: true }
 const pilots = [
   { tune: 'fire', style: HANDHELD, mixed: 'fire+water+grass>fire+metal' },
   { tune: 'blue', style: MANA, mixed: 'blue+black+green>blue+red+white' },
@@ -16,14 +14,16 @@ const pilots = [
   { tune: 'white', style: MANA, mixed: 'white+blue+green>white+red+black' },
   { tune: 'water', style: HANDHELD, mixed: 'water+grass+lightning>water+metal' },
   { tune: 'green', style: MANA, mixed: 'green+white+blue>green+red+black' },
-  { tune: 'lightning', style: lightningPreview, mixed: lightningTeam },
-  { tune: 'red', style: redPreview, mixed: redTeam },
+  { tune: 'lightning', style: HANDHELD, mixed: lightningTeam },
+  { tune: 'red', style: MANA, mixed: redTeam },
+  { tune: 'psychic', style: reviewStyles.pokemon, mixed: psychicTeam },
+  { tune: 'black', style: reviewStyles.mana, mixed: blackTeam },
 ] as const
 const leads = (tones: Tone[]) => tones.filter(([part]) => part === 'lead' || part === 'lead2' || part === 'leadB')
 const notes = (tones: Tone[]) => leads(tones).map(([, at, beats, note]) => [at, beats, note])
 
 test('pilot choices are locked at entry and retain only the last ending and return', () => {
-  assert.equal(variation('match', 'psychic', 2, undefined, true), undefined)
+  assert.equal(variation('match', 'darkness', 2, undefined, true), undefined)
   for (const { tune } of pilots) {
     let previous: Variation | undefined, restored: Variation | undefined
     for (let i = 0; i < 160; i++) {
@@ -67,9 +67,7 @@ for (const { tune, style, mixed } of pilots) {
         assert.equal(track.band, base.band)
         assert.equal(track.calm, base.calm)
         assert.deepEqual(notes(track.idle), notes(track.combat))
-        if (tune === 'water' || tune === 'green' || tune === 'lightning' || tune === 'red') {
-          assert.deepEqual(notes(track.combat), notes(vary(solo, decision).combat))
-        }
+        assert.deepEqual(notes(track.combat), notes(vary(solo, decision).combat))
         if (arrangement === 'opening' || arrangement === 'bridge') assert.equal(track, base)
         else assert.notEqual(track, base)
         if (variants.has(arrangement)) assert.equal(variants.get(arrangement), track)
@@ -130,9 +128,34 @@ for (const { tune, style, mixed } of pilots) {
             assert.ok(calls.length)
             assert.ok(calls.every(([, at]) => (at - start) % (2 * BAR) >= 6))
           }
+          if (tune === 'psychic' && (arrangement === 'light' || arrangement === 'sparse')) {
+            const replies = inside.filter(([part]) => part === 'harm' || part === 'harm2')
+            const light = arrangement === 'light'
+            const replyBeats = light
+              ? Array.from({ length: 8 }, (_, bar) => bar * BAR + (bar % 2 === 0 ? 1 : 3))
+              : Array.from({ length: 4 }, (_, pair) => pair * 2 * BAR + 7)
+            assert.deepEqual(replies.map(([, at]) => at - start), replyBeats)
+            const selected = original.filter(([part, at]) =>
+              (part === 'harm' || part === 'harm2') && replyBeats.includes(at - start))
+            assert.deepEqual(replies.map(([, , , note]) => note), selected.map(([, , , note]) => note + (light ? 0 : 12)))
+          }
+          if (tune === 'black' && arrangement === 'light') {
+            const figures = inside.filter(([part]) => part === 'figure')
+            const selected = original.filter(([part, at]) => {
+              const beat = (at - start) % BAR
+              return part === 'figure' && (beat === 0 || beat >= 2 && beat <= 2.5)
+            })
+            assert.ok(selected.some(([, at]) => (at - start) % BAR >= 2))
+            assert.deepEqual(figures.map(([, at, , note]) => [at, note]), selected.map(([, at, , note]) =>
+              [at, note + ((at - start) % BAR === 0 ? 0 : 12)]))
+          }
+          if (tune === 'black' && arrangement === 'sparse') {
+            assert.deepEqual(new Set(inside.map(([part]) => part)), new Set(['lead', 'pad', 'bass']))
+          }
           if (arrangement === 'sparse') {
             const roots = inside.filter(([part]) => part === 'bass' || part === 'bass2')
-            assert.deepEqual(roots.map(tone => tone[1]), Array.from({ length: 8 }, (_, bar) => start + bar * BAR))
+            const spacing = tune === 'black' ? 2 : 1
+            assert.deepEqual(roots.map(tone => tone[1]), Array.from({ length: 8 / spacing }, (_, bar) => start + bar * spacing * BAR))
           }
           if (arrangement.startsWith('ending')) {
             const actualNotes = notes(inside), originalNotes = notes(original)
@@ -143,6 +166,16 @@ for (const { tune, style, mixed } of pilots) {
               const octave = arrangement === 'ending-rise' ? 12 : -12
               assert.ok(actualNotes.every(([, , note], index) =>
                 [0, octave].includes(note - originalNotes[index][2])))
+            }
+            if (tune === 'psychic' || tune === 'black') {
+              const rise = arrangement === 'ending-rise'
+              const shiftFrom = tune === 'psychic' && rise ? 30 : 28
+              assert.deepEqual(actualNotes, originalNotes.map(([at, beats, note]) =>
+                [at, beats, note + (at - start >= shiftFrom ? (rise ? 12 : -12) : 0)]))
+              if (tune === 'black' && !rise) {
+                const finalParts = inside.filter(([, at]) => at >= start + shiftFrom).map(([part]) => part)
+                assert.deepEqual(new Set(finalParts), new Set(['lead', 'pad', 'bass']))
+              }
             }
           }
         }

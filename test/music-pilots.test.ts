@@ -3,6 +3,7 @@ import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { NEUTRAL, trackNamed, tuneOf } from '../client/src/themes.ts'
 import { renderMedley } from '../client/src/music.ts'
+import { blackTeam, psychicTeam } from '../client/src/musicReviewScenarios.ts'
 import { PokemonMusic } from '../plugins/pokemon/music.ts'
 import { MESH, MusicTiming, STEP } from '../shared/music.ts'
 
@@ -78,7 +79,7 @@ test('commander return adds accompaniment without moving the lead or changing te
   assert.ok(added > 0)
 })
 
-for (const [style, theme] of [[pokemon, 'water'], [MANA, 'green']] as const) {
+for (const [style, theme] of [[pokemon, 'water'], [MANA, 'green'], [pokemon, 'lightning'], [MANA, 'red']] as const) {
   test(`${theme} finishes an original pickup when restored after approval`, () => {
     const original = new MusicTiming({ ...style, fixedArrangement: true }, 'match')
     original.follow(board(theme), true)
@@ -111,7 +112,9 @@ for (const [style, theme] of [[pokemon, 'water'], [MANA, 'green']] as const) {
   })
 }
 
-for (const [style, theme] of [[pokemon, 'lightning'], [MANA, 'red']] as const) {
+for (const [style, theme] of [
+  [pokemon, 'psychic'], [pokemon, psychicTeam], [MANA, 'black'], [MANA, blackTeam],
+] as const) {
   test(`${theme} stays in listening review even when restoring a preview in play`, () => {
     const live = new MusicTiming(style, 'match')
     const review = new MusicTiming({ ...style, previewVariations: true }, 'match')
