@@ -1,12 +1,12 @@
 import { field } from '../../server/cardDb.ts'
 import type { GameCode } from '../../server/rules/code.ts'
-import { supporterInstead, ability, abilityAt, abilityOptions, allowance, answer, arrives, asks, attack, attackAt, attackers, attackOptions, bars, begin, benchLimit, capacity, checkup, departs, heirsBy, ending, type Effect, evolves, extraHost, countsAs, falls, foiled, heeds, holds, keeps, mate, type Playable, playable, playGroup, recover, run, retreat, returns, shuffles, prizeTo, spoils, starts, tidy, together, twice } from './play.ts'
+import { supporterInstead, ability, abilityAt, abilityOptions, allowance, answer, arrives, asks, attack, attackAt, attackers, attackOptions, bars, begin, beforeCoin, benchLimit, capacity, checkup, departs, heirsBy, ending, type Effect, evolves, extraHost, countsAs, falls, foiled, heeds, holds, keeps, mate, type Playable, playable, playGroup, recover, run, retreat, returns, shuffles, prizeTo, spoils, starts, tidy, together, twice } from './play.ts'
 import { POKEMON_SETUP } from './setup.ts'
 import { readPokemon } from './text.ts'
 
 /** Everything the server has to know about Pokémon beyond plugin.json. */
 export const code: GameCode = {
-  plugin: 'pokemon', setup: POKEMON_SETUP,
+  plugin: 'pokemon', setup: POKEMON_SETUP, beforeCoin,
   cards: {
     read: c => playable(readPokemon({ name: c.name, text: field(c, 'text'), hp: field(c, 'hp') })), begin: (c, play, first, t) => begin(c, play as Playable, first, t), instead: supporterInstead, playGroup, starts,
     run: (e, t) => run(e as Effect, t), asks: (e, t) => asks(e as Effect, t), answer: (e, seat, a, t) => answer(e as Effect, seat, a, t), shuffles: e => shuffles(e as Effect), attack, attackAt, attackers, attackOptions, ability, abilityAt, abilityOptions, retreat, limit: capacity, bench: benchLimit, spoils, prizeTo, departs, heirsBy, recover, keeps, between: t => checkup(t), remained: t => checkup(t, true), falls, ending, arrives, bars, mate, tidy, holds, twice, together, allowance, extraHost, evolves: (c, t, to) => evolves(c, t, to), returns, countsAs, foiled, heeds, lost: 'Lost Zone', away: fields => (/Prism Star/.test(field({ fields }, 'stage')) ? 'Lost Zone' : null),

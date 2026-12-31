@@ -14,6 +14,8 @@ export interface GameCode {
   plugin: string
   /** The questions that set up a game. */
   setup?: Gate<SetupSubject>
+  /** What a card of the opening hand may do before the coin for who begins, and how many of it; null if its text does not say so. */
+  beforeCoin?(card: { name: string; fields: Record<string, string> }): { only: number } | null
   /** Carries out what cards say. */
   cards?: {
     /** What a card does once it is played, or null if the players have to do it. */
@@ -123,7 +125,7 @@ export interface Words {
 // ---- Setting up.
 export interface SeatSetup extends GateState { /** How often they showed a hand they could not begin with. */ redrawn: number }
 /** Saved with the table. It is gone once the game has begun. */
-export interface Setup { /** Who won the coin flip, and says who begins. */ winner: number; first: number | null; seats: Record<number, SeatSetup> }
+export interface Setup { /** Who won the coin flip, and says who begins. */ winner: number; first: number | null; seats: Record<number, SeatSetup>; /** Somebody's opening hand may hold a card that is played before the coin for who begins. */ precoin?: true; /** What the plugin noted while its gate ran, as plain JSON. */ notes?: Record<string, unknown> }
 /** What the gate asks and does at the table, for one player. */
 export interface SetupSubject {
   seat: number; setup: Setup; /** The number that was chosen last. */ value: number
@@ -134,6 +136,16 @@ export interface SetupSubject {
   /** For the text of questions. */
   name(seat: number): string
   deal(): void; redraw(): void; prizes(): void; draw(n: number): void
+  /** The card in the place in front of a player, if there is one. */
+  front(seat: number): Print | null
+  /** The cards of a player's hand that may be played before the coin for who begins, one for each name. */
+  precoin(seat?: number): { id: string; name: string; only: number }[]
+  /** Discards one of them from the hand of its player as played, and says which card it was. */
+  playPrecoin(id: string): void
+  /** Picks one of these players by a coin flip and says in the log that they won it. */
+  flipCoin(among: number[]): number
+  /** Says something in the log. */
+  say(text: string): void
 }
 
 // ---- Carrying out cards.

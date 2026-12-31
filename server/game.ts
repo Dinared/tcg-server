@@ -122,6 +122,8 @@ export class Game {
   private code: GameCode | undefined
   /** For the tests: whether a coin shows heads. */
   coin = () => randomInt(2) === 1
+  /** For the tests: how a pile is shuffled. */
+  shuffle = (l: GameCard[]) => { for (let i = l.length - 1; i > 0; i--) { const j = randomInt(i + 1); [l[i], l[j]] = [l[j], l[i]] } }
   /** A card that is drawn by the phase that begins a turn, so that texts can tell it from other draws. */
   private drawingStart = false
   /** What the cards with a name evolve from, as printed on them. Whoever makes the game knows all cards. */
@@ -300,7 +302,7 @@ export class Game {
   private home = (to: string) => (c: GameCard) => (seatOf(to, 0) === SHARED ? SHARED : c.zone === to ? c.holder : c.owner)
   private mix(seat: number, zone: string) {
     const l = this.pile(seat, zone)
-    for (let i = l.length - 1; i > 0; i--) { const j = randomInt(i + 1); [l[i], l[j]] = [l[j], l[i]] }
+    this.shuffle(l)
     // Everybody sees where cards of an open pile end up, so those may keep their names.
     if (!this.isPublic(this.zone(zone))) for (const c of l) c.id = randomUUID()
   }
@@ -839,7 +841,9 @@ export class Game {
     delete this.data.setup; delete this.data.effect; const rules = this.code?.setup && this.rules.ours?.setup, d = this.data, seats = this.seats.filter(s => d.seats[s].list.length); if (!rules || !seats.length) return
     const poor = seats.filter(s => { const l = d.seats[s].piles[this.rules.deck]; return l.length <= rules.hand + rules.prizes.n || !l.some(c => this.canStart(c)) })
     if (poor.length || !this.prizeZone) { o.log.push({ text: `Set up by hand this time: ${poor.length ? `the deck of ${poor.map(seatName).join(' and ')} ${this.code!.words.setup.poor}` : this.code!.words.setup.noPrizes}` }); return }
-    const winner = seats[randomInt(seats.length)]
+    const before = this.code?.beforeCoin, precoin = !!before && seats.some(s => this.pile(s, this.rules.deck).slice(-rules.hand).some(c => !!before(this.data.prints[c.print])))
+    if (precoin) { d.setup = { winner: -1, first: null, precoin: true, seats: Object.fromEntries(seats.map(s => [s, { ...this.code!.setup!.begin(), redrawn: 0 }])) }; this.settle(o); return }
+    const winner = seats.length === 2 ? (this.coin() ? seats[0] : seats[1]) : seats.length === 1 ? seats[0] : seats[randomInt(seats.length)]
     d.setup = { winner, first: seats.length === 1 ? winner : null, seats: Object.fromEntries(seats.map(s => [s, { ...this.code!.setup!.begin(), redrawn: 0 }])) }
     if (seats.length > 1) o.log.push({ seat: winner, text: 'wins the coin flip and says who begins', sound: 'flipcoin' })
     this.settle(o)
@@ -863,6 +867,23 @@ export class Game {
       },
       // Somebody may have laid them out already.
       prizes: () => { const n = rules.prizes.n - piles[this.prizeZone!].length; if (n > 0 && piles[this.rules.deck].length) this.also(o, seat, { do: 'transfer', from: this.rules.deck, pick: 'top', to: this.prizeZone!, at: 'top', up: false, n }) },
+      front: who => { const mat = { ours: this.rules.ours!, me: who, seat: SEATS[who] }, c = d.table.find(c => c.holder === who && !c.on && !this.isToken(c) && slotOf(mat, c) === rules.active); return c ? this.data.prints[c.print] : null },
+      precoin: (who = seat) => {
+        const hook = this.code?.beforeCoin; if (!hook) return []
+        const seen = new Set<string>(), out: { id: string; name: string; only: number }[] = []
+        for (const c of [...this.seat(who).piles[HAND]].reverse()) { const p = this.data.prints[c.print], said = hook(p); if (!said) continue; const key = p.name.toLowerCase(); if (seen.has(key)) continue; seen.add(key); out.push({ id: c.id, name: p.name, only: said.only }) }
+        return out
+      },
+      playPrecoin: id => {
+        const c = piles[HAND].find(q => q.id === id); if (!c || !piles[HAND].includes(c)) return
+        const name = this.data.prints[c.print].name, discard = this.rules.discard!
+        this.move([c], discard, (l, m) => l.push(...m), o, this.home(discard)); o.log.push({ ...this.line(`plays ${name}`), seat })
+      },
+      flipCoin: among => {
+        const w = among.length === 2 ? (this.coin() ? among[0] : among[1]) : among[randomInt(among.length)]
+        if (among.length > 1) o.log.push({ seat: w, text: 'wins the coin flip and says who begins', sound: 'flipcoin' }); return w
+      },
+      say: text => { o.log.push({ text }) },
     }
   }
   /** Lets everybody go on as far as they can without an answer, and begins the game once all are ready. */
