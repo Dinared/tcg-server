@@ -2145,10 +2145,10 @@ export function supporterInstead(seat: number, id: string, t: PlayTable): Playab
   const owned = t.all().find(q => q.id === id); if (!owned || !IS.supporter(field(t.print(owned), 'stage'), '')) return null
   const replacing = inForce('supporter effect', t).find(q => q.owner !== seat); return replacing ? { cost: [], steps: [{ do: 'draw', n: replacing.f.n }] } : null
 }
-export function begin(card: { seat: number; id: string; name: string; text: string; fromHand?: boolean; count?: number }, play: Playable, first: number, t: PlayTable): Effect | string {
+export function begin(card: { seat: number; id: string; name: string; text: string; fromHand?: boolean; /** Used by the other player after its own could not play it. */ lent?: true; count?: number }, play: Playable, first: number, t: PlayTable): Effect | string {
   // A Supporter played from the hand may be given another effect by an Ability in play, and then it is only that.
   const instead = card.fromHand ? supporterInstead(card.seat, card.id, t) : null; if (instead) play = instead
-  const { cost, steps, needs } = play, extra = pricesFor(card.id, t), e: Effect = { seat: card.seat, card: card.id, name: card.name, text: card.text, step: first, heads: 0, coins: 0, did: false, looked: [], ...(card.fromHand === undefined ? {} : { fromHand: card.fromHand }), ...(card.count ? { count: card.count } : {}), todo: [...entries(card.seat, cost), ...entries(card.seat, extra), ...(card.fromHand ? [{ as: card.seat, step: { do: 'calls' as const } }] : []), ...entries(card.seat, steps)] }
+  const { cost, steps, needs } = play, extra = pricesFor(card.id, t), e: Effect = { seat: card.seat, card: card.id, name: card.name, text: card.text, step: first, heads: 0, coins: 0, did: false, looked: [], ...(card.fromHand === undefined ? {} : { fromHand: card.fromHand }), ...(card.count ? { count: card.count } : {}), todo: [...entries(card.seat, cost), ...entries(card.seat, extra), ...(card.fromHand || card.lent ? [{ as: card.seat, step: { do: 'calls' as const } }] : []), ...entries(card.seat, steps)] }
   if (opponents(e, t).length !== 1 && aimed(play)) return 'there is not exactly one opponent'
   if (needs && !holdsTrue(e, needs, t)) return "what it asks for is not so, and it can't be played then"
   // "Discard 2 cards. If you do" at the beginning is a price as well.
@@ -2339,8 +2339,8 @@ function carry(e: Effect, t: PlayTable, chosen: string[] | null) {
 function calls(e: Effect, t: PlayTable) {
   const card = t.all().find(c => c.id === e.card) ?? cardOf(t, e.card); if (!card) return
   const p = t.print(card), name = plain(t, card), opp = opponents(e, t)[0]
-  // A Stadium or other lasting rule that flips a coin for the play.
-  for (const { f, why } of inForce('plays flip', t)) {
+  // A Stadium or other lasting rule that flips a coin for the play, but not again for the other player.
+  if (!e.lent) for (const { f, why } of inForce('plays flip', t)) {
     if (!f.of.some(k => fits(k, p))) continue
     if (toss(t, e.seat, 1, why).heads) continue
     e.spared = true; e.cancelled = true; e.todo = []
@@ -2356,7 +2356,7 @@ function calls(e: Effect, t: PlayTable) {
     }
     break
   }
-  if (e.cancelled) return
+  if (e.cancelled && !e.lent) return
   const reacts = playReacts(e, p, t)
   if (reacts.length) e.todo.unshift(...reacts)
 }
@@ -2376,7 +2376,7 @@ function playReacts(e: Effect, p: { name: string; fields: Record<string, string>
     if (l.oncePerName && t.used(sort({ seat: opp } as Effect, power))) continue
     if (l.use === 'once') t.use(once(power))
     if (l.oncePerName) t.use(sort({ seat: opp } as Effect, power))
-    t.say(opp, `: ${l.name} of ${p.name.replace(/ \([^()]*\)$/, '')}`)
+    t.say(opp, `: ${l.name} of ${plain(t, power.card)}`)
     reacts.push(...entries(opp, l.steps))
   }
   return reacts
@@ -3116,15 +3116,12 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'lend': {
       const c = t.all().find(q => q.id === e.card) ?? cardOf(t, e.card); if (!c) break
       const cp = t.print(c), play = playable(textOf(cp).lines); if (!play) break
-      const owner = c.holder, now = begin({ seat: s.seat, id: c.id, name: plain(t, c), text: field(cp, 'text').split(' | ')[0], fromHand: false }, play, e.step, t)
+      const owner = c.holder, now = begin({ seat: s.seat, id: c.id, name: plain(t, c), text: field(cp, 'text').split(' | ')[0], fromHand: false, lent: true }, play, e.step, t)
       if (typeof now === 'string') { t.say(s.seat, `: ${plain(t, c)} does nothing: ${now}`); break }
       if (lendsSupporter(cp)) { if (t.used(supporterLent(s.seat))) { t.say(s.seat, `: ${plain(t, c)} can't be used, as a Supporter was already used that way this turn`); break } t.use(supporterLent(s.seat)) }
       t.say(s.seat, `: uses ${plain(t, c)} instead`)
-      // What the Slowking of the player who played the card first says about this use is asked before it is carried out.
-      const says = playReacts(now, cp, t)
       e.todo.unshift(
         { as: s.seat, step: { do: 'source', card: c.id, seat: s.seat, name: plain(t, c), lent: true } },
-        ...says,
         ...now.todo,
         { as: owner, step: { do: 'source', card: c.id, seat: owner, name: e.name } },
       )

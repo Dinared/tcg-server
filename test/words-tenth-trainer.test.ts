@@ -405,3 +405,11 @@ test('a Doll, which is a Trainer when it is played, is answered by a Slowking', 
   g.play(0, 'Doll'); assert.ok(g.q(1), 'asked'); g.yes(1)
   assert.ok(g.deck(0).includes('Doll'), 'it goes on top of its owner deck')
 })
+test('the other player also pays the price before a Slowking answers their use of the card', t => {
+  const g = match(t, { anns: ['Mind'], bobs: ['Other'], hand: ['Ground', 'PayItem', 'Filler'], bHand: ['Filler'], bDeck: ['Filler', 'Filler', 'Filler'], deck: ['Filler', 'Filler'] })
+  g.field(0, 'Ground'); const coins = [false, true]; g.game.coin = () => coins.shift()!
+  g.play(0, 'PayItem'); g.yes(1); assert.ok(g.q(0), 'the owner may answer the use'); g.yes(0)
+  assert.equal(g.hand(1).filter(n => n === 'Filler').length, 0, 'Bob paid and drew nothing')
+  assert.ok(g.deck(0).includes('PayItem'), 'the card is on top of its owner deck'); assert.equal(coins.length, 0, 'one flip for each')
+  assert.ok(g.lines(g.all[0]).some(l => l.includes('Reflection of Mind')), 'the Pokemon that answers is named')
+})
