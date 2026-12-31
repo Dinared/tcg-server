@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { match as duel } from './duel.ts'
 
 const GUARD = 'Pokemon Power: Bench Guard. As long as this Pokemon is Benched, whenever 1 of your Benched Pokemon is damaged, you may do 10 of that damage to this Pokemon instead. (If more than 1 of your Benched Pokemon is damaged at the same time, you may use this power once for each of them.)'
-const mon = (Text = '[C] Tap: 10 damage.') => ({ Stage: 'Basic', HP: '120', Type: 'Fighting', Text })
+const mon = (Text = '[C] Tap: 10 damage.', extra: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '120', Type: 'Fighting', Text, ...extra })
 const CARDS: Record<string, Record<string, string>> = {
   Guardian: mon(GUARD), Front: mon(), Sitter: mon(),
   Sniper: mon('[C] Snipe: This attack does 30 damage to 1 of your opponent\'s Benched Pokemon. (Don\'t apply Weakness and Resistance for Benched Pokemon.)'),
@@ -13,6 +13,9 @@ const CARDS: Record<string, Record<string, string>> = {
   Hit: mon('[C] Hit: 10 damage.'), Mark: mon('[C] Mark: Put 2 damage counters on 1 of your opponent\'s Benched Pokemon.'),
   Quake: mon('[C] Quake: This attack does 10 damage to each of your Benched Pokemon.'),
   Zap: mon('Pokemon Power: Zap. Once during your turn (before your attack), this Pokemon does 10 damage to 1 of your opponent\'s Benched Pokemon. | [C] Tap: 10 damage.'),
+  Sitter2: mon(), Sitter3: mon(), Ignore: mon('[C] Snipe: This attack does 30 damage to 1 of your opponent\'s Benched Pokemon. This attack\'s damage isn\'t affected by any effects on those Pokemon.'),
+  Spray: mon("[C] Spray: This attack does 10 damage to each of your opponent's Benched Pokemon. (Don't apply Weakness and Resistance for Benched Pokemon.)"),
+  GuardBig: mon(`${GUARD} | Ability: Pride. If this Pokemon is Knocked Out by damage from an attack from your opponent's Pokemon, put 2 damage counters on the Attacking Pokemon.`, { HP: '40' }),
   GuardHit: mon('Pokemon Power: Hit Guard. As long as this Pokemon is Benched, whenever 1 of your Benched Pokemon is damaged by an attack, you may do 10 of that damage to this Pokemon instead. | [C] Tap: 10 damage.'),
 }
 const game = (t: TestContext, anns: string[], bobs: string[]) => duel(t, CARDS, anns, bobs, { b: ['Fire Energy'] })
@@ -131,4 +134,25 @@ test('a Guardian Knocked Out by the moved damage is not asked again', t => {
   const k = g.q(g.a); assert.ok(k?.choices.some(c => c.port === 'out'), 'the guard with no HP left is asked whether it is Knocked Out, as any Pokemon is')
   g.a.do({ do: 'answer', step: k!.step, port: 'out' })
   assert.ok(!g.q(g.a), 'no further question from the Knocked Out guard'); assert.equal(g.harm('Sitter', 0), 20)
+})
+
+test('an attack whose damage ignores the effects on the Benched Pokemon is not redirected', t => {
+  const g = game(t, ['Front', 'Guardian', 'Sitter'], ['Ignore'])
+  swing(g, 'Ignore', 'Sitter')
+  assert.ok(!g.q(g.a), 'nothing is asked: the damage is not affected by the guard'); assert.equal(g.harm('Sitter', 0), 30); assert.equal(g.harm('Guardian', 0), 0)
+})
+
+test('a guard with 10 HP left is asked for each of three Benched Pokemon in one attack, and is Knocked Out only after', t => {
+  const g = game(t, ['Front', 'GuardBig', 'Sitter', 'Sitter2', 'Sitter3'], ['Spray'])
+  swing(g, 'Spray')
+  const order: string[] = []
+  for (let i = 0; i < 8; i++) {
+    const q = g.q(g.a); if (!q) break
+    if (q.choices.some(c => c.port === 'yes')) { order.push(q.hint!); g.a.do({ do: 'answer', step: q.step, port: 'yes' }) }
+    else { order.push(q.title!); g.a.do({ do: 'answer', step: q.step, port: 'out' }) }
+  }
+  assert.deepEqual(order.map(o => /^Do 10/.test(o) ? 'redirect' : 'knock out'), ['redirect', 'redirect', 'redirect', 'knock out'], 'three redirects, then the Knock Out once')
+  assert.equal(g.harm('Sitter', 0), 0); assert.equal(g.harm('Sitter2', 0), 0); assert.equal(g.harm('Sitter3', 0), 0)
+  assert.equal(g.harm('Spray', 1), 20, 'the Pride of the guard works once, for the Knock Out')
+  assert.ok(!g.q(g.a), 'nothing more is asked')
 })

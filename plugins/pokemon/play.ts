@@ -1413,9 +1413,9 @@ function prepare(e: Effect, to: GameCard, n: number, t: PlayTable, by: GameCard,
 /** The damage that a redirect could still move off this card: what is due after what is already moved off it, before any coin. */
 const pendingDamage = (e: Effect, by: GameCard | undefined, to: GameCard, t: PlayTable, n = e.hit?.n ?? 0, apply = false, through = false): number => {
   if (!by || n <= 0) return 0
-  const p = prepare(e, to, n, t, by, apply, through); if (p.safe || by.id === to.id) return 0
+  const p = prepare(e, to, n, t, by, apply, through); if (p.safe || by.id === to.id || p.ignore.includes('effects')) return 0
   const left = damage({ by: face(t, p.by), to: face(t, to), n: p.n, active: p.front, ignore: p.ignore, mine: p.mine, theirs: p.theirs.filter(q => !(q.effect.rule === 'takes less' && q.effect.coin)) }).n
-  return left - (e.cut && (e.cutFor === undefined || e.cutFor === to.id) && !p.ignore.includes('effects') ? Math.min(e.cut, left) : 0)
+  return left - (e.cut && (e.cutFor === undefined || e.cutFor === to.id) ? Math.min(e.cut, left) : 0)
 }
 /** The card that does the damage a redirect is about: the one the redirect was made for, or else the one that is attacking now. */
 const redirectBy = (e: Effect, s: { source?: string }, t: PlayTable) => (s.source && t.all().find(c => c.id === s.source)) || attackerOf(e, t)
