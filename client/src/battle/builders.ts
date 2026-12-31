@@ -1,15 +1,16 @@
 import { Vector3 } from 'three'
-import type { BattleOutcome } from '../../../shared/battle.ts'
+import type { BattleOutcome, BattlePlace } from '../../../shared/battle.ts'
 import { CARD_W } from '../../../shared/layout.ts'
 import type { CardPose } from '../actionCam.ts'
 import { type DeepPartial, emitterLook, partClock, resolveShared, validatePreset, vary } from './authoring.ts'
 import { cardOf, flat, hop, lunge, lungeTimes } from './moves.ts'
 import { LOOKS, Scene, ahead, curve, heading, lifted, prop, put, ring, targets, wobble } from './parts.ts'
 import type {
-  AssassinPreset, BeatSetting, BlastingPreset, BugCatchingPreset, CardLiftPreset, ChargePreset, ChipSetting, CuttingPreset, DizzyingPreset, DustBumpPreset, FlopPreset,
-  GnawPreset, GustPreset, GustSitPreset, HammerPressPreset, HammerSwingPreset, HelixJabPreset, HoppingPreset, HydroTacklePreset, IncensePreset, JaninePreset, JawsPreset, JetSetting,
-  JetSpiralSetting, KogaPreset, LeafCurlPreset, MiraclePreset, MistPreset, NetBallPreset, PanicPreset, ProfessorPreset, RadarPreset, RayPreset, RaySetting, RayShardSetting, RodPreset,
-  ScanSearchPreset, ShellSplitPreset, SpacingOutPreset, SpraySetting, SpinTurnPreset, StarShotPreset, StrandSetting, SwitchPreset, TricoloredPreset, TurffieldPreset, WavePreset,
+  AssassinPreset, AttachPreset, BeatSetting, BenchBouncePreset, BlastingPreset, BugCatchingPreset, CardFlowPreset, CardLiftPreset, ChargePreset, ChipSetting, CuttingPreset, DizzyingPreset,
+  DustBumpPreset, EvolveBandsPreset, FanFlowPreset, FlopPreset, GatherPreset, GnawPreset, GustPreset, GustSitPreset, HammerPressPreset, HammerSwingPreset, HelixJabPreset, HoppingPreset,
+  HydroTacklePreset, IncensePreset, JaninePreset, JawsPreset, JetSetting, JetSpiralSetting, KogaPreset, LeafCurlPreset, MiraclePreset, MistPreset, NetBallPreset, PanicPreset,
+  PrismGatherPreset, ProfessorPreset, RadarPreset, RayPreset, RaySetting, RayShardSetting, RecoveryPreset, RibbonFlowPreset, RodPreset, ScanSearchPreset, ShellSplitPreset,
+  SpacingOutPreset, SpraySetting, SpinTurnPreset, SplitSparksPreset, StadiumBenchPreset, StarShotPreset, StrandSetting, SwitchPreset, TricoloredPreset, TurffieldPreset, WavePreset,
   WaveSetting, WaterJetPreset, WithShared,
 } from './presets.ts'
 import type { BuiltDefinition, Cast, SharedDefaults, SoundName, Timeline } from './types.ts'
@@ -1068,4 +1069,450 @@ export const turffield = make<TurffieldPreset>('turffield', (cast, preset, share
     }))
   })
   return s.seal()
+})
+
+type AttachOutcome = Extract<BattleOutcome, { what: 'attach' }>
+type BenchOutcome = Extract<BattleOutcome, { what: 'bench' }>
+type EvolveOutcome = Extract<BattleOutcome, { what: 'evolve' }>
+type RecoveryOutcome = Extract<BattleOutcome, { what: 'recovery' }>
+const attaches = (cast: Cast): AttachOutcome[] => cast.action.outcomes.filter((o): o is AttachOutcome => o.what === 'attach')
+const benchPuts = (cast: Cast): BenchOutcome[] => cast.action.outcomes.filter((o): o is BenchOutcome => o.what === 'bench')
+const evolves = (cast: Cast): EvolveOutcome[] => cast.action.outcomes.filter((o): o is EvolveOutcome => o.what === 'evolve')
+const recoveries = (cast: Cast): RecoveryOutcome[] => cast.action.outcomes.filter((o): o is RecoveryOutcome => o.what === 'recovery')
+const zoneMatches = (p: BattlePlace | undefined, name: string) => p?.at === 'zone' && p.zone.toLowerCase().includes(name)
+const bendFor = (a: CardPose, b: CardPose, height: number): Vector3 => {
+  const u = flat(a, b), n = { x: -u.z, z: u.x }, mid = a.p.clone().lerp(b.p, 0.5)
+  return new Vector3(mid.x + n.x * height * 0.25, Math.max(a.p.y, b.p.y) + height, mid.z + n.z * height * 0.25)
+}
+/** Condition marks for a sample that carries a condition outcome; used where added conditions must be shown. */
+function showConditions(s: Scene, cast: Cast, atMs: number, spanMs: number): void {
+  for (const t of targets(cast)) if (t.conditions.length) s.conditions(t, atMs, spanMs)
+}
+
+/** Recovery: optional crescent, sweep or unwind; healing light only when HP was restored, cure wisps only for cleared conditions. */
+export const recovery = make<RecoveryPreset>('recovery', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), src = cast.source
+  s.see(src)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const recs = recoveries(cast)
+  if (preset.crescent) {
+    const c = preset.crescent, clock = partClock(c.fromMs, c.spanMs, c.rate, 'recovery.crescent'), p = src.p
+    s.add(prop('crescent', c.color, clock.from, clock.to, (k, out) => {
+      put(out, p.x, p.y + c.height + c.fall * (1 - Math.min(1, k * 1.4)), p.z, c.size0 + c.sizeGrow * Math.sin(Math.PI * Math.min(1, k * 1.5)), k * c.spinRate * Math.PI * 2)
+      return sineOpacity(k, c.opacityPeak, c.opacityRate)
+    }, c.rim))
+  }
+  let hasCured = false
+  for (const r of recs) {
+    const target = s.see(cast.at(r.target)), c = target.p
+    if (r.healed > 0) {
+      const h = preset.heal, clock = partClock(h.fromMs, h.spanMs, h.rate, 'recovery.heal')
+      s.add(prop('glow', h.color, clock.from, clock.to, (k, out) => {
+        put(out, c.x, c.y + h.height, c.z, h.size0 + h.sizeGrow * k)
+        return sineOpacity(k, h.opacityPeak, h.opacityRate)
+      }))
+    }
+    if (r.cured.length) {
+      hasCured = true
+      const cu = preset.cure
+      r.cured.forEach((_, ci) => {
+        for (let i = 0; i < cu.count; i++) {
+          const clock = partClock(cu.fromMs + ci * 40, cu.spanMs, cu.rate, 'recovery.cure'), a = wobble(i + ci * 3) * Math.PI * 2
+          s.add(prop('cloud', cu.color, clock.from, clock.to, (k, out) => {
+            put(out, c.x + Math.cos(a) * cu.spread * k, c.y + cu.height + cu.rise * k, c.z + Math.sin(a) * cu.spread * k, cu.size0 + cu.sizeGrow * k, k * cu.spinRate * Math.PI)
+            return sineOpacity(k, cu.opacityPeak, cu.opacityRate)
+          }))
+        }
+      })
+    }
+  }
+  if (preset.sweep && hasCured) {
+    const sw = preset.sweep
+    for (const r of recs) if (r.cured.length) {
+      const target = s.see(cast.at(r.target)), c = target.p, clock = partClock(sw.fromMs, sw.spanMs, sw.rate, 'recovery.sweep')
+      s.add(prop('sweep', sw.color, clock.from, clock.to, (k, out) => {
+        put(out, c.x + Math.cos(k * Math.PI * 2) * 0.05, c.y + sw.height + sw.lift * Math.sin(Math.PI * k), c.z, sw.size0 + sw.sizeGrow * k, k * sw.turn * Math.PI)
+        return sineOpacity(k, sw.opacityPeak, sw.opacityRate)
+      }))
+    }
+  }
+  if (preset.unwind && hasCured) {
+    const uw = preset.unwind
+    for (const r of recs) if (r.cured.length) {
+      const target = s.see(cast.at(r.target)), c = target.p
+      for (let i = 0; i < uw.count; i++) {
+        const clock = partClock(uw.fromMs + i * 120, uw.spanMs, uw.rate, 'recovery.unwind')
+        s.add(prop('ring', uw.color, clock.from, clock.to, (k, out) => {
+          put(out, c.x, c.y + uw.height, c.z, uw.r0 + (uw.r1 - uw.r0) * k, k * uw.spinRate * Math.PI * 2)
+          return sineOpacity(k, uw.opacityPeak, uw.opacityRate)
+        }))
+      }
+    }
+  }
+  showConditions(s, cast, preset.conditions.atMs, preset.conditions.spanMs)
+  return s.seal()
+}, preset => {
+  if (!(preset.heal.spanMs > 0) || !(preset.cure.spanMs > 0) || !(preset.conditions.spanMs > 0)) throw new Error('recovery: heal, cure and conditions spanMs must be above 0')
+})
+
+/** Attach: rain above the deck or fountain arcs from the source, drops, pops and landing rings to ordered attach recipients. */
+export const attachFlow = make<AttachPreset>('attachFlow', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), src = cast.source, list = attaches(cast)
+  s.see(src)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const withFrom = list.find(o => o.from)
+  const rainAnchor = withFrom?.from ? s.see(cast.at(withFrom.from)) : src
+  if (preset.rain) {
+    const r = preset.rain, clock = partClock(r.fromMs, r.spanMs, r.rate, 'attachFlow.rain')
+    for (let i = 0; i < r.count; i++) {
+      const a = wobble(i) * Math.PI * 2, look = i % 2 === 0 ? 'spiral' : 'cloud'
+      s.add(prop(look, r.color, clock.from, clock.to, (k, out) => {
+        const angle = a + k * r.spinRate * Math.PI * 2, radius = r.radius * (1 - 0.3 * k)
+        put(out, rainAnchor.p.x + Math.cos(angle) * radius, rainAnchor.p.y + r.height + r.lift * Math.sin(Math.PI * k) + i * 0.03, rainAnchor.p.z + Math.sin(angle) * radius, 0.2 + 0.1 * Math.sin(Math.PI * k) * (i % 2 ? 1.1 : 0.9), angle)
+        return sineOpacity(k, r.opacityPeak, r.opacityRate)
+      }))
+    }
+  }
+  const apply = (host: CardPose, cards: CardPose[], n: number, origin: CardPose) => {
+    const dests = cards.length ? cards : [host], count = Math.max(1, Math.min(12, n || dests.length))
+    for (let i = 0; i < count; i++) {
+      const dest = dests[i % dests.length]!
+      if (preset.arcs) {
+        const arc = preset.arcs, clock = partClock(arc.fromMs + i * 30, arc.spanMs, arc.rate, 'attachFlow.arc'), bend = bendFor(origin, dest, arc.bendHeight)
+        const a = origin.p.clone(), b = dest.p.clone()
+        s.add(prop('trail', arc.color, clock.from, clock.to, (k, out) => {
+          const p = curve(a, b, bend, k, new Vector3()), q = curve(a, b, bend, Math.min(1, k + 0.14), new Vector3())
+          put(out, p.x, p.y + arc.height, p.z, arc.size, heading(q.x - p.x, q.z - p.z))
+          return sineOpacity(k, arc.opacityPeak, arc.opacityRate)
+        }))
+      }
+      if (preset.drops) {
+        const drop = preset.drops, clock = partClock(drop.fromMs + i * 30, drop.spanMs, drop.rate, 'attachFlow.drop'), a = origin.p.clone(), b = dest.p.clone()
+        s.add(prop('bubble', drop.color, clock.from, clock.to, (k, out) => {
+          out.p.lerpVectors(a, b, k); out.p.y += drop.height + drop.arcHeight * Math.sin(Math.PI * k)
+          out.q.setFromAxisAngle(UP, k * drop.spinRate * Math.PI * 2); out.s = drop.size0 + drop.sizeGrow * k
+          return sineOpacity(k, drop.opacityPeak, drop.opacityRate)
+        }))
+      }
+      if (preset.pops) {
+        const pop = preset.pops, clock = partClock(pop.fromMs + i * 40, pop.spanMs, pop.rate, 'attachFlow.pop'), a = wobble(i + 5) * Math.PI * 2
+        s.add(prop('bubble', pop.color, clock.from, clock.to, (k, out) => {
+          put(out, dest.p.x + Math.cos(a) * pop.spread * (0.4 + 0.6 * k), dest.p.y + pop.height + pop.rise * k, dest.p.z + Math.sin(a) * pop.spread * (0.4 + 0.6 * k), pop.size0 + pop.sizeGrow * k, k * pop.spinRate * Math.PI)
+          return sineOpacity(k, pop.opacityPeak, pop.opacityRate)
+        }))
+      }
+    }
+    const land = preset.land, clock = partClock(land.fromMs, land.spanMs, land.rate, 'attachFlow.land')
+    s.add(prop('ring', land.color, clock.from, clock.to, (k, out) => {
+      put(out, host.p.x, host.p.y + land.height, host.p.z, land.r0 + (land.r1 - land.r0) * k)
+      return sineOpacity(k, land.opacityPeak, land.opacityRate)
+    }))
+  }
+  if (!list.length) return s.seal()
+  list.forEach(o => {
+    const host = s.see(cast.at(o.host)), cards = o.cards.map(p => s.see(cast.at(p))), from = o.from ? s.see(cast.at(o.from)) : undefined
+    apply(host, cards, o.n, preset.rain ? (from ?? rainAnchor) : src)
+  })
+  return s.seal()
+}, preset => {
+  if (!preset.arcs && !preset.drops && !preset.pops && !preset.rain) throw new Error('attachFlow: at least one rain, arc, drop or pop part is required')
+  if (!(preset.land.spanMs > 0)) throw new Error('attachFlow: land spanMs must be above 0')
+})
+
+/** Card flow: optional wash, contracting ring or droplets along the ordered flows, then card backs and optional front sparkles. */
+export const cardFlow = make<CardFlowPreset>('cardFlow', (cast, preset, shared) => {
+  const s = new Scene(cast, shared)
+  s.see(cast.source)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const list = flows(cast)
+  const drawParts = (from: CardPose, to: CardPose) => {
+    if (preset.wash) {
+      const w = preset.wash, clock = partClock(w.fromMs, w.spanMs, w.rate, 'cardFlow.wash'), bend = bendFor(from, to, w.bendHeight)
+      s.add(prop('wave', w.color, clock.from, clock.to, (k, out) => {
+        const p = curve(from.p, to.p, bend, k, new Vector3())
+        put(out, p.x, p.y + w.height, p.z, w.size, heading(to.p.x - from.p.x, to.p.z - from.p.z) + k * w.spinRate * Math.PI)
+        return sineOpacity(k, w.opacityPeak, w.opacityRate)
+      }, w.rim))
+    }
+    if (preset.ring) {
+      const r = preset.ring, clock = partClock(r.fromMs, r.spanMs, r.rate, 'cardFlow.ring')
+      s.add(prop('ring', r.color, clock.from, clock.to, (k, out) => {
+        put(out, from.p.x, from.p.y + r.height, from.p.z, r.r0 + (r.r1 - r.r0) * k)
+        return sineOpacity(k, r.opacityPeak, r.opacityRate)
+      }))
+    }
+    if (preset.droplets) {
+      const d = preset.droplets
+      for (let i = 0; i < d.count; i++) {
+        const clock = partClock(d.fromMs + i * 50, d.spanMs, d.rate, 'cardFlow.droplets'), a = wobble(i) * Math.PI * 2
+        s.add(prop('bubble', d.color, clock.from, clock.to, (k, out) => {
+          out.p.lerpVectors(from.p, to.p, k)
+          out.p.x += Math.cos(a) * d.spread * Math.sin(Math.PI * k); out.p.z += Math.sin(a) * d.spread * Math.sin(Math.PI * k)
+          out.p.y += d.height + d.arcHeight * Math.sin(Math.PI * k)
+          out.q.setFromAxisAngle(UP, k * d.spinRate * Math.PI * 2); out.s = d.size0 + d.sizeGrow * k
+          return sineOpacity(k, d.opacityPeak, d.opacityRate)
+        }))
+      }
+    }
+  }
+  if (!list.length) { drawParts(cast.source, cast.source); return s.seal() }
+  list.forEach((o, gi) => {
+    const from = s.see(cast.at(o.from)), to = s.see(cast.at(o.to))
+    drawParts(from, to)
+    beats(s, cast, o, preset.cards, gi * (preset.cards.groupGapMs ?? 0))
+    if (preset.sparkle && o.fronts?.length) {
+      const sp = preset.sparkle, clock = partClock(sp.fromMs, sp.spanMs, sp.rate, 'cardFlow.sparkle')
+      s.add(prop('star', sp.color, clock.from, clock.to, (k, out) => {
+        put(out, to.p.x, to.p.y + sp.height, to.p.z, sp.size0 + sp.sizeGrow * k, k * sp.spinRate)
+        return sineOpacity(k, sp.opacityPeak, sp.opacityRate)
+      }))
+    }
+  })
+  return s.seal()
+}, preset => {
+  if (!(preset.cards.spanMs > 0)) throw new Error('cardFlow: cards spanMs must be above 0')
+})
+
+/** Gather Materials: sweep the discard cost from hand to discard, then drum out the draws from deck to hand. */
+export const gather = make<GatherPreset>('gather', (cast, preset, shared) => {
+  const s = new Scene(cast, shared)
+  s.see(cast.source)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const list = flows(cast), discard = list.find(o => zoneMatches(o.from, 'hand') && zoneMatches(o.to, 'discard')), draws = list.filter(o => o !== discard)
+  if (discard) {
+    const from = s.see(cast.at(discard.from)), to = s.see(cast.at(discard.to)), sw = preset.sweep, clock = partClock(sw.fromMs, sw.spanMs, sw.rate, 'gather.sweep')
+    s.add(prop('sweep', sw.color, clock.from, clock.to, (k, out) => {
+      const p = from.p.clone().lerp(to.p, k), angle = k * sw.turn * Math.PI
+      put(out, p.x + Math.cos(angle) * 0.08, p.y + sw.height + sw.lift * Math.sin(Math.PI * k), p.z + Math.sin(angle) * 0.08, sw.size0 + sw.sizeGrow * k, angle)
+      return sineOpacity(k, sw.opacityPeak, sw.opacityRate)
+    }))
+  } else if (!list.length) {
+    const sw = preset.sweep, clock = partClock(sw.fromMs, sw.spanMs, sw.rate, 'gather.sweep'), c = cast.source.p
+    s.add(prop('sweep', sw.color, clock.from, clock.to, (k, out) => {
+      put(out, c.x, c.y + sw.height + sw.lift * Math.sin(Math.PI * k), c.z, sw.size0 + sw.sizeGrow * k, k * sw.turn * Math.PI)
+      return sineOpacity(k, sw.opacityPeak, sw.opacityRate)
+    }))
+  }
+  draws.forEach((o, gi) => beats(s, cast, o, preset.cards, gi * (preset.cards.groupGapMs ?? 0)))
+  return s.seal()
+}, preset => {
+  if (!(preset.sweep.spanMs > 0) || !(preset.cards.spanMs > 0)) throw new Error('gather: sweep and cards spanMs must be above 0')
+})
+
+/** Fan flow: card silhouettes fan over the pile, card backs travel and only revealed fronts sparkle. */
+export const fanFlow = make<FanFlowPreset>('fanFlow', (cast, preset, shared) => {
+  const s = new Scene(cast, shared)
+  s.see(cast.source)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const list = flows(cast), anchor = list[0] ? s.see(cast.at(list[0].from)) : cast.source
+  const f = preset.fan, fc = partClock(f.fromMs, f.spanMs, f.rate, 'fanFlow.fan')
+  for (let i = 0; i < f.count; i++) {
+    const spread = (i - (f.count - 1) / 2) / Math.max(1, f.count - 1) * Math.PI * 0.9
+    s.add(prop('cardback', f.color, fc.from, fc.to, (k, out) => {
+      const t = fc.local(k), grow = Math.min(1, t / Math.max(1, f.spanMs * 0.6)), angle = spread * grow, r = f.radius * grow
+      put(out, anchor.p.x + Math.sin(angle) * r, anchor.p.y + f.height + f.arcHeight * Math.sin(Math.PI * grow), anchor.p.z + Math.cos(angle) * r, f.size0 + f.sizeGrow * grow, angle + grow * f.spinRate)
+      return sineOpacity(k, f.opacityPeak, f.opacityRate)
+    }, f.rim))
+  }
+  list.forEach((o, gi) => {
+    beats(s, cast, o, preset.cards, gi * (preset.cards.groupGapMs ?? 0))
+    if (preset.sparkle && o.fronts?.length) {
+      const sp = preset.sparkle, to = s.see(cast.at(o.to)), clock = partClock(sp.fromMs, sp.spanMs, sp.rate, 'fanFlow.sparkle')
+      s.add(prop('star', sp.color, clock.from, clock.to, (k, out) => {
+        put(out, to.p.x, to.p.y + sp.height, to.p.z, sp.size0 + sp.sizeGrow * k, k * sp.spinRate)
+        return sineOpacity(k, sp.opacityPeak, sp.opacityRate)
+      }))
+    }
+  })
+  return s.seal()
+}, preset => {
+  if (!(preset.fan.spanMs > 0) || !(preset.cards.spanMs > 0)) throw new Error('fanFlow: fan and cards spanMs must be above 0')
+})
+
+/** Fog Crystal: violet mist converges into a faceted prism, then card backs travel to the hand. */
+export const prismGather = make<PrismGatherPreset>('prismGather', (cast, preset, shared) => {
+  const s = new Scene(cast, shared)
+  s.see(cast.source)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const list = flows(cast), anchor = list[0] ? s.see(cast.at(list[0].from)) : cast.source
+  preset.clouds.forEach((cl, ci) => {
+    const clock = partClock(cl.fromMs, cl.spanMs, cl.rate, 'prismGather.cloud'), a = wobble(ci) * Math.PI * 2
+    s.add(prop('cloud', cl.color, clock.from, clock.to, (k, out) => {
+      const angle = a + k * cl.spinRate * Math.PI, r = cl.startRadius + (cl.endRadius - cl.startRadius) * k
+      put(out, anchor.p.x + Math.cos(angle) * r, anchor.p.y + cl.height + cl.rise * k, anchor.p.z + Math.sin(angle) * r, cl.size0 + cl.sizeGrow * k, angle)
+      return sineOpacity(k, cl.opacityPeak, cl.opacityRate)
+    }))
+  })
+  const p = preset.prism, pc = partClock(p.fromMs, p.spanMs, p.rate, 'prismGather.prism')
+  s.add(prop('prism', p.color, pc.from, pc.to, (k, out) => {
+    put(out, anchor.p.x, anchor.p.y + p.height, anchor.p.z, p.size0 + p.sizeGrow * k, k * p.spinRate * Math.PI * 2)
+    return sineOpacity(k, p.opacityPeak, p.opacityRate)
+  }, p.rim))
+  list.forEach((o, gi) => beats(s, cast, o, preset.cards, gi * (preset.cards.groupGapMs ?? 0)))
+  return s.seal()
+}, preset => {
+  if (!(preset.prism.spanMs > 0) || !(preset.cards.spanMs > 0)) throw new Error('prismGather: prism and cards spanMs must be above 0')
+})
+
+/** Irida: a blue ribbon sweeps around public finds; card backs travel and only revealed fronts sparkle. */
+export const ribbonFlow = make<RibbonFlowPreset>('ribbonFlow', (cast, preset, shared) => {
+  const s = new Scene(cast, shared)
+  s.see(cast.source)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const list = flows(cast)
+  list.forEach((o, gi) => {
+    beats(s, cast, o, preset.cards, gi * (preset.cards.groupGapMs ?? 0))
+    if (o.fronts?.length) {
+      const to = s.see(cast.at(o.to)), r = preset.ribbon, clock = partClock(r.fromMs, r.spanMs, r.rate, 'ribbonFlow.ribbon')
+      s.add(prop('sweep', r.color, clock.from, clock.to, (k, out) => {
+        const angle = k * r.spinRate * Math.PI * 2
+        put(out, to.p.x + Math.cos(angle) * r.radius * 0.4, to.p.y + r.height + Math.sin(k * Math.PI) * 0.08, to.p.z + Math.sin(angle) * r.radius * 0.4, r.size0 + r.sizeGrow * k, angle)
+        return sineOpacity(k, r.opacityPeak, r.opacityRate)
+      }))
+      if (preset.sparkle) {
+        const sp = preset.sparkle, sc = partClock(sp.fromMs, sp.spanMs, sp.rate, 'ribbonFlow.sparkle')
+        s.add(prop('star', sp.color, sc.from, sc.to, (k, out) => {
+          put(out, to.p.x, to.p.y + sp.height, to.p.z, sp.size0 + sp.sizeGrow * k, k * sp.spinRate)
+          return sineOpacity(k, sp.opacityPeak, sp.opacityRate)
+        }))
+      }
+    }
+  })
+  return s.seal()
+}, preset => {
+  if (!(preset.ribbon.spanMs > 0) || !(preset.cards.spanMs > 0)) throw new Error('ribbonFlow: ribbon and cards spanMs must be above 0')
+})
+
+/** Crispin: split sparks branch toward the ordered hand destination and the attachment host. */
+export const splitSparks = make<SplitSparksPreset>('splitSparks', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), src = cast.source
+  s.see(src)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  const targetsList: CardPose[] = []
+  for (const o of cast.action.outcomes) {
+    if (o.what === 'cards') targetsList.push(s.see(cast.at(o.to)))
+    else if (o.what === 'attach') targetsList.push(s.see(cast.at(o.host)))
+  }
+  if (!targetsList.length) return s.seal()
+  targetsList.forEach((dest, di) => {
+    const br = preset.branch, bc = partClock(br.fromMs + di * 60, br.spanMs, br.rate, 'splitSparks.branch'), bend = bendFor(src, dest, br.bendHeight)
+    s.add(prop('trail', br.color, bc.from, bc.to, (k, out) => {
+      const p = curve(src.p, dest.p, bend, k, new Vector3()), q = curve(src.p, dest.p, bend, Math.min(1, k + 0.12), new Vector3())
+      put(out, p.x, p.y + br.height, p.z, br.size, heading(q.x - p.x, q.z - p.z))
+      return sineOpacity(k, br.opacityPeak, br.opacityRate)
+    }))
+    const sp = preset.sparks, sc = partClock(sp.fromMs + di * 50, sp.spanMs, sp.rate, 'splitSparks.sparks')
+    for (let i = 0; i < sp.count; i++) {
+      const a = wobble(i) * Math.PI * 2
+      s.add(prop('starburst', sp.color, sc.from, sc.to, (k, out) => {
+        put(out, dest.p.x + Math.cos(a) * sp.spread * k, dest.p.y + sp.height + sp.spread * 0.2 * Math.sin(Math.PI * k), dest.p.z + Math.sin(a) * sp.spread * k, sp.size * (1 - k * 0.4), k * sp.spinRate * Math.PI)
+        return sineOpacity(k, sp.opacityPeak, sp.opacityRate)
+      }))
+    }
+  })
+  return s.seal()
+}, preset => {
+  if (!(preset.branch.spanMs > 0) || !(preset.sparks.spanMs > 0)) throw new Error('splitSparks: branch and sparks spanMs must be above 0')
+})
+
+/** Buddy-Buddy Poffin: crumbs bounce to the ordered Bench cards, with landing rings only at those destinations. */
+export const benchBounce = make<BenchBouncePreset>('benchBounce', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), src = cast.source, list = benchPuts(cast)
+  s.see(src)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  if (!list.length) return s.seal()
+  list.forEach((o, bi) => {
+    const card = s.see(cast.at(o.card)), from = o.from ? s.see(cast.at(o.from)) : src
+    const cr = preset.crumbs, cc = partClock(cr.fromMs + bi * 80, cr.spanMs, cr.rate, 'benchBounce.crumb')
+    for (let i = 0; i < cr.count; i++) {
+      const a = wobble(i + bi) * Math.PI * 2, ox = Math.cos(a) * cr.bounce, oz = Math.sin(a) * cr.bounce
+      s.add(prop('bubble', cr.color, cc.from, cc.to, (k, out) => {
+        out.p.lerpVectors(from.p, card.p, k)
+        out.p.x += ox * Math.sin(Math.PI * k); out.p.z += oz * Math.sin(Math.PI * k)
+        out.p.y += cr.height + cr.arcHeight * Math.abs(Math.sin(Math.PI * k * 2)) * (1 - 0.35 * k)
+        out.q.setFromAxisAngle(UP, k * cr.spinRate * Math.PI); out.s = cr.size0 + cr.sizeGrow * k
+        return sineOpacity(k, cr.opacityPeak, cr.opacityRate)
+      }))
+    }
+    const ld = preset.land, lc = partClock(ld.fromMs + bi * 80, ld.spanMs, ld.rate, 'benchBounce.land')
+    s.add(prop('ring', ld.color, lc.from, lc.to, (k, out) => { put(out, card.p.x, card.p.y + ld.height, card.p.z, ld.r0 + (ld.r1 - ld.r0) * k); return sineOpacity(k, ld.opacityPeak, ld.opacityRate) }))
+  })
+  return s.seal()
+}, preset => {
+  if (!(preset.crumbs.spanMs > 0) || !(preset.land.spanMs > 0)) throw new Error('benchBounce: crumbs and land spanMs must be above 0')
+})
+
+/** Rare Candy: two bright bands spiral up the evolving stack, plus a pile trail when the evolution has one. */
+export const evolveBands = make<EvolveBandsPreset>('evolveBands', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), list = evolves(cast)
+  s.see(cast.source)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  if (!list.length) return s.seal()
+  list.forEach((o, gi) => {
+    s.see(cast.at(o.from)); const to = s.see(cast.at(o.to)), center = to.p
+    preset.bands.forEach((b, i) => {
+      const clock = partClock(b.fromMs + gi * 60 + i * 40, b.spanMs, b.rate, 'evolveBands.band')
+      s.add(prop('spiral', b.color, clock.from, clock.to, (k, out) => {
+        put(out, center.x, center.y + b.height + b.rise * k, center.z, b.size0 + b.sizeGrow * k, k * b.spinRate * Math.PI * 2 + b.phase)
+        return sineOpacity(k, b.opacityPeak, b.opacityRate)
+      }))
+    })
+    if (preset.pile && o.pile) {
+      const pile = s.see(cast.at(o.pile)), pl = preset.pile, clock = partClock(pl.fromMs, pl.spanMs, pl.rate, 'evolveBands.pile')
+      s.add(prop('trail', pl.color, clock.from, clock.to, (k, out) => {
+        const p = pile.p.clone().lerp(to.p, k)
+        put(out, p.x, p.y + pl.height, p.z, pl.size, heading(to.p.x - pile.p.x, to.p.z - pile.p.z))
+        return sineOpacity(k, pl.opacityPeak, pl.opacityRate)
+      }))
+    }
+  })
+  return s.seal()
+}, preset => {
+  if (!preset.bands.length || preset.bands.some(b => !(b.spanMs > 0))) throw new Error('evolveBands: at least one band and positive spanMs are required')
+})
+
+/** Stadium to Bench: a trail or stream runs from the Stadium zone anchor to each ordered Bench card. */
+export const stadiumBench = make<StadiumBenchPreset>('stadiumBench', (cast, preset, shared) => {
+  const s = new Scene(cast, shared), src = cast.source, list = benchPuts(cast)
+  s.see(src)
+  if (cast.action.missed) return s.seal()
+  s.mark(preset.sounds.launch.atMs, preset.sounds.launch.sound)
+  if (!list.length) return s.seal()
+  list.forEach((o, bi) => {
+    const card = s.see(cast.at(o.card))
+    if (o.from) s.see(cast.at(o.from))
+    const tr = preset.trail, tc = partClock(tr.fromMs + bi * 80, tr.spanMs, tr.rate, 'stadiumBench.trail')
+    const bend = new Vector3((src.p.x + card.p.x) / 2, src.p.y + tr.bendHeight, (src.p.z + card.p.z) / 2)
+    s.add(prop('trail', tr.color, tc.from, tc.to, (k, out) => {
+      const p = curve(src.p, card.p, bend, k, new Vector3()), q = curve(src.p, card.p, bend, Math.min(1, k + 0.12), new Vector3())
+      put(out, p.x, p.y + tr.height, p.z, tr.size, heading(q.x - p.x, q.z - p.z))
+      return sineOpacity(k, tr.opacityPeak, tr.opacityRate)
+    }, tr.rim))
+    if (preset.motes) {
+      const m = preset.motes
+      for (let i = 0; i < m.count; i++) {
+        const clock = partClock(m.fromMs + i * 50, m.spanMs, m.rate, 'stadiumBench.mote'), a = wobble(i) * Math.PI * 2
+        s.add(prop('bubble', m.color, clock.from, clock.to, (k, out) => {
+          const p = curve(src.p, card.p, bend, k, new Vector3()), off = m.spread * (0.4 + 0.6 * k)
+          put(out, p.x + Math.cos(a) * off, p.y + m.height + m.rise * k, p.z + Math.sin(a) * off, m.size0 + m.sizeGrow * k, k * m.spinRate * Math.PI)
+          return sineOpacity(k, m.opacityPeak, m.opacityRate)
+        }))
+      }
+    }
+    const ld = preset.land, lc = partClock(ld.fromMs + bi * 80, ld.spanMs, ld.rate, 'stadiumBench.land')
+    s.add(prop('ring', ld.color, lc.from, lc.to, (k, out) => { put(out, card.p.x, card.p.y + ld.height, card.p.z, ld.r0 + (ld.r1 - ld.r0) * k); return sineOpacity(k, ld.opacityPeak, ld.opacityRate) }))
+  })
+  return s.seal()
+}, preset => {
+  if (!(preset.trail.spanMs > 0) || !(preset.land.spanMs > 0)) throw new Error('stadiumBench: trail and land spanMs must be above 0')
 })

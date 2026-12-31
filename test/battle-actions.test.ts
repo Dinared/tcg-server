@@ -38,8 +38,9 @@ const CARDS: Cards = {
   Grown: mon('[C] Tap: 10 damage.', { Stage: 'Stage 1 - Host' }),
   Dark: mon('[C] Tackle: 10 damage.', { Type: 'Darkness' }),
   Dark2: mon('[C] Tackle: 10 damage.', { Type: 'Darkness' }),
-  // The printing-only effect of Therapeutic Energy (PAL_193), while its key is not registered yet.
+  // The printing-only effect of a card that cures conditions where it is attached: TWM_143 was the earlier fixture, now PAL_193 is real too.
   TWM_143: { Stage: 'Energy - Special', Text: "As long as this card is attached to a Pokemon, it provides [C] Energy. The Pokemon this card is attached to recovers from all Special Conditions and can't be affected by any Special Conditions." },
+  PAL_193: { Stage: 'Energy - Special', Text: "As long as this card is attached to a Pokemon, it provides [C] Energy. The Pokemon this card is attached to recovers from all Special Conditions and can't be affected by any Special Conditions." },
   'Fire Energy': { Stage: 'Energy - Basic', Text: '' }, 'Grass Energy': { Stage: 'Energy - Basic', Text: '' }, 'Darkness Energy': { Stage: 'Energy - Basic', Text: '' },
 }
 
@@ -376,4 +377,22 @@ test('Therapeutic Energy does nothing when there is no condition to clear', t =>
   const host = g.card('Host'), energy = a.hand().find(c => c.front.name === 'TWM_143')!
   a.do({ do: 'attach', ids: [energy.id], to: host.id })
   assert.deepEqual(actsIn(a), [], 'nothing to show')
+})
+test('Therapeutic Energy (PAL_193) emits its printing-only effect once when the attachment clears a condition, and not again while protection persists', t => {
+  const g = driven(CARDS)(t, ['Host'], ['Wall'], { hand: ['PAL_193', 'Fire Energy'] }), { a, b, s } = three(g)
+  const host = g.card('Host'); host.counters[POISON(g)] = 1; cuesOf(a)
+  const energy = a.hand().find(c => c.front.name === 'PAL_193')!, fire = a.hand().find(c => c.front.name === 'Fire Energy')!
+  a.do({ do: 'attach', ids: [energy.id], to: host.id })
+  const x = oneForAll({ a, b, s })
+  assert.equal(x.key, 'PAL_193')
+  assert.equal(x.cue.title, undefined, 'the printing alone names it')
+  assert.deepEqual(cuesOf(a), [], 'no ordinary play cue beside the effect')
+  assert.deepEqual(x.outcomes.map(o => (o.what === 'recovery' ? [o.what, o.healed, o.cured] : o.what)), [['recovery', 0, ['poisoned']]])
+  const rec = x.outcomes[0]
+  if (rec.what !== 'recovery' || rec.target.at !== 'card') return assert.fail('the host recovered')
+  assert.equal(rec.target.id, host.id)
+  // A second attachment while the protection remains adds no new shot.
+  a.do({ do: 'attach', ids: [fire.id], to: host.id })
+  assert.deepEqual(actsOf(a), [], 'no repeated shot while protection persists')
+  assert.equal(host.counters[POISON(g)], undefined)
 })

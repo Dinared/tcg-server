@@ -15,9 +15,12 @@ export const condition = (which: Condition, target: BattlePlace = tgt()): Battle
 export const recovery = (target: BattlePlace, healed: number, cured: Condition[] = []): BattleOutcome => ({ what: 'recovery', target, healed, cured: [...cured] })
 export const cards = (from: string, to: string, n: number, fronts?: readonly CardFront[]): BattleOutcome => ({ what: 'cards', from: zone(from), to: zone(to), n, ...(fronts ? { fronts: [...fronts] } : {}) })
 export const detach = (host: BattlePlace = tgt(), n = 1, to = 'discard'): BattleOutcome => ({ what: 'detach', host, cards: [zone(to, host.at === 'card' ? host.seat : 0)], n, to: zone(to, host.at === 'card' ? host.seat : 0) })
+export const attach = (host: BattlePlace, cards: readonly BattlePlace[], from?: BattlePlace): BattleOutcome => ({ what: 'attach', host, cards: [...cards], n: cards.length, ...(from ? { from } : {}) })
+export const benchOutcome = (card: BattlePlace, from?: BattlePlace): BattleOutcome => ({ what: 'bench', card, ...(from ? { from } : {}) })
+export const evolveOutcome = (from: BattlePlace, to: BattlePlace, pile?: BattlePlace): BattleOutcome => ({ what: 'evolve', from, to, ...(pile ? { pile } : {}) })
 export const swap = (from: BattlePlace = src(), to: BattlePlace = bench(0)): BattleOutcome => ({ what: 'switch', from, to })
 
-export type FixtureCategory = 'attack' | 'ability' | 'trainer' | 'stadium' | 'tackle'
+export type FixtureCategory = 'attack' | 'ability' | 'trainer' | 'stadium' | 'energy' | 'tackle'
 export interface KeyFixture {
   readonly key: BattleKey
   readonly printing: string
@@ -33,6 +36,7 @@ const attack = (printing: string, line: string, card: string, outcomes: readonly
 const ability = (printing: string, line: string, card: string, outcomes: readonly BattleOutcome[]): KeyFixture => ({ key: `${printing}/${line}` as BattleKey, printing, line, card, category: 'ability', outcomes })
 const trainer = (printing: string, card: string, outcomes: readonly BattleOutcome[]): KeyFixture => ({ key: printing as BattleKey, printing, card, category: 'trainer', outcomes })
 const stadium = (printing: string, card: string, outcomes: readonly BattleOutcome[]): KeyFixture => ({ key: printing as BattleKey, printing, card, category: 'stadium', outcomes })
+const energy = (printing: string, card: string, outcomes: readonly BattleOutcome[]): KeyFixture => ({ key: printing as BattleKey, printing, card, category: 'energy', outcomes })
 
 /** Every key in the registry, with its printing, line where applicable, category and explicit outcome sample. */
 export const BATTLE_KEY_FIXTURES: readonly KeyFixture[] = [
@@ -92,6 +96,39 @@ export const BATTLE_KEY_FIXTURES: readonly KeyFixture[] = [
   trainer('SSH_183', 'Switch', [swap()]),
   trainer('SSH_171', 'Ordinary Rod', [cards('discard', 'deck', 2)]),
   stadium('RCL_170', 'Turffield Stadium', [cards('deck', 'hand', 1, [FIXTURE_FRONT])]),
+  ability('PAL_105', 'Gather Materials', 'Tinkaton', [cards('hand', 'discard', 1, [FIXTURE_FRONT]), cards('deck', 'hand', 2)]),
+  ability('VIV_064', 'Lunar Blessing', 'Clefable', [recovery(src(), 30, ['poisoned'])]),
+  ability('TEU_025', 'Powerful Squall', 'Blastoise', [
+    attach(cardPlace('own', { seat: 0, x: 1, z: 1, turn: 0 }), [
+      cardPlace('energy1', { seat: 0, x: 1.2, z: 1.1, turn: 0 }),
+      cardPlace('energy2', { seat: 0, x: 1.4, z: 1.1, turn: 0 }),
+    ], zone('deck')),
+  ]),
+  ability('PGO_017', 'Vitality Spring', 'Blastoise', [
+    attach(cardPlace('own', { seat: 0, x: 1, z: 1, turn: 0 }), [
+      cardPlace('energy1', { seat: 0, x: 1.2, z: 1.1, turn: 0 }),
+      cardPlace('energy2', { seat: 0, x: 1.4, z: 1.1, turn: 0 }),
+    ], zone('hand')),
+  ]),
+  trainer('CRZ_141', 'Rare Candy', [evolveOutcome(tgt(), cardPlace('evolved', { x: 0, z: -1.5, turn: 1 }), zone('deck'))]),
+  trainer('RCL_159', 'Full Heal', [recovery(tgt(), 0, ['poisoned'])]),
+  trainer('SVI_175', 'Jacq', [cards('deck', 'hand', 2, [FIXTURE_FRONT, FIXTURE_FRONT])]),
+  trainer('SCR_133', 'Crispin', [
+    cards('deck', 'hand', 2, [FIXTURE_FRONT, FIXTURE_FRONT]),
+    attach(tgt(), [cardPlace('energy', { seat: 1, x: 1, z: -1.5, turn: 0 })], zone('hand')),
+  ]),
+  trainer('TEF_144', 'Buddy-Buddy Poffin', [
+    benchOutcome(bench(0), zone('deck')),
+    benchOutcome(cardPlace('bench2', { seat: 0, x: 2.6, z: -1.5, turn: 0 }), zone('deck')),
+  ]),
+  trainer('CRE_140', 'Fog Crystal', [cards('deck', 'hand', 1, [FIXTURE_FRONT])]),
+  stadium('PAL_171', 'Artazon', [benchOutcome(bench(0), zone('deck'))]),
+  energy('PAL_193', 'Therapeutic Energy', [recovery(tgt(), 0, ['poisoned'])]),
+  trainer('ASR_147', 'Irida', [cards('deck', 'hand', 2, [FIXTURE_FRONT, FIXTURE_FRONT])]),
+  trainer('CRZ_136', 'Nessa', [cards('discard', 'hand', 2, [FIXTURE_FRONT, FIXTURE_FRONT])]),
+  trainer('BST_129', 'Level Ball', [cards('deck', 'hand', 1)]),
+  trainer('RCL_156', 'Capacious Bucket', [cards('deck', 'hand', 3)]),
+  stadium('GRI_120', 'Brooklet Hill', [benchOutcome(bench(0), zone('deck'))]),
   { key: TACKLE, printing: 'Tackle', line: 'Tackle', card: 'Any card with Tackle', category: 'tackle', outcomes: [hit(tgt(), 10)] },
 ]
 

@@ -1,8 +1,8 @@
 import type { BattleKey } from '../../../shared/battle.ts'
 import {
-  assassin, blasting, bugCatching, cardLift, charge, cutting, dizzying, dustBump, flop, gnaw, gust, gustSit, hammerPress, hammerSwing, helixJab, hopping, hydroTackle, incense, janine,
-  jaws, koga, leafCurl, miracle, mist, netBall, panic, professor, radar, ray, rod, scanSearch, shellSplit, spacingOut, spinTurn, starShot, surfWave, switchTrails, tricolored, turffield,
-  waterJet,
+  assassin, attachFlow, benchBounce, blasting, bugCatching, cardFlow, cardLift, charge, cutting, dizzying, dustBump, evolveBands, fanFlow, flop, gather, gnaw, gust, gustSit, hammerPress,
+  hammerSwing, helixJab, hopping, hydroTackle, incense, janine, jaws, koga, leafCurl, miracle, mist, netBall, panic, prismGather, professor, radar, ray, recovery, ribbonFlow, rod,
+  scanSearch, shellSplit, spacingOut, spinTurn, splitSparks, stadiumBench, starShot, surfWave, switchTrails, tricolored, turffield, waterJet,
 } from './builders.ts'
 import { PRESETS } from './presets.ts'
 import type { BuiltDefinition } from './types.ts'
@@ -24,6 +24,9 @@ export const BUILDERS: Record<BattleKey, AnyBuilder> = {
   'PGO_015/Water Gun': waterJet, 'PGO_016/Water Gun': waterJet, 'PGO_016/Hydro Pump': waterJet, 'TEU_025/Hydro Tackle': hydroTackle,
   'PGO_017/Hydro Pump': waterJet, 'ASR_028/Spacing Out': spacingOut, 'EVS_025/Psybeam': ray, 'EVS_025/Surf': surfWave,
   'PGO_023/Ice Beam': ray, 'PGO_023/Surf': surfWave,
+  'PAL_105/Gather Materials': gather, 'VIV_064/Lunar Blessing': recovery, 'TEU_025/Powerful Squall': attachFlow, 'PGO_017/Vitality Spring': attachFlow,
+  'CRZ_141': evolveBands, 'RCL_159': recovery, 'SVI_175': fanFlow, 'SCR_133': splitSparks, 'TEF_144': benchBounce, 'CRE_140': prismGather,
+  'PAL_171': stadiumBench, 'PAL_193': recovery, 'ASR_147': ribbonFlow, 'CRZ_136': cardFlow, 'BST_129': cardFlow, 'RCL_156': cardFlow, 'GRI_120': stadiumBench,
 }
 /** The preset of each key, already frozen. */
 export { PRESETS }

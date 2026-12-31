@@ -56,6 +56,20 @@ function hammerShape(scale = 1): BufferGeometry {
   return flatPolys([scaled(head), scaled(handle)])
 }
 
+/** A crescent moon silhouette: an outer arc and the inner edge of an offset disc, flat in the x-z plane. */
+function crescentShape(scale = 1): BufferGeometry {
+  const pts: [number, number][] = [], rad = Math.PI / 180
+  for (let i = 0; i <= 18; i++) { const a = (57.9 + (302.1 - 57.9) * i / 18) * rad; pts.push([Math.cos(a) * scale, Math.sin(a) * scale]) }
+  for (let i = 0; i <= 14; i++) { const a = (280.2 - (280.2 - 79.8) * i / 14) * rad; pts.push([(0.38 + Math.cos(a) * 0.86) * scale, Math.sin(a) * 0.86 * scale]) }
+  return flatPolys([pts])
+}
+
+/** A faceted crystal prism silhouette, tall in z, flat in the x-z plane. */
+function prismShape(scale = 1): BufferGeometry {
+  const pts: [number, number][] = [[0, -0.55], [0.28, -0.3], [0.36, 0], [0.28, 0.3], [0, 0.55], [-0.28, 0.3], [-0.36, 0], [-0.28, -0.3]]
+  return flatPolys([pts.map(([x, z]) => [x * scale, z * scale] as [number, number])])
+}
+
 /** The shape of every kind of prop, one unit from its middle or across. Sizes come from the pose. All lie flat but the dart. */
 function shape(look: Prop['look']): { geometry: BufferGeometry; rim?: BufferGeometry } {
   switch (look) {
@@ -79,6 +93,9 @@ function shape(look: Prop['look']): { geometry: BufferGeometry; rim?: BufferGeom
     case 'cardback': return { geometry: white(new PlaneGeometry(CARD_W, CARD_H).rotateX(FLAT)), rim: white(new PlaneGeometry(CARD_W + 0.04, CARD_H + 0.04).rotateX(FLAT)) }
     case 'hammer': return { geometry: hammerShape(), rim: hammerShape(1.13) }
     case 'wave': return { geometry: waveShape(), rim: waveShape(1.16) }
+    // A crescent moon and a faceted crystal, both flat with a rim.
+    case 'crescent': return { geometry: crescentShape(), rim: crescentShape(1.18) }
+    case 'prism': return { geometry: prismShape(), rim: prismShape(1.14) }
     // A five-pointed star.
     case 'star': return { geometry: round(r => (r > 0.99 ? 0 : 1), a => 0.45 + 0.55 * Math.abs(Math.cos(a * 2.5))) }
   }

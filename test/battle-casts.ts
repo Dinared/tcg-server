@@ -23,7 +23,7 @@ export function fakeCast(key: BattleKey, outcomes: BattleOutcome[], o: { missed?
   const at = (place: BattlePlace): CardPose => {
     if (place.at === 'card' && world[place.id]) return world[place.id]
     if (place.at === 'card') return { p: new Vector3(place.x, 0.01, place.z), q: new Quaternion().setFromAxisAngle(UP, yaw + place.turn * Math.PI / 2), s: 1 }
-    const [x, z] = place.zone === 'deck' ? [-3, 0] : [3, 0.5]; const [wx, wz] = seat(x, z)
+    const [x, z] = place.zone === 'deck' ? [-3, 0] : place.zone === 'discard' ? [3, -1] : [3, 0.5]; const [wx, wz] = seat(x, z)
     return { p: new Vector3(wx, 0.01, wz), q: new Quaternion().setFromAxisAngle(UP, yaw), s: 1 }
   }
   return { action, source: at(source), at, calm: !!o.calm }

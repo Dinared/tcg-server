@@ -341,7 +341,117 @@ export interface RayPreset extends WithShared {
   readonly contact: ContactSetting
 }
 
-export type Preset = MistPreset | ChargePreset | GnawPreset | GustPreset | PanicPreset | CuttingPreset | DizzyingPreset | BlastingPreset | RadarPreset | FlopPreset | AssassinPreset | MiraclePreset | GustSitPreset | LeafCurlPreset | ShellSplitPreset | TricoloredPreset | KogaPreset | ProfessorPreset | HoppingPreset | JaninePreset | NetBallPreset | IncensePreset | BugCatchingPreset | SwitchPreset | RodPreset | TurffieldPreset | CardLiftPreset | ScanSearchPreset | HammerSwingPreset | HammerPressPreset | StarShotPreset | JawsPreset | DustBumpPreset | HelixJabPreset | SpinTurnPreset | WaterJetPreset | WavePreset | HydroTacklePreset | SpacingOutPreset | RayPreset
+/** Recovery effects: optional crescent, sweep or unwind, then healing light and cleared-condition wisps only when they happened. */
+export interface RecoveryCrescentSetting { readonly color: HexColor; readonly rim?: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly fall: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface RecoverySweepSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly lift: number; readonly turn: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface RecoveryUnwindSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly count: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface RecoveryHealSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface RecoveryCureSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly rise: number; readonly spread: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number; readonly count: number }
+export interface RecoveryPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly crescent?: RecoveryCrescentSetting
+  readonly sweep?: RecoverySweepSetting
+  readonly unwind?: RecoveryUnwindSetting
+  readonly heal: RecoveryHealSetting
+  readonly cure: RecoveryCureSetting
+  readonly conditions: { readonly atMs: number; readonly spanMs: number }
+}
+
+/** Attach effects: optional rain at the deck anchor or fountain arcs from the source, drops, pops and landing rings to ordered recipients. */
+export interface AttachRainSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly count: number; readonly radius: number; readonly height: number; readonly lift: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface AttachArcSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size: number; readonly height: number; readonly bendHeight: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface AttachDropSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly arcHeight: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface AttachLandSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface AttachPopSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly rise: number; readonly spread: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface AttachPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly rain?: AttachRainSetting
+  readonly arcs?: AttachArcSetting
+  readonly drops?: AttachDropSetting
+  readonly land: AttachLandSetting
+  readonly pops?: AttachPopSetting
+}
+
+/** Card flows: optional wash, contracting ring or droplets along the ordered flows, then card backs and public-front sparkles. */
+export interface CardFlowWashSetting { readonly color: HexColor; readonly rim?: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size: number; readonly height: number; readonly bendHeight: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface CardFlowRingSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface CardFlowDropletsSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly arcHeight: number; readonly spread: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number; readonly count: number }
+export interface CardFlowPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly wash?: CardFlowWashSetting
+  readonly ring?: CardFlowRingSetting
+  readonly droplets?: CardFlowDropletsSetting
+  readonly cards: BeatSetting & { readonly groupGapMs?: number }
+  readonly sparkle?: SparkleSetting
+}
+
+/** Gather Materials: sweep the discard cost away, then drum out the draws. */
+export interface GatherSweepSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly lift: number; readonly turn: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface GatherPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly sweep: GatherSweepSetting
+  readonly cards: BeatSetting & { readonly groupGapMs?: number }
+}
+
+/** Fan flow: evolution silhouettes fan out over the pile, then card backs travel and public fronts sparkle. */
+export interface FanFlowPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly fan: { readonly color: HexColor; readonly rim?: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly count: number; readonly radius: number; readonly height: number; readonly arcHeight: number; readonly size0: number; readonly sizeGrow: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly cards: BeatSetting & { readonly groupGapMs?: number }
+  readonly sparkle?: SparkleSetting
+}
+
+/** Fog Crystal: violet mist gathers into a faceted prism, then cards travel to the hand. */
+export interface PrismCloudSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly startRadius: number; readonly endRadius: number; readonly height: number; readonly rise: number; readonly spinRate: number; readonly size0: number; readonly sizeGrow: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface PrismGatherPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly clouds: readonly PrismCloudSetting[]
+  readonly prism: { readonly color: HexColor; readonly rim?: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly cards: BeatSetting & { readonly groupGapMs?: number }
+}
+
+/** Irida: a ribbon sweeps around public finds, with card backs and sparkles only for revealed fronts. */
+export interface RibbonFlowPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly ribbon: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly radius: number; readonly height: number; readonly size0: number; readonly sizeGrow: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly cards: BeatSetting & { readonly groupGapMs?: number }
+  readonly sparkle?: SparkleSetting
+}
+
+/** Crispin: split sparks branch toward the hand and the attachment host from the ordered outcomes. */
+export interface SplitSparksPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly branch: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size: number; readonly height: number; readonly bendHeight: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly sparks: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly count: number; readonly size: number; readonly height: number; readonly spread: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+}
+
+/** Buddy-Buddy Poffin: crumbs bounce to newly occupied Bench spots with rings at the destinations. */
+export interface BenchBouncePreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly crumbs: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly count: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly arcHeight: number; readonly bounce: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+  readonly land: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+}
+
+/** Rare Candy: two bright bands spiral up the evolving stack, with an optional trail from the pile. */
+export interface EvolveBandSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly rise: number; readonly spinRate: number; readonly phase: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface EvolvePileSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface EvolveBandsPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly bands: readonly EvolveBandSetting[]
+  readonly pile?: EvolvePileSetting
+}
+
+/** Stadium to Bench: a sketch trail or stream runs from the Stadium zone anchor to each Bench card, with optional motes. */
+export interface StadiumBenchTrailSetting { readonly color: HexColor; readonly rim?: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly size: number; readonly height: number; readonly bendHeight: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface StadiumBenchMoteSetting { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly count: number; readonly size0: number; readonly sizeGrow: number; readonly height: number; readonly spread: number; readonly rise: number; readonly spinRate: number; readonly opacityPeak: number; readonly opacityRate: number }
+export interface StadiumBenchPreset extends WithShared {
+  readonly sounds: { readonly launch: SoundAt }
+  readonly trail: StadiumBenchTrailSetting
+  readonly motes?: StadiumBenchMoteSetting
+  readonly land: { readonly color: HexColor; readonly fromMs: number; readonly spanMs: number; readonly rate: number; readonly r0: number; readonly r1: number; readonly height: number; readonly opacityPeak: number; readonly opacityRate: number }
+}
+
+export type Preset = MistPreset | ChargePreset | GnawPreset | GustPreset | PanicPreset | CuttingPreset | DizzyingPreset | BlastingPreset | RadarPreset | FlopPreset | AssassinPreset | MiraclePreset | GustSitPreset | LeafCurlPreset | ShellSplitPreset | TricoloredPreset | KogaPreset | ProfessorPreset | HoppingPreset | JaninePreset | NetBallPreset | IncensePreset | BugCatchingPreset | SwitchPreset | RodPreset | TurffieldPreset | CardLiftPreset | ScanSearchPreset | HammerSwingPreset | HammerPressPreset | StarShotPreset | JawsPreset | DustBumpPreset | HelixJabPreset | SpinTurnPreset | WaterJetPreset | WavePreset | HydroTacklePreset | SpacingOutPreset | RayPreset | RecoveryPreset | AttachPreset | CardFlowPreset | GatherPreset | FanFlowPreset | PrismGatherPreset | RibbonFlowPreset | SplitSparksPreset | BenchBouncePreset | EvolveBandsPreset | StadiumBenchPreset
 
 const each = <T>(n: number, make: (i: number) => T): readonly T[] => Array.from({ length: n }, (_, i) => make(i))
 
@@ -832,6 +942,144 @@ export const SURF_LAPRAS: WavePreset = {
   contact: { atMs: 800, sound: 'breaker', conditionsAtMs: 900, conditionsSpanMs: 650 },
 }
 
+/** Clefable's Lunar Blessing: a crescent lowers with a glassy swell; healing light and cleared-condition wisps only when they happened. */
+export const LUNAR_BLESSING: RecoveryPreset = {
+  sounds: { launch: { sound: 'glassy', atMs: 0 } },
+  crescent: { color: '#fff1c4', rim: '#cfd8ff', fromMs: 0, spanMs: 1000, rate: 1, size0: 0.42, sizeGrow: 0.12, height: 0.42, fall: 0.35, spinRate: 0.25, opacityPeak: 1, opacityRate: 1 },
+  heal: { color: '#8ff5b8', fromMs: 220, spanMs: 760, rate: 1, size0: 0.28, sizeGrow: 0.35, height: 0.05, opacityPeak: 0.9, opacityRate: 1 },
+  cure: { color: '#d8f4ff', fromMs: 260, spanMs: 720, rate: 1, size0: 0.16, sizeGrow: 0.1, height: 0.12, rise: 0.45, spread: 0.22, spinRate: 1.5, opacityPeak: 0.85, opacityRate: 1, count: 3 },
+  conditions: { atMs: 260, spanMs: 700 },
+}
+
+/** Full Heal: a clean sweep washes away removed conditions. */
+export const FULL_HEAL: RecoveryPreset = {
+  sounds: { launch: { sound: 'cleanse', atMs: 0 } },
+  sweep: { color: '#e8fbff', fromMs: 100, spanMs: 720, rate: 1, size0: 0.3, sizeGrow: 0.5, height: 0.14, lift: 0.18, turn: 1.5, opacityPeak: 0.9, opacityRate: 1 },
+  heal: { color: '#b8f5d0', fromMs: 200, spanMs: 700, rate: 1, size0: 0.25, sizeGrow: 0.25, height: 0.05, opacityPeak: 0.8, opacityRate: 1 },
+  cure: { color: '#c8f6ff', fromMs: 160, spanMs: 760, rate: 1, size0: 0.18, sizeGrow: 0.12, height: 0.14, rise: 0.5, spread: 0.26, spinRate: 1.6, opacityPeak: 0.9, opacityRate: 1, count: 3 },
+  conditions: { atMs: 180, spanMs: 700 },
+}
+
+/** Therapeutic Energy: unwind cleared condition marks from the host with a soft release. */
+export const THERAPEUTIC_ENERGY: RecoveryPreset = {
+  sounds: { launch: { sound: 'release', atMs: 0 } },
+  unwind: { color: '#f4fbff', fromMs: 80, spanMs: 820, rate: 1, r0: 0.42, r1: 0.12, height: 0.06, count: 2, spinRate: 0.8, opacityPeak: 0.85, opacityRate: 1 },
+  heal: { color: '#b8f5d0', fromMs: 200, spanMs: 700, rate: 1, size0: 0.24, sizeGrow: 0.22, height: 0.05, opacityPeak: 0.8, opacityRate: 1 },
+  cure: { color: '#e2f8ff', fromMs: 160, spanMs: 760, rate: 1, size0: 0.18, sizeGrow: 0.1, height: 0.12, rise: 0.46, spread: 0.22, spinRate: 1.4, opacityPeak: 0.85, opacityRate: 1, count: 2 },
+  conditions: { atMs: 160, spanMs: 700 },
+}
+
+/** Blastoise's Powerful Squall: swirl rain over the deck and drops to each actual attachment recipient. */
+export const POWERFUL_SQUALL: AttachPreset = {
+  sounds: { launch: { sound: 'squall', atMs: 0 } },
+  rain: { color: '#bfe8ff', fromMs: 0, spanMs: 760, rate: 1, count: 4, radius: 0.42, height: 0.38, lift: 0.22, spinRate: 1.6, opacityPeak: 0.85, opacityRate: 1 },
+  drops: { color: '#bfe8ff', fromMs: 180, spanMs: 560, rate: 1, size0: 0.06, sizeGrow: 0.06, height: 0.16, arcHeight: 0.28, spinRate: 2, opacityPeak: 0.95, opacityRate: 1 },
+  land: { color: '#8fd4f4', fromMs: 640, spanMs: 480, rate: 1, r0: 0.16, r1: 0.66, height: 0.04, opacityPeak: 0.9, opacityRate: 1 },
+}
+
+/** Blastoise's Vitality Spring: fountain arcs fan to recipients with ascending water pops. */
+export const VITALITY_SPRING: AttachPreset = {
+  sounds: { launch: { sound: 'spring', atMs: 0 } },
+  arcs: { color: '#9fe4ff', fromMs: 80, spanMs: 640, rate: 1, size: 0.6, height: 0.14, bendHeight: 0.55, opacityPeak: 0.9, opacityRate: 1 },
+  pops: { color: '#e8fbff', fromMs: 340, spanMs: 620, rate: 1, size0: 0.07, sizeGrow: 0.05, height: 0.1, rise: 0.48, spread: 0.16, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+  land: { color: '#8ff0ff', fromMs: 520, spanMs: 500, rate: 1, r0: 0.16, r1: 0.62, height: 0.04, opacityPeak: 0.9, opacityRate: 1 },
+}
+
+/** Tinkaton's Gather Materials: sweep the discard cost away, then drum out the draws. */
+export const GATHER_MATERIALS: GatherPreset = {
+  sounds: { launch: { sound: 'sweep', atMs: 0 } },
+  sweep: { color: '#f6eed8', fromMs: 0, spanMs: 500, rate: 1, size0: 0.5, sizeGrow: 0.25, height: 0.12, lift: 0.22, turn: 1.2, opacityPeak: 0.9, opacityRate: 1 },
+  cards: { color: '#5b2333', rim: '#9a5566', fromMs: 520, gapMs: 140, spanMs: 320, rate: 1.2, arcHeight: 0.24, tap: 'tap' },
+}
+
+/** Nessa: pull a tide from discard to hand with a receding wash. */
+export const NESSA: CardFlowPreset = {
+  sounds: { launch: { sound: 'recede', atMs: 0 } },
+  wash: { color: '#4fb8e8', rim: '#e8fbff', fromMs: 60, spanMs: 700, rate: 1, size: 0.62, height: 0.12, bendHeight: 0.3, spinRate: 0.2, opacityPeak: 0.9, opacityRate: 1 },
+  cards: { color: '#5b2333', rim: '#9a5566', fromMs: 280, gapMs: 140, spanMs: 360, rate: 1.2, arcHeight: 0.22, tap: 'tap' },
+}
+
+/** Level Ball: contract a measuring ring over the deck with a latch snap. */
+export const LEVEL_BALL: CardFlowPreset = {
+  sounds: { launch: { sound: 'latch', atMs: 0 } },
+  ring: { color: '#bfd8ff', fromMs: 60, spanMs: 620, rate: 1, r0: 0.85, r1: 0.28, height: 0.06, opacityPeak: 0.95, opacityRate: 1 },
+  cards: { color: '#5b2333', rim: '#9a5566', fromMs: 360, gapMs: 140, spanMs: 320, rate: 1.2, arcHeight: 0.22, tap: 'tap' },
+}
+
+/** Capacious Bucket: tip droplets toward the hand with a hollow slosh. */
+export const CAPACIOUS_BUCKET: CardFlowPreset = {
+  sounds: { launch: { sound: 'slosh', atMs: 0 } },
+  droplets: { color: '#9fdcff', fromMs: 80, spanMs: 640, rate: 1, size0: 0.06, sizeGrow: 0.05, height: 0.16, arcHeight: 0.25, spread: 0.16, spinRate: 2, opacityPeak: 0.9, opacityRate: 1, count: 4 },
+  cards: { color: '#5b2333', rim: '#9a5566', fromMs: 240, gapMs: 120, spanMs: 320, rate: 1.2, arcHeight: 0.22, tap: 'tap' },
+}
+
+/** Jacq: evolution silhouettes fan over the deck with a page riffle and sparkle only on revealed fronts. */
+export const JACQ: FanFlowPreset = {
+  sounds: { launch: { sound: 'riffle', atMs: 0 } },
+  fan: { color: '#5b2333', rim: '#9a5566', fromMs: 0, spanMs: 760, rate: 1, count: 5, radius: 0.62, height: 0.1, arcHeight: 0.22, size0: 0.34, sizeGrow: 0.12, spinRate: 0.4, opacityPeak: 0.85, opacityRate: 1 },
+  cards: { color: '#5b2333', rim: '#9a5566', fromMs: 340, gapMs: 150, spanMs: 340, rate: 1.2, arcHeight: 0.26, tap: 'tap' },
+  sparkle: { color: '#fffbe0', fromMs: 620, spanMs: 360, rate: 1, size0: 0.16, sizeGrow: 0.1, height: 0.1, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+}
+
+/** Fog Crystal: violet mist gathers into a prism with a glass ping. */
+export const FOG_CRYSTAL: PrismGatherPreset = {
+  sounds: { launch: { sound: 'glass', atMs: 0 } },
+  clouds: [
+    { color: '#b07cff', fromMs: 40, spanMs: 780, rate: 1, startRadius: 0.62, endRadius: 0.12, height: 0.18, rise: 0.28, spinRate: 2, size0: 0.26, sizeGrow: 0.08, opacityPeak: 0.7, opacityRate: 1 },
+    { color: '#8d5cff', fromMs: 120, spanMs: 720, rate: 1, startRadius: 0.5, endRadius: 0.08, height: 0.26, rise: 0.2, spinRate: 2.4, size0: 0.22, sizeGrow: 0.06, opacityPeak: 0.6, opacityRate: 1 },
+    { color: '#d0b8ff', fromMs: 200, spanMs: 660, rate: 1, startRadius: 0.38, endRadius: 0.04, height: 0.12, rise: 0.34, spinRate: 1.8, size0: 0.18, sizeGrow: 0.05, opacityPeak: 0.65, opacityRate: 1 },
+  ],
+  prism: { color: '#e8dcff', rim: '#8d5cff', fromMs: 180, spanMs: 760, rate: 1, size0: 0.28, sizeGrow: 0.14, height: 0.26, spinRate: 0.3, opacityPeak: 1, opacityRate: 1 },
+  cards: { color: '#5b2333', rim: '#9a5566', fromMs: 380, gapMs: 140, spanMs: 340, rate: 1.2, arcHeight: 0.24, tap: 'tap' },
+}
+
+/** Irida: a blue ribbon sweeps around public finds with an icy tinkle. */
+export const IRIDA: RibbonFlowPreset = {
+  sounds: { launch: { sound: 'tinkle', atMs: 0 } },
+  ribbon: { color: '#8fd8ff', fromMs: 100, spanMs: 720, rate: 1, radius: 0.42, height: 0.12, size0: 0.5, sizeGrow: 0.2, spinRate: 1.2, opacityPeak: 0.9, opacityRate: 1 },
+  cards: { color: '#5b2333', rim: '#9a5566', fromMs: 220, gapMs: 140, spanMs: 340, rate: 1.2, arcHeight: 0.24, tap: 'tap' },
+  sparkle: { color: '#e8fbff', fromMs: 520, spanMs: 360, rate: 1, size0: 0.16, sizeGrow: 0.1, height: 0.1, spinRate: 2, opacityPeak: 1, opacityRate: 1 },
+}
+
+/** Crispin: split sparks toward the hand and the attachment host with a sizzling split tone. */
+export const CRISPIN: SplitSparksPreset = {
+  sounds: { launch: { sound: 'sizzle', atMs: 0 } },
+  branch: { color: '#ffd27a', fromMs: 60, spanMs: 520, rate: 1, size: 0.55, height: 0.14, bendHeight: 0.35, opacityPeak: 0.9, opacityRate: 1 },
+  sparks: { color: '#fff0b0', fromMs: 300, spanMs: 460, rate: 1, count: 5, size: 0.1, height: 0.1, spread: 0.24, spinRate: 4, opacityPeak: 1, opacityRate: 1 },
+}
+
+/** Buddy-Buddy Poffin: crumbs bounce to newly occupied Bench spots with soft plops. */
+export const BUDDY_POFFIN: BenchBouncePreset = {
+  sounds: { launch: { sound: 'plop', atMs: 0 } },
+  crumbs: { color: '#f0d8a8', fromMs: 80, spanMs: 620, rate: 1, count: 3, size0: 0.11, sizeGrow: 0.06, height: 0.16, arcHeight: 0.4, bounce: 0.12, spinRate: 2.5, opacityPeak: 1, opacityRate: 1 },
+  land: { color: '#ffe8b8', fromMs: 560, spanMs: 480, rate: 1, r0: 0.18, r1: 0.64, height: 0.04, opacityPeak: 0.9, opacityRate: 1 },
+}
+
+/** Rare Candy: two bright bands spiral up the evolving stack with a rising pop. */
+export const RARE_CANDY: EvolveBandsPreset = {
+  sounds: { launch: { sound: 'rise', atMs: 0 } },
+  bands: [
+    { color: '#ffe9a8', fromMs: 60, spanMs: 760, rate: 1, size0: 0.32, sizeGrow: 0.12, height: 0.08, rise: 0.55, spinRate: 1.2, phase: 0, opacityPeak: 0.95, opacityRate: 1 },
+    { color: '#ffb86a', fromMs: 120, spanMs: 740, rate: 1, size0: 0.26, sizeGrow: 0.1, height: 0.14, rise: 0.6, spinRate: 1.5, phase: 1.5, opacityPeak: 0.85, opacityRate: 1 },
+  ],
+  pile: { color: '#f6e0b0', fromMs: 0, spanMs: 520, rate: 1, size: 0.5, height: 0.14, opacityPeak: 0.85, opacityRate: 1 },
+}
+
+/** Artazon: sketch a bright trail from the Stadium to the new Bench spot with a brush scratch. */
+export const ARTAZON: StadiumBenchPreset = {
+  sounds: { launch: { sound: 'brush', atMs: 0 } },
+  trail: { color: '#fff3b0', rim: '#8fe36a', fromMs: 60, spanMs: 760, rate: 1, size: 0.52, height: 0.12, bendHeight: 0.34, opacityPeak: 0.95, opacityRate: 1 },
+  land: { color: '#fff7c8', fromMs: 700, spanMs: 440, rate: 1, r0: 0.16, r1: 0.62, height: 0.04, opacityPeak: 0.9, opacityRate: 1 },
+}
+
+/** Brooklet Hill: run a stream from the Stadium to the new Bench spot with a trickle. */
+export const BROOKLET_HILL: StadiumBenchPreset = {
+  sounds: { launch: { sound: 'trickle', atMs: 0 } },
+  trail: { color: '#6fd0ff', rim: '#e8fbff', fromMs: 40, spanMs: 820, rate: 1, size: 0.5, height: 0.12, bendHeight: 0.4, opacityPeak: 0.9, opacityRate: 1 },
+  motes: { color: '#c8f4ff', fromMs: 180, spanMs: 760, rate: 1, count: 5, size0: 0.05, sizeGrow: 0.04, height: 0.1, spread: 0.18, rise: 0.08, spinRate: 2, opacityPeak: 0.95, opacityRate: 1 },
+  land: { color: '#8ff0ff', fromMs: 700, spanMs: 460, rate: 1, r0: 0.16, r1: 0.62, height: 0.04, opacityPeak: 0.9, opacityRate: 1 },
+}
+
 export const PRESETS = deepFreeze({
   'RCL_001/Gnaw': GNAW,
   'RCL_002/Ram': CHARGE_RAM,
@@ -890,6 +1138,23 @@ export const PRESETS = deepFreeze({
   'EVS_025/Surf': SURF_GOLDUCK,
   'PGO_023/Ice Beam': ICE_BEAM_LAPRAS,
   'PGO_023/Surf': SURF_LAPRAS,
+  'PAL_105/Gather Materials': GATHER_MATERIALS,
+  'VIV_064/Lunar Blessing': LUNAR_BLESSING,
+  'TEU_025/Powerful Squall': POWERFUL_SQUALL,
+  'PGO_017/Vitality Spring': VITALITY_SPRING,
+  'CRZ_141': RARE_CANDY,
+  'RCL_159': FULL_HEAL,
+  'SVI_175': JACQ,
+  'SCR_133': CRISPIN,
+  'TEF_144': BUDDY_POFFIN,
+  'CRE_140': FOG_CRYSTAL,
+  'PAL_171': ARTAZON,
+  'PAL_193': THERAPEUTIC_ENERGY,
+  'ASR_147': IRIDA,
+  'CRZ_136': NESSA,
+  'BST_129': LEVEL_BALL,
+  'RCL_156': CAPACIOUS_BUCKET,
+  'GRI_120': BROOKLET_HILL,
 } as const)
 
 export type PresetKey = keyof typeof PRESETS

@@ -8,7 +8,7 @@ import { CONDITION_COLOR, LOOKS } from '../client/src/battle/parts.ts'
 import { RECIPES, play } from '../client/src/battle/sounds.ts'
 import { Stage } from '../client/src/battle/stage.ts'
 import type { Cast, Motion, Prop, SoundName, Timeline } from '../client/src/battle/types.ts'
-import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, type BattleKey } from '../shared/battle.ts'
+import { ATTACK_KEYS, EFFECT_KEYS, TACKLE, battleKey, type BattleKey } from '../shared/battle.ts'
 import { PRESETS } from '../client/src/battle/catalog.ts'
 import type { BattleAction, BattleOutcome, BattlePlace, Condition } from '../shared/battle.ts'
 import type { ActionCue } from '../shared/messages.ts'
@@ -22,7 +22,7 @@ import { SHARED } from '../client/src/battle/authoring.ts'
 
 const UP = new Vector3(0, 1, 0)
 const KEYS: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
-const SOUNDS: SoundName[] = ['dart', 'tick', 'whoosh', 'thump', 'swish', 'shield', 'bubble', 'crunch', 'knock', 'flutter', 'pop', 'whistle', 'coil', 'gale', 'ping', 'slap', 'zip', 'hiss', 'chime', 'airbeat', 'shimmer', 'rattle', 'paper', 'tap', 'whisper', 'click', 'plume', 'rustle', 'slide', 'ratchet', 'breeze', 'trill', 'rubber', 'flick', 'snap', 'clink', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'twinkle', 'plink', 'pulse', 'chirp', 'grind', 'patter', 'whirl', 'squeeze', 'splash', 'spurt', 'rush', 'wetthud', 'roar', 'bloop', 'buzz', 'swash', 'crack', 'breaker']
+const SOUNDS: SoundName[] = ['dart', 'tick', 'whoosh', 'thump', 'swish', 'shield', 'bubble', 'crunch', 'knock', 'flutter', 'pop', 'whistle', 'coil', 'gale', 'ping', 'slap', 'zip', 'hiss', 'chime', 'airbeat', 'shimmer', 'rattle', 'paper', 'tap', 'whisper', 'click', 'plume', 'rustle', 'slide', 'ratchet', 'breeze', 'trill', 'rubber', 'flick', 'snap', 'clink', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'twinkle', 'plink', 'pulse', 'chirp', 'grind', 'patter', 'whirl', 'squeeze', 'splash', 'spurt', 'rush', 'wetthud', 'roar', 'bloop', 'buzz', 'swash', 'crack', 'breaker', 'sweep', 'glassy', 'squall', 'spring', 'rise', 'cleanse', 'riffle', 'sizzle', 'plop', 'glass', 'brush', 'release', 'tinkle', 'recede', 'latch', 'slosh', 'trickle']
 /** The sounds that mean contact with something. A miss has none of them. */
 const CONTACT_SOUNDS: SoundName[] = ['thump', 'knock', 'tick', 'slap', 'crunch', 'shield', 'trill', 'rubber', 'snap', 'clang', 'bump', 'smack', 'bell', 'clank', 'anvil', 'slam', 'crash', 'plink', 'pulse', 'grind', 'whirl', 'splash', 'spurt', 'rush', 'wetthud', 'roar', 'buzz', 'swash', 'crack', 'breaker']
 const front = { name: 'Test card', text: '', url: '' } as unknown as CardFront
@@ -75,6 +75,21 @@ function gapAlong(a: CardPose, b: CardPose, u: { x: number; z: number }): number
 const burstAt = (tl: Timeline, p: CardPose) => tl.markers.filter(m => m.burst && near(new Vector3(m.burst.pose.p.x, 0, m.burst.pose.p.z), new Vector3(p.p.x, 0, p.p.z)))
 const motionOf = (tl: Timeline, id: string): Motion | undefined => tl.motions.find(m => m.id === id)
 
+test('the registry reaches exactly 74 keys, and every fixture printing and line maps back through battleKey', () => {
+  assert.equal(ATTACK_KEYS.length, 43)
+  assert.equal(EFFECT_KEYS.length, 30)
+  assert.equal(KEYS.length, 74)
+  for (const entry of BATTLE_KEY_FIXTURES) {
+    if (entry.category === 'tackle') {
+      assert.equal(battleKey({ faces: ['Any card'] }, 'Tackle'), entry.key)
+    } else if (entry.category === 'attack' || entry.category === 'ability') {
+      assert.equal(battleKey({ faces: [entry.printing] }, entry.line), entry.key, `${entry.printing} / ${entry.line}`)
+    } else {
+      assert.equal(battleKey({ faces: [entry.printing] }), entry.key, entry.printing)
+      assert.equal(entry.line, undefined)
+    }
+  }
+})
 test('every key has a definition, a printing and line fixture, and calm and main sounds are distinct within attacks and within effects', () => {
   for (const k of KEYS) assert.equal(typeof ANIMATIONS[k], 'function', k)
   const fixtureKeys = BATTLE_KEY_FIXTURES.map(entry => entry.key)

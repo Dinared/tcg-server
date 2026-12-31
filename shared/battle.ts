@@ -15,6 +15,9 @@ export const ATTACK_KEYS = [
 export const EFFECT_KEYS = [
   'RCL_001/Adaptive Evolution', 'RCL_002/Adaptive Evolution', 'FST_003/Tricolored Scales', 'UNB_177', 'SSH_178', 'SSH_165', 'UNB_176', 'LOT_187',
   'SSH_163', 'TWM_143', 'SSH_183', 'SSH_171', 'RCL_170',
+  'PAL_105/Gather Materials', 'VIV_064/Lunar Blessing', 'TEU_025/Powerful Squall', 'PGO_017/Vitality Spring',
+  'CRZ_141', 'RCL_159', 'SVI_175', 'SCR_133', 'TEF_144', 'CRE_140', 'PAL_171', 'PAL_193',
+  'ASR_147', 'CRZ_136', 'BST_129', 'RCL_156', 'GRI_120',
 ] as const
 /** Tackle looks the same on whatever card it is printed. */
 export const TACKLE = 'Tackle'

@@ -71,11 +71,14 @@ loadTexture(new URL('./wood.jpg', import.meta.url).href).then(t => setGrain(t), 
 
 // ---- Battle: the timelines that the game plays, for one action, outcome and seat chosen here. Cards are plain, drawn with their painted fronts.
 const FLOWS: BattleKey[] = ['UNB_009/Radar Eyes', 'SSH_178', 'SSH_165', 'LOT_187', 'SSH_171', 'TWM_143', 'SSH_163', 'RCL_170', 'UNB_176']
-const OUTCOMES: [id: string, title: string][] = [['hit', 'Hit'], ['miss', 'Miss'], ['prevented', 'Prevented'], ['zero', 'Zero damage'], ['none', 'No outcome'], ['ko', 'Knocked out'], ['poisoned', 'Poisoned'], ['burned', 'Burned'], ['confused', 'Confused'], ['asleep', 'Asleep'], ['paralyzed', 'Paralyzed'], ['rotated', 'Rotated defender'], ['bench', 'Bench target'], ['cards', 'Cards: deck to hand'], ['cards-revealed', 'Cards: deck to hand (revealed)'], ['cards-discard', 'Cards: discard to hand (revealed)'], ['switch', 'Hit + switch'], ['detach', 'Hit + detach'], ['bench-put', 'Cards: put on Bench'], ['attach', 'Attach cards'], ['evolve', 'Evolve card'], ['recovery', 'Heal and cure'], ['recovery-none', 'Cure without healing'], ['double-hit', 'Hit + self-damage'], ['asleep-only', 'Asleep only (no hit)'], ['bonus', 'Bonus damage (60)'], ['huge', 'Huge damage (300)']]
+const OUTCOMES: [id: string, title: string][] = [['hit', 'Hit'], ['miss', 'Miss'], ['prevented', 'Prevented'], ['zero', 'Zero damage'], ['none', 'No outcome'], ['ko', 'Knocked out'], ['poisoned', 'Poisoned'], ['burned', 'Burned'], ['confused', 'Confused'], ['asleep', 'Asleep'], ['paralyzed', 'Paralyzed'], ['rotated', 'Rotated defender'], ['bench', 'Bench target'], ['cards', 'Cards: deck to hand'], ['cards-revealed', 'Cards: deck to hand (revealed)'], ['cards-discard', 'Cards: discard to hand (revealed)'], ['gather', 'Cards: discard cost then draw'], ['split', 'Cards to hand + attach to host'], ['switch', 'Hit + switch'], ['detach', 'Hit + detach'], ['bench-put', 'Cards: put on Bench'], ['attach', 'Attach cards'], ['evolve', 'Evolve card'], ['recovery', 'Heal and cure'], ['recovery-none', 'Cure without healing'], ['double-hit', 'Hit + self-damage'], ['asleep-only', 'Asleep only (no hit)'], ['bonus', 'Bonus damage (60)'], ['huge', 'Huge damage (300)']]
 const DEFAULT_OUTCOME: Partial<Record<BattleKey, string>> = {
   'PAL_100/Collect': 'cards', 'PAL_101/Scrap Pickup': 'cards-discard', 'SSH_129/Find a Friend': 'cards-revealed', 'PAF_036/Minor Errand-Running': 'cards-revealed',
   'RCL_074/Shining Fingers': 'asleep-only', 'PAR_085/Crushing Blow': 'detach', 'SSH_129/Crunch': 'detach', 'PAF_036/Spin Turn': 'switch',
   'TEU_025/Hydro Tackle': 'double-hit', 'ASR_028/Spacing Out': 'recovery', 'EVS_025/Psybeam': 'confused', 'PGO_023/Ice Beam': 'paralyzed',
+  'PAL_105/Gather Materials': 'gather', 'VIV_064/Lunar Blessing': 'recovery', 'TEU_025/Powerful Squall': 'attach', 'PGO_017/Vitality Spring': 'attach',
+  'CRZ_141': 'evolve', 'RCL_159': 'recovery-none', 'SVI_175': 'cards-revealed', 'SCR_133': 'split', 'TEF_144': 'bench-put', 'CRE_140': 'cards',
+  'PAL_171': 'bench-put', 'PAL_193': 'recovery-none', 'ASR_147': 'cards-revealed', 'CRZ_136': 'cards-discard', 'BST_129': 'cards', 'RCL_156': 'cards', 'GRI_120': 'bench-put',
 }
 const CONDITION_OF: Record<string, Condition> = { poisoned: 'poisoned', burned: 'burned', confused: 'confused', asleep: 'asleep', paralyzed: 'paralyzed' }
 const ALL_BATTLE: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
@@ -173,10 +176,12 @@ function battleCast(key: BattleKey, outcome: string, far: boolean) {
     cards: [{ what: 'cards', from: zone('deck'), to: zone('hand'), n: 1 }],
     'cards-revealed': [{ what: 'cards', from: zone('deck'), to: zone('hand'), n: 2, fronts: [fronts[0], fronts[1]] }],
     'cards-discard': [{ what: 'cards', from: zone('discard'), to: zone('hand'), n: 1, fronts: [fronts[0]] }],
+    gather: [{ what: 'cards', from: zone('hand'), to: zone('discard'), n: 1, fronts: [fronts[0]] }, { what: 'cards', from: zone('deck'), to: zone('hand'), n: 2 }],
+    split: [{ what: 'cards', from: zone('deck'), to: zone('hand'), n: 2, fronts: [fronts[0], fronts[1]] }, { what: 'attach', host: tgt, cards: [bench], n: 1, from: zone('hand') }],
     switch: [hit(tgt, 50), { what: 'switch', from: src, to: bench }],
     detach: [hit(tgt, 30), { what: 'detach', host: tgt, cards: [zone('discard', 1)], n: 1, to: zone('discard', 1) }],
     'bench-put': [{ what: 'bench', card: bench, from: zone('deck') }],
-    attach: [{ what: 'attach', host: tgt, cards: [bench], n: 1, from: zone('discard') }],
+    attach: [{ what: 'attach', host: tgt, cards: [bench], n: 1, from: zone('deck') }],
     evolve: [{ what: 'evolve', from: tgt, to: tgt, pile: zone('deck') }],
     recovery: [{ what: 'recovery', target: src, healed: 30, cured: ['poisoned'] }],
     'recovery-none': [{ what: 'recovery', target: src, healed: 0, cured: ['poisoned'] }],
