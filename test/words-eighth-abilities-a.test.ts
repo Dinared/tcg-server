@@ -107,3 +107,50 @@ test('the damage power is not offered while its Pokemon is Asleep', t => {
   attackWith(g, g.a, 'Soothe')
   assert.equal(g.harm('Plain', 1), 20)
 })
+
+const wallText = "Poke-Body: Calm Wall. If your opponent's Pokemon that has 2 or less Energy cards attached to it attacks Wall, prevent all damage done to Wall from that attack. If Sprout is anywhere under Wall, prevent all effects of that attack, including damage, done to Wall."
+const AIRY = {
+  ...CARDS,
+  Sprout: mon('[C] Tap: 10 damage.'),
+  Wall: mon(wallText, { Stage: 'Stage 1 - Sprout' }),
+  Hitter: mon('[C] Smash: 50 damage.'),
+  Stinger: mon('[C] Sting: 30 damage. Flip a coin. If heads, the Defending Pokemon is now Paralyzed.'),
+  'Twin Energy': { Stage: 'Energy - Special', Text: 'While this card is attached to a Pokemon, it provides every type of Energy but provides only 2 Energy at a time.' },
+  'Water Energy': { Stage: 'Energy' },
+}
+const bobAttack = (g: ReturnType<typeof duel>, label: string) => {
+  g.a.do({ do: 'turnto', by: 1 }); g.b.do({ do: 'allow' }); g.b.do({ do: 'attack' })
+  const q = g.q(g.b)
+  if (q?.choices?.some(c => c.port === 'attack')) { const c = q.choices.find(c => c.label.startsWith(label))!; g.b.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) }
+}
+const putWallOnSprout = (g: ReturnType<typeof duel>) => {
+  const c = g.card('Sprout')!; delete (c as unknown as { since?: number }).since
+  g.a.do({ do: 'evolve', id: g.a.hand().find(h => h.front.name === 'Wall')!.id, on: c.id })
+}
+
+test('a wall prevents attack damage from an attacker with 2 or fewer Energy cards, counting cards rather than units', t => {
+  for (const [on, n] of [[['Fire Energy'], 0], [['Fire Energy', 'Fire Energy'], 0], [['Fire Energy', 'Fire Energy', 'Fire Energy'], 50]] as const) {
+    const g = duel(t, AIRY, ['Wall'], ['Hitter'], { b: [...on] })
+    bobAttack(g, 'Smash')
+    assert.equal(g.harm('Wall', 0), n, `${on.length} Energy card${on.length === 1 ? '' : 's'} attached`)
+  }
+  const twin = duel(t, AIRY, ['Wall'], ['Hitter'], { b: ['Twin Energy', 'Twin Energy'] })
+  bobAttack(twin, 'Smash')
+  assert.equal(twin.harm('Wall', 0), 0, 'two Energy cards that give four Energy are still two cards')
+})
+
+test('a wall leaves an attack condition while it only prevents damage, but prevents all effects with the Basic under it', t => {
+  const plain = duel(t, AIRY, ['Wall'], ['Stinger'], { b: ['Fire Energy', 'Fire Energy'] })
+  plain.room.game.coin = () => true
+  bobAttack(plain, 'Sting')
+  assert.equal(plain.harm('Wall', 0), 0, 'the damage is prevented')
+  assert.equal(plain.card('Wall', 0)!.turn, 1, 'the Paralysis still happens')
+
+  const under = duel(t, AIRY, ['Sprout'], ['Stinger'], { b: ['Fire Energy', 'Fire Energy', 'Fire Energy'] }, ['Wall'])
+  under.room.game.coin = () => true
+  putWallOnSprout(under)
+  assert.ok(under.card('Wall'), 'Wall evolved over Sprout')
+  bobAttack(under, 'Sting')
+  assert.equal(under.harm('Wall', 0), 0, 'three Energy cards would not stop damage, but the Basic under it stops all effects')
+  assert.notEqual(under.card('Wall', 0)!.turn, 1, 'the Paralysis is prevented')
+})

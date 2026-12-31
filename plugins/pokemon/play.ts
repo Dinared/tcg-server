@@ -1285,6 +1285,7 @@ const applies = (e: Effect, q: Lasts, by: GameCard, to: GameCard, t: PlayTable) 
   if (f.rule === 'survives') return !f.foe || by.holder !== to.holder
   if (f.rule === 'prevent on heads') return !f.foe || by.holder !== to.holder
   if (f.rule !== 'prevent' && f.rule !== 'takes less') return true
+  if (f.rule === 'prevent' && f.under && !t.attached(to).some(c => c.under && sameName(plain(t, c), f.under!))) return false
   if (f.rule === 'prevent' && f.gx && !e.hit?.gx) return false
   if (f.rule === 'prevent' && f.own && by.holder !== to.holder) return false
   if (f.rule === 'takes less' && f.akin && !stuck(t, to, { n: 1, of: [{ is: 'energy', basic: true }] }).some(c => given(t, c).units.some(u => fitsNow({ is: 'pokemon', type: u }, by, t)))) return false
