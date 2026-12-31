@@ -1329,8 +1329,11 @@ function beatenAbilities(to: GameCard, by: GameCard, active: boolean, t: PlayTab
 /** Those that do something however they are Knocked Out: Poison, damage counters and an attack of their own count as well. */
 export function falls(t: PlayTable) {
   for (const s of t.seats()) for (const { card: c, damage } of t.mons(s)) {
-    const cap = capacity(c, t); if (!cap || damage < cap || c.spared === damage || t.used(`${c.id} falls`)) continue
-    if (text(t, c).lines.some(l => l.kind === 'ability' && l.when === 'beaten' && l.any)) { t.use(`${c.id} falls`); t.later(c, 'beaten', c, c) }
+    const cap = capacity(c, t); if (!cap) continue
+    if (damage >= cap && c.spared !== damage && !t.used(`${c.id} falls`)) {
+      if (text(t, c).lines.some(l => l.kind === 'ability' && l.when === 'beaten' && l.any)) { t.use(`${c.id} falls`); t.later(c, 'beaten', c, c) }
+    }
+    for (const l of text(t, c).lines) if (l.kind === 'ability' && l.when === 'hp' && l.hp === cap - damage && !(l.notSpecial === 'turned' ? TURNED : SPECIAL).some(w => t.has(c, w)) && (!l.needs || holdsTrue({ ...blankOf(c), by: c.id }, l.needs, t))) t.later(c, 'beaten', c, c)
   }
 }
 /** Damage from this attack to one card. */
@@ -2885,7 +2888,7 @@ function greet(card: GameCard, how: string, t: PlayTable, by?: GameCard): Effect
   return held
 }
 /** Whether it waits for this. Of one that goes to the Bench, `by` is the card itself or another one. */
-const awaits = (l: Ability, how: string, card: GameCard, by?: GameCard) => how === 'back' ? l.when === (by?.id === card.id ? 'back' : 'foe back') && (by?.id === card.id || by?.holder !== card.holder) : l.when === how || l.when === 'played' && (how === 'bench' || how === 'evolve') || !!l.orBeaten && how === 'beaten'
+const awaits = (l: Ability, how: string, card: GameCard, by?: GameCard) => how === 'back' ? l.when === (by?.id === card.id ? 'back' : 'foe back') && (by?.id === card.id || by?.holder !== card.holder) : l.when === how || l.when === 'hp' && how === 'beaten' || l.when === 'played' && (how === 'bench' || how === 'evolve') || !!l.orBeaten && how === 'beaten'
 /** An ability that works when its Pokémon comes from the hand. `null` if there is none, and a text if the player has to do it. */
 export function arrives(card: GameCard, how: 'bench' | 'landed' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten' | 'heeded', first: number, t: PlayTable, by?: GameCard, victim?: GameCard): Effect | { byHand: string } | null {
   if (how === 'landed') { greet(card, how, t); return null }
