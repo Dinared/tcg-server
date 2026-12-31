@@ -172,3 +172,40 @@ test('an ability makes each Supporter card in the opponent hand draw 3 instead o
   assert.equal(dealt(['Plain', 'Shift']), 2, 'on the Bench the Supporter draws as usual')
   assert.equal(dealt(['Plain']), 2, 'without the ability it draws as usual')
 })
+
+const FUZZ_CARDS = {
+  ...CARDS,
+  Fuzz: mon('[C] First Shot: 20 damage. | [C] Second Shot: 30 damage.'),
+  'Fuzz LV.X': mon("Poke-Body: Relay. Once during your turn, when you put Fuzz LV.X onto Fuzz and use First Shot, you may use another attack of Fuzz afterward. This power can't be used if Fuzz is affected by a Special Condition. | [C] First Shot: 20 damage. | [C] Second Shot: 30 damage. | Put this card onto your Active Fuzz. Fuzz LV.X can use any attack, Poke-Power, or Poke-Body from its previous Level.", { Stage: 'Level-Up - Fuzz' }),
+}
+const evolveTo = (g: ReturnType<typeof duel>, from: string, to: string) => {
+  const c = g.card(from)!; delete (c as unknown as { since?: number }).since
+  g.a.do({ do: 'evolve', id: g.a.hand().find(h => h.front.name === to)!.id, on: c.id })
+}
+test('a Pokemon put onto its earlier stage may attack again after the named attack, but only that turn', t => {
+  const g = duel(t, FUZZ_CARDS, ['Fuzz'], ['Plain'], { a: ['Fire Energy', 'Fire Energy'] }, ['Fuzz LV.X'])
+  g.room.game.coin = () => true
+  evolveTo(g, 'Fuzz', 'Fuzz LV.X')
+  attackWith(g, g.a, 'First Shot')
+  assert.equal(g.harm('Plain', 1), 20)
+  assert.equal(g.data.turn.n, 3, 'the turn is still going after the first attack')
+  attackWith(g, g.a, 'Second Shot')
+  assert.equal(g.harm('Plain', 1), 50, 'another attack of it follows')
+})
+
+test('the second attack does not come without the earlier stage this turn, the named attack, or with a Special Condition', t => {
+  const plain = duel(t, FUZZ_CARDS, ['Fuzz'], ['Plain'], { a: ['Fire Energy'] })
+  plain.room.game.coin = () => true
+  attackWith(plain, plain.a, 'First Shot')
+  assert.equal(plain.data.turn.n, 4, 'without evolving there is no second attack')
+
+  const other = duel(t, FUZZ_CARDS, ['Fuzz'], ['Plain'], { a: ['Fire Energy'] }, ['Fuzz LV.X'])
+  other.room.game.coin = () => true; evolveTo(other, 'Fuzz', 'Fuzz LV.X')
+  attackWith(other, other.a, 'Second Shot')
+  assert.equal(other.data.turn.n, 4, 'using another attack first does not give a second one')
+
+  const sick = duel(t, FUZZ_CARDS, ['Fuzz'], ['Plain'], { a: ['Fire Energy'] }, ['Fuzz LV.X'])
+  sick.room.game.coin = () => true; evolveTo(sick, 'Fuzz', 'Fuzz LV.X'); sick.card('Fuzz LV.X')!.turn = 2
+  attackWith(sick, sick.a, 'First Shot')
+  assert.equal(sick.data.turn.n, 4, 'a Special Condition stops the power')
+})
