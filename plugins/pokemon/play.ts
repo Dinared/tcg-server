@@ -87,7 +87,7 @@ function counts(c: Count, s: Scene): boolean {
   if (c.count === 'in play') return c.of.every(known)
   switch (c.count) {
     case 'energy': return mon(c.on, s) && (!c.extra || (!!s.attack || !!s.ability) && 'who' in c.on && c.on.who === 'this')
-    case 'counters': case 'retreat': case 'hp over': case 'conditions': case 'types': case 'tools': return mon(c.on, s)
+    case 'counters': case 'retreat': case 'hp over': case 'conditions': case 'types': case 'tools': case 'markers': return mon(c.on, s)
     case 'pokemon': return mon(c.which, s)
     // What is in the hand of somebody else is a secret, but not how much.
     case 'cards': return pile(c.zone) && known(c.of) && (c.zone.zone === 'deck' ? c.zone.who === 'you' && c.of.is === 'card' && Object.keys(c.of).length === 1 : c.zone.who === 'you' || c.zone.who === 'opponent' && (c.zone.zone === 'discard' || c.of.is === 'card' || !!s.shown))
@@ -151,6 +151,7 @@ export function can(steps: Step[], scene: Scene = {}): boolean {
       case 'end after draw': case 'another turn': case 'skip draw': return !s.by
       case 'become tool': return !!s.ability && !s.by && 'side' in q.to && q.to.side === 'you' && q.to.pick === 1 && mon({ ...q.to, tooled: undefined }, s)
       case 'clear markers': return !s.by && mon(q.on, s)
+      case 'markers': return !s.by && amount(q.n, s) && (mon(q.on, s) || spread(q.on))
       case 'combine': return !s.by && !!s.ability
       case 'fall to hand': return (!!s.tied || !!s.ability) && !!s.hurt && !s.by
       case 'so many': return amount(q.n, s) && ['take', 'plant'].includes(q.of.do) && can([q.of], s)
@@ -600,7 +601,7 @@ function number(e: Effect, n: Amount, t: PlayTable, /** Whoever does it. */ as =
     case 'put': return c.on ? sum(c.on, q => e.got?.[q.id] ?? 0) : e.put ?? 0
     case 'turned': return e.turned?.length ?? 0
     case 'energy': return sum(c.on, q => (c.extra ? spare(unitsOn(t, q), e.hit!.cost, c.type) : countUnits(unitsOn(t, q), c.type)))
-    case 'counters': return sum(c.on, q => harm(t, q) / 10)
+    case 'counters': return sum(c.on, q => harm(t, q) / 10); case 'markers': return sum(c.on, q => (t.marks(q) as { marker?: string; rule?: string }[]).filter(m => m.rule === 'marker' && (!c.marker || m.marker === c.marker)).length)
     case 'milled hp': return t.seats().flatMap(q => t.pile(q, 'discard')).filter(q => e.milled?.includes(q.id) && fits({ is: 'pokemon' }, t.print(q))).reduce((k, q) => k + (Number(field(t.print(q), 'hp')) || 0) / 10, 0)
     case 'retreat': return sum(c.on, q => legs(q, t))
     case 'pokemon': { const others = (c.which as { of?: { other?: true }[] }).of?.some(k => k.other) ?? false; return targets(e, c.which, t).filter(q => !others || q.id !== e.by).length }
@@ -1588,6 +1589,7 @@ export function asks(e: Effect, t: PlayTable): PlayQuestion | null {
       if (!exact) choices.push({ port: 'done', label: 'Done' })
       return { seat: q.as, text: 'Which Prize card?', choices }
     }
+    case 'markers': { if ('side' in s.on && s.on.spread) return null; const all = targets(e, s.on, t).filter(c => !q.ids || q.ids.includes(c.id)), seat = s.by === 'opponent' ? opponents(e, t)[0] ?? q.as : q.as; return q.ids || all.length <= 1 ? null : choose(seat, 'Choose a Pokemon to put a marker on.', all.map(card => ({ card, ok: true })), 1, 1) }
     case 'swap prize': {
       const hand = s.hand ? t.pile(q.as, 'hand') : []; return q.ids || hand.length <= 1 ? null : choose(q.as, 'Choose the card from your hand to switch with the Prize card.', hand.map(card => ({ card, ok: true })), 1, 1)
     }
@@ -2056,6 +2058,11 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     case 'end after draw': { const seat = s.who === 'opponent' || s.who === 'them' ? opponents(e, t)[0] : as; if (seat !== undefined) t.endAfterDraw(seat); break }
     case 'another turn': t.anotherTurn(!!s.skip); break
     case 'skip draw': for (const seat of opponents(e, t)) t.skipDraw(seat); break
+    case 'markers': {
+      if ('side' in s.on && s.on.spread) { const { spread: _, ...one } = s.on; e.todo.unshift(...Array.from({ length: Math.min(30, number(e, s.n, t)) }, (): Entry => ({ as, more: true, step: { do: 'markers', n: 1, on: { ...one, pick: 1 }, marker: s.marker, ...(s.by ? { by: s.by } : {}) } }))); break }
+      const c = on(s.on)[0]; did(!!c); if (!c || safe(e, c, t)) break
+      t.mark(c, 0, { rule: 'marker', on: { who: 'this' }, marker: s.marker }, 'evolves'); t.say(c.holder, `: ${plain(t, c)} has a ${s.marker} marker this turn`); break
+    }
     case 'clear markers': { const ids = new Set(on(s.on).map(c => c.id)); let any = false; t.recast((effect, at) => { const { marker } = effect as { marker?: string }; if (!marker || !at.card || !ids.has(at.card) || !s.which.includes(marker)) return effect; any = true; return null }); did(any); break }
     case 'become tool': {
       const [source] = targets(e, { who: 'this' }, t), host = energyHosts(e, s.to, t).find(c => c.id === q.ids?.[0]); did(false); if (!source || !host) break

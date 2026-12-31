@@ -18,6 +18,8 @@ const CARDS: Record<string, Record<string, string>> = {
   GiftTwo: supporter('Draw 2 cards.'), GiftOne: supporter('Draw a card.'),
   WishSwap: item('Look at 1 of your Prize cards. Then ask your opponent if you may switch that card with 1 of the cards in your hand. If your opponent accepts and if you have any other cards in your hand, switch those cards. If your opponent declines, return the Prize card face down and draw a card.'),
   PrizePick: mon('[-] Prize Pick: Choose 1 face-down Prize card (yours or your opponent\'s) and put it face up. If that card is a Supporter card, use the effect of that card as the effect of this attack. (That card remains face up for the rest of the game.) | [C] Nudge: 20 damage.'),
+  Weak: mon(undefined, { Type: 'Water', Weakness: 'Grass x2', Resistance: 'Grass -30' }),
+  Weedy: mon('[G][G] Marker Fury: Your opponent puts 3 markers onto his or her Pokemon (divided as he or she chooses). (More than 1 marker can be put on the same Pokemon.) Then, this attack does 10 damage to each Pokemon for each marker on it. Don\'t apply Weakness and Resistance. Remove the markers at the end of the turn. | [C] Nudge: 20 damage.', { Type: 'Grass' }),
   Lord: mon('[-] Tidal Draw: If you have 6 Lord in play and each of them is a different type, search your deck for up to 6 basic Energy cards. Attach each of those Energy cards to a different Pokemon you have in play. Shuffle your deck afterward. | [C] Nudge: 20 damage.'),
 }
 
@@ -53,7 +55,9 @@ function match(t: TestContext, opts: { anns?: string[]; bobs?: string[]; on?: { 
   /** Six of one name, each of a different type, can be on the table. */
   const lord = (Type: string, at: number) => { game.add(0, [{ plugin: 'pokemon', name: 'Lord', set: '', faces: ['x'], fields: { ...CARDS.Lord, Type } }], HAND, 'x'); const id = game.data.seats[0].piles[HAND].at(-1)!.id; v(0).do({ do: 'place', moves: [{ id, ...toTable(seats(10)[0], BENCH[0] + at * 0.66, BENCH[1]) }], up: true }) }
   const on = (id: string) => g.data.table.filter(c => c.on === id).map(c => g.data.prints[c.print].name).toSorted()
-  return { ...g, game, rules, v, add, prize, pile, raw, hand, q, play, pick, pickDone, answer, attack, logs, lord, on }
+  const marks = (name: string, seat = 1) => (g.data.marks ?? []).filter(m => m.card === g.card(name, seat)?.id).map(m => m.effect as { rule?: string; marker?: string })
+  const harm = (name: string, seat = 1) => ((g.data.table.find(c => c.holder === seat && g.data.prints[c.print].name === name)?.counters.white ?? 0) * 10)
+  return { ...g, game, rules, v, add, prize, pile, raw, hand, q, play, pick, pickDone, answer, attack, logs, lord, on, marks, harm }
 }
 
 test('the invented cards for Prize cards are read', () => {
@@ -223,4 +227,27 @@ test('without six of this Pokemon of different types the attack does nothing', t
     assert.deepEqual(g.pile('Deck').toSorted(), ['Fire Energy', 'Water Energy'], 'nothing is attached')
     assert.equal(g.data.table.filter(c => g.data.prints[c.print].name === 'Lord').flatMap(c => g.on(c.id)).length, 0)
   }
+})
+
+test('the opponent puts the markers of the attack, one by one, and each of them adds damage', t => {
+  const g = match(t, { anns: ['Weedy'], bobs: ['Weak', 'Zed'], on: { a: ['Grass Energy', 'Grass Energy'] } })
+  g.attack('Marker Fury')
+  const sizes: number[] = []
+  for (const who of ['Weak', 'Weak', 'Zed']) {
+    const q = g.q(1); assert.ok(q?.cards, 'the opponent chooses where a marker goes'); assert.ok(!g.q(0), 'not the attacking player')
+    g.v(1).do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards!.find(c => c.ok && c.front.name === who)!.id] }); sizes.push(g.marks('Weak').length + g.marks('Zed').length)
+  }
+  assert.ok(!g.q(1)); assert.ok(!g.q(0))
+  assert.deepEqual(sizes, [1, 2, 0], 'one marker after the other, and the last turn of the attack takes the rest')
+  assert.equal(g.harm('Weak'), 20, '20 for two markers, and no Weakness or Resistance')
+  assert.equal(g.harm('Zed'), 10, '10 for one marker')
+  assert.match(g.logs(0), /marker/)
+})
+
+test('all three markers may go onto one Pokemon', t => {
+  const g = match(t, { anns: ['Weedy'], bobs: ['Weak', 'Zed'], on: { a: ['Grass Energy', 'Grass Energy'] } })
+  g.attack('Marker Fury')
+  for (let i = 0; i < 3; i++) { const q = g.q(1); assert.ok(q?.cards); g.v(1).do({ do: 'answer', step: q.step, port: 'pick', ids: [q.cards!.find(c => c.ok && c.front.name === 'Weak')!.id] }) }
+  assert.ok(!g.q(1)); assert.ok(!g.q(0)); assert.equal(g.harm('Weak'), 30, '30 for three markers, through Weakness and Resistance')
+  assert.equal(g.harm('Zed'), 0)
 })
