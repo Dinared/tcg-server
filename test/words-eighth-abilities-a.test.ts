@@ -17,7 +17,7 @@ const guess = (g: ReturnType<typeof duel>, heads: boolean, seat = 1) => {
   ;(seat === 0 ? g.a : g.b).do({ do: 'answer', step: q.step, port: c.port, value: c.value })
 }
 const attackWith = (g: ReturnType<typeof duel>, v = g.a, label = 'Trick') => {
-  v.do({ do: 'allow' }); v.do({ do: 'attack' })
+  v.do({ do: 'attack' })
   const q = g.q(v)
   if (q?.choices?.some(c => c.port === 'attack')) { const c = q.choices.find(c => c.label.startsWith(label))!; v.do({ do: 'answer', step: q.step, port: c.port, value: c.value }) }
 }
@@ -99,11 +99,11 @@ test('an optional power adds 10 damage for each Water Energy beyond the attack c
   }
 })
 
-test('the damage power is not offered while its Pokemon is Asleep', t => {
+test('the damage power is not offered while its Pokemon is Confused or Paralyzed', t => {
   const g = duel(t, TIDE_CARDS, ['Tide'], ['Plain'], { a: ['Lightning Energy', 'Lightning Energy', 'Water Energy'] })
-  g.room.game.coin = () => true; g.card('Tide')!.turn = 3
+  g.room.game.coin = () => true; g.card('Tide')!.turn = 2
   g.a.do({ do: 'ability', id: g.card('Tide')!.id })
-  assert.ok(!g.q(g.a)?.choices?.some(c => c.port === 'power'), 'not offered while Asleep')
+  assert.ok(!g.q(g.a)?.choices?.some(c => c.port === 'power'), 'not offered while Confused')
   attackWith(g, g.a, 'Soothe')
   assert.equal(g.harm('Plain', 1), 20)
 })
@@ -230,9 +230,34 @@ test('a Pokemon lends its attack for free to each named Pokemon while it has the
 test('the lent attack is not offered when the source lacks the Energy or is not in play', t => {
   const short = duel(t, DARK_CARDS, ['Fledgling', 'Patron'], ['Plain'], {}, ['Darkness Energy', 'Darkness Energy'])
   attachTo(short, ['Darkness Energy', 'Darkness Energy'], 'Patron')
-  short.a.do({ do: 'allow' }); short.a.do({ do: 'attack' })
+  short.a.do({ do: 'attack' })
   assert.ok(!(short.q(short.a)?.choices ?? []).some(c => c.label.startsWith('Wing Slap')), 'two Energy are not enough for the source attack')
   const gone = duel(t, DARK_CARDS, ['Fledgling'], ['Plain'])
-  gone.a.do({ do: 'allow' }); gone.a.do({ do: 'attack' })
+  gone.a.do({ do: 'attack' })
   assert.ok(!(gone.q(gone.a)?.choices ?? []).some(c => c.label.startsWith('Wing Slap')), 'no source, no lent attack')
+})
+
+const DNA_CARDS = {
+  ...CARDS,
+  'Water Energy': { Stage: 'Energy' }, 'Fire Energy': { Stage: 'Energy' },
+  Minnow: mon('[C] Splash: 10 damage.'),
+  Leviathan: mon("Poke-Body: Mutation. Leviathan can use any attack from its Basic Pokemon. (You still have to pay for that attack's Energy cost.) If Leviathan uses any attack from its Basic Pokemon, that attack does 30 more damage to the Defending Pokemon (before applying Weakness and Resistance). | [W][C] Crush: 40 damage.", { Stage: 'Stage 1 - Minnow' }),
+}
+test('an evolved Pokemon uses its Basic attacks with its own Energy and does 30 more with them, not with its own attack', t => {
+  const basic = duel(t, DNA_CARDS, ['Minnow'], ['Plain'], { a: ['Water Energy', 'Fire Energy'] }, ['Leviathan'])
+  evolveTo(basic, 'Minnow', 'Leviathan')
+  attackWith(basic, basic.a, 'Splash')
+  assert.equal(basic.harm('Plain', 1), 40, 'the Basic attack does 10 plus 30')
+
+  const own = duel(t, DNA_CARDS, ['Minnow'], ['Plain'], { a: ['Water Energy', 'Fire Energy'] }, ['Leviathan'])
+  evolveTo(own, 'Minnow', 'Leviathan')
+  attackWith(own, own.a, 'Crush')
+  assert.equal(own.harm('Plain', 1), 40, 'its own attack gets no bonus')
+})
+
+test('the Basic attacks still need their Energy cost paid', t => {
+  const g = duel(t, DNA_CARDS, ['Minnow'], ['Plain'], {}, ['Leviathan'])
+  evolveTo(g, 'Minnow', 'Leviathan')
+  g.a.do({ do: 'attack' })
+  assert.ok(!(g.q(g.a)?.choices ?? []).some(c => c.label.startsWith('Splash')), 'no Energy, no borrowed attack')
 })
