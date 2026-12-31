@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { match as duel } from './duel.ts'
+import { readPokemon } from '../plugins/pokemon/text.ts'
 
 const mon = (Text = '[C] Tap: 10 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '100', Type: 'Colorless', Text, ...more })
 const CARDS: Record<string, Record<string, string>> = {
@@ -73,4 +74,17 @@ test('Mass Barrage counts only its own 3 markers, not an Ember marker put on the
   assert.equal(g.harm('Plain', 1), 30, 'three markers of this attack, 10 each, and not the Ember marker too')
   const plain = match(t, ['Burner'], ['Plain'], { a: ['Water Energy', 'Water Energy'] }); plain.strike()
   assert.equal(plain.harm('Plain', 1), 30, 'without a marker from before, it is still 30')
+})
+
+test('an item that heals when damaged by a Fighting Pokemon of the opponent is read for the opponent only', t => {
+  const foe = match(t, ['Blazer'], ['Berry'])
+  foe.strike(); assert.equal(foe.harm('Berry', 1), 0, 'the opponent\'s Fighting attack is healed at the end of the turn')
+  const [item] = readPokemon({ name: 'Berry', hp: '120', text: CARDS.Berry.Text })
+  assert.deepEqual(item, { kind: 'ability', label: 'Held item', name: 'Berry', when: 'damaged', attacker: [{ is: 'pokemon', type: 'F' }], foe: true, steps: [{ do: 'lasting', until: 'end of turn', effect: { rule: 'heal later', on: { who: 'this' }, n: 40 } }] })
+})
+
+test('an item of a Fighting Pokemon does not heal the damage its own player\'s attack does to its Bench', t => {
+  const g = match(t, ['Quaker', 'Berry'], ['Plain'])
+  g.strike(); g.a.do({ do: 'turnto', by: 1 })
+  assert.equal(g.harm('Berry', 0), 10, 'the Bench took the damage and it is not healed')
 })

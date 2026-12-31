@@ -2816,7 +2816,7 @@ say('able', '{w:start}, if {needs:test}, you may search your deck for <a |an |>{
 
 say('able', `<once during your turn${early}, |>when you <play|put> this Pokemon from your hand onto your Bench< during your turn${early}|>, {d:doing}`, s => ({ when: 'bench', ...s.d }))
 const hurt = (s: Slots, needs?: Test, more: object = {}): Slots => ({ when: 'damaged', ...yes(needs, { needs }), ...more, steps: s.b })
-say('able', "if this Pokemon is damaged by an attack from your opponent's {k:pks}, {b:text}", s => ({ when: 'damaged', attacker: s.k, steps: s.b }))
+say('able', "if this Pokemon is damaged by an attack from your opponent's {k:pks}, {b:text}", s => ({ when: 'damaged', attacker: s.k, foe: true, steps: s.b }))
 say('able', "if this Pokemon is <your Active Pokemon|in the Active Spot> and is damaged by {h:hitBy}<{z:evenIf}|>, {b:text}", s => hurt(s, { on: { who: 'this' }, at: 'active' }))
 say('able', "if this Pokemon is <your Active Pokemon|in the Active Spot> and is damaged but not Knocked Out by {h:hitBy}, {b:text}", s => hurt(s, { on: { who: 'this' }, at: 'active' }, { notBeaten: true }))
 say('able', "if this Pokemon is <your Active Pokemon|in the Active Spot> and gets damaged<{z:evenIf}|>, {b:text}", s => hurt(s, { on: { who: 'this' }, at: 'active' }))
