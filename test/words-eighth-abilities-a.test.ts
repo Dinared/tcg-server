@@ -79,3 +79,31 @@ test('a hidden coin right guess makes the attacker do 20 damage to itself and no
     assert.equal(g.harm('Jester', 0), 20, 'the attacker does 20 to itself')
   }
 })
+
+const tide = mon("Pokemon Power: Boost. You may make Soothe do 10 more damage for each [W] Energy attached to Tide, but not used to pay for Soothe's Energy cost. This power can't be used if Tide is Asleep, Confused, or Paralyzed. | [L][L] Soothe: 20 damage. Flip a coin. If heads, the Defending Pokemon is now Paralyzed.", { Type: 'Lightning' })
+const TIDE_CARDS = { ...CARDS, Tide: tide, 'Water Energy': { Stage: 'Energy' }, 'Lightning Energy': { Stage: 'Energy' } }
+const usePower = (g: ReturnType<typeof duel>, name: string, yes = true) => {
+  g.a.do({ do: 'ability', id: g.card(name)!.id })
+  const q = g.q(g.a); if (q?.choices?.some(c => c.port === 'power' || c.port === 'no')) {
+    const c = q.choices.find(c => (yes ? c.port === 'power' : c.port === 'no')) ?? q.choices[0]; g.a.do({ do: 'answer', step: q.step, port: c.port, value: c.value })
+  }
+}
+
+test('an optional power adds 10 damage for each Water Energy beyond the attack cost, and nothing when declined or absent', t => {
+  for (const [on, use, n] of [[['Lightning Energy', 'Lightning Energy', 'Water Energy'], true, 30], [['Lightning Energy', 'Lightning Energy', 'Water Energy'], false, 20], [['Lightning Energy', 'Lightning Energy'], true, 20]] as const) {
+    const g = duel(t, TIDE_CARDS, ['Tide'], ['Plain'], { a: [...on] })
+    g.room.game.coin = () => true
+    usePower(g, 'Tide', use)
+    attackWith(g, g.a, 'Soothe')
+    assert.equal(g.harm('Plain', 1), n, `${on.join(' + ')} with power ${use ? 'used' : 'declined'}`)
+  }
+})
+
+test('the damage power is not offered while its Pokemon is Asleep', t => {
+  const g = duel(t, TIDE_CARDS, ['Tide'], ['Plain'], { a: ['Lightning Energy', 'Lightning Energy', 'Water Energy'] })
+  g.room.game.coin = () => true; g.card('Tide')!.turn = 3
+  g.a.do({ do: 'ability', id: g.card('Tide')!.id })
+  assert.ok(!g.q(g.a)?.choices?.some(c => c.port === 'power'), 'not offered while Asleep')
+  attackWith(g, g.a, 'Soothe')
+  assert.equal(g.harm('Plain', 1), 20)
+})
