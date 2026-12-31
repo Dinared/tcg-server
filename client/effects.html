@@ -37,6 +37,11 @@
   <section id="battlePanel" hidden><h2>Battle</h2>
     <div class="sliders"><label>Action <select id="bkey"></select></label><label>Outcome <select id="boutcome"></select></label><label>Seat <select id="bseat"><option value="near">Near</option><option value="far">Far</option></select></label><label>Time <input type="range" id="scrub" min="0" max="2600" step="10" value="0"><output id="scrubOut">0 ms</output></label></div>
     <div class="row"><button id="bagain">Play now</button><button id="bback">Back to the start</button></div>
+    <h2 style="margin-top:16px">Parts</h2>
+    <p>Temporary colour and timing overrides for this action only. Bad values are rejected.</p>
+    <div id="battleOverrides"></div>
+    <div class="row"><button id="breset">Reset this action</button><button id="bresetall">Reset all actions</button></div>
+    <p id="battleError" role="status"></p>
     <p>Moves are drawn as plain cards. Sounds stay quiet while you scrub.</p></section>
   <section id="spritePanel" hidden><h2>Sprites</h2>
     <div class="sliders"><label>Orbit <input type="range" id="spYaw" min="0" max="360" step="1" value="0"><output id="spYawOut">0°</output></label><label>Height <input type="range" id="spPitch" min="0" max="90" step="1" value="35"><output id="spPitchOut">35°</output></label><label>Card turn <input type="range" id="spTurn" min="0" max="3" step="1" value="0"><output id="spTurnOut">0</output></label></div>

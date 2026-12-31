@@ -2,12 +2,13 @@ import { Quaternion, Vector3 } from 'three'
 import type { BattlePlace, Condition } from '../../../shared/battle.ts'
 import { BURNS, type Emitter } from '../effects.ts'
 import type { CardPose } from '../actionCam.ts'
+import { SHARED } from './authoring.ts'
 import { bounds, cardOf, poses, recoil, trace } from './moves.ts'
-import type { Cast, Marker, Motion, Prop, SoundName, Timeline } from './types.ts'
+import type { Cast, Marker, Motion, Prop, SharedDefaults, SoundName, Timeline } from './types.ts'
 
 const UP = new Vector3(0, 1, 0)
 /** Colours of the conditions, the same wherever they are shown. */
-export const CONDITION_COLOR: Record<Condition, string> = { poisoned: '#9b4dff', confused: '#c58bff', burned: '#ff8a2a', asleep: '#6d88d8', paralyzed: '#ffe14a' }
+export const CONDITION_COLOR: Record<Condition, string> = SHARED.conditions
 const PUFF: Emitter[] = [{ shape: 'smoke', n: 6, from: 'marker', over: 0.3, life: [0.5, 0.9], size: [0.2, 0.35], up: [0.1, 0.3], out: 0.25, drag: 2, lift: 0.02, sway: 0.02, young: '#8d5cd6', old: '#4b2f7a', solid: 1 }]
 const SPARK: Emitter[] = [{ shape: 'ember', n: 10, from: 'marker', over: 0.2, life: [0.3, 0.6], size: [0.05, 0.02], up: [0.4, 0.9], out: 0.5, drag: 1.5, lift: -1.5, sway: 0, young: '#fff4c8', old: '#c9a2ff', solid: 0.3 }]
 const DUST: Emitter[] = [{ shape: 'smoke', n: 7, from: 'marker', over: 0.25, life: [0.6, 1.0], size: [0.18, 0.3], up: [0.05, 0.2], out: 0.4, drag: 2.2, lift: 0.01, sway: 0.03, young: '#d8c39a', old: '#8a7756', solid: 1 }]
@@ -42,9 +43,11 @@ export function put(out: CardPose, x: number, y: number, z: number, s = 1, yaw =
 }
 /** Turns a flat object so that it points along (x, z). */
 export const heading = (x: number, z: number) => Math.atan2(-z, x)
-/** A prop drawn from `from` to `to`. `fn` sets its pose at `k` (0 to 1) and gives its opacity; 1 when it gives none. */
-export function prop(look: Prop['look'], color: string, from: number, to: number, fn: (k: number, out: CardPose) => number | void): Prop {
-  return { look, color, from, to, sample: (k, out) => ({ opacity: fn(k, out) ?? 1 }) }
+/** A prop drawn from `from` to `to`. `fn` sets its pose at `k` (0 to 1) and gives its opacity; 1 when it gives none. `rim` is its secondary colour. */
+export function prop(look: Prop['look'], color: string, from: number, to: number, fn: (k: number, out: CardPose) => number | void, rim?: string): Prop {
+  const p: Prop = { look, color, from, to, sample: (k, out) => ({ opacity: fn(k, out) ?? 1 }) }
+  if (rim !== undefined) p.rim = rim
+  return p
 }
 /** A still ring on a spot, from `r0` to `r1` in world units, fading as it grows. */
 export function ring(color: string, at: { x: number; y: number; z: number }, from: number, to: number, r0: number, r1: number): Prop {
@@ -67,6 +70,8 @@ export interface ContactOptions {
   look?: Emitter[]
   /** A push of the defender along this flat direction. Left out, it does not move. */
   push?: { x: number; z: number }
+  /** The recoil of the defender, over the shared defaults. */
+  recoil?: { amount?: number; durationMs?: number }
   /** When the condition visuals begin, and how long they last. */
   conditionsAt?: number; span?: number
 }
@@ -75,7 +80,8 @@ export interface ContactOptions {
 export class Scene {
   motions: Motion[] = []; props: Prop[] = []; markers: Marker[] = []; poses: CardPose[] = []
   readonly cast: Cast
-  constructor(cast: Cast) { this.cast = cast; this.poses.push(cast.source) }
+  readonly shared: SharedDefaults
+  constructor(cast: Cast, shared: SharedDefaults = SHARED) { this.cast = cast; this.shared = shared; this.poses.push(cast.source) }
   /** Adds a card or place that the picture must keep in view. */
   see(pose: CardPose): CardPose { this.poses.push(pose); return pose }
   move(m: Motion) { this.motions.push(m) }
@@ -83,36 +89,37 @@ export class Scene {
   /** Something that begins at `at`: a sound, a burst, or both. */
   mark(at: number, sound?: SoundName, burst?: Marker['burst']) { this.markers.push({ at, sound, burst }) }
   /** A sound, and a burst where something is struck. On a miss it is a swish with no burst. */
-  impact(at: number, sound: SoundName, look?: Emitter[], pose?: CardPose) { const miss = this.cast.action.missed; this.mark(at, miss ? 'swish' : sound, !miss && look && pose ? { look, pose } : undefined) }
+  impact(at: number, sound: SoundName, look?: Emitter[], pose?: CardPose) { const miss = this.cast.action.missed; this.mark(at, miss ? this.shared.miss.sound : sound, !miss && look && pose ? { look, pose } : undefined) }
   /** The damage of a hit. A shield instead when it was prevented; nothing at all on a miss. Conditions follow a hit. */
   contact(t: Target, at: number, o: ContactOptions = {}) {
+    const shared = this.shared.contact
     if (this.cast.action.missed || !t.hit) return
     this.see(t.pose)
     if (t.prevented) {
-      this.mark(at, 'shield')
-      this.add(prop('shield', '#9fe8ff', at, at + 700, (k, out) => { put(out, t.pose.p.x, t.pose.p.y + 0.04, t.pose.p.z, 0.5 + 0.6 * k); return 1 - k }))
+      this.mark(at, shared.shield.sound)
+      this.add(prop('shield', shared.shield.color, at, at + shared.shield.durationMs, (k, out) => { put(out, t.pose.p.x, t.pose.p.y + 0.04, t.pose.p.z, shared.shield.r0 + (shared.shield.r1 - shared.shield.r0) * k); return 1 - k }))
     } else {
       this.mark(at, o.sound, { look: o.look ?? LOOKS.impact, pose: lifted(t.pose) })
-      this.add(prop('starburst', '#fff2c2', at, at + 350, (k, out) => { put(out, t.pose.p.x, t.pose.p.y + 0.04, t.pose.p.z, 0.25 + 0.35 * k, k); return 1 - k }))
-      this.add(ring('#ffffff', { x: t.pose.p.x, y: t.pose.p.y + 0.03, z: t.pose.p.z }, at, at + 500, 0.2, 0.7))
-      if (o.push) this.move(recoil(cardOf(t.place), t.pose, o.push, at))
+      this.add(prop('starburst', shared.starburst.color, at, at + shared.starburst.durationMs, (k, out) => { put(out, t.pose.p.x, t.pose.p.y + 0.04, t.pose.p.z, shared.starburst.size0 + (shared.starburst.size1 - shared.starburst.size0) * k, k); return 1 - k }))
+      this.add(prop('ring', shared.ring.color, at, at + shared.ring.durationMs, (k, out) => { put(out, t.pose.p.x, t.pose.p.y + 0.03, t.pose.p.z, shared.ring.r0 + (shared.ring.r1 - shared.ring.r0) * k); return 1 - k }))
+      if (o.push) this.move(recoil(cardOf(t.place), t.pose, o.push, at, o.recoil?.amount ?? shared.recoil.amount, o.recoil?.durationMs ?? shared.recoil.durationMs))
     }
-    this.conditions(t, o.conditionsAt ?? at + 150, o.span ?? 900)
+    this.conditions(t, o.conditionsAt ?? at + shared.conditionsDelayMs, o.span ?? shared.conditionsSpanMs)
   }
   /** What the conditions of a target look like, from `at` for `span` ms. Only those that the outcomes give. */
-  conditions(t: Target, at: number, span = 900) {
+  conditions(t: Target, at: number, span = this.shared.contact.conditionsSpanMs) {
     if (this.cast.action.missed) return
     this.see(t.pose)
-    const c = t.pose.p, end = at + span
+    const c = t.pose.p, end = at + span, colors = this.shared.conditions
     for (const k of new Set(t.conditions)) {
       if (k === 'poisoned') for (let i = 0; i < 4; i++) {
         const a = i * 1.7 + 0.4, r = 0.12 + 0.12 * wobble(i)
-        this.add(prop('bubble', CONDITION_COLOR.poisoned, at + i * 90, end, (f, out) => { put(out, c.x + Math.cos(a) * r, c.y + 0.05 + f * 0.8, c.z + Math.sin(a) * r, (0.03 + 0.02 * wobble(i + 2)) * (1 + 0.3 * f)); return 1 - f * f }))
+        this.add(prop('bubble', colors.poisoned, at + i * 90, end, (f, out) => { put(out, c.x + Math.cos(a) * r, c.y + 0.05 + f * 0.8, c.z + Math.sin(a) * r, (0.03 + 0.02 * wobble(i + 2)) * (1 + 0.3 * f)); return 1 - f * f }))
       }
-      if (k === 'confused') for (let i = 0; i < 2; i++) this.add(prop('spiral', CONDITION_COLOR.confused, at + i * 120, end, (f, out) => { put(out, c.x, c.y + 0.08 + 0.25 * f, c.z, 0.18 + 0.2 * f, f * 4 + i * 3); return 1 - f }))
+      if (k === 'confused') for (let i = 0; i < 2; i++) this.add(prop('spiral', colors.confused, at + i * 120, end, (f, out) => { put(out, c.x, c.y + 0.08 + 0.25 * f, c.z, 0.18 + 0.2 * f, f * 4 + i * 3); return 1 - f }))
       if (k === 'burned') this.mark(at, undefined, { look: LOOKS.burn, pose: lifted(t.pose, 0.04) })
-      if (k === 'asleep') this.add(prop('cloud', CONDITION_COLOR.asleep, at, end, (f, out) => { put(out, c.x, c.y + 0.12 + 0.3 * f, c.z, 0.25 + 0.2 * f); return 0.7 * (1 - f) * (0.8 + 0.2 * Math.sin(f * 9)) }))
-      if (k === 'paralyzed') for (let i = 0; i < 3; i++) this.add(prop('starburst', CONDITION_COLOR.paralyzed, at + i * 60, at + 420, (f, out) => { const a = i * 2.1; put(out, c.x + Math.cos(a) * 0.18, c.y + 0.1, c.z + Math.sin(a) * 0.18, 0.12, f * 3); return (1 - f) * (0.5 + 0.5 * Math.sin(f * 30 + i)) }))
+      if (k === 'asleep') this.add(prop('cloud', colors.asleep, at, end, (f, out) => { put(out, c.x, c.y + 0.12 + 0.3 * f, c.z, 0.25 + 0.2 * f); return 0.7 * (1 - f) * (0.8 + 0.2 * Math.sin(f * 9)) }))
+      if (k === 'paralyzed') for (let i = 0; i < 3; i++) this.add(prop('starburst', colors.paralyzed, at + i * 60, at + 420, (f, out) => { const a = i * 2.1; put(out, c.x + Math.cos(a) * 0.18, c.y + 0.1, c.z + Math.sin(a) * 0.18, 0.12, f * 3); return (1 - f) * (0.5 + 0.5 * Math.sin(f * 30 + i)) }))
     }
   }
   /** Seals what was collected. The length covers every motion, prop and burst, and is at least a second. */
@@ -125,8 +132,9 @@ export class Scene {
     return { length: length ?? Math.max(1000, Math.ceil(end) + 50), bounds: bounds(this.poses, path, undefined, walk), motions, props: this.props, markers: [...this.markers].sort((a, b) => a.at - b.at) }
   }
 }
-/** When the last particle of a burst is gone, in milliseconds from its marker. Emitters count in seconds. */
+/** When the last particle of a burst is gone, in milliseconds from its marker. Emitters count in seconds. The burst rate shortens them. */
 export function burstEnd(b?: Marker['burst']): number {
   if (!b) return 0
-  return 1000 * Math.max(0, ...b.look.map(e => (e.wait ?? 0) + e.over + e.life[1]))
+  const rate = b.rate ?? b.tune?.rate ?? 1
+  return 1000 * Math.max(0, ...b.look.map(e => ((e.wait ?? 0) + e.over + e.life[1]) / rate))
 }

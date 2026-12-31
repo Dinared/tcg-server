@@ -11,6 +11,8 @@ import { CardTable } from './cards.ts'
 import { dayAt, hourNow } from './daytime.ts'
 import type { CardPose } from './actionCam.ts'
 import { animate } from './battle/animations.ts'
+import { clone } from './battle/authoring.ts'
+import { build, PRESETS } from './battle/catalog.ts'
 import { Stage } from './battle/stage.ts'
 import type { Cast, Timeline } from './battle/types.ts'
 import { AURA, AURAS, type AuraTune, BURNS, BURST, type BurstTune, Effects } from './effects.ts'
@@ -74,6 +76,71 @@ const CONDITION_OF: Record<string, Condition> = { poisoned: 'poisoned', burned: 
 const ALL_BATTLE: BattleKey[] = [...ATTACK_KEYS, ...EFFECT_KEYS, TACKLE]
 const UP = new Vector3(0, 1, 0)
 let battle = false, bkey: BattleKey = ALL_BATTLE[0], boutcome = 'hit', bfar = false, tl: Timeline | null = null, btime = 0, bdone = -1, muteUntil = 0
+/** Temporary per-key presets, cloned from the defaults so that no default is ever changed. */
+const battleModels = new Map<BattleKey, Record<string, unknown>>()
+const battleModel = (key: BattleKey): Record<string, unknown> => {
+  let model = battleModels.get(key)
+  if (!model) { model = clone(PRESETS[key]) as unknown as Record<string, unknown>; battleModels.set(key, model) }
+  return model
+}
+type LeafPath = readonly (string | number)[]
+interface Leaf { path: LeafPath; label: string; kind: 'color' | 'number'; value: string | number }
+const TIMING_KEY = /(?:Ms|ms)$|rate|Rate|duration|stagger|delay|travel|grow|settle|hold/
+function leavesOf(value: unknown, path: LeafPath = [], out: Leaf[] = []): Leaf[] {
+  if (Array.isArray(value)) { value.forEach((item, i) => leavesOf(item, [...path, i], out)); return out }
+  if (value && typeof value === 'object') {
+    for (const [key, child] of Object.entries(value)) {
+      if (key === 'shared' || key === 'per') continue
+      leavesOf(child, [...path, key], out)
+    }
+    return out
+  }
+  if (typeof value === 'string' && value.startsWith('#')) out.push({ path, label: path.map((p, i) => i && typeof p === 'number' ? `[${p}]` : String(p)).join('.').replace(/\.\[/g, '['), kind: 'color', value })
+  else if (typeof value === 'number' && TIMING_KEY.test(String(path.at(-1)))) out.push({ path, label: path.map((p, i) => i && typeof p === 'number' ? `[${p}]` : String(p)).join('.').replace(/\.\[/g, '['), kind: 'number', value })
+  return out
+}
+function setPath(obj: Record<string, unknown>, path: LeafPath, value: unknown) {
+  let cur: Record<string, unknown> | unknown[] = obj
+  for (let i = 0; i < path.length - 1; i++) {
+    const key = path[i], next = path[i + 1]
+    if (cur[key as keyof typeof cur] === undefined || typeof cur[key as keyof typeof cur] !== 'object') (cur as Record<string, unknown>)[key] = typeof next === 'number' ? [] : {}
+    cur = cur[key as keyof typeof cur] as Record<string, unknown> | unknown[]
+  }
+  ;(cur as Record<string, unknown>)[path[path.length - 1]] = value
+}
+/** Per-part colour and timing overrides for the chosen action, grouped by part. */
+function renderBattleOverrides() {
+  const host = $('battleOverrides'); host.replaceChildren()
+  const leaves = leavesOf(battleModel(bkey)), groups = new Map<string, HTMLElement>()
+  for (const leaf of leaves) {
+    const top = String(leaf.path[0] ?? 'preset')
+    let section = groups.get(top)
+    if (!section) {
+      const details = document.createElement('details'); details.className = 'part'
+      const summary = document.createElement('summary'); summary.textContent = top
+      const body = document.createElement('div'); body.className = 'sliders'
+      details.append(summary, body); host.append(details); section = body; groups.set(top, section)
+    }
+    const label = document.createElement('label'), input = document.createElement('input'), output = document.createElement('output')
+    label.title = leaf.label; label.append(document.createTextNode(leaf.label.replace(/^[^.]+\.?/, '') || leaf.label))
+    const numeric = leaf.kind === 'number'
+    if (numeric) {
+      input.type = 'number'; input.step = 'any'; input.value = String(leaf.value); output.textContent = ''
+      input.onchange = () => {
+        const n = input.value.trim() === '' ? Number.NaN : Number(input.value)
+        setPath(battleModel(bkey), leaf.path, n); output.textContent = Number.isFinite(n) ? '' : '!'; startBattle()
+      }
+    } else {
+      input.type = 'text'; input.value = String(leaf.value); input.className = 'hex'; output.textContent = ''
+      input.onchange = () => {
+        const value = input.value.trim()
+        setPath(battleModel(bkey), leaf.path, value); output.textContent = /^#[0-9a-fA-F]{6}$/.test(value) ? '' : '!'; startBattle()
+      }
+    }
+    label.append(input, output); section!.append(label)
+  }
+}
+function resetBattleOverrides() { battleModels.delete(bkey); $('battleError').textContent = ''; renderBattleOverrides() }
 const tex: Texture[] = await Promise.all(fronts.map(f => loadTexture(f.url)))
 const plate = new PlaneGeometry(CARD_W, CARD_H).rotateX(-Math.PI / 2)
 const card3 = (t: Texture) => { const m = new Mesh(plate, new MeshBasicMaterial({ map: t, side: DoubleSide })); m.visible = false; room.scene.add(m); return m }
@@ -98,7 +165,7 @@ function battleCast(key: BattleKey, outcome: string, far: boolean) {
   const cast: Cast = { action: { id: 'lab', key, seat: 0, cue: {} as ActionCue, source: src, missed: outcome === 'miss' ? true : undefined, outcomes }, source: at(src), at, calm: options.calm }
   return { cast, poses }
 }
-function openBattle() { closeSprites(); battle = true; cards.sync([], { instant: true }); effects.clear(); for (const b of tags.values()) b.hidden = true; draw(); home(); startBattle() }
+function openBattle() { closeSprites(); battle = true; cards.sync([], { instant: true }); effects.clear(); for (const b of tags.values()) b.hidden = true; draw(); home(); renderBattleOverrides(); startBattle() }
 function leaveBattle() { battle = false; tl = null; stage.clear(); for (const m of [...Object.values(statics), ...moving]) m.visible = false }
 /** A battle is seen from above the middle, as a seat is too low to show what lands on the far card. Dragging goes around it, the wheel nearer. */
 const above = new PerspectiveCamera(50, 1, 0.1, 130); let turned = 0, high = 0.9, away = 5
@@ -106,10 +173,13 @@ function orbit(yaw: number, pitch: number, distance: number) {
   turned = yaw; high = MathUtils.clamp(pitch, 0.15, 1.5); away = MathUtils.clamp(distance, 1.5, 10)
   above.position.set(Math.sin(turned) * Math.cos(high) * away, Math.sin(high) * away, Math.cos(turned) * Math.cos(high) * away); above.lookAt(0, 0, 0)
 }
-/** Starts the action again from its first moment. */
+/** Starts the action again from its first moment. Invalid overrides are rejected and shown, leaving the old timeline alone. */
 function startBattle() {
   const { cast, poses } = battleCast(bkey, boutcome, bfar)
-  tl = animate(cast); btime = 0; bdone = -1; stage.clear()
+  let def
+  try { def = build(bkey, battleModel(bkey)); $('battleError').textContent = '' }
+  catch (e) { $('battleError').textContent = e instanceof Error ? e.message : String(e); return }
+  tl = animate(cast, def); btime = 0; bdone = -1; stage.clear()
   for (const k of ['src', 'tgt', 'bench'] as const) { statics[k].position.copy(poses[k].p); statics[k].quaternion.copy(poses[k].q) }
   drawBattle(0, true)
 }
@@ -137,11 +207,13 @@ function battleStep(dt: number) {
 }
 $<HTMLSelectElement>('bkey').replaceChildren(...ALL_BATTLE.map(k => new Option(k, k)))
 $<HTMLSelectElement>('boutcome').replaceChildren(...OUTCOMES.map(([id, title]) => new Option(title, id)))
-$<HTMLSelectElement>('bkey').onchange = e => { bkey = (e.target as HTMLSelectElement).value as BattleKey; startBattle() }
+$<HTMLSelectElement>('bkey').onchange = e => { bkey = (e.target as HTMLSelectElement).value as BattleKey; $('battleError').textContent = ''; renderBattleOverrides(); startBattle() }
 $<HTMLSelectElement>('boutcome').onchange = e => { boutcome = (e.target as HTMLSelectElement).value; startBattle() }
 $<HTMLSelectElement>('bseat').onchange = e => { bfar = (e.target as HTMLSelectElement).value === 'far'; startBattle() }
 $<HTMLInputElement>('scrub').oninput = e => { btime = Number((e.target as HTMLInputElement).value); muteUntil = performance.now() + 200; drawBattle(btime, true) }
 $('bagain').onclick = startBattle; $('bback').onclick = () => { btime = 0; drawBattle(0, true) }
+$('breset').onclick = () => { resetBattleOverrides(); startBattle() }
+$('bresetall').onclick = () => { battleModels.clear(); $('battleError').textContent = ''; renderBattleOverrides(); startBattle() }
 
 // ---- Sprites: two cards that face each other, with an original pair drawn here: a round creature with a flag on its front, and stripes and a tail on its back.
 const pictureOf = async (draw: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement('canvas'); c.width = 200; c.height = 260; draw(c.getContext('2d')!); return URL.createObjectURL(await new Promise<Blob>(ok => c.toBlob(b => ok(b!)))) }

@@ -1,10 +1,11 @@
 import type { CardPose } from '../actionCam.ts'
 import { ABILITIES } from './abilities.ts'
 import { ATTACKS, tackle } from './attacks.ts'
+import { SHARED } from './authoring.ts'
 import { bounds } from './moves.ts'
-import { prop, put, Scene, targets } from './parts.ts'
+import { burstEnd, prop, put, Scene, targets } from './parts.ts'
 import { TACKLE, type BattleKey } from '../../../shared/battle.ts'
-import type { Cast, Definition, SoundName, Timeline } from './types.ts'
+import type { BuiltDefinition, Cast, Definition, SharedDefaults, SoundName, Timeline } from './types.ts'
 
 /** The sound that says what an animation is: played at its moment of contact, or its start. Each is different within attacks, and within abilities. */
 export const MAIN: Record<BattleKey, SoundName> = {
@@ -16,35 +17,47 @@ export const MAIN: Record<BattleKey, SoundName> = {
 /** Every key with its own definition. */
 export const ANIMATIONS: Record<BattleKey, Definition> = { ...ATTACKS, ...ABILITIES, [TACKLE]: tackle }
 /** How long the calm highlight lasts. */
-export const CALM_MS = 900
-const GLOW = '#fff0b8'
+export const CALM_MS = SHARED.calm.ms
 
 /** Reduced motion: no moving card and no bursts. Still glows on the source and on the places that were reached, which fade, with the main sound. */
-export function calm(cast: Cast): Timeline {
-  const s = new Scene(cast), missed = !!cast.action.missed
-  const glow = (pose: CardPose) => s.add(prop('glow', GLOW, 0, CALM_MS, (k, out) => { put(out, pose.p.x, pose.p.y + 0.03, pose.p.z, pose.s * 1.05); return 0.7 * (1 - k) }))
+export function calm(cast: Cast, shared: SharedDefaults = SHARED): Timeline {
+  const s = new Scene(cast, shared), missed = !!cast.action.missed, cfg = shared.calm
+  const glow = (pose: CardPose) => s.add(prop('glow', cfg.color, 0, cfg.ms, (k, out) => { put(out, pose.p.x, pose.p.y + 0.03, pose.p.z, pose.s * cfg.size); return cfg.opacity * (1 - k) }))
   glow(cast.source)
   if (!missed) for (const t of targets(cast)) glow(s.see(t.pose))
-  s.mark(0, missed ? 'swish' : MAIN[cast.action.key])
-  return s.seal(CALM_MS)
+  s.mark(0, missed ? shared.miss.sound : MAIN[cast.action.key])
+  return s.seal(cfg.ms)
+}
+
+/** Recomputes the sorted markers and duration after every part has been added, never shortening below a second. */
+export function finalize(tl: Timeline, shared: SharedDefaults = SHARED): Timeline {
+  tl.markers.sort((a, b) => a.at - b.at)
+  let end = 0
+  for (const m of tl.motions) end = Math.max(end, m.to)
+  for (const p of tl.props) end = Math.max(end, p.to)
+  for (const k of tl.markers) end = Math.max(end, k.at + burstEnd(k.burst))
+  tl.length = Math.max(tl.length, Math.max(1000, Math.ceil(end)), 1000)
+  void shared
+  return tl
 }
 
 /** The timeline of one action for this viewer. Misses say so with a swish, and never with contact. */
-export function animate(cast: Cast): Timeline {
-  if (cast.calm) return calm(cast)
-  const tl = ANIMATIONS[cast.action.key](cast), all = targets(cast)
+export function animate(cast: Cast, definition?: Definition): Timeline {
+  const def = definition ?? ANIMATIONS[cast.action.key]
+  const shared = (def as BuiltDefinition).shared ?? SHARED
+  if (cast.calm) return calm(cast, shared)
+  const tl = def(cast), all = targets(cast)
   // Every place reached stays in the picture, whichever way its animation drew it.
   tl.bounds.push(...bounds(all.map(t => t.pose)))
-  if (cast.action.missed) { if (!tl.markers.some(m => m.sound === 'swish')) tl.markers.push({ at: 400, sound: 'swish' }) }
+  if (cast.action.missed) { if (!tl.markers.some(m => m.sound === shared.miss.sound)) tl.markers.push({ at: shared.miss.fallbackAt, sound: shared.miss.sound }) }
   else {
     // A prevented hit is a shield, whichever animation it is in.
-    const pv = all.find(t => t.prevented)
-    if (pv && !tl.markers.some(m => m.sound === 'shield')) {
+    const pv = all.find(t => t.prevented), fs = shared.fallbackShield
+    if (pv && !tl.markers.some(m => m.sound === fs.sound)) {
       const c = pv.pose.p
-      tl.props.push(prop('shield', '#9fe8ff', 300, 1000, (k, out) => { put(out, c.x, c.y + 0.04, c.z, 0.5 + 0.6 * k); return 1 - k }))
-      tl.markers.push({ at: 300, sound: 'shield' })
+      tl.props.push(prop('shield', fs.color, fs.at, fs.at + fs.durationMs, (k, out) => { put(out, c.x, c.y + 0.04, c.z, fs.r0 + (fs.r1 - fs.r0) * k); return 1 - k }))
+      tl.markers.push({ at: fs.at, sound: fs.sound })
     }
   }
-  tl.markers.sort((a, b) => a.at - b.at)
-  return tl
+  return finalize(tl, shared)
 }
