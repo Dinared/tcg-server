@@ -155,3 +155,14 @@ test('without the Ability, the Supporter keeps its own price, and one that canno
   assert.deepEqual(handOf(h, 1), ['Fodder'], 'its text is not read, so the players do it by hand and nothing is drawn')
 })
 
+test('a Pokemon Power that adds damage for each spare Energy is used once in a turn, and adds it once', t => {
+  const g = game(t, ['Hydrant'], ['Plain'], { a: ['Lightning Energy', 'Water Energy'] }, [])
+  g.a.do({ do: 'allow' }); g.a.do({ do: 'ability', id: g.card('Hydrant', 0)!.id })
+  const q = g.q(g.a); assert.ok(q, 'the power is offered'); g.answer(g.a)
+  g.a.do({ do: 'ability', id: g.card('Hydrant', 0)!.id })
+  assert.ok(!g.q(g.a)?.choices?.some(c => c.port === 'power'), 'it cannot be used again this turn')
+  assert.match(g.notices(g.a).at(-1) ?? '', /has been used this turn/)
+  g.hit()
+  assert.equal(g.harm('Plain'), 30, 'one more 10 for the one spare [W] Energy, not 20')
+})
+
