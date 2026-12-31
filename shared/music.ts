@@ -1,6 +1,8 @@
-import type { HarmonyBar } from './harmony.ts'
+import { BAR, routeHandoff, type HarmonyBar, type Handoff } from './harmony.ts'
 import { MusicMemory, type MusicMemoryPosition, type MusicCue, type Callback } from './musicMemory.ts'
 import { variation, type Variation } from './musicVariation.ts'
+
+export { BAR } from './harmony.ts'
 
 /** The musical inputs visible to everyone at the table. */
 export interface Now {
@@ -42,7 +44,7 @@ export interface TimingStyle<T extends TrackTiming> {
 export interface MusicEvent { at: number; input: Now }
 
 /** Durations in beats. A handoff lasts up to MESH beats and combat lingers for AFTER beats. */
-export const BAR = 4, STEP = 0.125, MESH = 8, AFTER = 12
+export const STEP = 0.125, MESH = 8, AFTER = 12
 /** Field cards for maximum heat and the calm tempo limit as a fraction of combat tempo. */
 export const FULL = 14, FAST = 0.96
 export const slowest = (bpm: number) => 99 + (bpm - 164) / 4
@@ -77,6 +79,7 @@ interface MedleyPosition {
   old: (ScorePosition & { theme: string }) | null
   progress: number
   length: number
+  route?: Handoff
   same: boolean
   bpm: number
 }
@@ -115,6 +118,7 @@ export interface MedleyFrame<T extends TrackTiming> {
   old: ScoreFrame<T> | null
   now: ScoreFrame<T> | null
   progress: number
+  route?: Handoff
   same: boolean
   bpm: number
   second: number
@@ -122,6 +126,7 @@ export interface MedleyFrame<T extends TrackTiming> {
 
 const GROUP: Record<string, 'tune' | 'drums' | 'bass'> = { lead: 'tune', lead2: 'tune', extra: 'tune', leadB: 'tune', duet: 'tune', motif: 'tune', alarm: 'tune', bass: 'bass', bass2: 'bass', k: 'drums', t: 'drums', s: 'drums', r: 'drums', h: 'drums', o: 'drums', c: 'drums', drum: 'drums', timpani: 'drums' }
 export const isPercussion = (part: string) => part === 'kit' || GROUP[part] === 'drums' && part !== 'timpani'
+export const isBass = (part: string) => GROUP[part] === 'bass' || part === 'pick' || part === 'sub'
 const toward = (from: number, to: number, by: number) => from + Math.max(-by, Math.min(by, to - from))
 const between = (from: number, to: number, x: number) => Math.max(0, Math.min(1, (x - from) / (to - from)))
 
@@ -132,8 +137,15 @@ export function modeGain(frame: Pick<ScoreFrame<TrackTiming>, 'mix' | 'fear'>, m
 }
 
 /** Percussion and chords enter first, then bass, then the melody. Only one bass plays at a time. */
-export function handoffGain(frame: Pick<MedleyFrame<TrackTiming>, 'progress' | 'same'>, side: 'old' | 'now', part: string) {
+export function handoffGain(frame: Pick<MedleyFrame<TrackTiming>, 'progress' | 'same' | 'route' | 'now'>, side: 'old' | 'now', part: string) {
   const p = frame.progress
+  const { route, now } = frame
+  if (route) {
+    if (isPercussion(part)) part = 'drum'
+    else if (route.kind !== 'stagger') {
+      return side === 'now' && now && route.resume && now.beat >= route.resume ? 1 : 0
+    } else if (isBass(part)) part = 'bass'
+  }
   if (side === 'now') {
     if (p >= 1) return 1
     switch (GROUP[part]) {
@@ -227,6 +239,8 @@ export class MedleyTiming<T extends TrackTiming, S extends ScoreTiming<T> = Scor
   private progress = 1
   private length = MESH
   private same = false
+  private route?: Handoff
+  get handoff() { return this.route }
   private bpm = 0
 
   private score: (track: T, beat?: number) => S
@@ -236,7 +250,7 @@ export class MedleyTiming<T extends TrackTiming, S extends ScoreTiming<T> = Scor
   get busy() { return this.progress < 1 }
   goesOn(track: T | null) { return !!track?.tune && track.tune === this.now?.track.tune }
 
-  cross(track: T | null, theme: string | null = null) {
+  cross(track: T | null, theme: string | null = null, adaptive = false) {
     const beat = this.now?.beat ?? 0
     this.old = this.now
     this.oldTheme = this.nowTheme
@@ -245,6 +259,9 @@ export class MedleyTiming<T extends TrackTiming, S extends ScoreTiming<T> = Scor
     this.same = this.goesOn(track)
     this.now = track && this.score(track, this.same ? beat : track.len - this.length)
     this.nowTheme = theme
+    this.route = adaptive && !this.same && this.old && this.now
+      ? routeHandoff(this.old.track, this.now.track, beat, this.now.beat, this.old.mix)
+      : undefined
     if (this.same) this.now!.restore(this.old!.save())
   }
 
@@ -257,6 +274,7 @@ export class MedleyTiming<T extends TrackTiming, S extends ScoreTiming<T> = Scor
     this.old = null
     this.oldTheme = null
     this.same = false
+    this.route = undefined
     this.progress = 1
   }
 
@@ -265,7 +283,7 @@ export class MedleyTiming<T extends TrackTiming, S extends ScoreTiming<T> = Scor
     return {
       now: now && nowTheme !== null ? { ...now.save(), theme: nowTheme } : null,
       old: old && oldTheme !== null ? { ...old.save(), theme: oldTheme } : null,
-      progress, length, same, bpm,
+      progress, length, same, bpm, ...(this.route && { route: this.route }),
     }
   }
 
@@ -280,18 +298,20 @@ export class MedleyTiming<T extends TrackTiming, S extends ScoreTiming<T> = Scor
     }
     const now = score(position.now), old = score(position.old)
     const { progress, length, same, bpm } = position
-    Object.assign(this, { now, old, nowTheme: position.now?.theme ?? null, oldTheme: position.old?.theme ?? null, progress, length, same, bpm })
+    Object.assign(this, { now, old, route: position.route, nowTheme: position.now?.theme ?? null, oldTheme: position.old?.theme ?? null, progress, length, same, bpm })
   }
 
   advance(): MedleyFrame<T> {
-    const { progress, same } = this
+    const { progress, same, route } = this
     const old = this.busy ? this.old?.advance(this.oldTheme) ?? null : null
     const now = this.now?.advance(this.nowTheme) ?? null
     this.progress = Math.min(1, progress + STEP / this.length)
+    // A fractional pickup must finish before the opening downbeat.
+    if (route && this.progress > 1 - 1e-9) this.progress = 1
     this.bpm = old && now ? old.bpm + (now.bpm - old.bpm) * progress : now?.bpm ?? old?.bpm ?? this.bpm
-    if (!this.busy) this.old = null
+    if (!this.busy) { this.old = null; this.route = undefined }
     const bpm = this.bpm || 100
-    return { old, now, progress, same, bpm, second: 60 / bpm }
+    return { old, now, progress, same, ...(route && { route }), bpm, second: 60 / bpm }
   }
 }
 
@@ -379,7 +399,7 @@ export class MusicTiming<T extends TrackTiming> {
     if (ready && (medley.busy || (medley.now && !medley.now.over && !medley.goesOn(pending.track) && !this.style.atOnce) || !ready(pending.track))) return
     this.pending = null
     this.playing = pending.theme
-    medley.cross(pending.track, pending.theme)
+    medley.cross(pending.track, pending.theme, this.seed !== undefined)
     if (!this.ended) this.tell()
   }
 

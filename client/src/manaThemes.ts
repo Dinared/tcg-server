@@ -248,4 +248,4 @@ export function themeFor(mine: string[], foes: string[] = []): string {
 }
 const tracks = new Map<string, Track | null>()
 /** The music of Magic. */
-export const MANA: Style = { tuneOf, find(theme) { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }, instruments: (c, out, track) => new Orchestra(c, out, track), ready, atOnce: true }
+export const MANA: Style = { tuneOf, find(theme) { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }, instruments: (c, out, track, routed) => new Orchestra(c, out, track, routed), ready, atOnce: true }
