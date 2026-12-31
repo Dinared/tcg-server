@@ -4,7 +4,7 @@ import { seats, toTable } from '../shared/layout.ts'
 import { HAND } from '../shared/zones.ts'
 import { BENCH } from './course.ts'
 import { match as duel } from './duel.ts'
-import type { Viewer } from './room.ts'
+import { Viewer, type Viewer as View } from './room.ts'
 
 /** Tenth batch: cards that answer Trainers being played, and that protect a player and their hand. All cards are invented. */
 const mon = (Text = '[C] Tap: 10 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
@@ -36,11 +36,18 @@ const CARDS: Record<string, Record<string, string>> = {
   Cap: tool('The Pokemon this card is attached to gets +20 HP.'),
   Ground: stadium(`${STAD} | Whenever a player plays a Trainer card other than a Stadium card, they flip a coin. If heads, that player plays that card normally. If tails, the player can't play that card. If the card isn't put into play, the player's opponent may use that card instead, if they do everything required in order to play that card (like discarding cards). Either way, the card goes to its owner's discard pile.`),
   Park: stadium(STAD),
+  Juice: { Stage: 'Energy' },
+  Doll: item('Put this card onto your Bench as a Basic Pokemon. Remove the damage counters and Special Conditions from it.' + ITEM),
+  Plus: item('Attach this card to 1 of your Pokemon. The attached Pokemon gets +10 damage. (This card stays in play.)'),
+  EndItem: item('Draw a card. Your turn ends.' + ITEM),
+  Dazer: mon('[C] Daze: The Defending Pokemon is now Confused. | [C] Shock: The Defending Pokemon is now Paralyzed. | [C] Slumber: The Defending Pokemon is now Asleep. | [C] Tap: 10 damage.'),
+  Switcher: supporter("Switch 1 of your opponent's Benched Pokemon with their Active Pokemon." + SUPP),
+  Mill: mon('[C] Mill: Your opponent discards the top card of their deck. | [C] Tap: 10 damage.'),
 }
 
 function match(t: TestContext, o: { anns?: string[]; bobs?: string[]; hand?: string[]; bHand?: string[]; bDeck?: string[]; deck?: string[]; bDiscard?: string[]; discard?: string[] } = {}) {
   const g = duel(t, CARDS, o.anns ?? ['Plain'], o.bobs ?? ['Other'], undefined, o.hand ?? []), { game } = g.room, { rules, data } = game
-  const view = (seat: number): Viewer => (seat ? g.b : g.a), q = (seat = 0) => g.q(view(seat))
+  const view = (seat: number): View => (seat ? g.b : g.a), q = (seat = 0) => g.q(view(seat))
   const add = (names: string[], seat = 0, zone = rules.deck!) => { if (names.length) game.add(seat, names.map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: CARDS[name] })), zone, 'x') }
   add(o.deck ?? []); add(o.discard ?? [], 0, rules.discard!); add(o.bDeck ?? [], 1); add(o.bHand ?? [], 1, HAND); add(o.bDiscard ?? [], 1, rules.discard!)
   const pile = (zone: string, seat = 0) => data.seats[seat].piles[zone].map(c => data.prints[c.print].name)
@@ -218,4 +225,183 @@ test('a card that does nothing is still counted as played, and the Stadium works
   h.play(1, 'DrawItem')
   assert.ok(h.q(0), 'the other player is asked'); h.no(0)
   assert.ok(h.gone(1).includes('DrawItem')); assert.equal(h.hand(1).filter(n => n === 'Filler').length, 0)
+})
+test('a Tool or Stadium that a Slowking answers is played once, the owner is not asked again', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['Cap'], deck: ['Filler'] })
+  g.game.coin = () => false
+  g.attach(0, 'Cap', 'Plain'); assert.ok(g.q(1), 'asked'); g.yes(1)
+  assert.ok(!g.q(1), 'the Tool is not asked about again'); assert.ok(g.data.table.some(c => g.data.prints[c.print].name === 'Cap' && c.on), 'and it is attached on tails')
+  const h = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['Park'] })
+  h.game.coin = () => false
+  h.field(0, 'Park'); assert.ok(h.q(1), 'asked'); h.no(1)
+  assert.ok(!h.q(1), 'the Stadium is not asked about again'); assert.ok(Object.values(h.data.shared).flat().some(c => h.data.prints[c.print].name === 'Park'), 'and it is in play')
+})
+test('a card that a Slowking puts back is the next card the owner draws', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['DrawItem', 'DrawSupporter'], deck: ['Filler', 'Filler', 'Filler'] })
+  g.game.coin = () => true
+  g.play(0, 'DrawItem'); g.yes(1)
+  g.game.coin = () => false; g.play(0, 'DrawSupporter'); if (g.q(1)) g.no(1)
+  assert.ok(g.hand(0).includes('DrawItem'), 'the card on top is drawn')
+})
+for (const [status, move] of [['Confused', 'Daze'], ['Paralyzed', 'Shock'], ['Asleep', 'Slumber']] as const)
+  test(`a Slowking that is ${status} does not answer a Trainer`, t => {
+    const g = match(t, { anns: ['Dazer'], bobs: ['Mind'], hand: ['DrawItem'], deck: ['Filler'] })
+    g.game.coin = () => false; g.attack(0, move); g.game.coin = () => true // tails: the Special Condition stays
+    g.data.turn.seat = 0; g.play(0, 'DrawItem')
+    assert.ok(!g.q(1), 'not asked'); assert.equal(g.hand(0).filter(n => n === 'Filler').length, 1, 'and the card is played')
+  })
+test('two Slowking: once the first puts the card back, the second is not asked about it', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind', 'Mind'], hand: ['DrawItem'], deck: ['Filler'] })
+  g.game.coin = () => true
+  g.play(0, 'DrawItem'); assert.ok(g.q(1), 'the first is asked'); g.yes(1)
+  assert.ok(!g.q(1), 'the second is not asked about a card that is gone')
+})
+test('a Slowking does not answer a Pokemon played by the other player', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['Plain'] })
+  g.game.coin = () => true
+  g.place(0, 'Plain', 1); assert.ok(!g.q(1), 'not asked about a Pokemon')
+})
+test('the other player is not flipped for again when they use a card that a Stadium cancelled', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'DrawItem'], bHand: ['DrawItem'], bDeck: ['Filler'], deck: ['Filler'] })
+  g.field(0, 'Ground'); let flips = 0; g.game.coin = () => { flips++; return false }
+  g.play(0, 'DrawItem'); assert.ok(g.q(1)); g.yes(1)
+  assert.equal(flips, 1, 'only the player who played it flipped')
+  assert.equal(g.hand(1).filter(n => n === 'Filler').length, 1, 'the other player drew as the card says')
+})
+test('Chaos Gym stops once another Stadium replaces it, and then Trainers are played normally', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Wall', 'Plain'], hand: ['Ground', 'Park', 'DrawSupporter', 'DrawSupporter'], deck: ['Filler', 'Filler', 'Filler'] })
+  g.field(0, 'Ground'); g.game.coin = () => false; delete g.data.played
+  g.view(0).do({ do: 'pile', ids: [g.ensure(0, 'Park')], zone: g.rules.zones.find(z => z.label === 'Stadium')!.key, at: 'top', old: 'Discard' } as never)
+  assert.deepEqual(Object.values(g.data.shared).flat().map(c => g.data.prints[c.print].name), ['Park'], 'the Chaos Gym is discarded')
+  g.play(0, 'DrawSupporter')
+  assert.equal(g.hand(0).filter(n => n === 'Filler').length, 2, 'no coin is flipped and the Supporter is played')
+})
+test('Chaos Gym heads lets a Trainer through to a Slowking, which can still put it back', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['Ground', 'DrawItem'], deck: ['Filler'] })
+  g.field(0, 'Ground'); g.no(1); g.game.coin = () => true
+  g.play(0, 'DrawItem'); assert.ok(g.q(1), 'the Slowking is asked'); g.yes(1)
+  assert.ok(g.deck(0).includes('DrawItem'), 'it goes on top of its owner deck')
+})
+test('an Ability of a Pokemon on the Bench still answers a Trainer when the Active has Bodyguard', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Guardian', 'Mind'], hand: ['DrawItem'], deck: ['Filler'] })
+  g.game.coin = () => false
+  g.play(0, 'DrawItem'); assert.ok(g.q(1), 'asked'); g.no(1)
+  assert.equal(g.hand(0).filter(n => n === 'Filler').length, 1)
+})
+test('the Mind Games answer survives saving and loading, and the turn cannot pass while it is open', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['DrawItem'], deck: ['Filler'] })
+  g.game.coin = () => true
+  g.play(0, 'DrawItem'); assert.ok(g.q(1), 'asked')
+  g.view(0).do({ do: 'turnto', by: 1 } as never)
+  assert.equal(g.data.turn.seat, 0, 'the turn did not pass')
+  const room = g.again(), back = room.game
+  assert.ok(back.data.waiting || back.data.effect, 'the play is still waiting')
+  assert.equal(back.data.turn.seat, 0)
+  room.game.coin = () => true
+  const bob = new Viewer(room, null, g.b.key), ask = bob.got.findLast(m => m.t === 'asked')?.asked
+  assert.ok(ask?.question, 'Bob is still asked after loading')
+  const yes = ask!.question!.choices.find(c => c.port === 'yes')!
+  bob.do({ do: 'answer', step: ask!.question!.step, port: yes.port, value: yes.value })
+  const after = room.game.data
+  assert.ok(!after.seats[0].piles[HAND].some(c => after.prints[c.print].name === 'DrawItem'), 'the card is not in the hand')
+  assert.ok(after.seats[0].piles[room.game.rules.deck!].map(c => after.prints[c.print].name).includes('DrawItem'), 'it goes on top of the deck, once')
+})
+test('a Bodyguard does not stop the Pokemon it is on from attacking, its own attacks still deal damage', t => {
+  const g = match(t, { anns: ['Guardian'], bobs: ['Plain'] })
+  g.attack(0, 'Tap')
+  assert.equal(g.card('Plain', 1).counters.white, 1, 'the own attack deals its damage')
+})
+test('a Bodyguard does not stop a Trainer from making the other player discard, and not the deck', t => {
+  const g = match(t, { anns: ['Mill'], bobs: ['Guardian', 'Plain'], bDeck: ['Filler', 'Filler'], bHand: ['Filler', 'Filler'] })
+  g.attack(0, 'Mill')
+  assert.equal(g.gone(1).length, 1, 'the top card of the deck is discarded, the deck is not protected')
+})
+test('a Dew Guard does not stop the protected player from drawing for a Supporter they play themselves', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Dewy', 'Wall'], bHand: ['DrawSupporter'], bDeck: ['Filler', 'Filler', 'Filler'] })
+  const n = g.hand(1).length; g.play(1, 'DrawSupporter')
+  assert.equal(g.hand(1).length, n - 1 + 2, 'the own Supporter draws')
+})
+test('a Dew Guard on the Bench protects the hand the same way', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Wall', 'Plain'], hand: ['Ransack'], bHand: ['Filler', 'Filler'] })
+  g.place(1, 'Dewy', 0)
+  const n = g.hand(1).length; g.play(0, 'Ransack'); assert.equal(g.hand(1).length, n, 'the hand is not discarded from')
+})
+test('a Dew Guard does not stop a Supporter from switching the Pokemon of the protected player', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Dewy', 'Wall'], hand: ['Switcher'] })
+  g.play(0, 'Switcher')
+  assert.match(g.lines(g.a).join('\n'), /Wall is now Active instead of Dewy/, 'the Active is switched')
+})
+test('a Slowking of the player who played a card answers the other player using it after a tails', t => {
+  for (const [heads, onTop] of [[true, true], [false, false]] as const) {
+    const g = match(t, { anns: ['Mind'], bobs: ['Plain'], hand: ['Ground', 'DrawItem'], bDeck: ['Filler'], deck: ['Filler'] })
+    g.field(0, 'Ground'); g.game.coin = () => false
+    g.play(0, 'DrawItem'); assert.ok(g.q(1), 'the other player may use it'); g.yes(1)
+    assert.ok(g.q(0), 'the Slowking of the player who played it is asked'); g.game.coin = () => heads; g.yes(0)
+    if (onTop) {
+      assert.ok(g.deck(0).includes('DrawItem'), 'it goes on top of the owner deck')
+      assert.equal(g.hand(1).filter(n => n === 'Filler').length, 0, 'the other player does not draw')
+    } else assert.equal(g.hand(1).filter(n => n === 'Filler').length, 1, 'on tails the use goes on and the other player draws')
+  }
+})
+test('two Slowking are each asked, and each flips a coin', t => {
+  const g = match(t, { anns: ['Mind', 'Mind'], bobs: ['Plain'], bHand: ['DrawItem'], bDeck: ['Filler'] })
+  let flips = 0; g.game.coin = () => { flips++; return false }
+  g.play(1, 'DrawItem'); assert.ok(g.q(0), 'the first is asked'); g.yes(0)
+  assert.ok(g.q(0), 'the second is asked'); g.yes(0)
+  assert.equal(flips, 2, 'one flip each')
+})
+test('an Energy card is never answered by a Slowking', t => {
+  const g = match(t, { anns: ['Mind'], bobs: ['Plain'], hand: ['Juice'] })
+  g.game.coin = () => true
+  g.attach(0, 'Juice', 'Mind')
+  assert.ok(!g.q(1), 'not asked about an Energy card')
+  assert.ok(g.data.table.some(c => g.data.prints[c.print].name === 'Juice' && c.on), 'and the Energy is attached')
+})
+test('a Supporter that a Chaos Gym lets the other player use is used once a turn, and a card that ends the turn does not end it', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'DrawSupporter', 'DrawSupporter'], bDeck: ['Filler', 'Filler', 'Filler'], deck: ['Filler', 'Filler'] })
+  g.field(0, 'Ground'); g.game.coin = () => false
+  g.play(0, 'DrawSupporter'); assert.ok(g.q(1)); g.yes(1)
+  assert.equal(g.hand(1).filter(n => n === 'Filler').length, 2, 'the other player used it')
+  g.play(0, 'DrawSupporter')
+  assert.ok(!g.q(1), 'the other player may not use a second Supporter this turn')
+  assert.equal(g.data.turn.seat, 0, 'the turn is still the one of the player who played')
+})
+test('a card that ends the turn, used by the other player, does not end the turn', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'EndItem'], bDeck: ['Filler'], deck: ['Filler'] })
+  g.field(0, 'Ground'); g.game.coin = () => false
+  g.play(0, 'EndItem'); assert.ok(g.q(1)); g.yes(1)
+  assert.equal(g.data.turn.seat, 0, 'the turn goes on')
+  assert.equal(g.hand(1).filter(n => n === 'Filler').length, 1, 'the card was used')
+})
+test('a card with no effect of its own, that puts something into play, is not used by the other player', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'Doll', 'Plus'], bDeck: ['Filler'], deck: ['Filler'] })
+  g.field(0, 'Ground'); g.game.coin = () => false
+  g.play(0, 'Doll'); assert.ok(!g.q(1), 'the doll is not offered'); assert.ok(g.gone(0).includes('Doll'), 'it goes to the discard pile')
+  g.attach(0, 'Plus', 'Plain'); assert.ok(!g.q(1), 'the attached card is not offered'); assert.ok(g.gone(0).includes('Plus'), 'it goes to the discard pile')
+})
+test('a Chaos Gym question survives saving and loading, and the other player can answer it', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Other'], hand: ['Ground', 'DrawItem'], bDeck: ['Filler'], deck: ['Filler'] })
+  g.field(0, 'Ground'); g.game.coin = () => false
+  g.play(0, 'DrawItem'); assert.ok(g.q(1), 'asked')
+  const room = g.again(); room.game.coin = () => true
+  const bob = new Viewer(room, null, g.b.key), ask = bob.got.findLast(m => m.t === 'asked')?.asked
+  assert.ok(ask?.question, 'the other player is still asked after loading')
+  const yes = ask!.question!.choices.find(c => c.port === 'yes')!
+  bob.do({ do: 'answer', step: ask!.question!.step, port: yes.port, value: yes.value })
+  const after = room.game.data
+  assert.equal(after.seats[1].piles[HAND].filter(c => after.prints[c.print].name === 'Filler').length, 1, 'the other player used it and drew')
+  assert.ok(after.seats[0].piles[room.game.rules.discard!].some(c => after.prints[c.print].name === 'DrawItem'), 'the card goes to its owner discard pile')
+})
+test('a card that a Slowking puts back still costs its owner the price, which is paid before the Slowking is asked', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['PayItem', 'Filler'], deck: ['Filler', 'Filler'] })
+  g.game.coin = () => true
+  g.play(0, 'PayItem'); g.yes(1)
+  assert.equal(g.hand(0).filter(n => n === 'Filler').length, 0, 'the price was discarded')
+  assert.ok(g.deck(0).includes('PayItem'), 'the card is on top of its owner deck')
+})
+test('a Doll, which is a Trainer when it is played, is answered by a Slowking', t => {
+  const g = match(t, { anns: ['Plain'], bobs: ['Mind'], hand: ['Doll'], deck: ['Filler'] })
+  g.game.coin = () => true
+  g.play(0, 'Doll'); assert.ok(g.q(1), 'asked'); g.yes(1)
+  assert.ok(g.deck(0).includes('Doll'), 'it goes on top of its owner deck')
 })
