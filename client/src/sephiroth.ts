@@ -39,9 +39,10 @@ const upper: Phrase = [
 ]
 
 export function chorus({ band, tones }: { band: Band; tones: Tone[] }, guest: boolean) {
-  const level = guest ? 0.5 : 1
-  band.lowerChoir = [{ of: 'ooh', loud: 0.32 * level, pan: -0.18, rise: 0.14, fall: 0.52, hall: 0.36 }]
-  band.upperChoir = [{ of: 'choir', loud: 0.29 * level, pan: 0.2, rise: 0.18, fall: 0.55, hall: 0.42 }]
+  // Guest voices share the register with the host brass and strings.
+  // Spread them around the lead and give the upper melody a little more weight.
+  band.lowerChoir = [{ of: 'ooh', loud: guest ? 0.4 : 0.32, pan: guest ? -0.48 : -0.18, rise: 0.14, fall: 0.52, hall: 0.36 }]
+  band.upperChoir = [{ of: 'choir', loud: guest ? 0.42 : 0.29, pan: guest ? 0.48 : 0.2, rise: 0.18, fall: 0.55, hall: 0.42 }]
 
   // In a guest appearance, keep each line near its written register,
   // choosing from the host's sustained chord on each downbeat.

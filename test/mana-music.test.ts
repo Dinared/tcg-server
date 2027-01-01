@@ -268,7 +268,7 @@ test('Sephiroth layers two sustained vocal lines around the instrumental passage
   }
 })
 
-test('Sephiroth brings one softer chorus in any guest slot and only on his side of combat', () => {
+test('Sephiroth brings one chorus in any guest slot and only on his side of combat', () => {
   const solo = MANA.find('sephiroth')!
   for (const id of ['white+sephiroth', 'azula+blue+sephiroth', 'ozai>ozai+sephiroth', 'red+sephiroth>red+blue', 'sephiroth+azula']) {
     const track = MANA.find(id)!
@@ -277,7 +277,13 @@ test('Sephiroth brings one softer chorus in any guest slot and only on his side 
       const present = (mode === 'idle' ? idle : combat).split('+').includes('sephiroth')
       const rhythm = (tones: Tone[]) => tones.filter(([p]) => ['lowerChoir', 'upperChoir'].includes(p)).map(t => t.slice(0, 2))
       assert.deepEqual(rhythm(track[mode]), present ? rhythm(solo[mode]) : [], id)
-      if (present && track.tune !== 'sephiroth') assert.ok(track.band![mode].lowerChoir[0].loud < solo.band![mode].lowerChoir[0].loud)
+      if (present && track.tune !== 'sephiroth') {
+        for (const part of ['lowerChoir', 'upperChoir']) {
+          const guest = track.band![mode][part][0]
+          const lead = solo.band![mode][part][0]
+          assert.ok(guest.loud >= lead.loud && Math.abs(guest.pan!) > Math.abs(lead.pan!))
+        }
+      }
     }
   }
 })
