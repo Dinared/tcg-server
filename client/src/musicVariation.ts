@@ -526,6 +526,45 @@ function fairy(tone: Tone, offset: number, choice: Arrangement): Tone | undefine
   if (bass.has(part) && beat === 0) return shaped(tone, note, 0.68, 3.5)
 }
 
+function dragon(tone: Tone, offset: number, choice: Arrangement): Tone | undefined {
+  const [part, , beats, note] = tone
+  const beat = offset % 4, pair = offset % 8
+  // Two short low strikes lead to a longer high answer late in the next bar.
+  const calls = choice === 'light' || choice === 'ending-rise' && offset >= 24
+  if (pulsed.has(part) && (calls || choice === 'sparse')) {
+    if (calls && (pair === 1 || pair === 3)) return shaped(tone, note - 12, pair === 1 ? 0.7 : 0.58, Math.min(beats, 0.22))
+    if (pair === 7) return shaped(tone, note + 12, choice === 'sparse' ? 0.46 : 0.6, 0.52)
+    return
+  }
+  if (choice === 'light') {
+    if (part === 'extra') return
+    if (bass.has(part)) {
+      return beat === 0 || beat === 1.5 ? shaped(tone, note, beat === 0 ? 0.82 : 0.68, Math.min(beats, 0.26)) : undefined
+    }
+    if (drums.has(part)) return part === 'k' && beat === 0 || part === 'h' && pair === 7 ? shaped(tone, note, 0.58) : undefined
+    if (part === 'pad') return shaped(tone, note, 0.68)
+    return tone
+  }
+  if (choice === 'sparse') {
+    if (lead.has(part)) return tone
+    if (part === 'pad') return shaped(tone, note, 0.58)
+    if (bass.has(part) && beat === 0) return shaped(tone, note, 0.69, 2.75)
+    return
+  }
+  if (offset < 24) return tone
+  if (choice === 'ending-rise') {
+    // The roll answers the final held C-sharp in the high register.
+    if (lead.has(part) && offset === 30) return shaped(tone, note + 12, 0.92)
+    if (part === 'extra' && offset >= 28) return shaped(tone, note, 0.58)
+    return tone
+  }
+  if (offset < 28) return pulsed.has(part) || drums.has(part) ? shaped(tone, note, 0.55) : tone
+  // Drop the last two notes into the space over a held F-sharp bass.
+  if (lead.has(part)) return shaped(tone, offset >= 29.5 ? note - 12 : note, 0.9)
+  if (part === 'pad') return shaped(tone, note, 0.62)
+  if (bass.has(part) && beat === 0) return shaped(tone, note, 0.68, 3.5)
+}
+
 function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variation['tune']): Tone | undefined {
   if (tune === 'grass') return grass(tone, offset, choice)
   if (tune === 'white') return white(tone, offset, choice)
@@ -541,6 +580,7 @@ function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variatio
   if (tune === 'darkness') return darkness(tone, offset, choice)
   if (tune === 'metal') return metal(tone, offset, choice)
   if (tune === 'fairy') return fairy(tone, offset, choice)
+  if (tune === 'dragon') return dragon(tone, offset, choice)
   const [part, , beats, note] = tone
   if (choice === 'light') {
     if (doubled.has(part)) return

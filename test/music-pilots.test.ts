@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { MANA } from '../client/src/manaThemes.ts'
-import { NEUTRAL, trackNamed, tuneOf } from '../client/src/themes.ts'
+import { COLORS, MANA } from '../client/src/manaThemes.ts'
+import { NEUTRAL, THEMES, trackNamed, tuneOf } from '../client/src/themes.ts'
 import { renderMedley } from '../client/src/music.ts'
 import {
-  blackTeam, darknessTeam, fairyTeam, fightingTeam, manaColorlessTeam, metalTeam, pokemonColorlessTeam, psychicTeam, reviewStyles,
+  blackTeam, darknessTeam, dragonTeam, fairyTeam, fightingTeam, manaColorlessTeam, metalTeam, pokemonColorlessTeam, psychicTeam, reviewStyles,
 } from '../client/src/musicReviewScenarios.ts'
 import { vary } from '../client/src/musicVariation.ts'
 import { PokemonMusic } from '../plugins/pokemon/music.ts'
@@ -12,6 +12,21 @@ import { MESH, MusicTiming, STEP } from '../shared/music.ts'
 
 const pokemon = { find: trackNamed, tuneOf, waiting: NEUTRAL }
 const board = (theme: string) => ({ theme, seat: 0, attacks: 0, heat: 0.6, fighting: false, low: false })
+
+test('each base lead has its own arrangement in listening review', () => {
+  const arrangements = new Set<string>()
+  for (const [style, themes] of [[reviewStyles.pokemon, THEMES], [reviewStyles.mana, COLORS]] as const) {
+    for (const theme of Object.keys(themes)) {
+      const timing = new MusicTiming(style, 'match')
+      timing.follow(board(theme), true)
+      for (let step = 0; step < MESH / STEP; step++) timing.step()
+      const choice = timing.step().now?.variation
+      assert.equal(choice?.arrangement, 'opening', theme)
+      assert.ok(!arrangements.has(choice.tune), choice.tune)
+      arrangements.add(choice.tune)
+    }
+  }
+})
 
 test('only public lead changes reach the score, with new history per seat and match', () => {
   const observer = new PokemonMusic()
@@ -85,7 +100,7 @@ test('commander return adds accompaniment without moving the lead or changing te
 for (const [style, theme] of [
   [pokemon, 'water'], [MANA, 'green'], [pokemon, 'lightning'], [MANA, 'red'],
   [pokemon, 'fighting'], [pokemon, fightingTeam], [pokemon, 'darkness'], [pokemon, darknessTeam],
-  [pokemon, 'metal'], [pokemon, metalTeam],
+  [pokemon, 'metal'], [pokemon, metalTeam], [pokemon, 'fairy'], [pokemon, fairyTeam],
   [pokemon, 'psychic'], [pokemon, psychicTeam], [MANA, 'black'], [MANA, blackTeam],
 ] as const) {
   test(`${theme} finishes an original pickup when restored after approval`, () => {
@@ -122,7 +137,7 @@ for (const [style, theme] of [
 
 for (const [style, theme, key] of [
   [pokemon, 'colorless', 'pokemon-colorless'], [pokemon, pokemonColorlessTeam, 'pokemon-colorless'],
-  [pokemon, 'fairy', 'fairy'], [pokemon, fairyTeam, 'fairy'],
+  [pokemon, 'dragon', 'dragon'], [pokemon, dragonTeam, 'dragon'],
   [MANA, 'colorless', 'mana-colorless'], [MANA, manaColorlessTeam, 'mana-colorless'],
 ] as const) {
   test(`${key} (${theme}) stays in listening review even when restoring a preview in play`, () => {
