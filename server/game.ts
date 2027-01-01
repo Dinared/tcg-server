@@ -7,6 +7,7 @@ import type { ActionCue, ActionKind, Arrow, Asked, CardActionAvailability, Comma
 import { type Button, homeOf, homePlaces, kindOf, type Ours, slotOf } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
 import { typeOf, typesOf } from './themes.ts'
+import { clean, Refused, withNames } from './mode.ts'
 import { Trace } from './rules/rulebook.ts'
 import { type CardOption, type Carried, codeOf, type GameCode, type PlayTable, type Setup, type SetupSubject } from './rules/code.ts'
 import type { CardPlayed } from './rules/limits.ts'
@@ -108,9 +109,7 @@ const samePlace = (a: PileSnap | CardSnap | undefined, b: PileSnap | CardSnap | 
   !a || !b ? !a && !b : 'id' in a && 'id' in b ? a.id === b.id : !('id' in a) && !('id' in b) && a.seat === b.seat && a.zone === b.zone
 /** The conditions of a game, in a fixed order. */
 const CONDITIONS: readonly Condition[] = ['poisoned', 'burned', 'confused', 'asleep', 'paralyzed']
-/** Puts names in the place of seat numbers. The marks around them cannot occur in card names or chat. */
-export const withNames = (text: string, name: (seat: number) => string) => text.replace(/\u0001(\d+)\u0001/g, (_, n: string) => name(Number(n)))
-export class Refused extends Error {}
+export { clean, Refused, withNames }
 /** What a question to a player looks like in here, with the cards themselves. */
 /** A way to play a card from the hand: the button that says it, or the command for the card with the id it is given. A place the button of the plugin finds itself. */
 interface Way { label: string; button?: Button; /** The slot it goes to, if that is one that can be full. */ slot?: string; make(id: string): Command }
@@ -1726,7 +1725,6 @@ const num = (v: unknown, most: number): v is number => typeof v === 'number' && 
 const whole = (v: unknown, most: number, least = -most): v is number => num(v, most) && Number.isInteger(v) && v >= least
 export const parseSpots = (v: unknown, most: number): { x: number; z: number }[] | null =>
   (Array.isArray(v) && v.length > 0 && v.length <= most && v.every(q => q && num(q.x, 100) && num(q.z, 100)) ? v.map(q => ({ x: q.x, z: q.z })) : null)
-export const clean = (s: string, most: number) => s.replace(/\p{C}/gu, ' ').trim().slice(0, most)
 
 /** Checks everything that arrives from a browser. Returns null for anything unexpected. */
 export function parseCommand(m: Record<string, unknown>): Command | null {
