@@ -40,6 +40,10 @@ const CARDS: Record<string, Record<string, string>> = {
   HealUp: item('Remove up to 3 damage counters from 1 of your Pokemon.'),
   FlipHeal: item('Flip a coin. If heads, heal 30 damage from 1 of your Pokemon.'),
   CureAll: item('Remove all Special Conditions from 1 of your Pokemon.'),
+  'TM Alpha': { Stage: 'Trainer - Technical Machine', Text: "Attach this card to 1 of your Pokemon in play. That Pokemon may use this card's attack instead of its own. | [-] Alpha: 20 damage." },
+  'TM Beta': { Stage: 'Trainer - Technical Machine', Text: "Attach this card to 1 of your Pokemon in play. That Pokemon may use this card's attack instead of its own. | [-] Beta: 30 damage." },
+  'Technical Machine: Boost': { Stage: 'Trainer - Pokemon Tool', Text: 'The Pokemon this card is attached to gets +20 HP.' },
+  Twice: mon('[-] Tap: 50 damage. | This Pokemon may attack twice each turn. (If the first attack Knocks Out your opponent\'s Active Pokemon, you may attack again after your opponent chooses a new Active Pokemon.)'),
 }
 
 const names = (g: G, zone: string, seat = 0) => g.pile(zone, seat)
@@ -206,6 +210,46 @@ const searchEmptyDeck: Variant = {
   },
 }
 
+// ---- modern/921/a and modern/928/a ------------------------------------------------------------------------------
+// Modern ruling 921: https://compendium.pokegym.net/ruling/921/
+// Q: Can you attach multiple copies of the same TM to the same Pokemon? A: Yes.
+// Modern ruling 928: https://compendium.pokegym.net/ruling/928/
+// Q: Can you attach 2 Technical Machines to the same Pokemon at the same time? A: Yes.
+const tmCopiesStack: Variant = {
+  name: 'rule',
+  expected: 'Two copies of the same legacy Technical Machine can both be attached to one Pokemon, while a modern Pokemon Tool Technical Machine still follows the one-Tool-per-Pokemon limit.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['TM Alpha', 'TM Alpha', 'Technical Machine: Boost', 'Technical Machine: Boost'], bobsDeck: ['Zed'] })
+    const active = g.card('Plain')!.id, of = (n: string) => g.a.hand().filter(c => c.front.name === n)
+    const [a1, a2] = of('TM Alpha')
+    g.a.got = []; g.a.do({ do: 'attach', ids: [a1.id], to: active }); assert.deepEqual(g.notices(g.a), [], 'the first TM attaches')
+    g.a.got = []; g.a.do({ do: 'attach', ids: [a2.id], to: active }); assert.deepEqual(g.notices(g.a), [], 'a second copy of the same TM attaches')
+    assert.deepEqual(g.on('Plain'), ['TM Alpha', 'TM Alpha'], 'both copies of the same TM are attached to Plain')
+
+    const [m1, m2] = of('Technical Machine: Boost')
+    g.a.got = []; g.a.do({ do: 'attach', ids: [m1.id], to: active }); assert.deepEqual(g.notices(g.a), [], 'a modern Tool TM attaches')
+    g.a.got = []; g.a.do({ do: 'attach', ids: [m2.id], to: active })
+    assert.match(g.notices(g.a).at(-1) ?? '', /Plain has a tool already/, 'a second modern Pokemon Tool TM is refused')
+    assert.ok(g.a.hand().some(c => c.id === m2.id), 'the refused modern TM stays in hand')
+  },
+}
+
+const tmDifferentStack: Variant = {
+  name: 'rule',
+  expected: 'Two different legacy Technical Machines can both be attached to the same Pokemon.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['TM Alpha', 'TM Beta'], bobsDeck: ['Zed'] })
+    const active = g.card('Plain')!.id
+    for (const name of ['TM Alpha', 'TM Beta']) {
+      const card = g.a.hand().find(c => c.front.name === name)!
+      g.a.got = []
+      g.a.do({ do: 'attach', ids: [card.id], to: active })
+      assert.deepEqual(g.notices(g.a), [], `${name} attaches`)
+    }
+    assert.deepEqual(g.on('Plain').toSorted(), ['TM Alpha', 'TM Beta'], 'both different TMs are attached to Plain')
+  },
+}
+
 // ---- modern/922/a -------------------------------------------------------------------------------------------------
 // Modern ruling 922: https://compendium.pokegym.net/ruling/922/
 // Q: Can you choose the order of effects when playing a Tag Team Supporter, or do you have to do them in the order
@@ -231,6 +275,34 @@ const supporterEffectsInOrder: Variant = {
     assert.equal(names(g, 'hand').length, handBefore - 1 + 2, 'TwoSearch itself left the hand and 2 cards were drawn')
     assert.equal(names(g, 'Deck').length, 1, 'the 3-card deck lost exactly the 2 drawn cards')
     assert.deepEqual(names(g, 'Discard'), ['TwoSearch'], 'the Supporter was discarded')
+  },
+}
+
+// ---- modern/923/a -------------------------------------------------------------------------------------------------
+// Modern ruling 923: https://compendium.pokegym.net/ruling/923/
+// Q: Can you play 2 TM's together on your active Pokemon? A: Yup. One attack per turn, doesn't matter if you have two
+// copies of it. You can only use one cube to attack. You don't have two attacks.
+const tmOneAttack: Variant = {
+  name: 'rule',
+  expected: 'With two Technical Machines attached to one Pokemon that may attack twice, both TM attacks are offered at first, but after one TM attack is used no further Technical Machine attack is offered that turn.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Twice'], ['Zed'], { hand: ['TM Alpha', 'TM Beta'], bobsDeck: ['Zed'] })
+    const active = g.card('Twice')!.id
+    for (const name of ['TM Alpha', 'TM Beta']) g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === name)!.id], to: active })
+    g.a.do({ do: 'attack' })
+    let q = g.q(g.a)
+    assert.ok(q?.choices?.some(c => c.port === 'attack' && c.label.startsWith('Alpha')), 'Alpha is offered')
+    assert.ok(q?.choices?.some(c => c.port === 'attack' && c.label.startsWith('Beta')), 'Beta is offered')
+    const alpha = q!.choices.find(c => c.port === 'attack' && c.label.startsWith('Alpha'))!
+    g.a.do({ do: 'answer', step: q!.step, port: alpha.port, value: alpha.value })
+    assert.equal(g.harm('Zed', 1), 20, 'Alpha did 20 damage')
+
+    g.a.got = []
+    g.a.do({ do: 'attack' })
+    q = g.q(g.a)
+    assert.ok(q, 'the second attack choice is asked because Twice may attack twice')
+    assert.ok(!q!.choices.some(c => c.port === 'attack' && /^(Alpha|Beta)/.test(c.label)), 'no Technical Machine attack is offered again this turn')
+    assert.ok(q!.choices.some(c => c.port === 'attack' && c.label.startsWith('Tap')), 'the printed attack is still offered')
   },
 }
 
@@ -339,9 +411,12 @@ const scenarios: Scenario[] = [
   { key: 'modern/840/a', variants: [searchEmptyDeck] },
   { key: 'modern/916/a', variants: [trainerSequence] },
   { key: 'modern/917/a', variants: [toolWithOtherTrainer] },
+  { key: 'modern/921/a', variants: [tmCopiesStack] },
   { key: 'modern/922/a', variants: [supporterEffectsInOrder] },
+  { key: 'modern/923/a', variants: [tmOneAttack] },
   { key: 'modern/924/a', variants: [drawEmptyDeck] },
   { key: 'modern/925/a', variants: [healWithoutTarget] },
+  { key: 'modern/928/a', variants: [tmDifferentStack] },
   { key: 'modern/929/a', variants: [emptySearchNoShare] },
 ]
 

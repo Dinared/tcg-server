@@ -4,7 +4,7 @@
     "bw": 1430,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1804,
+    "modern": 1801,
     "wotc": 1800
   },
   "entries": {
@@ -21759,18 +21759,6 @@
     "modern/92/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/921/a#rule": {
-      "reason": "Engine gap reproduced: Technical Machine cards are classified as tool kind and the one-tool-per-Pokemon attachment limit applies, so attaching a second copy of the same Technical Machine is refused ('Plain has a tool already'). The ruling says multiple copies of the same TM can be attached to the same Pokemon.",
-      "nextStep": "Give Technical Machine cards their own attachment kind/limit separate from Pokemon Tools so multiple TMs can be attached to one Pokemon, then test two copies of the same TM attached to one Pokemon."
-    },
-    "modern/923/a#rule": {
-      "reason": "Blocked by the same engine gap as 921/928: two Technical Machines cannot be attached to the Active Pokemon because Technical Machine cards are treated as tool kind and limited to one tool per Pokemon. The ruling needs both TMs attached to test that only one attack can be used that turn.",
-      "nextStep": "After Technical Machine attachments are allowed to stack, register a scenario attaching two TMs to the Active Pokemon and asserting that only one attack is offered/used that turn."
-    },
-    "modern/928/a#rule": {
-      "reason": "Engine gap reproduced: two Technical Machine cards cannot be attached to the same Pokemon because Technical Machine is classified as tool kind and the attached tool limit is one per Pokemon.",
-      "nextStep": "Allow multiple Technical Machine cards on one Pokemon (separate from the Pokemon Tool limit), then test attaching two different Technical Machines to the same Pokemon."
     },
     "modern/93/a#rule": {
       "reason": "Not yet covered during rollout",

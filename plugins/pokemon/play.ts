@@ -3288,30 +3288,31 @@ function printed(c: GameCard, t: PlayTable): Attack[] {
   return text(t, c).attacks
 }
 /** Attacks of others that it can use as its own. */
-function lent(e: Effect, c: GameCard, t: PlayTable): Attack[] {
+type MachineAttack = Attack & { machine?: true }
+function lent(e: Effect, c: GameCard, t: PlayTable): MachineAttack[] {
   return lasting(e, c, t, ['borrows']).flatMap(({ effect: f, card }) => {
     if (f.rule !== 'borrows') return []
-    const source = t.all().find(q => q.id === card), ok = (a: Attack) => !f.sourceFuel || (!!source && pays(unitsOn(t, source), a.cost)), mark = (a: Attack): Attack => (f.free ? { ...a, free: true } : a)
+    const source = t.all().find(q => q.id === card), ok = (a: Attack) => !f.sourceFuel || (!!source && pays(unitsOn(t, source), a.cost)), mark = (a: Attack): MachineAttack => (f.free ? { ...a, free: true } : a), machine = (a: MachineAttack): MachineAttack => (source && fits({ is: 'card', trait: 'Technical Machine' }, t.print(source)) ? { ...a, machine: true } : a)
     return [
       ...f.from.flatMap(m => targets({ ...e, seat: c.holder, by: c.id }, m, t)).filter(q => q.id !== c.id).flatMap(q => printed(q, t).filter(ok).map(mark)), ...(f.stages ? stagesUnder(t, c).flatMap(q => printed(q, t).filter(ok).map(mark)) : []), ...(f.basic ? stagesUnder(t, c).filter(q => STAGES.basic.test(field(t.print(q), 'stage'))).flatMap(q => printed(q, t).filter(ok).map(a => ({ ...mark(a), fromBasic: true as const }))) : []),
-      ...(f.own && source ? printed(source, t).filter(ok).map(mark) : []),
+      ...(f.own && source ? printed(source, t).filter(ok).map(mark).map(machine) : []),
       ...(f.pile ? (f.lost ? (f.both ? t.seats() : [c.holder]) : [c.holder]).flatMap(seat => f.lost ? t.lying(seat, LOST) : t.pile(seat, 'discard')).map(t.print).filter(p => f.pile!.some(k => fits(k, p))).flatMap(p => textOf(p).attacks.filter(ok).map(mark)) : []),
     ]
   })
 }
 /** Once it has left play it is another card, so then it can be used again. */
-const spentOn = (c: GameCard, attack: string) => `spent ${c.id} ${attack}`
+const spentOn = (c: GameCard, attack: string) => `spent ${c.id} ${attack}`, machineUsed = (seat: number, t: PlayTable) => t.used(`${seat} machine attack`)
 /** Those that can be used now. */
 function attacks(e: Effect, t: PlayTable): Mine[] {
   const [c] = targets(e, { who: 'this' }, t); if (!c) return []
   const rest = t.mons(e.seat).filter(m => m.slot !== 'active').flatMap(m => attacksOf({ ...e, by: m.card.id }, m.card, t).filter(a => a.line.kind === 'attack' && a.line.bench).map(a => ({ ...a, by: m.card.id })))
-  return [...attacksOf(e, c, t).filter(a => e.free || !dazed(c, t) || anyway(c, 'attack', t) || !t.has(c, 'paralyzed') && a.line.kind === 'attack' && a.line.dozing), ...rest].filter(a => !e.ofCard || ((a as Mine).by ?? c.id) === e.ofCard)
+  return [...attacksOf(e, c, t).filter(a => e.free || !dazed(c, t) || anyway(c, 'attack', t) || !t.has(c, 'paralyzed') && a.line.kind === 'attack' && a.line.dozing), ...rest].filter(a => (!e.ofCard || ((a as Mine).by ?? c.id) === e.ofCard) && !(a.machine && machineUsed(e.seat, t)))
 }
 /** An attack, and whose it is if it is used from the Bench. */
-type Mine = Attack & { by?: string }
+type Mine = Attack & { by?: string; machine?: true }
 const dazed = (c: GameCard, t: PlayTable) => ['asleep', 'paralyzed'].find(w => t.has(c, w))
-function attacksOf(e: Effect, c: GameCard, t: PlayTable): Attack[] {
-  const twice = t.used(`${e.seat} twice`), all = [...printed(c, t), ...lent(e, c, t)].filter((a, i, l) => l.findIndex(b => b.name === a.name && b.text === a.text) === i); if (e.free) return all
+function attacksOf(e: Effect, c: GameCard, t: PlayTable): Mine[] {
+  const twice = t.used(`${e.seat} twice`), all: Mine[] = [...printed(c, t), ...lent(e, c, t)].filter((a, i, l) => l.findIndex(b => b.name === a.name && b.text === a.text) === i); if (e.free) return all.filter(a => !(a.machine && machineUsed(e.seat, t)))
   const l = lasting(e, c, t), have = unitsOn(t, c, true), costs = lasting(e, c, t, ['alternate cost', 'cost changes', 'costs nothing', 'cost any less']), once = t.opening() && lasting(e, c, t, ['attacks at once']).length > 0
   const less = (a: Attack): Attack => { const q = a.line.kind === 'attack' && a.line.cheap; return q && tests(q.needs, { attack: true }) && holdsTrue({ ...e, by: c.id }, q.needs, t) ? { ...a, cost: q.cost } : a }
   return all.map(a => {
@@ -3322,6 +3323,7 @@ function attacksOf(e: Effect, c: GameCard, t: PlayTable): Attack[] {
     }
     return { ...a, cost: priced(less(a), costs, have) }
   }).filter(a => {
+    if (a.machine && machineUsed(e.seat, t)) return false
     if (t.done(e.seat, spentOn(c, a.name))) return false
     if (twice && !t.used(`${e.seat} twice ${a.name}`) && !t.used(`${e.seat} twice *`)) return false
     if (l.some(q => q.effect.rule === 'no attack' && (q.effect.only ? q.effect.attack !== a.name : !q.effect.attack || q.effect.attack === a.name)) || !pays(have, a.cost) || t.opening() && !once && !FIRST.test(a.text)) return false
@@ -3483,7 +3485,7 @@ function launch(e: Effect, a: Mine, t: PlayTable, chosen?: 'heads' | 'tails') {
   // The choice is for this one coin, and is used up by it.
   if (chosen && lasting(e, by, t).some(q => q.effect.rule === 'attacks need heads')) t.recast((effect, at) => (effect as Lasting).rule === 'choose coin' && at.seat === e.seat ? null : effect)
   if (lasting(e, by, t).some(q => q.effect.rule === 'attacks need heads') && !toss(t, e.seat, 1, a.name, chosen).heads) { t.missed(e); t.say(e.seat, `: ${a.name} does nothing`); return }
-  const { name: called, fields } = t.print(by), { by: _, ...own } = a; t.note(e.seat, { kind: 'attack', id: by.id, print: { name: called, fields }, attack: own, to: e.hit?.to ?? null } satisfies Used)
+  const { name: called, fields } = t.print(by), { by: _, ...own } = a; if (a.machine) t.use(`${e.seat} machine attack`); t.note(e.seat, { kind: 'attack', id: by.id, print: { name: called, fields }, attack: own, to: e.hit?.to ?? null } satisfies Used)
   for (const { effect: f, why } of lasting(e, by, t, ['may run away'])) if (f.rule === 'may run away' && !toss(t, e.seat, f.flips, why).heads) { t.missed(e); t.say(e.seat, `: ${plain(t, by)} goes into the deck with all that is attached to it instead of attacking`); t.leave(by, 'deck'); t.shuffle(e.seat); return }
   for (const { effect: f } of lasting(e, by, t)) if (f.rule === 'attacks need all heads' && toss(t, e.seat, f.flips, a.name).heads < f.flips) { t.missed(e); t.say(e.seat, `: ${a.name} does nothing`); return }
   // Those that cannot follow themselves ask for it two turns later.
