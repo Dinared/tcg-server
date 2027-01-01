@@ -1,0 +1,676 @@
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use cef::rc::Rc;
+use cef::{
+    AcceleratedPaintInfo, App, Browser, BrowserProcessHandler, CefString, Client, CommandLine,
+    DisplayHandler, Frame, ImplApp, ImplBrowser, ImplBrowserProcessHandler, ImplClient, ImplCommandLine,
+    ImplDisplayHandler, ImplFrame, ImplLifeSpanHandler, ImplListValue, ImplLoadHandler,
+    ImplMediaAccessCallback, ImplPermissionHandler, ImplPermissionPromptCallback,
+    ImplProcessMessage, ImplRenderHandler, ImplRenderProcessHandler, ImplV8Context,
+    ImplV8Handler, ImplV8Value, LifeSpanHandler, LoadHandler, LogSeverity, MediaAccessCallback,
+    PaintElementType, PermissionHandler, PermissionPromptCallback, PermissionRequestResult,
+    ProcessId, ProcessMessage, Rect, RenderHandler, RenderProcessHandler, ScreenInfo,
+    TransitionType, V8Context,
+    V8Handler, V8Value, WrapApp, WrapBrowserProcessHandler, WrapClient, WrapDisplayHandler,
+    WrapLifeSpanHandler, WrapLoadHandler, WrapPermissionHandler, WrapRenderHandler,
+    WrapRenderProcessHandler, WrapV8Handler, wrap_app, wrap_browser_process_handler, wrap_client,
+    wrap_display_handler, wrap_life_span_handler, wrap_load_handler, wrap_permission_handler,
+    wrap_render_handler, wrap_render_process_handler, wrap_v8_handler,
+};
+use serde::Deserialize;
+use winit::event_loop::EventLoopProxy;
+
+use crate::metrics::Metrics;
+use crate::renderer::Renderer;
+
+#[derive(Debug, Clone)]
+pub enum UserEvent {
+    PumpCef,
+    Redraw,
+    Title(String),
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SeatSpec {
+    pub index: usize,
+    pub x: f32,
+    pub z: f32,
+    pub yaw: f32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MatSpec {
+    pub color: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CardSpec {
+    pub holder: i32,
+    pub zone: String,
+    pub index: i32,
+    #[serde(rename = "faceUp")]
+    pub face_up: bool,
+    pub x: f32,
+    pub z: f32,
+    pub turn: f32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "op")]
+pub enum HostCommand {
+    #[serde(rename = "sceneMode")]
+    SceneMode { playing: bool },
+    #[serde(rename = "setPlayers")]
+    SetPlayers {
+        seats: Vec<SeatSpec>,
+        mats: Vec<Option<MatSpec>>,
+    },
+    #[serde(rename = "syncCards")]
+    SyncCards { cards: Vec<CardSpec> },
+    #[serde(rename = "cameraLook")]
+    CameraLook { dx: f32, dy: f32 },
+    #[serde(rename = "cameraZoom")]
+    CameraZoom { amount: f32 },
+    #[serde(rename = "cameraReset")]
+    CameraReset,
+    #[serde(rename = "cameraVisit")]
+    CameraVisit { x: f32, z: f32, yaw: f32 },
+    #[serde(rename = "cameraFly")]
+    CameraFly { code: String, down: bool },
+    #[serde(rename = "cameraFlyFast")]
+    CameraFlyFast { fast: bool },
+    #[serde(rename = "cameraFlyStop")]
+    CameraFlyStop,
+    #[serde(rename = "telemetry")]
+    Telemetry {
+        kind: String,
+        detail: serde_json::Value,
+    },
+}
+
+pub struct AppShared {
+    pub proxy: Mutex<Option<EventLoopProxy<UserEvent>>>,
+    pub pump_wake_pending: AtomicBool,
+    pub next_pump_at: Mutex<Option<Instant>>,
+    pub fake_audio_device: bool,
+}
+
+impl AppShared {
+    pub fn new(fake_audio_device: bool) -> Arc<Self> {
+        Arc::new(Self {
+            proxy: Mutex::new(None),
+            pump_wake_pending: AtomicBool::new(false),
+            next_pump_at: Mutex::new(None),
+            fake_audio_device,
+        })
+    }
+
+    pub fn set_proxy(&self, proxy: EventLoopProxy<UserEvent>) {
+        if let Ok(mut slot) = self.proxy.lock() {
+            *slot = Some(proxy);
+        }
+    }
+
+    pub fn schedule_pump(&self, delay_ms: i64) {
+        let clamped = delay_ms.clamp(0, 33) as u64;
+        let when = Instant::now() + Duration::from_millis(clamped);
+        if let Ok(mut slot) = self.next_pump_at.lock() {
+            *slot = Some(match *slot {
+                Some(prev) => prev.min(when),
+                None => when,
+            });
+        }
+        if !self.pump_wake_pending.swap(true, Ordering::AcqRel)
+            && let Ok(slot) = self.proxy.lock()
+            && let Some(proxy) = slot.as_ref()
+        {
+            let _ = proxy.send_event(UserEvent::PumpCef);
+        }
+    }
+
+    pub fn clear_wake(&self) {
+        self.pump_wake_pending.store(false, Ordering::Release);
+    }
+
+    pub fn should_pump(&self, last_pump: Option<Instant>) -> bool {
+        const MIN_INTERVAL: Duration = Duration::from_millis(4);
+        const MAX_DELAY: Duration = Duration::from_millis(33);
+        let now = Instant::now();
+        if let Some(last) = last_pump
+            && now.duration_since(last) < MIN_INTERVAL
+        {
+            return false;
+        }
+        let scheduled_due = self
+            .next_pump_at
+            .lock()
+            .ok()
+            .and_then(|g| *g)
+            .is_some_and(|when| now >= when);
+        let max_due = last_pump.is_none_or(|last| now.duration_since(last) >= MAX_DELAY);
+        if scheduled_due || max_due {
+            if let Ok(mut slot) = self.next_pump_at.lock() {
+                *slot = None;
+            }
+            return true;
+        }
+        false
+    }
+}
+
+pub struct ClientShared {
+    pub renderer: Arc<Mutex<Renderer>>,
+    pub metrics: Arc<Mutex<Metrics>>,
+    pub proxy: EventLoopProxy<UserEvent>,
+    pub browser: Mutex<Option<Browser>>,
+    pub closed: Mutex<bool>,
+    pub logical_size: Mutex<[i32; 2]>,
+    pub scale_factor: Mutex<f32>,
+    pub commands: Mutex<VecDeque<HostCommand>>,
+    pub fallback_to_cpu_requested: Mutex<bool>,
+    pub main_frame_loaded: Mutex<bool>,
+}
+
+impl ClientShared {
+    /// Removes and returns the browser handle without holding the mutex across CEF calls.
+    pub fn take_browser(&self) -> Option<Browser> {
+        self.browser.lock().ok().and_then(|mut slot| slot.take())
+    }
+
+    /// Clones the current browser host without holding the mutex across CEF calls.
+    pub fn browser_host(&self) -> Option<cef::BrowserHost> {
+        let browser = self.browser.lock().ok().and_then(|slot| slot.clone())?;
+        browser.host()
+    }
+
+    /// Clones the current main frame without holding the mutex across CEF calls.
+    pub fn main_frame(&self) -> Option<Frame> {
+        let browser = self.browser.lock().ok().and_then(|slot| slot.clone())?;
+        browser.main_frame()
+    }
+
+    pub fn reset_closed(&self) {
+        if let Ok(mut closed) = self.closed.lock() {
+            *closed = false;
+        }
+    }
+}
+
+wrap_app! {
+    struct DesktopApp {
+        shared: Arc<AppShared>,
+    }
+
+    impl App {
+        fn on_before_command_line_processing(
+            &self,
+            process_type: Option<&CefString>,
+            command_line: Option<&mut CommandLine>,
+        ) {
+            let Some(cmd) = command_line else { return };
+            let is_browser = process_type.is_none_or(|p| p.to_string().is_empty());
+            if is_browser {
+                let k_auto = CefString::from("autoplay-policy");
+                let v_auto = CefString::from("no-user-gesture-required");
+                cmd.append_switch_with_value(Some(&k_auto), Some(&v_auto));
+                cmd.append_switch(Some(&CefString::from("enable-media-stream")));
+                if self.shared.fake_audio_device {
+                    cmd.append_switch(Some(&CefString::from("use-fake-device-for-media-stream")));
+                }
+            }
+        }
+
+        fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
+            Some(DesktopBrowserProcessHandler::new(Arc::clone(&self.shared)))
+        }
+
+        fn render_process_handler(&self) -> Option<RenderProcessHandler> {
+            Some(DesktopRenderProcessHandler::new())
+        }
+    }
+}
+
+wrap_browser_process_handler! {
+    struct DesktopBrowserProcessHandler {
+        shared: Arc<AppShared>,
+    }
+
+    impl BrowserProcessHandler {
+        fn on_schedule_message_pump_work(&self, delay_ms: i64) {
+            self.shared.schedule_pump(delay_ms);
+        }
+    }
+}
+
+wrap_v8_handler! {
+    struct NativeHostSendHandler;
+
+    impl V8Handler {
+        fn execute(
+            &self,
+            _name: Option<&CefString>,
+            _object: Option<&mut V8Value>,
+            arguments: Option<&[Option<V8Value>]>,
+            _retval: Option<&mut Option<V8Value>>,
+            _exception: Option<&mut CefString>,
+        ) -> ::std::os::raw::c_int {
+            let Some(args) = arguments else { return 1 };
+            let Some(Some(first)) = args.first() else { return 1 };
+            let json = CefString::from(&first.string_value()).to_string();
+            if json.is_empty() {
+                return 1;
+            }
+            if let Some(ctx) = cef::v8_context_get_current_context()
+                && let Some(frame) = ctx.frame()
+                && let Some(mut msg) = cef::process_message_create(Some(&CefString::from("native_host")))
+                && let Some(list) = msg.argument_list()
+            {
+                let payload = CefString::from(json.as_str());
+                list.set_string(0, Some(&payload));
+                frame.send_process_message(ProcessId::BROWSER, Some(&mut msg));
+            }
+            1
+        }
+    }
+}
+
+wrap_render_process_handler! {
+    struct DesktopRenderProcessHandler;
+
+    impl RenderProcessHandler {
+        fn on_context_created(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            context: Option<&mut V8Context>,
+        ) {
+            let (Some(frame), Some(ctx)) = (frame, context) else {
+                return;
+            };
+            if frame.is_main() == 0 {
+                return;
+            }
+            let Some(global) = ctx.global() else { return };
+            let Some(bridge) = cef::v8_value_create_object(None, None) else {
+                return;
+            };
+            let mut handler = NativeHostSendHandler::new();
+            let send_name = CefString::from("send");
+            if let Some(mut send_fn) = cef::v8_value_create_function(Some(&send_name), Some(&mut handler)) {
+                bridge.set_value_bykey(
+                    Some(&send_name),
+                    Some(&mut send_fn),
+                    cef::V8Propertyattribute::default(),
+                );
+            }
+            if let Some(mut ver) = cef::v8_value_create_string(Some(&CefString::from("0.1.0"))) {
+                bridge.set_value_bykey(
+                    Some(&CefString::from("version")),
+                    Some(&mut ver),
+                    cef::V8Propertyattribute::default(),
+                );
+            }
+            if let Some(mut plat) = cef::v8_value_create_string(Some(&CefString::from(std::env::consts::OS))) {
+                bridge.set_value_bykey(
+                    Some(&CefString::from("platform")),
+                    Some(&mut plat),
+                    cef::V8Propertyattribute::default(),
+                );
+            }
+            let mut bridge_mut = bridge;
+            global.set_value_bykey(
+                Some(&CefString::from("__nativeHost")),
+                Some(&mut bridge_mut),
+                cef::V8Propertyattribute::default(),
+            );
+        }
+    }
+}
+
+wrap_render_handler! {
+    struct DesktopRenderHandler {
+        shared: Arc<ClientShared>,
+    }
+
+    impl RenderHandler {
+        fn view_rect(&self, _browser: Option<&mut Browser>, rect: Option<&mut Rect>) {
+            let Some(rect) = rect else { return };
+            let [w, h] = self.shared.logical_size.lock().map(|g| *g).unwrap_or([1280, 720]);
+            rect.x = 0;
+            rect.y = 0;
+            rect.width = w.max(1);
+            rect.height = h.max(1);
+        }
+
+        fn screen_info(
+            &self,
+            _browser: Option<&mut Browser>,
+            screen_info: Option<&mut ScreenInfo>,
+        ) -> ::std::os::raw::c_int {
+            let Some(info) = screen_info else { return 0 };
+            let [w, h] = self.shared.logical_size.lock().map(|g| *g).unwrap_or([1280, 720]);
+            let dpr = self.shared.scale_factor.lock().map(|g| *g).unwrap_or(1.0);
+            let rect = Rect {
+                x: 0,
+                y: 0,
+                width: w.max(1),
+                height: h.max(1),
+            };
+            info.size = size_of::<cef::sys::_cef_screen_info_t>();
+            info.device_scale_factor = dpr;
+            info.depth = 32;
+            info.depth_per_component = 8;
+            info.is_monochrome = 0;
+            info.rect = rect.clone();
+            info.available_rect = rect;
+            1
+        }
+
+        fn on_popup_show(&self, _browser: Option<&mut Browser>, show: ::std::os::raw::c_int) {
+            if let Ok(mut renderer) = self.shared.renderer.lock() {
+                if show == 0 {
+                    renderer.clear_popup();
+                } else {
+                    renderer.popup_visible = true;
+                }
+            }
+            let _ = self.shared.proxy.send_event(UserEvent::Redraw);
+        }
+
+        fn on_popup_size(&self, _browser: Option<&mut Browser>, rect: Option<&Rect>) {
+            let Some(r) = rect else { return };
+            if let Ok(mut renderer) = self.shared.renderer.lock() {
+                renderer.popup_rect_logical = [r.x, r.y, r.width, r.height];
+            }
+            let _ = self.shared.proxy.send_event(UserEvent::Redraw);
+        }
+
+        fn on_paint(
+            &self,
+            _browser: Option<&mut Browser>,
+            type_: PaintElementType,
+            dirty_rects: Option<&[Rect]>,
+            buffer: *const u8,
+            width: ::std::os::raw::c_int,
+            height: ::std::os::raw::c_int,
+        ) {
+            if buffer.is_null() || width <= 0 || height <= 0 {
+                return;
+            }
+            let t0 = Instant::now();
+            let byte_len = width as usize * height as usize * 4;
+            let pixels = unsafe { std::slice::from_raw_parts(buffer, byte_len) };
+            let is_popup = type_ == PaintElementType::POPUP;
+            if let Ok(mut renderer) = self.shared.renderer.lock() {
+                renderer.upload_cpu_paint(
+                    is_popup,
+                    width as u32,
+                    height as u32,
+                    dirty_rects.unwrap_or(&[]),
+                    pixels,
+                );
+            }
+            let upload_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            if let Ok(mut metrics) = self.shared.metrics.lock() {
+                metrics.record_first_paint();
+                metrics.cef_paint_count += 1;
+                metrics.push_osr_upload(upload_ms);
+                if metrics.osr_mode != "fallback_cpu" {
+                    metrics.osr_mode = "cpu_dirty_rect".to_owned();
+                }
+            }
+            let _ = self.shared.proxy.send_event(UserEvent::Redraw);
+        }
+
+        fn on_accelerated_paint(
+            &self,
+            _browser: Option<&mut Browser>,
+            type_: PaintElementType,
+            _dirty_rects: Option<&[Rect]>,
+            info: Option<&AcceleratedPaintInfo>,
+        ) {
+            let Some(info) = info else { return };
+            let t0 = Instant::now();
+            let is_popup = type_ == PaintElementType::POPUP;
+            let result = match self.shared.renderer.lock() {
+                Ok(mut renderer) => renderer.import_accelerated_paint(is_popup, info),
+                Err(_) => return,
+            };
+            match result {
+                Ok(()) => {
+                    let upload_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                    if let Ok(mut metrics) = self.shared.metrics.lock() {
+                        metrics.record_first_paint();
+                        metrics.cef_paint_count += 1;
+                        metrics.push_osr_upload(upload_ms);
+                        #[cfg(target_os = "linux")]
+                        {
+                            metrics.osr_mode = "gpu_dmabuf".to_owned();
+                        }
+                        #[cfg(target_os = "windows")]
+                        {
+                            metrics.osr_mode = "gpu_d3d11".to_owned();
+                        }
+                        #[cfg(target_os = "macos")]
+                        {
+                            metrics.osr_mode = "gpu_iosurface".to_owned();
+                        }
+                    }
+                    let _ = self.shared.proxy.send_event(UserEvent::Redraw);
+                }
+                Err(error) => {
+                    eprintln!("[cef-osr] Accelerated paint import failed ({error}); requesting CPU fallback");
+                    if let Ok(mut metrics) = self.shared.metrics.lock() {
+                        metrics.gpu_import_error = Some(error.to_string());
+                        metrics.osr_mode = "fallback_cpu".to_owned();
+                    }
+                    if let Ok(mut flag) = self.shared.fallback_to_cpu_requested.lock() {
+                        *flag = true;
+                    }
+                }
+            }
+        }
+    }
+}
+
+wrap_life_span_handler! {
+    struct DesktopLifeSpanHandler {
+        shared: Arc<ClientShared>,
+    }
+
+    impl LifeSpanHandler {
+        fn on_after_created(&self, browser: Option<&mut Browser>) {
+            if let Some(browser) = browser
+                && let Ok(mut slot) = self.shared.browser.lock()
+            {
+                *slot = Some(browser.clone());
+            }
+        }
+
+        fn on_before_close(&self, _browser: Option<&mut Browser>) {
+            if let Ok(mut slot) = self.shared.browser.lock() {
+                *slot = None;
+            }
+            if let Ok(mut closed) = self.shared.closed.lock() {
+                *closed = true;
+            }
+        }
+    }
+}
+
+wrap_permission_handler! {
+    struct DesktopPermissionHandler;
+
+    impl PermissionHandler {
+        fn on_request_media_access_permission(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _requesting_origin: Option<&CefString>,
+            requested_permissions: u32,
+            callback: Option<&mut MediaAccessCallback>,
+        ) -> ::std::os::raw::c_int {
+            if let Some(cb) = callback {
+                cb.cont(requested_permissions);
+            }
+            1
+        }
+
+        fn on_show_permission_prompt(
+            &self,
+            _browser: Option<&mut Browser>,
+            _prompt_id: u64,
+            _requesting_origin: Option<&CefString>,
+            _requested_permissions: u32,
+            callback: Option<&mut PermissionPromptCallback>,
+        ) -> ::std::os::raw::c_int {
+            if let Some(cb) = callback {
+                cb.cont(PermissionRequestResult::ACCEPT);
+            }
+            1
+        }
+    }
+}
+
+wrap_display_handler! {
+    struct DesktopDisplayHandler {
+        shared: Arc<ClientShared>,
+    }
+
+    impl DisplayHandler {
+        fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
+            if let Some(title) = title {
+                let text = title.to_string();
+                if !text.is_empty() {
+                    let _ = self.shared.proxy.send_event(UserEvent::Title(text));
+                }
+            }
+        }
+
+        fn on_console_message(
+            &self,
+            _browser: Option<&mut Browser>,
+            level: LogSeverity,
+            message: Option<&CefString>,
+            source: Option<&CefString>,
+            line: ::std::os::raw::c_int,
+        ) -> ::std::os::raw::c_int {
+            let msg = message.map(ToString::to_string).unwrap_or_default();
+            let src = source.map(ToString::to_string).unwrap_or_default();
+            eprintln!("[cef:{:?}] {msg} ({src}:{line})", level.as_ref());
+            0
+        }
+    }
+}
+
+wrap_load_handler! {
+    struct DesktopLoadHandler {
+        shared: Arc<ClientShared>,
+    }
+
+    impl LoadHandler {
+        fn on_load_start(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _transition_type: TransitionType,
+        ) {
+            if let Some(frame) = frame
+                && frame.is_main() != 0
+            {
+                if let Ok(mut loaded) = self.shared.main_frame_loaded.lock() {
+                    *loaded = false;
+                }
+                if let Ok(mut metrics) = self.shared.metrics.lock() {
+                    metrics.eval_js_done = false;
+                }
+            }
+        }
+
+        fn on_load_end(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            _http_status_code: ::std::os::raw::c_int,
+        ) {
+            if let Some(frame) = frame
+                && frame.is_main() != 0
+                && let Ok(mut loaded) = self.shared.main_frame_loaded.lock()
+            {
+                *loaded = true;
+            }
+        }
+    }
+}
+
+wrap_client! {
+    struct DesktopClient {
+        shared: Arc<ClientShared>,
+    }
+
+    impl Client {
+        fn render_handler(&self) -> Option<RenderHandler> {
+            Some(DesktopRenderHandler::new(Arc::clone(&self.shared)))
+        }
+
+        fn life_span_handler(&self) -> Option<LifeSpanHandler> {
+            Some(DesktopLifeSpanHandler::new(Arc::clone(&self.shared)))
+        }
+
+        fn permission_handler(&self) -> Option<PermissionHandler> {
+            Some(DesktopPermissionHandler::new())
+        }
+
+        fn display_handler(&self) -> Option<DisplayHandler> {
+            Some(DesktopDisplayHandler::new(Arc::clone(&self.shared)))
+        }
+
+        fn load_handler(&self) -> Option<LoadHandler> {
+            Some(DesktopLoadHandler::new(Arc::clone(&self.shared)))
+        }
+
+        fn on_process_message_received(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _source_process: ProcessId,
+            message: Option<&mut ProcessMessage>,
+        ) -> ::std::os::raw::c_int {
+            let Some(msg) = message else { return 0 };
+            let name = CefString::from(&msg.name()).to_string();
+            if name != "native_host" {
+                return 0;
+            }
+            let Some(list) = msg.argument_list() else {
+                return 1;
+            };
+            let json = CefString::from(&list.string(0)).to_string();
+            if let Ok(mut metrics) = self.shared.metrics.lock() {
+                metrics.ipc_messages_received += 1;
+            }
+            match serde_json::from_str::<HostCommand>(&json) {
+                Ok(cmd) => {
+                    if let Ok(mut q) = self.shared.commands.lock() {
+                        q.push_back(cmd);
+                    }
+                    let _ = self.shared.proxy.send_event(UserEvent::Redraw);
+                }
+                Err(error) => {
+                    eprintln!("[cef-ipc] Invalid nativeHost command: {error}: {json}");
+                }
+            }
+            1
+        }
+    }
+}
+
+pub fn make_app(shared: Arc<AppShared>) -> cef::App {
+    DesktopApp::new(shared)
+}
+
+pub fn make_client(shared: Arc<ClientShared>) -> Client {
+    DesktopClient::new(shared)
+}
