@@ -1,6 +1,6 @@
 import { field } from '../../server/cardDb.ts'
 import type { CardTable, GameCode } from '../../server/rules/code.ts'
-import { supporterInstead, ability, abilityAt, abilityOptions, allowance, answer, arrives, asks, attack, attackAt, attackers, attackOptions, accent, bars, callBefore, begin, beforeCoin, benchLimit, capacity, checkup, departs, heirsBy, ending, type Effect, evolves, extraHost, countsAs, faceDownMon, beforeEvolve, falls, foiled, heeds, holds, keeps, mate, type Playable, playable, playGroup, recover, run, retreat, returns, shuffles, prizeLossWin, prizeTo, spoils, prizesIn, starts, tidy, together, twice } from './play.ts'
+import { supporterInstead, ability, abilityAt, abilityOptions, allowance, answer, arrives, asks, attack, attackAt, attackers, attackOptions, accent, bars, callBefore, begin, beforeCoin, benchLimit, capacity, checkup, departs, heirsBy, ending, type Effect, evolves, extraHost, countsAs, faceDownMon, beforeEvolve, falls, foiled, heeds, holds, keeps, mate, type Playable, playable, playGroup, recover, run, retreat, returns, shuffles, prizeLossWin, prizesNeeded, prizeTo, spoils, prizesIn, starts, tidy, together, twice } from './play.ts'
 import { POKEMON_SETUP } from './setup.ts'
 import { canonicalText as resolveText } from './canonical.ts'
 import { validatePokemonDeck } from './deck.ts'
@@ -66,6 +66,7 @@ export const code: GameCode = {
   },
   prizes: prizesIn,
   winConditions: (seat, t) => prizeLossWin(pt(t), seat),
+  prizesNeeded: (seat, t) => prizesNeeded(pt(t), seat),
   words: {
     turn: 'The next phase',
     setup: { poor: 'is too small or has no Basic Pokémon', noPrizes: 'there is no place for the prizes', notBasic: 'Only Basic Pokémon can be put down before the game begins. Take the other cards back', wrong: 'That card cannot be put there before the game begins. Take it back', many: 'Only one Pokémon can be Active. Put the others on your Bench', none: 'Put a Basic Pokémon in your Active place first' },

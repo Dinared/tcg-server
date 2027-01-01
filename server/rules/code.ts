@@ -136,6 +136,8 @@ export interface GameCode {
   prizes?(text: string): number
   /** Extra win conditions this plugin considers met for a seat, such as a tournament penalty win. */
   winConditions?(seat: number, t: CardTable): number
+  /** Remaining reward cards a seat still needs to take to win (for Tiebreaker Prize advantage), accounting for penalties. */
+  prizesNeeded?(seat: number, t: CardTable): number
   words: Words
 }
 

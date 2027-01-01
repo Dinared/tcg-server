@@ -775,6 +775,17 @@ const prizeLossImmediateWin: Variant = {
     assert.equal(g.data.music?.winner, 0, 'the 4 Prizes of penalties meet the 4 remaining Prizes needed to win, so Ann wins')
     assert.ok(logs(g).some(l => /Prize Loss penalties/.test(l)), 'the immediate penalty win is logged')
 
+    // In a Tiebreaker Game, Prize advantage compares remaining Prizes needed (after penalties), not raw pile sizes.
+    const tie = driven(CARDS)(t, ['Plain'], ['Zed'], {
+      a: ['Fire Energy'], deck: Array(10).fill('Plain'), bobsDeck: Array(10).fill('Plain'), prizeLoss: { 1: 2 },
+    })
+    add(tie, 0, Array(6).fill('Plain'), 'Prizes')
+    add(tie, 1, Array(6).fill('Plain'), 'Prizes')
+    clearWinner(tie)
+    setTiebreak(tie)
+    tie.attack('Tap')
+    assert.equal(tie.data.music?.winner, 0, 'Ann needs 4 Prizes vs Bob\'s 6 in the Tiebreaker Game and wins by Prize advantage')
+
     // A last Prize taken by a card effect counts as 1 win condition, not an override over 2 win conditions.
     const eff = driven(CARDS)(t, ['Wish'], ['Zed', 'Spare'], {
       a: ['Fire Energy'], deck: Array(10).fill('Plain'), bobsDeck: Array(10).fill('Plain'),

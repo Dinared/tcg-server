@@ -492,7 +492,8 @@ export class Game {
     const seats = this.seats.filter(s => d.seats[s] && !d.seats[s].out), tie = !!f.tiebreak && !f.justTie, acted = !!f.acted
     const left = (seat: number) => { const zone = this.prizeZone; return zone ? (d.seats[seat].piles[zone]?.length ?? 0) : 0 }
     const bare = (seat: number) => acted && !this.mons(seat).length && d.seats[seat].list.length > 0
-    const desk = this.code?.winConditions ? this.desk({ log: [], moved: [] }) : undefined
+    const desk = this.code?.winConditions || this.code?.prizesNeeded ? this.desk({ log: [], moved: [] }) : undefined
+    const needed = (seat: number) => desk && this.code?.prizesNeeded ? this.code.prizesNeeded(seat, desk) : left(seat)
     const extra = new Set<number>()
     const scores = new Map<number, number>()
     for (const s of seats) {
@@ -988,7 +989,7 @@ export class Game {
       binned: seat => d.binned?.[seat] ?? 0,
 
       say,
-      win: (seat, text = 'wins the game') => { this.markExplicit(seat); say(seat, text) },
+      win: (seat, text = 'wins the game', prize = false) => { if (prize) this.markTook(seat); else this.markExplicit(seat); say(seat, text) },
       anotherTurn: skipBetween => { if (d.turn.seat !== null) d.extraTurn = { seat: d.turn.seat, ...(skipBetween ? { skipBetween: true as const } : {}) } },
       skipDraw: seat => { d.skipDraw = [...new Set([...(d.skipDraw ?? []), seat])] },
       // The last announcement of a card replaces the one before, such as a copied attack.
