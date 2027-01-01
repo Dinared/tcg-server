@@ -8,7 +8,7 @@ export const families = {
   short: ['stringsShort', 'celloShort', 'contrabassShort'],
   plucked: ['harp', 'pizzicato', 'guitar', 'dulcimer', 'overdrive', 'palm'],
   bass: ['bass', 'fingered'],
-  voice: ['seh', 'fee', 'roh', 'choir', 'ooh'],
+  voice: ['choir', 'ooh'],
   organ: ['organ', 'drawbar'],
   mallet: ['piano', 'xylophone', 'bells', 'glockenspiel', 'marimba', 'kalimba', 'steel', 'vibraphone', 'celesta'],
   synth: ['glass', 'halo'],

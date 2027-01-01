@@ -15,11 +15,12 @@ const callBar = (bar: number) => [12, 13, 28, 29].includes(bar)
 export function chorus(score: { band: Band; tones: Tone[] }, guest: boolean) {
   const { band, tones } = score
   const level = guest ? 0.52 : 1
-  band.chant = [{ of: 'choir', loud: 0.43 * level, pan: -0.16, rise: 0.025, fall: 0.14, hall: 0.38 }]
-  band.descant = [{ of: 'ooh', loud: 0.33 * level, pan: 0.22, rise: 0.14, fall: 0.32, hall: 0.45 }]
-  for (const vowel of ['seh', 'fee', 'roh']) {
-    band[vowel] = [{ of: vowel, loud: 0.38, fall: 0.11, hall: 0.28 }, { of: 'choir', loud: 0.2, rise: 0.08, hall: 0.42 }]
-  }
+  band.chant = [{ of: 'choir', loud: 0.39 * level, pan: -0.16, rise: 0.045, fall: 0.2, hall: 0.43 }]
+  band.descant = [{ of: 'ooh', loud: 0.24 * level, pan: 0.22, rise: 0.16, fall: 0.32, hall: 0.45 }]
+  band.invocation = [
+    { of: 'choir', loud: 0.56, pan: -0.18, rise: 0.025, fall: 0.16, hall: 0.42 },
+    { of: 'ooh', up: 12, loud: 0.36, pan: 0.18, rise: 0.045, fall: 0.2, hall: 0.46 },
+  ]
   const backing = tones.filter(([part]) => ['bass', 'pad', 'organ'].includes(part))
   for (const tone of tones) {
     if (callBar(Math.floor(tone[1] / 4)) && (guest ? !['coil', 'shake'].includes(tone[0]) : tone[0] === 'drum')) tone[4] *= 0.38
@@ -45,13 +46,11 @@ export function chorus(score: { band: Band; tones: Tone[] }, guest: boolean) {
       tones.push([part, start + at, beats, fit(pitch), loud])
     }
     if (callBar(bar)) {
-      // Land the long syllable on the chord and transpose the pickup with it.
-      const landing = fit(43)
-      for (const note of [landing, landing + 12, landing + 24]) {
-        tones.push(['seh', start + 0.25, 0.625, note + 2, 0.94])
-        tones.push(['fee', start + 1.25, 0.5, note + 5, 0.82])
-        tones.push(['roh', start + 2, 1.5, note, 1])
-      }
+      // Two short pulses resolve to a held note. Move all three together.
+      const landing = fit(50)
+      tones.push(['invocation', start + 0.25, 0.625, landing + 2, 0.94])
+      tones.push(['invocation', start + 1.25, 0.5, landing + 5, 0.82])
+      tones.push(['invocation', start + 2, 1.625, landing, 1])
       return
     }
     const high = bar >= 8 && bar < 16 || bar >= 24
@@ -60,12 +59,11 @@ export function chorus(score: { band: Band; tones: Tone[] }, guest: boolean) {
     const phrase = bar % 2 ? [[0, 1.25, 3], [1.75, 1.875, 0]] : [[0, 0.75, 0], [1, 0.5, 5], [2.5, 1.125, 3]]
     for (const [at, beats, step] of phrase) {
       sing('chant', at, beats, base + step, at ? 0.83 : 1)
-      sing('chant', at, beats, base + step + (high ? 12 : -5), 0.69)
+      if (high) sing('chant', at, beats, base + step + 12, 0.64)
     }
     if (high) {
-      sing('descant', 0, 3.5, base - 12, 0.78)
-      sing('descant', 0.5, 1.5, base + 19, 0.82)
-      sing('descant', 2, 1.75, base + (bar % 2 ? 15 : 17), 0.95)
+      sing('descant', 0.5, 1.5, base + (bar % 2 ? 19 : 15), 0.82)
+      sing('descant', 2, 1.75, base + (bar % 2 ? 15 : 19), 0.95)
     }
   })
   tones.sort((a, b) => a[1] - b[1])

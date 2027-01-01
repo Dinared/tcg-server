@@ -170,7 +170,7 @@ function write(mode: Mode, all: Theme[]): { tones: Tone[]; band: Band } {
 const AND = '+', VERSUS = '>'
 export const THEMES: Record<string, { name: string; mood: string; pace: [number, number, number] }> = {
   ...COLORS,
-  sephiroth: { name: 'Sephiroth', mood: 'A low chant climbs through the strings. Twice the choir calls over tolling bells.', pace: [76, 94, 136] },
+  sephiroth: { name: 'Sephiroth', mood: 'A low chant climbs through the strings. Twice the choir calls over tolling bells.', pace: [76, 94, 172] },
   azula: { name: 'Fire Lord Azula', mood: 'A coiling flute between the horn calls', pace: [72, 90, 128] },
   ozai: { name: 'Fire Lord Ozai', mood: 'A royal procession of horns and low brass gives way to a choral oath', pace: [66, 80, 112] },
   'fire-nation': { name: 'Fire Nation', mood: 'Two ranks of war drums trade calls under the horns', pace: [72, 90, 128] },
