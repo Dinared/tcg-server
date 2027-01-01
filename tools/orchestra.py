@@ -20,6 +20,8 @@ RATE = 44100
 # Bank, program, lowest and highest note, steps between notes, seconds of each.
 HELD, STRUCK = 3.8, 2.2
 TUNED = {
+    'piano': (0, 0, 28, 88, 4, STRUCK), 'viola': (0, 41, 48, 76, 4, HELD),
+    'piccolo': (0, 72, 72, 96, 4, HELD), 'xylophone': (0, 13, 60, 92, 4, 1.2),
     'violin': (0, 40, 55, 91, 4, HELD), 'cello': (0, 42, 36, 72, 4, HELD), 'strings': (0, 48, 36, 88, 4, HELD), 'slow': (0, 49, 48, 76, 4, HELD), 'tremolo': (0, 44, 48, 76, 4, HELD),
     'contrabass': (0, 43, 28, 48, 4, HELD), 'pizzicato': (0, 45, 36, 84, 4, 1.2), 'harp': (0, 46, 40, 92, 4, STRUCK), 'timpani': (0, 47, 38, 53, 3, 2.0), 'choir': (0, 52, 48, 80, 4, HELD), 'ooh': (0, 53, 48, 80, 4, HELD),
     'trumpet': (0, 56, 55, 87, 4, HELD), 'trombone': (0, 57, 34, 66, 4, HELD), 'horn': (0, 60, 40, 76, 4, HELD), 'brass': (0, 61, 40, 80, 4, HELD),
@@ -37,6 +39,7 @@ DRUMS = {
     'tomLow': (128, 0, 43), 'tom': (128, 0, 47), 'rockKick': (128, 16, 36), 'rockSnare': (128, 16, 38), 'rim': (128, 0, 37),
     'tambourine': (128, 0, 54), 'shaker': (128, 0, 82), 'conga': (128, 0, 64), 'bongo': (128, 0, 60), 'bongoLow': (128, 0, 61),
     'block': (128, 0, 77), 'blockHigh': (128, 0, 76), 'claves': (128, 0, 75), 'triangle': (128, 0, 81), 'triangleShut': (128, 0, 80), 'cowbell': (128, 0, 56),
+    'timbale': (128, 0, 65), 'timbaleLow': (128, 0, 66),
 }
 
 def var(n):
