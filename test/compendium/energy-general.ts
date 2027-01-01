@@ -131,9 +131,11 @@ const specialRemainsSpecial: Variant = {
 // If a card gives off Energy of any type then that card counts as an Energy card of that type.
 // A Buzzap'd Electrode chosen to give 2 Grass Energy counts as a Grass Energy card and can be
 // Energy Transferred by Venusaur's Pokémon Power.
+// This variant covers fixed Grass wording only: the Electrode card here always gives [G] Energy.
+// The Electrode that lets the player choose the type is covered by the chosenType variant below.
 const buzzapIsGrassCard: Variant = {
   name: 'rule',
-  expected: 'Electrode attached as a Special Energy card that provides 2 Grass Energy is a Grass Energy card: it pays [G][G] itself and Venusaur\'s Energy Trans moves it from one Pokémon to another.',
+  expected: 'Electrode with fixed [G] wording, attached as a Special Energy card that provides 2 Grass Energy, is a Grass Energy card: it pays [G][G] itself and Venusaur\'s Energy Trans moves it from one Pokémon to another.',
   run: t => {
     const CARDS: Cards = {
       Electrode: mon('Ability: Buzzap. Once during your turn (before your attack), you may Knock Out this Pokemon and attach it to one of your [G] Pokemon as a Special Energy card. This card provides 2 [G] Energy only while this card is attached to a Pokemon. | [C] Tap: 10 damage.', { HP: '100', Type: 'Lightning' }),
@@ -176,6 +178,69 @@ const buzzapIsGrassCard: Variant = {
     }
     assert.deepEqual(attached(g, 'Target'), ['Electrode'], 'Energy Trans moved the Electrode card as a Grass Energy card')
     assert.deepEqual(attached(g, 'Venusaur'), [], 'Venusaur no longer has the Energy card')
+  },
+}
+
+// Same ruling, with an Electrode worded like the printed card: the player chooses the type of Energy.
+export const buzzapChosenType: Variant = {
+  name: 'chosenType',
+  expected: 'Electrode, which Buzzap turns into an Energy card of a type the player chooses (Grass), provides 2 Grass Energy and is a Grass Energy card: it pays [G][G] itself and Venusaur\'s Energy Trans moves it from one Pokémon to another. Control: when Fire is chosen instead, Energy Trans cannot move it.',
+  run: t => {
+    const CARDS: Cards = {
+      Electrode: mon("Pokemon Power: Buzzap. At any time during your turn (before your attack), you may Knock Out Electrode and attach it to 1 of your other Pokemon. If you do, choose a type of Energy. Electrode is now an Energy card (instead of a Pokemon) that provides 2 energy of that type. This power can't be used if Electrode is Asleep, Confused, or Paralyzed. | [C] Tap: 10 damage.", { HP: '100', Type: 'Lightning' }),
+      Venusaur: mon("Pokemon Power: Energy Trans. As often as you like during your turn (before your attack), you may take 1 [G] Energy card attached to 1 of your Pokemon and attach it to a different one. This power can't be used if this Pokemon is Asleep, Confused, or Paralyzed. | [G][G] Big: 40 damage.", { Type: 'Grass' }),
+      Target: mon('[C] Tap: 10 damage.', { Type: 'Grass' }),
+      Pad: mon(), 'Prize A': mon(), 'Prize B': mon(),
+    }
+    /** Buzzaps Electrode onto Venusaur as Energy of the given type. */
+    const buzzap = (type: string) => {
+      const g = duel(t, CARDS, ['Venusaur', 'Electrode', 'Target'], ['Pad'], {}, [])
+      const prizes = g.room.game.rules.zones.find(z => z.label === 'Prizes')!.key
+      stock(g, CARDS, 1, prizes, ['Prize A', 'Prize B'])
+
+      // Buzzap Electrode, attach it to Venusaur, and choose its type.
+      g.a.do({ do: 'ability', id: g.card('Electrode', 0)!.id })
+      consent(g)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'Buzzap asks which Pokémon receives Electrode')
+      pick(g, ['Venusaur'])
+      const typeQ = g.q(g.a)
+      assert.ok(typeQ?.choices.some(c => c.label.includes(type)), `${type} is offered as a type among ${typeQ?.choices.map(c => c.label).join(', ')}`)
+      const chosen = typeQ!.choices.find(c => c.label.includes(type))!
+      g.a.do({ do: 'answer', step: typeQ!.step, port: chosen.port, ...(chosen.value === undefined ? {} : { value: chosen.value }) })
+      assert.deepEqual(attached(g, 'Venusaur'), ['Electrode'], 'Electrode is attached to Venusaur as Energy')
+      return g
+    }
+    const g = buzzap('Grass')
+
+    // It provides 2 Grass Energy, enough for Venusaur's [G][G] attack on its own.
+    g.a.do({ do: 'attack' })
+    const choices = g.q(g.a)!.choices
+    assert.ok(choices.some(c => c.port === 'attack' && c.label.startsWith('Big')), 'the one attached card provides 2 Grass Energy for [G][G]')
+    noAttack(g)
+
+    // It counts as a Grass Energy card, so Energy Trans can move it to Target.
+    g.a.do({ do: 'ability', id: g.card('Venusaur', 0)!.id })
+    const abilityQ = g.q(g.a)
+    assert.ok(abilityQ?.choices.some(c => c.label.startsWith('Energy Trans')), 'Energy Trans is offered')
+    const choose = abilityQ!.choices.find(c => c.label.startsWith('Energy Trans'))!
+    g.a.do({ do: 'answer', step: abilityQ!.step, port: choose.port, ...(choose.value === undefined ? {} : { value: choose.value }) })
+    // Answer any choice of source or destination the engine asks; only Electrode and Target fit.
+    for (let i = 0; i < 5 && g.q(g.a)?.cards; i++) {
+      const nq = g.q(g.a)!
+      const pickOne = nq.cards!.find(c => c.ok && (c.front.name === 'Electrode' || c.front.name === 'Target'))
+      assert.ok(pickOne, 'a legal Energy Trans choice is offered')
+      g.a.do({ do: 'answer', step: nq.step, port: 'pick', ids: [pickOne.id] })
+    }
+    assert.deepEqual(attached(g, 'Target'), ['Electrode'], 'Energy Trans moved the Electrode card as a Grass Energy card')
+    assert.deepEqual(attached(g, 'Venusaur'), [], 'Venusaur no longer has the Energy card')
+
+    // Control: an Electrode that gives Fire is not a Grass Energy card, so there is nothing for Energy Trans to move.
+    const fire = buzzap('Fire')
+    fire.a.do({ do: 'ability', id: fire.card('Venusaur', 0)!.id })
+    const fireQ = fire.q(fire.a)
+    assert.ok(!`${fireQ?.title} ${fireQ?.choices?.map(c => c.label).join(' ')}`.includes('Energy Trans'), 'Energy Trans is not offered for a Fire Electrode')
+    assert.deepEqual(attached(fire, 'Venusaur'), ['Electrode'], 'the Fire Electrode stays on Venusaur')
   },
 }
 
@@ -291,7 +356,7 @@ const energySymbolCount: Variant = {
 const scenarios: Scenario[] = [
   { key: 'modern/664/a', variants: [noObligationToAttachOrAttack] },
   { key: 'modern/665/a', variants: [specialRemainsSpecial] },
-  { key: 'modern/667/a', variants: [buzzapIsGrassCard] },
+  { key: 'modern/667/a', variants: [buzzapIsGrassCard, buzzapChosenType] },
   { key: 'modern/668/a', variants: [specialOnlyWhileAttached] },
   { key: 'modern/669/a', variants: [energySymbolCount] },
 ]

@@ -44,12 +44,17 @@ const names = (g: G, zone: string, seat = 0) => g.pile(zone, seat)
 // Printing: XY2_99 (Ultra Ball).
 const trainerSequence: Variant = {
   name: 'rule',
-  expected: 'While Ultra Ball resolves it is on the field and not yet in the discard pile; the two discarded cards go to the discard pile at once, the chosen Pokemon is revealed to the opponent and shuffled into the deck before the searched card is put into the hand, and the Trainer itself is discarded last.',
+  expected: 'Ultra Ball is on the field and not in the discard pile while it resolves; the two discarded cards go to the discard pile at once; the chosen Pokemon is shown to the opponent and put into the hand; the deck is shuffled after that; and the Trainer itself is discarded last.',
   run: t => {
     const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['Ultra', 'Pad1', 'Pad2', 'Pad3'], deck: ['Chosen', 'Zed', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
-    let shuffles = 0
+    let shuffles = 0, chosenInHandAtShuffle: boolean | undefined, ultraInDiscardAtShuffle: boolean | undefined
     const original = g.game.shuffle
-    g.game.shuffle = (cards: any[]) => { shuffles++; return original(cards) }
+    g.game.shuffle = (cards: any[]) => {
+      shuffles++
+      chosenInHandAtShuffle = names(g, 'hand').includes('Chosen')
+      ultraInDiscardAtShuffle = names(g, 'Discard').includes('Ultra')
+      return original(cards)
+    }
 
     g.play('Ultra')
     let q = g.q(g.a)
@@ -73,6 +78,8 @@ const trainerSequence: Variant = {
     assert.deepEqual(names(g, 'Discard').toSorted(), ['Pad1', 'Pad2', 'Ultra'], 'Ultra Ball went to the discard pile after its actions')
     assert.ok(!g.data.table.some(c => g.data.prints[c.print].name === 'Ultra'), 'Ultra Ball is no longer on the field')
     assert.equal(shuffles, 1, 'the deck was shuffled after the search')
+    assert.equal(chosenInHandAtShuffle, true, 'the chosen Pokemon is already in the hand when the deck is shuffled')
+    assert.equal(ultraInDiscardAtShuffle, false, 'Ultra Ball is still not in the discard pile when the deck is shuffled')
     const shown = g.b.got.filter((m: any) => m.t === 'shown')
     assert.ok(shown.some((m: any) => m.cards.some((c: any) => c.name === 'Chosen')), 'the selected Pokemon was shown to the opponent')
     assert.ok(g.b.got.some((m: any) => m.t === 'log' && m.lines.some((l: any) => /reveals and moves Chosen/.test(l.text))), 'the opponent sees the reveal in the log')

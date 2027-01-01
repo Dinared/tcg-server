@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { HAND } from '../../shared/zones.ts'
 import { driven } from '../driven.ts'
+import { buzzapChosenType } from './energy-general.ts'
 import type { Scenario, Variant } from './_types.ts'
 
 // Legacy compendium decisions from the BW historical page:
@@ -306,45 +307,106 @@ const normalEnergyAmount: Variant = {
 // ---- Lum Berry errata (bw/758).
 const lumBerryRecoversAll: Variant = {
   name: 'rule',
-  expected: 'With the errata wording attached to a Pokemon affected by any Special Conditions, at the end of the turn it recovers from all of them and the Tool is discarded.',
+  expected: 'With the errata wording attached to a Pokemon affected by any Special Conditions, at the end of the turn it recovers from all of them and the Tool is discarded. Coins are tails, so without the Tool the same conditions persist through the checkup.',
   run: t => {
-    const check = (g: ReturnType<ReturnType<typeof driven>>, seat: number, host: { id: string; turn?: number; counters: Record<string, number> }, berry: string) => {
-      const oldCoin = g.game.coin
-      g.game.coin = () => true
-      t.after(() => { g.game.coin = oldCoin })
-      g.pass()
-      const after = g.data.table.find(c => c.id === host.id)!
-      assert.equal(after.turn ?? 0, 0, 'the Pokemon recovers from being Asleep')
-      assert.equal(after.counters.blue, undefined, 'Poisoned is gone')
-      assert.equal(after.counters.red, undefined, 'Burned is gone')
-      assert.equal(g.data.table.find(c => c.id === berry)?.on, undefined, 'Lum Berry is no longer attached')
-      assert.ok(g.data.seats[seat].piles[g.room.game.rules.discard!].some(c => c.id === berry), 'Lum Berry is in its owner discard pile')
+    type G = ReturnType<ReturnType<typeof driven>>
+    type Cond = { turn?: number; red?: boolean; blue?: boolean }
+    /** Coins are tails: Asleep and Burned are not cured by a coin at the checkup. */
+    const tails = (g: G) => { g.game.coin = () => false }
+    const inflict = (host: { turn?: number; counters: Record<string, number> }, c: Cond) => {
+      if (c.turn !== undefined) host.turn = c.turn
+      if (c.red) host.counters.red = 1
+      if (c.blue) host.counters.blue = 1
+    }
+    const state = (g: G, id: string) => g.data.table.find(c => c.id === id)!
+    const hostOf = (g: G, id: string) => g.data.table.find(c => c.id === id)?.on
+    const discarded = (g: G, seat: number, id: string) => g.data.seats[seat].piles[g.room.game.rules.discard!].some(c => c.id === id)
+    const attachFromHand = (g: G, v: G['a'], host: { id: string }) => {
+      const berry = v.hand().find(c => c.front.name === 'Lum Berry')!.id
+      v.do({ do: 'attach', ids: [berry], to: host.id })
+      assert.equal(hostOf(g, berry), host.id, 'Lum Berry is attached to the affected Pokemon')
+      return berry
     }
 
-    // At the end of Ann's turn.
-    const ann = driven(CARDS)(t, ['Plain', 'Next'], ['Other'], { hand: ['Lum Berry'] })
-    const annHost = ann.card('Plain')!
-    annHost.turn = 3
-    annHost.counters.blue = 1
-    annHost.counters.red = 1
-    const annBerry = ann.a.hand().find(c => c.front.name === 'Lum Berry')!.id
-    ann.a.do({ do: 'attach', ids: [annBerry], to: annHost.id })
-    assert.equal(ann.data.table.find(c => c.id === annBerry)?.on, annHost.id, 'Lum Berry is attached to the affected Pokemon')
-    check(ann, 0, annHost, annBerry)
+    // Ann's Pokemon at the end of Ann's own turn, with or without Lum Berry attached during that turn.
+    const annsTurnEnds = (cond: Cond, berry: boolean) => {
+      const g = driven(CARDS)(t, ['Plain', 'Next'], ['Other'], { hand: berry ? ['Lum Berry'] : [] })
+      tails(g)
+      const host = g.card('Plain')!
+      inflict(host, cond)
+      const berryId = berry ? attachFromHand(g, g.a, host) : undefined
+      g.pass()
+      return { g, host: state(g, host.id), berryId }
+    }
+    // Bob's Pokemon at the end of Bob's own turn, with or without a Lum Berry that Bob attaches.
+    const bobsTurnEnds = (berry: boolean) => {
+      const g = driven(CARDS)(t, ['Other'], ['Plain', 'Next'])
+      tails(g)
+      g.pass()
+      assert.equal(g.data.turn.seat, 1, 'it is Bob\'s turn')
+      const host = g.card('Plain', 1)!
+      inflict(host, { turn: 3, red: true, blue: true })
+      let berryId: string | undefined
+      if (berry) {
+        g.game.add(1, [{ plugin: 'pokemon', name: 'Lum Berry', set: '', faces: ['x'], fields: CARDS['Lum Berry'] }], HAND, 'x')
+        berryId = g.data.seats[1].piles[HAND].find(c => g.data.prints[c.print].name === 'Lum Berry')!.id
+        g.b.do({ do: 'attach', ids: [berryId], to: host.id })
+        assert.equal(hostOf(g, berryId), host.id, 'Bob\'s Lum Berry is attached to his affected Pokemon')
+      }
+      g.pass()
+      return { g, host: state(g, host.id), berryId }
+    }
+    // Ann's Pokemon is Paralyzed during Bob's turn: it wears off only at the checkup after Ann's own next turn.
+    const paralyzedThroughBobsTurn = (berry: boolean) => {
+      const g = driven(CARDS)(t, ['Plain', 'Next'], ['Other'], { hand: berry ? ['Lum Berry'] : [] })
+      tails(g)
+      const host = g.card('Plain')!
+      const berryId = berry ? attachFromHand(g, g.a, host) : undefined
+      g.pass()
+      assert.equal(g.data.turn.seat, 1, 'it is Bob\'s turn')
+      inflict(host, { turn: 1 })
+      g.pass()
+      return { g, host: state(g, host.id), berryId }
+    }
 
-    // At the end of Bob's turn, on Bob's own Pokemon.
-    const bob = driven(CARDS)(t, ['Other'], ['Plain', 'Next'])
-    bob.pass()
-    assert.equal(bob.data.turn.seat, 1, 'it is Bob\'s turn')
-    const bobHost = bob.card('Plain', 1)!
-    bobHost.turn = 3
-    bobHost.counters.blue = 1
-    bobHost.counters.red = 1
-    bob.game.add(1, [{ plugin: 'pokemon', name: 'Lum Berry', set: '', faces: ['x'], fields: CARDS['Lum Berry'] }], HAND, 'x')
-    const bobBerry = bob.data.seats[1].piles[HAND].find(c => bob.data.prints[c.print].name === 'Lum Berry')!.id
-    bob.b.do({ do: 'attach', ids: [bobBerry], to: bobHost.id })
-    assert.equal(bob.data.table.find(c => c.id === bobBerry)?.on, bobHost.id, 'Bob\'s Lum Berry is attached to his affected Pokemon')
-    check(bob, 1, bobHost, bobBerry)
+    // Asleep and Burned, plus Poisoned, at the end of Ann's turn.
+    const sleepy = annsTurnEnds({ turn: 3, red: true, blue: true }, true)
+    assert.equal(sleepy.host.turn ?? 0, 0, 'the Pokemon recovers from being Asleep')
+    assert.equal(sleepy.host.counters.blue, undefined, 'Poisoned is gone')
+    assert.equal(sleepy.host.counters.red, undefined, 'Burned is gone')
+    assert.equal(hostOf(sleepy.g, sleepy.berryId!), undefined, 'Lum Berry is no longer attached')
+    assert.ok(discarded(sleepy.g, 0, sleepy.berryId!), 'Lum Berry is in its owner discard pile')
+    const sleepyControl = annsTurnEnds({ turn: 3, red: true, blue: true }, false)
+    assert.equal(sleepyControl.host.turn, 3, 'without Lum Berry the Pokemon stays Asleep through the checkup')
+    assert.equal(sleepyControl.host.counters.red, 1, 'without Lum Berry Burned stays')
+    assert.equal(sleepyControl.host.counters.blue, 1, 'without Lum Berry Poisoned stays')
+
+    // Confused and Poisoned at the end of Ann's turn: Confused is not cured by the checkup itself.
+    const confused = annsTurnEnds({ turn: 2, blue: true }, true)
+    assert.equal(confused.host.turn ?? 0, 0, 'the Pokemon recovers from being Confused')
+    assert.equal(confused.host.counters.blue, undefined, 'Poisoned is gone')
+    assert.ok(discarded(confused.g, 0, confused.berryId!), 'Lum Berry is in its owner discard pile')
+    const confusedControl = annsTurnEnds({ turn: 2, blue: true }, false)
+    assert.equal(confusedControl.host.turn, 2, 'without Lum Berry the Pokemon stays Confused')
+    assert.equal(confusedControl.host.counters.blue, 1, 'without Lum Berry Poisoned stays')
+
+    // Paralyzed during Bob\'s turn, so it has not yet worn off by its owner\'s turn ending.
+    const paralyzed = paralyzedThroughBobsTurn(true)
+    assert.equal(paralyzed.host.turn ?? 0, 0, 'the Pokemon recovers from being Paralyzed at the end of Bob\'s turn')
+    assert.ok(discarded(paralyzed.g, 0, paralyzed.berryId!), 'Lum Berry is in its owner discard pile')
+    const paralyzedControl = paralyzedThroughBobsTurn(false)
+    assert.equal(paralyzedControl.host.turn, 1, 'without Lum Berry the Pokemon stays Paralyzed through Bob\'s turn end')
+
+    // Bob\'s own Pokemon at the end of Bob\'s turn.
+    const bob = bobsTurnEnds(true)
+    assert.equal(bob.host.turn ?? 0, 0, 'Bob\'s Pokemon recovers from being Asleep')
+    assert.equal(bob.host.counters.red, undefined, 'Burned is gone')
+    assert.equal(bob.host.counters.blue, undefined, 'Poisoned is gone')
+    assert.equal(hostOf(bob.g, bob.berryId!), undefined, 'Lum Berry is no longer attached')
+    assert.ok(discarded(bob.g, 1, bob.berryId!), 'Bob\'s Lum Berry is in its owner discard pile')
+    const bobControl = bobsTurnEnds(false)
+    assert.equal(bobControl.host.turn, 3, 'without Lum Berry Bob\'s Pokemon stays Asleep')
+    assert.equal(bobControl.host.counters.red, 1, 'without Lum Berry Burned stays')
   },
 }
 
@@ -356,6 +418,8 @@ const scenarios: Scenario[] = [
   { key: 'bw/176/c', variants: [mayEndTurnWithoutEnergyOrAttack] },
   { key: 'bw/176/e', variants: [specialEnergyTypedOutsidePlay] },
   { key: 'bw/176/f', variants: [specialEnergyRemainsSpecial] },
+  // The same ruling as modern/667/a.
+  { key: 'bw/176/g', variants: [{ ...buzzapChosenType, name: 'rule' }] },
   { key: 'bw/176/i', variants: [normalEnergyAmount] },
   { key: 'bw/758/a', variants: [lumBerryRecoversAll] },
 ]

@@ -179,7 +179,7 @@ const drawLastThenWin: Variant = {
     assert.equal(g.data.turn.seat, 0, 'Ann\'s next turn begins')
     assert.equal(pile(g, 'Deck').length, 0, 'Ann drew her last card at the start of her turn')
     assert.deepEqual(pile(g, 'hand'), ['Lightning Energy'], 'the last card drawn was the Lightning Energy')
-    assert.ok(!logs(g).some(l => /Ann has no cards left to draw/.test(l)), 'Ann does not lose when she draws the last card')
+    assert.ok(!logs(g).some(l => /^0:has no cards left to draw/.test(l)), 'Ann does not lose when she draws the last card')
 
     g.a.do({ do: 'attach', ids: [g.data.seats[0].piles[HAND].find(c => g.data.prints[c.print].name === 'Lightning Energy')!.id], to: g.card('Raichu')!.id })
     g.attack('Gigashock')
@@ -187,7 +187,7 @@ const drawLastThenWin: Variant = {
     assert.equal(question(g, 1) ?? null, null, 'the Knock Out questions end')
     assert.equal(g.data.table.filter(c => c.holder === 1 && !c.on).length, 0, 'all of Bob\'s Pokemon are gone')
     assert.ok(logs(g).some(l => /1:has no Pokémon left in play, so Ann wins/.test(l)), 'Ann wins the game')
-    assert.ok(!logs(g).some(l => /Ann has no cards left to draw/.test(l)), 'Ann is not lost for her empty deck before her next turn')
+    assert.ok(!logs(g).some(l => /^0:has no cards left to draw/.test(l)), 'Ann is not lost for her empty deck before her next turn')
     assert.equal(pile(g, 'Deck').length, 0, 'Ann\'s deck is still empty')
   },
 }
@@ -212,8 +212,9 @@ const wildfireDeckOut: Variant = {
     assert.equal(pile(g, 'Deck', 1).length, 0, 'Wildfire discarded the last 3 cards of Bob\'s deck')
     assert.equal(pile(g, 'Discard', 1).filter(n => n === 'Plain').length, 3, 'the 3 discarded cards went to Bob\'s discard pile')
     assert.equal(g.data.turn.seat, 1, 'Bob\'s turn begins')
-    assert.ok(logs(g).some(l => /1:has no cards left to draw, so Ann wins/.test(l)), 'Bob cannot draw and Ann wins')
-    assert.ok(!logs(g).some(l => /Ann has no cards left to draw/.test(l)), 'Ann did not lose')
+    // Log lines carry the seat number, not the name: a deck-out line reads "1:has no cards left to draw, so Ann wins".
+    assert.ok(logs(g).some(l => /^1:has no cards left to draw, so Ann wins$/.test(l)), 'Bob cannot draw and Ann wins')
+    assert.ok(!logs(g).some(l => /^0:has no cards left to draw/.test(l)), 'Ann did not lose')
     assert.equal(g.slot('Frail', 1), 'active', 'Frail was not Knocked Out')
   },
 }
