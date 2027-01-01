@@ -319,7 +319,7 @@ export interface CardTable {
   turnUp(seat: number, label: string, ids?: string[]): GameCard[]
   laid(c: GameCard): boolean
   say(seat: number, text: string): void
-  win(seat: number, text?: string): void
+  win(seat: number, text?: string, prize?: boolean): void
   kept(key: string): unknown
   keep(key: string, value: unknown): void
   /** The config of the game's plugin for this table, as plain data from its `ours` block. */

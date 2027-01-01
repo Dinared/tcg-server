@@ -86,6 +86,7 @@ const CARDS: Record<string, Record<string, string>> = {
 
   // 878 / 879 / 880 / 881: Stinger GX with tournament Prize Loss penalties.
   'Naganadel GX': mon("[C][C][C] Stinger GX: Both players shuffle their Prize cards into their decks. Then, each player puts the top 3 cards of their deck face down as their Prize cards. (You can't use more than 1 GX attack in a game.) | [C] Claw: 30 damage. | When your Pokemon-GX is Knocked Out, your opponent takes 2 Prize cards.", { Stage: 'Basic (GX)', HP: '210', Type: 'Psychic' }),
+  Wish: mon('[C] Wish: Take a Prize card. Both Active Pokemon are Knocked Out.', { HP: '60' }),
   Mark: mon(undefined, { HP: '30' }),
   Spare: mon(undefined, { HP: '200' }),
 }
@@ -773,6 +774,16 @@ const prizeLossImmediateWin: Variant = {
     assert.equal(pile(g, 'Prizes', 0).length, 4, 'Ann now has four Prizes left in a six-Prize game')
     assert.equal(g.data.music?.winner, 0, 'the 4 Prizes of penalties meet the 4 remaining Prizes needed to win, so Ann wins')
     assert.ok(logs(g).some(l => /Prize Loss penalties/.test(l)), 'the immediate penalty win is logged')
+
+    // A last Prize taken by a card effect counts as 1 win condition, not an override over 2 win conditions.
+    const eff = driven(CARDS)(t, ['Wish'], ['Zed', 'Spare'], {
+      a: ['Fire Energy'], deck: Array(10).fill('Plain'), bobsDeck: Array(10).fill('Plain'),
+    })
+    add(eff, 0, ['Plain'], 'Prizes')
+    add(eff, 1, ['Plain'], 'Prizes')
+    clearWinner(eff)
+    eff.attack('Wish')
+    assert.equal(eff.data.music?.winner, 1, 'Bob wins 2 win conditions (last Prize + Ann bare) to Ann\'s 1 (effect-taken last Prize)')
   },
 }
 

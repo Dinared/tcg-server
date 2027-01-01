@@ -113,7 +113,7 @@ export function adaptPokemonTable(t: CardTable, hooks: PokemonTableHooks): Pokem
       const z = prizeZone(), l = z ? t.zoneCards(seat, z.key) : []
       if (!l.length) return
       t.run(seat, { do: 'transfer', from: z!.key, pick: 'top', to: HAND, at: 'top', up: true, n: Math.min(n, l.length) })
-      if (!t.zoneCards(seat, z!.key).length) t.win(seat, PRIZE_LAST)
+      if (!t.zoneCards(seat, z!.key).length) t.win(seat, PRIZE_LAST, true)
     },
     addPrizes: (seat, ids, up = false) => {
       const z = prizeZone(); if (!z) return 0

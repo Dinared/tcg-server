@@ -380,6 +380,10 @@ export class Game {
     const f = this.flowOf(true); if (!f) return
     f.explicit = [...new Set([...(f.explicit ?? []), seat])]; f.judge = true; f.acted = true
   }
+  private markTook(seat: number) {
+    const f = this.flowOf(true); if (!f) return
+    f.took = [...new Set([...(f.took ?? []), seat])]; f.judge = true; f.acted = true
+  }
   /** The seats in the order of turns, beginning with the player whose turn comes next. */
   private around(list: number[]): number[] {
     const ring = clockwise(this.seats), start = this.data.turn.seat === null ? null : this.nextSeat(this.data.turn.seat, 1)
@@ -496,8 +500,8 @@ export class Game {
       if (f.took?.includes(s)) n++
       if (f.explicit?.includes(s)) n += 100
       const others = seats.filter(q => q !== s); if (others.length === 1 && bare(others[0])) n++
-      if (tie && others.length === 1 && left(s) < left(others[0])) n++
-      const more = desk ? this.code!.winConditions!(s, desk) : 0
+      if (tie && others.length === 1 && needed(s) < needed(others[0])) n++
+      const more = desk && this.code?.winConditions ? this.code.winConditions(s, desk) : 0
       if (more) { n += more; extra.add(s) }
       scores.set(s, n)
     }
