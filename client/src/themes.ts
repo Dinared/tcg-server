@@ -207,13 +207,43 @@ export function themeOf(id: string): Theme | null {
   const [tune, second = tune, third = second, fourth = third] = all
   return { ...tune, name: all.map(t => t.name).join(' and '), bpm: second.bpm, drums: second.drums, bass: third.bass, harm: fourth.harm, duty: fourth.duty, warm: fourth.warm }
 }
-/** The track of a theme by its name. Both versions have the same melody and chords, so they can come from different mixes. */
-export function trackNamed(id: string): Track | null {
-  const [calm, fight = calm] = id.split(VERSUS).map(themeOf); if (!calm || !fight) return null
+const familyVoices = new Map<string, NonNullable<Track['leadSound']>>([
+  ['caterpie', { warm: true }],
+  ['metapod', { duty: 0.5 }],
+  ['butterfree', { duty: 0.125 }],
+])
+
+/** Keep the three-step opening intact in each voice. Metapod holds the third
+ * note, Caterpie repeats the cell, and Butterfree lifts it into a higher arch. */
+function familyTheme(id: string): Theme | null {
+  const theme = themeOf(id)
+  if (!theme || id.split(AND)[0] !== 'metapod') return theme
+  const a = { ...theme.a, tune: theme.a.tune.replace(/^[^|]+/, '1 2 3----- ') }
+  return { ...theme, a }
+}
+
+function namedTrack(id: string, themed: (id: string) => Theme | null): Track | null {
+  const [calm, fight = calm] = id.split(VERSUS).map(themed); if (!calm || !fight) return null
   const source = trackOf(fight), tune = tuneOf(id)
   if (tune === 'colorless') source.variationTune = 'pokemon-colorless'
   if (calm === fight) return Object.assign(source, { tune })
   const track = { ...source, tune, idle: trackOf(calm).idle, calm: { bpm: calm.bpm, duty: calm.duty, warm: calm.warm } }
   const [first, second] = id.split(VERSUS).map(tuneOf)
   return first === second ? inheritHarmony(track, source) : track
+}
+
+/** The track of a theme by its name. Both versions have the same melody and chords, so they can come from different mixes. */
+export function trackNamed(id: string): Track | null {
+  return namedTrack(id, themeOf)
+}
+
+/** Give an adaptive family lead its own voice even when the band changes. */
+export function familyMotif(track: Track, id: string): Track {
+  const [calm, combat = calm] = id.split(VERSUS).map(theme => theme.split(AND)[0])
+  const leadSound = familyVoices.get(calm)
+  if (!leadSound || calm !== combat) return track
+  const arranged = namedTrack(id, familyTheme)
+  if (!arranged) return track
+  arranged.leadSound = leadSound
+  return arranged
 }
