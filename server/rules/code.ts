@@ -17,6 +17,8 @@ export interface GameCode {
   setup?: Gate<SetupSubject>
   /** What a card of the opening hand may do before the coin for who begins, and how many of it; null if its text does not say so. */
   beforeCoin?(card: { name: string; fields: Record<string, string> }): { only: number } | null
+  /** Why a deck's cards do not follow this game's building rules, as messages for players; none when there are none. */
+  deckProblems?(cards: readonly { name: string; fields: Record<string, string> }[]): readonly string[]
   /** Carries out what cards say. */
   cards?: {
     /** What a card does once it is played, or null if the players have to do it. */

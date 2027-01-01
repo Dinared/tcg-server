@@ -19,6 +19,7 @@ import { type AsideSave, clean, type ModeClient, type ModeContext, type ModeFact
 import type { Plugins } from '../plugins.ts'
 import { diceFor, matRollSurface } from '../roll.ts'
 import { MOST_SEATS, type PlatformServices, type Room, Rooms } from '../rooms.ts'
+import { codeOf } from '../rules/code.ts'
 import type { Voices } from '../sources.ts'
 import { scores } from './cardMusic.ts'
 
@@ -330,8 +331,10 @@ export class CardTableMode implements TableMode {
     const name = typeof m.name === 'string' ? m.name.replace(/\p{C}/gu, '').slice(0, 80) : ''
     if (!text) throw new Refused('That deck could not be read')
     let d: ReturnType<typeof readDeck>
-    try { d = readDeck(text, this.saved.plugin, this.s.db, this.saved.rules) } catch (e) { throw new Refused(`That deck could not be read: ${(e as Error).message}`) }
+    const code = codeOf(this.saved.rules.ours?.extends)
+    try { d = readDeck(text, this.saved.plugin, this.s.db, this.saved.rules, code ? { deckProblems: code.deckProblems } : {}) } catch (e) { throw new Refused(`That deck could not be read: ${(e as Error).message}`) }
     if (!d.cards.length) throw new Refused(d.game && d.game !== this.saved.plugin ? `That is a deck for ${d.game}, and this table plays ${this.saved.plugin}` : 'None of the cards in that deck were found')
+    if (m.strict === true && d.problems.length) throw new Refused(`That deck does not follow the deck-building rules: ${d.problems.slice(0, 8).join('; ')}${d.problems.length > 8 ? ` and ${d.problems.length - 8} more` : ''}`)
     const o = this.game.load(seat, d.cards); o.log.unshift({ text: `loads a deck of ${d.cards.length} cards`, sound: 'shuffle' })
     if (this.game.autoNewGame) ctx.clearVote()
     this.saved.players[seat].deck = name || 'Deck'

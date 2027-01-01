@@ -7,6 +7,7 @@ import { deckZone } from './editor.ts'
 import type { CardDb } from './cardDb.ts'
 import type { Print } from './game.ts'
 import type { Plugins } from './plugins.ts'
+import type { GameCode } from './rules/code.ts'
 
 export const LARGEST_DECK = 1500
 /** Where the decks for a plugin are: its own, and those the host keeps in `decks/<plugin>` of the data folder. */
@@ -17,8 +18,13 @@ export const deckFiles = (folders: string[]): string[] => [...new Set(folders.fl
 /** Only names from the list can be read, whatever a browser asks for. */
 export function readDeckFile(folders: string[], name: string): string | null { const folder = folders.find(f => inside(f).includes(name)); return folder ? decode(readFileSync(join(folder, name))) : null }
 
+export interface DeckHooks {
+  /** Why a deck's cards do not follow the game's building rules; none when the game has none to check. */
+  deckProblems?: GameCode['deckProblems']
+}
+
 /** Finds the cards of a deck list and the zones they start in. */
-export function readDeck(text: string, plugin: string, db: Pick<CardDb, 'find'>, zones: ZoneSet): { cards: { print: Print; zone: string }[]; missing: string[]; game?: string } {
+export function readDeck(text: string, plugin: string, db: Pick<CardDb, 'find'>, zones: ZoneSet, hooks: DeckHooks = {}): { cards: { print: Print; zone: string }[]; missing: string[]; game?: string; problems: string[] } {
   const deck = parseDeck(text), cards: { print: Print; zone: string }[] = [], missing: string[] = []
   for (const z of deck.zones) {
     const name = deckZone(z.name, Object.keys(zones.loads)) ?? z.name
@@ -31,5 +37,6 @@ export function readDeck(text: string, plugin: string, db: Pick<CardDb, 'find'>,
       for (let i = 0; i < c.count; i++) cards.push({ print, zone: to })
     }
   }
-  return { cards, missing, game: deck.game }
+  const problems = hooks.deckProblems ? [...hooks.deckProblems(cards.filter(c => c.zone === zones.deck).map(c => c.print))] : []
+  return { cards, missing, game: deck.game, problems }
 }

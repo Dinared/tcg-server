@@ -82,7 +82,7 @@ export type Proposal = 'swap-clockwise' | 'swap-counterclockwise' | 'clear-table
 
 export type CardToServer =
   | Command
-  | { do: 'deck'; text?: string; file?: string; name: string }
+  | { do: 'deck'; text?: string; file?: string; name: string; /** Refuse the deck if the game's building rules find a problem with it. */ strict?: boolean }
   /** Opens a booster pack into a zone. Which cards come is up to the server. */
   | { do: 'pack'; title: string; to: string }
   | { do: 'spawn'; name?: string; card?: number; at: Spot[] }

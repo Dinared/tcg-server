@@ -4,7 +4,7 @@
     "bw": 1429,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1781,
+    "modern": 1763,
     "wotc": 1800
   },
   "entries": {
@@ -16072,10 +16072,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/1520/a#rule": {
-      "reason": "No production deck-construction validator exists; the four-copy limits for the differently named Single Strike and Rapid Strike Urshifu V cards are not enforced. Their VMAX evolution matching is covered only by the generic in-play evolution name rule, not by deck construction.",
-      "nextStep": "Add a deck-legality validator with different-name deck limits and cover the Single Strike/Rapid Strike Urshifu V/VMAX deck and evolution restriction together."
-    },
     "modern/1521/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -16363,10 +16359,6 @@
     "modern/1611/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1614/a#rule": {
-      "reason": "No production deck-construction validator exists; V-UNION piece deck composition (fewer than four pieces, multiple copies up to four total of the same name) is not enforced and there is no deck-level V-UNION completeness check.",
-      "nextStep": "Add a deck-legality validator covering V-UNION deck limits and piece composition before testing this ruling."
     },
     "modern/162/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -16765,16 +16757,16 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1739/a#rule": {
-      "reason": "Deck legality only checks a card's set membership or Legal field against a format's static list; there is no set release-date or reprint-by-name availability model to decide when prerelease or reprinted cards become usable.",
-      "nextStep": "Add a deck-legality validator that consults set release dates and treats reprints of currently legal card names as legal immediately upon official release."
+      "reason": "Set release dates and reprint legality timing depend on tournament-format metadata absent from CardDb; the deck validator does not model set availability dates.",
+      "nextStep": "Revisit when CardDb carries set release dates and format availability, then test prerelease cards and reprints against those dates."
     },
     "modern/174/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1740/a#rule": {
-      "reason": "The card and deck model has no card-size or physical-format property, so a deck of jumbo cards cannot be distinguished or rejected.",
-      "nextStep": "Add a card-size check to deck validation if physical card size is to be modelled; otherwise keep this as floor-rules scope outside the engine."
+      "reason": "Jumbo card physical size is a physical-card property absent from CardDb; the deck validator checks only card names and counts.",
+      "nextStep": "Add a physical card size property to the card catalogue before modelling jumbo-size deck legality, otherwise keep this outside the engine."
     },
     "modern/1741/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -17743,10 +17735,6 @@
     "modern/1988/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1989/a#rule": {
-      "reason": "No production deck-construction validator exists; the four-copy limits for the differently named Ogerpon ex mask cards are not enforced.",
-      "nextStep": "Add a deck-legality validator whose name key keeps the mask names distinct and test 4 of each mask as legal."
     },
     "modern/199/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21333,8 +21321,8 @@
       "nextStep": "Keep as floor-rules scope outside the engine, or add a card-condition/sleeve model before testing marked-card rulings."
     },
     "modern/767/a#rule": {
-      "reason": "Editor.legal only checks a card's set membership or Legal field against a format's static list; there is no promo category or local-area release model to decide promo legality.",
-      "nextStep": "Add a deck-legality policy for promo cards/local release dates, then test that a released local promo is accepted and an unreleased one refused."
+      "reason": "Promo legality by release category needs tournament-format metadata absent from CardDb; the deck validator checks copy limits and V-UNION/LEGEND composition only.",
+      "nextStep": "Keep this scoped out of the card validator until format metadata records promo release categories, then decide promo legality from those categories."
     },
     "modern/768/a#rule": {
       "reason": "The server has no card sleeves, multi-card sleeves or tournament disqualification process; having two cards in a sleeve is purely a physical floor-rules infraction.",
@@ -21352,69 +21340,21 @@
       "reason": "Card text is read from the fields of the printing a deck names; no lookup replaces an older printing's wording with the newest printing of the same card name.",
       "nextStep": "Add a name-level text lookup that prefers the newest legal printing wording for older printings, then test an old printing played with the newer text."
     },
-    "modern/771/a#rule": {
-      "reason": "No production deck-construction validator exists; the four-copy-per-name deck limit and its basic-Energy exception are not enforced by any server path.",
-      "nextStep": "Add a deck-legality validator that counts copies per card name with an unlimited exception for basic Energy, then test 4 Double Colorless Energy as illegal and more than 4 basic Energy as legal."
-    },
-    "modern/772/a#rule": {
-      "reason": "No production deck-construction validator exists; the four-copy limit is not enforced, so whether Electabuzz and Electabuzz EX count as different names cannot be exercised.",
-      "nextStep": "Add a deck-legality validator whose name key distinguishes \"Electabuzz\" from \"Electabuzz EX\" and test 4+4 as legal while 5 of one name is illegal."
-    },
-    "modern/773/a#rule": {
-      "reason": "No production deck-construction validator exists; the combined four-copy limit for Electivire and Electivire LV.X (same name) is not enforced.",
-      "nextStep": "Add a deck-legality validator that treats a Pokemon LV.X as the same name as its base Pokemon and test combined counts over four as illegal."
-    },
     "modern/774/a#rule": {
       "reason": "The server has no tournament deck-check or \"side reference card\" concept, so using a World Championship deck card as a local-language reference has no production behavior to test.",
       "nextStep": "Add a tournament deck-check/reference-card workflow or keep this as floor-rules scope outside the engine."
-    },
-    "modern/775/a#rule": {
-      "reason": "No production deck-construction validator exists; the four-copy limit and the treatment of \"Forme\" as part of the card name are not enforced.",
-      "nextStep": "Add a deck-legality validator whose name key includes the Forme and test 4 Deoxys Attack Forme plus 4 Deoxys Speed Forme as legal."
     },
     "modern/776/a#rule": {
       "reason": "The server has no proxy/reference-card or tournament deck-check model; using an English card outside the deck as a written stand-in has no production behavior to test.",
       "nextStep": "Add a tournament deck-check/reference-card flow or keep this as floor-rules scope outside the engine."
     },
-    "modern/777/a#rule": {
-      "reason": "No production deck-construction validator exists; the four-copy limit and owner-prefixed distinct names (Blaine's Arcanine vs Arcanine) are not enforced.",
-      "nextStep": "Add a deck-legality validator that counts names including owner prefixes and test 4+4 as legal."
-    },
-    "modern/778/a#rule": {
-      "reason": "No production deck-construction validator exists; the four-copy limit and exact-name grouping for cards named just \"Unown\" (versus \"Unown G\"/\"Unown R\") are not enforced.",
-      "nextStep": "Add a deck-legality validator with exact-name matching and test combined Unown copies limited to 4 while \"Unown G\"/\"Unown R\" are separate names."
-    },
-    "modern/779/a#rule": {
-      "reason": "No production deck-construction validator exists; the four-copy limit on Special Metal and Darkness Energy is not enforced.",
-      "nextStep": "Add a deck-legality validator that limits all non-basic Energy cards to four copies by name."
-    },
     "modern/78/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/780/a#rule": {
-      "reason": "No production deck-construction validator exists and there is no deck-construction team restriction; the permissive answer (\"mixing Team Magma and Team Aqua is allowed\") is only the absence of a rule, not observable validator behavior.",
-      "nextStep": "Add a deck-legality validator with a team-restriction policy (even permissive) and test that mixing Magma and Aqua cards is accepted."
-    },
-    "modern/781/a#rule": {
-      "reason": "No production deck-construction validator exists; the four-copy limit and the treatment of \"Shellos East Sea\" and \"Shellos West Sea\" as different names are not enforced. The East/West Sea name handling in card-effect matching does not govern deck construction.",
-      "nextStep": "Add a deck-legality validator that counts East Sea and West Sea forms as separate names and test 4+4 as legal."
-    },
     "modern/782/a#rule": {
       "reason": "Deck vertical orientation and turning the discard pile sideways are physical table-layout procedures; the server represents zones by fixed slots and has no orientation/rotation model or legality check.",
       "nextStep": "If table orientation is to be modelled, add a deck/discard orientation rule to the table layout; otherwise keep this floor-rules decision outside engine tests."
-    },
-    "modern/783/a#rule": {
-      "reason": "No production deck-construction validator exists; the requirement to include at least one Basic Pokemon in a legal deck is not enforced. Setup only asks for a mulligan when a drawn hand lacks a Basic and does not reject the deck.",
-      "nextStep": "Add a deck-legality validator requiring at least one Basic Pokemon and test that a deck of only Fossils/non-Basic cards is rejected while one with a Basic passes."
-    },
-    "modern/784/a#rule": {
-      "reason": "No production deck-construction validator exists; the one-Prism-Star-card-per-name deck limit is parsed as the card rule \"prism star\" only for the Lost Zone replacement and is not enforced during deck construction.",
-      "nextStep": "Add a deck-legality validator that enforces the Prism Star rule (one per name, different names allowed, including Limited play), then test it."
-    },
-    "modern/785/a#rule": {
-      "reason": "No production deck-construction validator exists; the four-copy limit, including whether BREAK belongs to the printed name, is not enforced.",
-      "nextStep": "Add a deck-legality validator that counts names with BREAK as part of the name and test 4 Raichu plus 4 Raichu BREAK as legal."
     },
     "modern/786/a#rule": {
       "reason": "Physical table layout: whether the Deck sits above or below the Discard Pile is not modeled by the engine.",
@@ -21472,21 +21412,9 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/824/a#rule": {
-      "reason": "No production behavior: the server has no deck-construction validator enforcing the 4-copy rule (server/decks.ts and shared/lackey/files.ts only parse and load a decklist; there is no check for how many cards of the same name a 60-card deck may have). Ruling 824 (at most 4 LEGEND halves of one LEGEND in a deck, not 4 of each half) cannot be exercised through any engine path.",
-      "nextStep": "Add a production deck-legality check for the Pokemon plugin (4 cards of the same name per deck, counting LEGEND halves of one LEGEND together) and test it with a 4+4 LEGEND-half decklist refused and 2+2 accepted. Requires a deck-construction feature this codebase does not yet model."
-    },
-    "modern/825/a#rule": {
-      "reason": "No production behavior: same as 824 - there is no deck-construction validator, so \"3 halves of one LEGEND and 1 of the other is legal\" has nothing in the engine to exercise.",
-      "nextStep": "Cover with the same deck-legality feature proposed for 824: a decklist with 3 top halves and 1 bottom half of one LEGEND must be accepted by the production validator."
-    },
     "modern/83/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/830/a#rule": {
-      "reason": "No production behavior: no deck-construction validator exists, so \"LEGEND is part of the name: 4 Lugia and 4 Lugia LEGEND halves are allowed in one deck\" cannot be exercised. The name-matching part (\"Lugia\" and \"Lugia LEGEND\" are different names) is only meaningful in a deck-copy-limit check, which the server does not have.",
-      "nextStep": "Once the deck-legality feature exists, test a decklist with 4 Lugia and 4 Lugia LEGEND halves accepted together. The engine's sameName() comparison already treats \"Lugia LEGEND\" and \"Lugia\" as different names, so only the deck validator is missing."
     },
     "modern/831/a#rule": {
       "reason": "No production behavior: this is a tournament judging ruling about how a die may land (anything under a 45-degree angle counts). The server has no physical-dice or randomizer-landing model.",
