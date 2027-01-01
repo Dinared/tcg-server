@@ -207,7 +207,7 @@ test('platform modules stay decoupled from card-game and plugin internals', () =
   const forbiddenShared = /(?:^|\/)(?:cardMessages|ours|zones|battle)\.ts$|lackey\//
   assert.deepEqual(importsOf('shared/platformMessages.ts').filter(spec => forbiddenShared.test(spec)), [], 'shared/platformMessages.ts must stay genre-agnostic')
 
-  const clientShell = ['client/src/surface.ts', ...readdirSync('client/src/shell').filter(f => f.endsWith('.ts')).map(f => `client/src/shell/${f}`)]
+  const clientShell = ['client/src/surface.ts', 'client/src/modes/sandbox/surface.ts', ...readdirSync('client/src/shell').filter(f => f.endsWith('.ts')).map(f => `client/src/shell/${f}`)]
   const forbiddenClient = /(?:^|\/)(?:cards|holograms|cardSprites|effects|actionCam|actionPanel|radialMenu|background|mat|cardMessages|ours|zones|battle)\.ts$|battle\/|plugins\//
   for (const f of clientShell) {
     const bad = importsOf(f).filter(spec => forbiddenClient.test(spec))

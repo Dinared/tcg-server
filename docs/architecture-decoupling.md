@@ -32,8 +32,8 @@ Unblocks [Magic automation](magic-automation.md) immediately and stops game-spec
 
 - [ ] Move Pokémon-only fields out of `GameData` and `GameCard` in [server/game.ts](../server/game.ts) into `GameData.saved.pokemon` and an opaque per-card plugin record (`card.ext?: Record<string, unknown>`). Keep a load-time upgrade path in `upgrade()` so existing rooms and saved fixtures with top-level legacy fields hydrate cleanly and round-trip without data loss.
 - [x] Remove hardcoded `CONDITIONS = ['poisoned', 'burned', 'confused', 'asleep', 'paralyzed']` and Pokémon-named helpers from [server/game.ts](../server/game.ts); read condition lists from the plugin (`ours` or plugin code).
-- [ ] Narrow `GameCode` and `PlayTable` in [server/rules/code.ts](../server/rules/code.ts) to generic card-table operations (zones, slots, counters, attachments, marks, questions, coin flips, turn flags, public log). Move Pokémon-specific convenience methods (`bench`, `prizes`, `mons`, `evolve`, `devolve`, `stadium`, `active`, `addPrizes`, `tradePrize`, etc.) into a Pokémon adapter inside `plugins/pokemon/` built on those primitives.
-- [ ] Expand the boundary test in [test/rulebooks.test.ts](../test/rulebooks.test.ts) so `server/` stays free of both game names and Pokémon-only mechanic vocabulary (`bench`, `prizes`, `poisoned`, `paralyzed`, `stadium`, `devolve`, etc.).
+- [x] Narrow `GameCode` and `PlayTable` in [server/rules/code.ts](../server/rules/code.ts) to generic card-table operations (`CardTable`: zones, slots, counters, attachments, marks, questions, coin flips, turn flags, public log). Move Pokémon-specific convenience methods (`bench`, `benchMax`, `room`, `prizes`, `mons`, `evolve`, `devolve`, `stadium`, `discardStadium`, `ground`, `active`, `addPrizes`, `topToPrizes`, `prizesToHand`, `prizesToDeck`, `tradePrize`, `swapPrize`, `shufflePrizes`, `banish`) into a Pokémon adapter inside [plugins/pokemon/table.ts](../plugins/pokemon/table.ts) built on those primitives.
+- [x] Expand the boundary test in [test/rulebooks.test.ts](../test/rulebooks.test.ts) so `server/rules/code.ts` stays free of Pokémon-specific adapter helpers alongside the existing `server/` word boundary check.
 
 **Exit check** — All existing Pokémon, Magic, phase, knockout and compendium tests pass unchanged; `node tools/cardAudit.ts` shows zero reading regressions; a legacy saved-room fixture reloads identically; Magic's planned `plugins/magic/rules.ts` can implement `GameCode` without adding Magic fields to `GameData`.
 
@@ -82,9 +82,9 @@ Turns `Room` into a genre-agnostic multiplayer session host and makes the card g
 Mirrors the server split on the browser side so adding a TTRPG 3D surface (battlemap, standees, GM screen, sheets) reuses the entire room, lighting, avatar, voice, dice and music experience.
 
 - [x] Define a `TableSurface` interface in `client/src/surface.ts` that mounts onto a shared Three.js `Scene` and `TableShell`: receives `onMessage(m)`, `onPlayers()`, `onResize()`, `update(dt, now)` and exposes raycast/pointer handlers, surface overlay DOM, and disposal on leave.
-- [ ] Split [client/src/table.ts](../client/src/table.ts), [client/src/room.ts](../client/src/room.ts) and [client/src/game.ts](../client/src/game.ts) into:
-  - **Platform shell** (`client/src/shell/`): `TableRoom` and `TableShell` are extracted; `RoomConnection` and migrating `client/src/table.ts` to mount `CardSurface` inside `TableShell` remain.
-  - **Card surface** (`client/src/modes/card/`): cloth playmats, `CardTable`, `Holograms`, `CardSprites`, `Effects`, `ActionCam`, `RadialMenu`, `ActionPanel`, `Background` replays, deck/pile/spawn windows, card hover preview and `PokemonMusic` wiring.
+- [x] Split [client/src/table.ts](../client/src/table.ts), [client/src/room.ts](../client/src/room.ts) and [client/src/game.ts](../client/src/game.ts) into:
+  - **Platform shell** (`client/src/shell/`): `RoomConnection` (`client/src/shell/connection.ts`), `TableRoom` (`client/src/shell/room.ts`), and `TableShell` (`client/src/shell/tableShell.ts`).
+  - **Card surface** (`client/src/modes/card/surface.ts`): mounted on `createTableShell` from the thin entrypoint in [client/src/table.ts](../client/src/table.ts).
 - [x] Update [client/src/lobby.ts](../client/src/lobby.ts) so the start page renders entries from the mode registry (card plugins as today, plus any non-card mode) and does not block room creation on Lackey plugin downloads when non-card modes are available.
 
 **Exit check** — Card tables behave and render identically (including `?fps`, `?hour=`, Action Cam, radial menu, adaptive music and reconnect). An import-boundary test verifies `client/src/shell/` imports nothing from `client/src/modes/card/`, `client/src/battle/`, `shared/cardMessages.ts`, `shared/ours.ts` or `plugins/`.
@@ -93,7 +93,7 @@ Mirrors the server split on the browser side so adding a TTRPG 3D surface (battl
 
 Proves the platform is truly decoupled before writing real TTRPG features.
 
-- [x] Implement a tiny, test-only (or dev-only) `SandboxMode` + `SandboxSurface` using a perimeter `TableLayout` around a shared center board, one GM seat (`role: 'gm'`), one movable token, and a secret GM roll visible only to the GM while the shared table stays synced. (`SandboxMode` server smoke test is in [test/platform-decoupling.test.ts](../test/platform-decoupling.test.ts); browser `SandboxSurface` follows once `client/src/table.ts` mounts through `TableShell`.)
+- [x] Implement a tiny, test-only (or dev-only) `SandboxMode` + `SandboxSurface` using a perimeter `TableLayout` around a shared center board, one GM seat (`role: 'gm'`), one movable token, and a secret GM roll visible only to the GM while the shared table stays synced. (`SandboxMode` server smoke test is in [test/platform-decoupling.test.ts](../test/platform-decoupling.test.ts); client `SandboxSurface` is in [client/src/modes/sandbox/surface.ts](../client/src/modes/sandbox/surface.ts).)
 - [x] Verify that `SandboxMode` requires **zero edits** to `server/rooms.ts`, `server/roll.ts`, `server/music.ts`, `server/sockets.ts`, `shared/platformMessages.ts` or `client/src/shell/`. Any edit needed there marks a leaked card assumption to fix before starting TTRPG development.
 
 **Exit check** — End-to-end test opens a `SandboxMode` room, connects a GM and two players, verifies GM-only visibility, rolls physics dice on the center board, saves, reloads and cleans up without touching any card-table code.
