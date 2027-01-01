@@ -171,7 +171,7 @@ export function handoffGain(frame: Pick<MedleyFrame<TrackTiming>, 'progress' | '
   }
 }
 
-const REVIEW_ONLY = new Set<string>(['pokemon-colorless', 'mana-colorless', 'darkness'])
+const REVIEW_ONLY = new Set<string>(['pokemon-colorless', 'mana-colorless', 'metal'])
 const variationTune = (track: TrackTiming) => track.variationTune ?? track.tune ?? ''
 
 export class ScoreTiming<T extends TrackTiming> {

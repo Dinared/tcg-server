@@ -3,7 +3,7 @@ import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { NEUTRAL, trackNamed, tuneOf } from '../client/src/themes.ts'
 import { renderMedley } from '../client/src/music.ts'
-import { blackTeam, darknessTeam, fightingTeam, manaColorlessTeam, pokemonColorlessTeam, psychicTeam, reviewStyles } from '../client/src/musicReviewScenarios.ts'
+import { blackTeam, darknessTeam, fightingTeam, manaColorlessTeam, metalTeam, pokemonColorlessTeam, psychicTeam, reviewStyles } from '../client/src/musicReviewScenarios.ts'
 import { vary } from '../client/src/musicVariation.ts'
 import { PokemonMusic } from '../plugins/pokemon/music.ts'
 import { MESH, MusicTiming, STEP } from '../shared/music.ts'
@@ -82,7 +82,7 @@ test('commander return adds accompaniment without moving the lead or changing te
 
 for (const [style, theme] of [
   [pokemon, 'water'], [MANA, 'green'], [pokemon, 'lightning'], [MANA, 'red'],
-  [pokemon, 'fighting'], [pokemon, fightingTeam],
+  [pokemon, 'fighting'], [pokemon, fightingTeam], [pokemon, 'darkness'], [pokemon, darknessTeam],
   [pokemon, 'psychic'], [pokemon, psychicTeam], [MANA, 'black'], [MANA, blackTeam],
 ] as const) {
   test(`${theme} finishes an original pickup when restored after approval`, () => {
@@ -119,7 +119,7 @@ for (const [style, theme] of [
 
 for (const [style, theme, key] of [
   [pokemon, 'colorless', 'pokemon-colorless'], [pokemon, pokemonColorlessTeam, 'pokemon-colorless'],
-  [pokemon, 'darkness', 'darkness'], [pokemon, darknessTeam, 'darkness'],
+  [pokemon, 'metal', 'metal'], [pokemon, metalTeam, 'metal'],
   [MANA, 'colorless', 'mana-colorless'], [MANA, manaColorlessTeam, 'mana-colorless'],
 ] as const) {
   test(`${key} (${theme}) stays in listening review even when restoring a preview in play`, () => {

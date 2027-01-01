@@ -1,12 +1,12 @@
 # Music over a whole match
 
-**Pokémon Darkness and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) are ready for listening review.** Enable each arrangement in development after approval. Metal is the next Pokémon lead.
+**Pokémon Metal and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) are ready for listening review.** Enable each arrangement in development after approval. Fairy is the next Pokémon lead.
 
 In development, open `/music-review.html` and choose a solo or mixed team. **Three cycles · mid-phrase combat** starts calm and enters combat at beat 16 of the opening. Playback loops until stopped. Use **Theme transitions** to compare a new lead in calm with a change of instruments in combat.
 
-For Darkness, listen for the alternating low and high replies in the light return. The high ending repeats those replies as the drums drop out. The low ending settles over a held bass note. In **Theme transitions**, try Darkness → Water in calm and Darkness → Darkness team in combat.
+For Metal, listen for the 3+3+2 rhythm in the light return and the high reply every two bars in the sparse return. Compare the high ending’s return to that rhythm with the low ending’s sustained bass. In **Theme transitions**, try Metal → Water in calm and Metal → Metal team in combat.
 
-Phases 1–4 established a [shared score](../shared/music.ts), seeded variation, musical memory, harmonic transitions and [room synchronization](../server/music.ts). In development, `adaptive=1` enables Fire, Grass, Water, Lightning, Psychic and Fighting at Pokémon tables and Blue, White, Green, Red and Black in the [Magic lab](../client/mana-music.html). Production keeps the original arrangements. Magic at a live table is a separate milestone in phase 10.
+Phases 1–4 established a [shared score](../shared/music.ts), seeded variation, musical memory, harmonic transitions and [room synchronization](../server/music.ts). In development, `adaptive=1` enables Fire, Grass, Water, Lightning, Psychic, Fighting and Darkness at Pokémon tables and Blue, White, Green, Red and Black in the [Magic lab](../client/mana-music.html). Production keeps the original arrangements. Magic at a live table is a separate milestone in phase 10.
 
 ## 5. Expand the base arrangements
 
