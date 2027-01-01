@@ -1,7 +1,7 @@
 {
   "version": 1,
   "budget": {
-    "bw": 1440,
+    "bw": 1431,
     "ex": 1077,
     "lvx": 1205,
     "modern": 1967,
@@ -624,14 +624,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "bw/170/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "bw/170/b#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "bw/171/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -696,41 +688,17 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "bw/176/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "bw/176/b#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "bw/176/c#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "bw/176/d#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "bw/176/e#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "bw/176/f#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Tournament/table procedure: card facing and marked-deck consistency is not modeled by the server",
+      "nextStep": "Keep blocked unless the game model adds deck presentation checks"
     },
     "bw/176/g#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: a Buzzap-style card converted to typed Energy is not treated as an Energy card of that type for type-filtered movement",
+      "nextStep": "Make fits/converted energy honor the chosen provided type while retaining Special Energy status"
     },
     "bw/176/h#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "bw/176/i#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: Energy Burn wording is manual and card-versus-unit counting for coin flips treats a burned Double Colorless Energy as two coin flips instead of one",
+      "nextStep": "Support the Energy Burn wording and count Energy cards, not units, where the wording counts cards"
     },
     "bw/177/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -5301,10 +5269,6 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "bw/757/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "bw/758/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
