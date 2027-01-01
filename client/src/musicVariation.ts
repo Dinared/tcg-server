@@ -3,7 +3,9 @@ import type { Tone, Track } from './music.ts'
 import { inheritHarmony } from './musicHarmony.ts'
 
 type Arrangement = Variation['arrangement']
-const variants = new WeakMap<Track, Map<Arrangement, Track>>()
+type Pattern = NonNullable<Variation['pattern']>
+type Variant = Arrangement | `${'opening' | 'bridge'}-${Pattern}`
+const variants = new WeakMap<Track, Map<Variant, Track>>()
 const lead = new Set(['lead', 'lead2'])
 const doubled = new Set(['extra', 'duet'])
 const pulsed = new Set(['harm', 'harm2', 'figure'])
@@ -609,38 +611,64 @@ function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variatio
   return tone
 }
 
+function patternTone(tone: Tone, offset: number, pattern: Pattern): Tone {
+  const [part, , beats, note] = tone
+  if (!bass.has(part) && !pulsed.has(part) && !drums.has(part)) return tone
+
+  const beat = offset % 4
+  // The bass anchors each bar. In between, pick out either syncopated
+  // replies or the two half-bar pulses from the team's existing parts.
+  const accent = pattern === 'offbeat'
+    ? beat % 1 !== 0 || beat === 3
+    : beat % 2 === 0
+  if (bass.has(part)) {
+    if (beat === 0) return tone
+    return accent ? shaped(tone, note, 0.88) : shaped(tone, note, 0.62, beats * 0.78)
+  }
+  if (drums.has(part)) {
+    if (beat === 0 && (part === 'k' || part === 'timpani')) return tone
+    return shaped(tone, note, accent ? 0.96 : 0.48)
+  }
+  return accent ? tone : shaped(tone, note, 0.48, beats * 0.68)
+}
+
 /** Reuse the same arrangement at each loop. The cached track retains the original beat grid. */
 export function vary(track: Track, variation: Variation): Track {
-  const { tune, arrangement } = variation
-  if ((track.variationTune ?? track.tune) !== tune || arrangement === 'opening' || arrangement === 'bridge') return track
+  const { tune, arrangement, pattern } = variation
+  if ((track.variationTune ?? track.tune) !== tune) return track
+  const opening = arrangement === 'opening' || arrangement === 'bridge'
+  if (opening && !pattern) return track
+  const key: Variant = opening && pattern ? `${arrangement}-${pattern}` : arrangement
   let cached = variants.get(track)
   if (!cached) variants.set(track, cached = new Map())
-  const found = cached.get(arrangement)
+  const found = cached.get(key)
   if (found) return found
 
   const { beats } = PILOT_SECTIONS[tune][arrangement]
-  const slot = arrangement === 'light' || arrangement === 'sparse' ? 2 : 3
+  const slot = arrangement === 'opening' ? 0 : arrangement === 'bridge' ? 1
+    : arrangement === 'light' || arrangement === 'sparse' ? 2 : 3
   const start = slot * beats, end = start + beats
   const apply = (tones: Tone[]) => tones.flatMap(tone => {
     const at = tone[1]
     if (at < start || at >= end) return [tone]
-    const changed = arrange(tone, at - start, arrangement, tune)
+    const changed = opening && pattern ? patternTone(tone, at - start, pattern) : arrange(tone, at - start, arrangement, tune)
     return changed ? [changed] : []
   })
+  // The source's harmony is lazy. Inherit its chord source without reading
+  // or rebuilding the envelopes until a handoff actually needs them.
   const result = { ...track, idle: apply(track.idle), combat: apply(track.combat) }
   inheritHarmony(result, track)
-  cached.set(arrangement, result)
+  cached.set(key, result)
   return result
 }
 
-/** Include releases across the section boundary. The opening follows the
- * last ending, and the ending follows the last return. Both choices are
- * already saved in the score. Reuse the same cached sections as playback. */
+/** Include releases from the preceding section when routing a handoff. */
 export function outgoingTrack(track: Track, choice: Variation): Track {
   const { arrangement, lastEnding, lastReturn } = choice
-  if (arrangement === 'opening' && lastEnding)
-    return vary(track, { ...choice, arrangement: lastEnding })
-  if ((arrangement === 'ending-rise' || arrangement === 'ending-fall') && lastReturn)
-    track = vary(track, { ...choice, arrangement: lastReturn })
+  const previous = arrangement === 'opening' ? lastEnding
+    : arrangement === 'bridge' ? 'opening'
+    : arrangement === 'light' || arrangement === 'sparse' ? 'bridge'
+    : lastReturn
+  if (previous) track = vary(track, { ...choice, arrangement: previous })
   return vary(track, choice)
 }

@@ -45,10 +45,33 @@ test('pilot choices are locked at entry and retain only the last ending and retu
       if (i % 4 === 2) assert.equal(current.arrangement, i % 8 === 6 ? 'sparse' : 'light')
       if (previous) assert.ok(PILOT_SECTIONS[tune][previous.arrangement].successors.includes(current.arrangement))
       assert.equal(variation('match', tune, i, current, !active), current)
-      assert.ok(JSON.stringify(current).length < 130)
+      const { pattern, ...form } = current
+      assert.ok(JSON.stringify(form).length < 130)
+      assert.ok(JSON.stringify(current).length < 152)
+      if (i % 4) assert.equal(pattern, previous?.pattern)
+      else if (i % 12 === 0) assert.equal(pattern, undefined)
+      else {
+        assert.ok(pattern === 'offbeat' || pattern === 'downbeat')
+        assert.notEqual(pattern, previous?.pattern)
+      }
       previous = current
       restored = JSON.parse(JSON.stringify(current))
     }
+  }
+})
+
+test('the seed orders both later backings independently of public activity', () => {
+  for (const { tune } of pilots) {
+    const first = new Set<Variation['pattern']>()
+    for (let i = 0; i < 24; i++) {
+      const seed = String(i)
+      const choice = variation(seed, tune, 4, undefined, false)!
+      first.add(choice.pattern)
+      const busy = variation(seed, tune, 3, variation(seed, tune, 2, undefined, true), true)
+      assert.equal(variation(seed, tune, 4, busy, true)?.pattern, choice.pattern)
+      assert.notEqual(variation(seed, tune, 8, undefined, false)?.pattern, choice.pattern)
+    }
+    assert.deepEqual(first, new Set(['offbeat', 'downbeat']))
   }
 })
 
@@ -70,7 +93,7 @@ for (const { tune, solo, style, mixed } of pilots) {
       }
       const metadata = PILOT_SECTIONS[tune]
       let previous: Variation | undefined
-      const variants = new Map<Variation['arrangement'], ReturnType<typeof vary>>()
+      const variants = new Map<string, ReturnType<typeof vary>>()
       for (let section = 0; section < 16; section++) {
         const decision = variation('match', tune, section, previous, section >= 4)!
         previous = decision
@@ -81,10 +104,12 @@ for (const { tune, solo, style, mixed } of pilots) {
         assert.equal(track.calm, base.calm)
         assert.deepEqual(notes(track.idle), notes(track.combat))
         assert.deepEqual(notes(track.combat), notes(vary(soloTrack, decision).combat))
-        if (arrangement === 'opening' || arrangement === 'bridge') assert.equal(track, base)
+        const backing = arrangement === 'opening' || arrangement === 'bridge'
+        if (backing && !decision.pattern) assert.equal(track, base)
         else assert.notEqual(track, base)
-        if (variants.has(arrangement)) assert.equal(variants.get(arrangement), track)
-        variants.set(arrangement, track)
+        const key = backing && decision.pattern ? arrangement + decision.pattern : arrangement
+        if (variants.has(key)) assert.equal(variants.get(key), track)
+        variants.set(key, track)
         const beats = metadata[arrangement].beats, start = section % 4 * beats
         const outside = ([, at]: Tone) => at < start || at >= start + beats
         for (const mode of ['idle', 'combat'] as const) {

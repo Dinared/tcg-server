@@ -12,6 +12,8 @@ export interface Variation {
   /** Absolute section number within this tune's uninterrupted playback. */
   section: number
   arrangement: Arrangement
+  /** The opening and bridge share a backing pattern for this cycle. */
+  pattern?: 'offbeat' | 'downbeat'
   lastEnding?: Ending
   lastReturn?: Return
 }
@@ -169,16 +171,26 @@ export const PILOT_SECTIONS: Record<Pilot, Record<Arrangement, Section>> = {
 }
 
 // This arrangement choice uses its own seed and never consumes the game's random stream.
-function pick(seed: string, tune: Pilot, section: number, previous: Variation | undefined) {
+function hashChoice(seed: string, tune: Pilot, section: number, previous: Variation | undefined) {
   let hash = 2166136261
   for (const character of JSON.stringify([seed, tune, section, previous?.lastEnding, previous?.lastReturn])) {
     hash = Math.imul(hash ^ character.charCodeAt(0), 16777619)
   }
-  return (hash >>> 0) % 2
+  return hash >>> 0
 }
 
 export function hasVariations(tune: string): tune is Pilot {
   return Object.hasOwn(PILOT_SECTIONS, tune)
+}
+
+// Keep the familiar opening every third cycle. Between those statements,
+// play both alternatives in a seeded order independent of the return and cadence.
+function backing(seed: string, tune: Pilot, section: number): Variation['pattern'] {
+  const cycle = Math.floor(section / ORDER.length)
+  const slot = cycle % 3
+  if (!slot) return
+  const first = hashChoice(seed, tune, Math.floor(cycle / 3), undefined) >>> 31
+  return slot === first + 1 ? 'offbeat' : 'downbeat'
 }
 
 /** Choose at entry. At most one previous ending and one previous return are remembered. */
@@ -191,12 +203,13 @@ export function variation(seed: string, tune: string, section: number, previous:
   let lastEnding = history?.lastEnding, lastReturn = history?.lastReturn
   if (slot === 2) {
     // Sustained action can thin an A, with a full melody over a light A between sparse returns.
-    const sparse = active && (lastReturn === 'light' || lastReturn === undefined && pick(seed, tune, section, history) === 1)
+    const sparse = active && (lastReturn === 'light' || lastReturn === undefined && hashChoice(seed, tune, section, history) % 2 === 1)
     arrangement = lastReturn = sparse ? 'sparse' : 'light'
   }
   if (slot === 3) {
-    const index = lastEnding === undefined ? pick(seed, tune, section, history) : 1 - ENDINGS.indexOf(lastEnding)
+    const index = lastEnding === undefined ? hashChoice(seed, tune, section, history) % 2 : 1 - ENDINGS.indexOf(lastEnding)
     arrangement = lastEnding = ENDINGS[index]
   }
-  return { tune, section, arrangement, lastEnding, lastReturn }
+  const pattern = backing(seed, tune, section)
+  return { tune, section, arrangement, lastEnding, lastReturn, ...(pattern && { pattern }) }
 }
