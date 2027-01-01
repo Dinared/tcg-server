@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { HAND } from '../../shared/zones.ts'
 import { driven } from '../driven.ts'
-import { buzzapChosenType } from './energy-general.ts'
+import { buzzapChosenType, energyBurnCounts } from './energy-general.ts'
 import type { Scenario, Variant } from './_types.ts'
 
 // Legacy compendium decisions from the BW historical page:
@@ -420,6 +420,8 @@ const scenarios: Scenario[] = [
   { key: 'bw/176/f', variants: [specialEnergyRemainsSpecial] },
   // The same ruling as modern/667/a.
   { key: 'bw/176/g', variants: [{ ...buzzapChosenType, name: 'rule' }] },
+  // The same ruling as modern/666/a.
+  { key: 'bw/176/h', variants: [{ ...energyBurnCounts, name: 'rule' }] },
   { key: 'bw/176/i', variants: [normalEnergyAmount] },
   { key: 'bw/758/a', variants: [lumBerryRecoversAll] },
 ]

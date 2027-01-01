@@ -1,10 +1,10 @@
 {
   "version": 1,
   "budget": {
-    "bw": 1430,
+    "bw": 1429,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1792,
+    "modern": 1791,
     "wotc": 1800
   },
   "entries": {
@@ -691,10 +691,6 @@
     "bw/176/d#rule": {
       "reason": "Tournament/table procedure: card facing and marked-deck consistency is not modeled by the server",
       "nextStep": "Keep blocked unless the game model adds deck presentation checks"
-    },
-    "bw/176/h#rule": {
-      "reason": "Engine gap: Energy Burn wording is manual and card-versus-unit counting for coin flips treats a burned Double Colorless Energy as two coin flips instead of one",
-      "nextStep": "Support the Energy Burn wording and count Energy cards, not units, where the wording counts cards"
     },
     "bw/177/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -20923,10 +20919,6 @@
     "modern/663/a#rule": {
       "reason": "Physical table procedure: marking Energy cards in a deck by turning them upside down involves card orientation/facing in a hidden deck, which the engine does not model as an action or state.",
       "nextStep": "No engine behavior to test unless deck-card orientation becomes a modeled tournament procedure; keep as a reviewed blocked table-procedure entry."
-    },
-    "modern/666/a#rule": {
-      "reason": "Engine lacks the Energy-card vs Energy-unit distinction after a type change. With Energy Burn turning Double Colorless Energy into Fire Energy, an attack counting '[R] Energy card attached' counts 2 units (probe: 30 damage instead of 20) and a 'flip a coin for each [R] Energy card attached' attack flips 2 coins (probe: 20 damage with heads instead of 1 coin/10). Paying [R][R] with the transformed card and counting plain '[R] Energy' units work. The parser maps 'Energy card attached' counts to count:'energy' units.",
-      "nextStep": "Add card-count semantics for typed 'Energy card attached' wording (count attached energy cards by provided type after energy-type changes), keep unit count for 'Energy attached', and add regression tests using DCE transformed to Fire. Then register modern/666/a#rule."
     },
     "modern/67/a#rule": {
       "reason": "Not yet covered during rollout",

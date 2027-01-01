@@ -123,10 +123,54 @@ const specialRemainsSpecial: Variant = {
   },
 }
 
-// modern/666/a is blocked, see the batch report: after an effect turns a Double Colorless Energy
-// into Fire Energy, the engine counts it as 2 Energy for "number of [R] Energy cards attached"
-// damage and coin flips, where the ruling says it is one Fire Energy card that provides 2 Fire
-// Energy and so gives only 1 coin flip.
+// modern/666/a: https://compendium.pokegym.net/ruling/666/
+// Any card that provides Energy is considered an Energy card of the type it provides. So a Double
+// Colorless Energy turned into Fire Energy by Base Set Charizard's Energy Burn is one Fire Energy
+// card that provides 2 Fire Energy: "[R] Energy card attached" counts one card, while
+// "[R] Energy attached" counts two units (and gives two coin flips).
+export const energyBurnCounts: Variant = {
+  name: 'rule',
+  expected: 'Energy Burn turns a Double Colorless Energy attached to Base Set Charizard into one Fire Energy card that provides 2 Fire Energy: "[R] Energy card attached" damage and coin flips count one card, while "[R] Energy attached" damage and coin flips count its two units.',
+  run: t => {
+    const CARDS: Cards = {
+      Charizard: mon("Pokemon Power: Energy Burn. As often as you like during your turn (before your attack), you may turn all Energy attached to Charizard into [R] Energy for the rest of the turn. This power can't be used if Charizard is Asleep, Confused, or Paralyzed. | [R] Card Damage: 10+ damage. This attack does 20 more damage for each [R] Energy card attached to this Pokemon. | [R] Unit Damage: 10+ damage. This attack does 20 more damage for each [R] Energy attached to this Pokemon. | [R] Card Flip: Flip a coin for each [R] Energy card attached to this Pokemon. This attack does 20 damage times the number of heads. | [R] Unit Flip: Flip a coin for each [R] Energy attached to this Pokemon. This attack does 20 damage times the number of heads.", { Stage: 'Stage 2 - Charmeleon', HP: '120', Type: 'Fire' }),
+      Target: mon('[C] Tap: 10 damage.', { HP: '200', Type: 'Water' }),
+      'Double Colorless Energy': special('This card provides [C][C] Energy.'),
+    }
+    const burn = (attackName: string) => {
+      const g = duel(t, CARDS, ['Charizard'], ['Target'], { a: ['Double Colorless Energy'] }, [])
+      const original = g.room.game.coin
+      let flips = 0
+      g.room.game.coin = () => { flips++; return true }
+      t.after(() => { g.room.game.coin = original })
+      assert.equal(attempt(g, attackName), false, 'before Energy Burn the Colorless card cannot pay a [R] attack cost')
+      g.a.do({ do: 'ability', id: g.card('Charizard', 0)!.id })
+      for (let i = 0; i < 3 && g.q(g.a)?.choices; i++) {
+        const q = g.q(g.a)!
+        const c = q.choices.find(c => c.port === 'power' || c.port === 'yes') ?? q.choices.find(c => /^Use it/.test(c.label))
+        if (!c) break
+        g.a.do({ do: 'answer', step: q.step, port: c.port, ...(c.value === undefined ? {} : { value: c.value }) })
+      }
+      assert.ok(g.room.game.rules.zones.length > 0, 'the room is still live after Energy Burn resolves')
+      attack(g, attackName)
+      return { g, flips: () => flips }
+    }
+
+    // Damage scaling: "[R] Energy card attached" counts the burned DCE once; "[R] Energy attached" counts its two units.
+    const cardDamage = burn('Card Damage')
+    assert.equal(cardDamage.g.harm('Target', 1), 30, 'one Fire Energy card gives 10 + 20 damage')
+    const unitDamage = burn('Unit Damage')
+    assert.equal(unitDamage.g.harm('Target', 1), 50, 'two Fire Energy units give 10 + 40 damage')
+
+    // Coin flips: "[R] Energy card attached" gives one flip; "[R] Energy attached" gives two.
+    const cardFlip = burn('Card Flip')
+    assert.equal(cardFlip.flips(), 1, 'one Fire Energy card gives one coin flip')
+    assert.equal(cardFlip.g.harm('Target', 1), 20, 'one heads gives 20 damage')
+    const unitFlip = burn('Unit Flip')
+    assert.equal(unitFlip.flips(), 2, 'two Fire Energy units give two coin flips')
+    assert.equal(unitFlip.g.harm('Target', 1), 40, 'two heads give 40 damage')
+  },
+}
 
 // modern/667/a: https://compendium.pokegym.net/ruling/667/
 // If a card gives off Energy of any type then that card counts as an Energy card of that type.
@@ -411,6 +455,7 @@ const energySymbolCount: Variant = {
 const scenarios: Scenario[] = [
   { key: 'modern/664/a', variants: [noObligationToAttachOrAttack] },
   { key: 'modern/665/a', variants: [specialRemainsSpecial] },
+  { key: 'modern/666/a', variants: [energyBurnCounts] },
   { key: 'modern/667/a', variants: [buzzapIsGrassCard, buzzapChosenType] },
   { key: 'modern/668/a', variants: [specialOnlyWhileAttached] },
   { key: 'modern/669/a', variants: [energySymbolCount] },
