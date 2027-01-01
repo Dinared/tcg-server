@@ -33,13 +33,13 @@ Total: **30 issues**, **63 backlog variants** directly unlocked (+ `#231` regres
 
 Pure read-only classifiers and piece restrictions in [plugins/pokemon/play.ts](../plugins/pokemon/play.ts) and [plugins/pokemon/text.ts](../plugins/pokemon/text.ts). Zero save-format risk; fixing these first stops misclassified cards from skewing search, targeting and protection checks in later phases.
 
-- [ ] **#216 — Old-style Pokémon Tools are not Items** (`modern/1814/a`): update `IS.item` in `plugins/pokemon/play.ts` so any card whose `Stage` matches `Pokemon Tool` (including legacy `Trainer - Item - Pokemon Tool`) is excluded from `item` while staying matched by `tool` and `trainer`.
-- [ ] **#229 — Original EX-series Pokémon ex have no Rule Box** (`modern/1828/a#ruleBox`): narrow the `(ex)` branch of `RULE_BOX` in `plugins/pokemon/play.ts` so it checks for SV-era `RegMark` (or equivalent set/print metadata) rather than matching every `(ex)` Stage. Keep `"Pokémon ex"` name/tag matching identical across both eras.
-- [ ] **#217 — Separate XY Mega Evolution from Mega Evolution ex** (`modern/2235/a`): split the single `Mega` trait in `plugins/pokemon/text.ts` and `fits()` in `plugins/pokemon/play.ts` so XY-era `"Mega Evolution Pokémon"` (`Stage` starting with `Mega` / `Mega -`) does not match SV-era Mega Evolution ex (`(Mega)`), and vice versa.
-- [ ] **#200 — V-UNION pieces and LEGEND halves in stat searches and bench effects** (`modern/822/a`, `modern/1618/a`, `modern/1619/a`):
+- [x] **#216 — Old-style Pokémon Tools are not Items** (`modern/1814/a`): update `IS.item` in `plugins/pokemon/play.ts` so any card whose `Stage` matches `Pokemon Tool` (including legacy `Trainer - Item - Pokemon Tool`) is excluded from `item` while staying matched by `tool` and `trainer`.
+- [x] **#229 — Original EX-series Pokémon ex have no Rule Box** (`modern/1828/a#ruleBox`): narrow the `(ex)` branch of `RULE_BOX` in `plugins/pokemon/play.ts` so it checks for SV-era `RegMark` (or equivalent set/print metadata) rather than matching every `(ex)` Stage. Keep `"Pokémon ex"` name/tag matching identical across both eras.
+- [x] **#217 — Separate XY Mega Evolution from Mega Evolution ex** (`modern/2235/a`): split the single `Mega` trait in `plugins/pokemon/text.ts` and `fits()` in `plugins/pokemon/play.ts` so XY-era `"Mega Evolution Pokémon"` (`Stage` starting with `Mega` / `Mega -`) does not match SV-era Mega Evolution ex (`(Mega)`), and vice versa.
+- [x] **#200 — V-UNION pieces and LEGEND halves in stat searches and bench effects** (`modern/822/a`, `modern/1618/a`, `modern/1619/a`):
   - In `fits()`, exclude `V-UNION` pieces and `Legend` halves from stat-based predicates (`maxHp`, `fare` / Retreat Cost) regardless of printed fields on individual halves/pieces.
   - Block single `V-UNION` pieces from entering play via non-combine effects (`take` to bench, `come`, bench-from-discard), allowing only the four-piece `combine` step.
-- [ ] **#220 — LEGEND half milled from deck is not "a Pokémon" in discard** (`modern/829/a`): in the milled-card condition check used by Primeape's Top Drop in `plugins/pokemon/play.ts`, treat a Stage `Legend` half as not a Pokémon. Keep `IS.pokemon` unchanged for normal deck/discard searches so ruling `modern/1109/a` stays green.
+- [x] **#220 — LEGEND half milled from deck is not "a Pokémon" in discard** (`modern/829/a`): in the milled-card condition check used by Primeape's Top Drop in `plugins/pokemon/play.ts`, treat a Stage `Legend` half as not a Pokémon. Keep `IS.pokemon` unchanged for normal deck/discard searches so ruling `modern/1109/a` stays green.
 
 **Exit check** — `node tools/cardAudit.ts` reports only expected Mega-trait diffs (if any); all 7 backlog entries are registered and passing; `modern/1109/a` and `modern/1828/a` both pass with positive and negative controls.
 
@@ -49,14 +49,14 @@ Pure read-only classifiers and piece restrictions in [plugins/pokemon/play.ts](.
 
 Consolidates all `idle()`, choice-bound, attachment-limit and Ability-ownership fixes in [plugins/pokemon/play.ts](../plugins/pokemon/play.ts) so playability rules share one consistent model.
 
-- [ ] **#199 & #230 — No-effect gates and cost-adjusted draw checks** (`modern/840/a`, `modern/924/a`, `modern/925/a`, `modern/2149/a`, `modern/2343/a#sevenCards`):
+- [x] **#199 & #230 — No-effect gates and cost-adjusted draw checks** (`modern/840/a`, `modern/924/a`, `modern/925/a`, `modern/2149/a`, `modern/2343/a#sevenCards`):
   - Extend `idle()` / `begin()` / `hinders()` so draw steps (and cost-gated draw Abilities like Reconstitute) are refused when the deck is empty, search Trainers that only search an empty deck are refused (`840`), and heal / `heal up to` / flip-gated heal Trainers are refused when no eligible target has damage or a removable Special Condition (`925`).
   - In `idle()` case `'draw up to'`, subtract the exact number of cards that a preceding hand-discard cost removes from hand before comparing against the target hand size (`2343`: 7 cards in hand with Basic Fire Energy discards to 6 and draws 1; 8 cards is still refused).
   - Verify existing passing Trainer/Ability scenarios that legitimately play into empty zones (e.g. mandatory-side-effect cards or cards with secondary effects) remain playable.
-- [ ] **#212 — Context-aware `'up to X'` minimums** (`modern/2301/a`): update `options()`, `outside()` and `toStrip()` so `'up to X'` uses minimum `0` during attack effects, minimum `1` for Trainer and Ability effects (when at least one legal target exists and the search is not a public-vs-hidden fail-to-find deck search), and minimum `1` for an unspecified deck/discard `"any card"` search.
-- [ ] **#215 — Technical Machines stack separately from Pokémon Tools** (`modern/921/a`, `modern/923/a`, `modern/928/a`): distinguish legacy Technical Machine attachments from the `Pokemon Tool` attachment kind so multiple TMs (same or different names) can attach to one Pokémon without hitting the 1-Tool limit, and enforce that only one TM attack can be used in a turn (`923`). Verify modern `"Pokémon Tool"` TMs (SV-era `Technical Machine: ...` with Stage `Trainer - Pokemon Tool`) keep Tool behavior.
-- [ ] **#198 — Retained once-per-turn Abilities stay used across BREAK evolution** (`modern/798/a`): when a Pokémon evolves into a stage that retains its previous stage's Abilities (BREAK), carry over per-turn usage keys for those retained Abilities instead of resetting them on the new card ID. Keep normal evolution resetting once-per-turn usage (`modern/317/a`).
-- [ ] **#231 — Buzzap'd Electrode lends no Ability to its host**: filter converted-Energy cards (e.g. Buzzap'd Electrode) out of `toolPowers()` in `plugins/pokemon/play.ts` so a Pokémon with an Energy-converted Pokémon attached does not inherit its Abilities. Keep genuine Tool-lent and `"borrows"` Abilities working and add a regression test alongside `buzzapChosenType` in [test/compendium/energy-general.ts](../test/compendium/energy-general.ts).
+- [x] **#212 — Context-aware `'up to X'` minimums** (`modern/2301/a`): update `options()`, `outside()` and `toStrip()` so `'up to X'` uses minimum `0` during attack effects, minimum `1` for Trainer and Ability effects (when at least one legal target exists and the search is not a public-vs-hidden fail-to-find deck search), and minimum `1` for an unspecified deck/discard `"any card"` search.
+- [x] **#215 — Technical Machines stack separately from Pokémon Tools** (`modern/921/a`, `modern/923/a`, `modern/928/a`): distinguish legacy Technical Machine attachments from the `Pokemon Tool` attachment kind so multiple TMs (same or different names) can attach to one Pokémon without hitting the 1-Tool limit, and enforce that only one TM attack can be used in a turn (`923`). Verify modern `"Pokémon Tool"` TMs (SV-era `Technical Machine: ...` with Stage `Trainer - Pokemon Tool`) keep Tool behavior.
+- [x] **#198 — Retained once-per-turn Abilities stay used across BREAK evolution** (`modern/798/a`): when a Pokémon evolves into a stage that retains its previous stage's Abilities (BREAK), carry over per-turn usage keys for those retained Abilities instead of resetting them on the new card ID. Keep normal evolution resetting once-per-turn usage (`modern/317/a`).
+- [x] **#231 — Buzzap'd Electrode lends no Ability to its host**: filter converted-Energy cards (e.g. Buzzap'd Electrode) out of `toolPowers()` in `plugins/pokemon/play.ts` so a Pokémon with an Energy-converted Pokémon attached does not inherit its Abilities. Keep genuine Tool-lent and `"borrows"` Abilities working and add a regression test alongside `buzzapChosenType` in [test/compendium/energy-general.ts](../test/compendium/energy-general.ts).
 
 **Exit check** — All 10 backlog entries plus the `#231` regression test pass; `modern/317/a`, `modern/667/a`, `bw/176/g`, `modern/2343/a` (full decision) and `words-*.test.ts` pass with zero regressions.
 
@@ -68,17 +68,17 @@ Grouped into two clean sub-batches across [plugins/pokemon/attack.ts](../plugins
 
 #### 3a. Damage calculation and protection scope
 
-- [ ] **#211 — `'ignores effects'` preserves Weakness and Resistance modifiers** (`modern/874/a`, `modern/876/a`): in `damage()` (`plugins/pokemon/attack.ts`) and `prepare()` (`plugins/pokemon/play.ts`), separate Weakness/Resistance-altering lasting effects (`no weakness`, `weakness is`, `no resistance`, `resistance is`, `weak times`, `resistance counts`) from the defense effects stripped when `ignore` includes `'effects'`.
-- [ ] **#218 — Dual-type attacker against dual-Weakness defender multiplies per match** (`modern/823/a`): update `against()` / Weakness application in `plugins/pokemon/attack.ts` so every distinct Weakness entry matching one of the attacker's types applies (e.g. Lightning/Water attacker into Lightning/Water ×2 defender applies ×2 twice for ×4). Check additive (`+N`) Weaknesses and dual Resistance against the same loop.
-- [ ] **#201 — Moving damage counters respects destination protection** (`modern/2257/a`): in the `drop` / `move counters` execution path of `plugins/pokemon/play.ts`, check destination `noCountersFrom` (Battle Cage and similar effects) when placing the moved counters — remove counters from the source as normal, and block placement onto a protected destination.
-- [ ] **#202 — Mist Energy prevents attack effects only, not Abilities** (`modern/2310/a`): check how Mist Energy's wording is read in `plugins/pokemon/text.ts` and evaluated by `safe()` / `prevent` in `plugins/pokemon/play.ts` so attack-effect prevention ignores Ability sources (like Turtonator's Shell Spikes) while still blocking opponent's attack effects.
+- [x] **#211 — `'ignores effects'` preserves Weakness and Resistance modifiers** (`modern/874/a`, `modern/876/a`): in `damage()` (`plugins/pokemon/attack.ts`) and `prepare()` (`plugins/pokemon/play.ts`), separate Weakness/Resistance-altering lasting effects (`no weakness`, `weakness is`, `no resistance`, `resistance is`, `weak times`, `resistance counts`) from the defense effects stripped when `ignore` includes `'effects'`.
+- [x] **#218 — Dual-type attacker against dual-Weakness defender multiplies per match** (`modern/823/a`): update `against()` / Weakness application in `plugins/pokemon/attack.ts` so every distinct Weakness entry matching one of the attacker's types applies (e.g. Lightning/Water attacker into Lightning/Water ×2 defender applies ×2 twice for ×4). Check additive (`+N`) Weaknesses and dual Resistance against the same loop.
+- [x] **#201 — Moving damage counters respects destination protection** (`modern/2257/a`): in the `drop` / `move counters` execution path of `plugins/pokemon/play.ts`, check destination `noCountersFrom` (Battle Cage and similar effects) when placing the moved counters — remove counters from the source as normal, and block placement onto a protected destination.
+- [x] **#202 — Mist Energy prevents attack effects only, not Abilities** (`modern/2310/a`): check how Mist Energy's wording is read in `plugins/pokemon/text.ts` and evaluated by `safe()` / `prevent` in `plugins/pokemon/play.ts` so attack-effect prevention ignores Ability sources (like Turtonator's Shell Spikes) while still blocking opponent's attack effects.
 
 #### 3b. Attack launch, GX/VSTAR spend and copy attacks
 
-- [ ] **#209 — Failed Confusion check does not spend the GX/VSTAR attack** (`modern/857/a`): move `t.mean(seat, 'gx')` (and the VSTAR equivalent) in `begins()` / `launch()` so the once-per-game allowance is marked spent only after Confusion and pre-attack failure coin checks succeed (or refunded if the attack fails before executing).
-- [ ] **#213 — Metronome / mimic excludes GX/VSTAR attacks once used** (`modern/318/a`): filter GX (and VSTAR) attacks out of `shown()` / `mimics()` candidate lists when `t.done(seat, 'gx')` (or VSTAR) is already set, so unplayable attacks are never offered.
-- [ ] **#214 — Copied optional fixed-count discard costs require the full count** (`modern/327/a`): in optional `discard` / `strip` handling (`You may discard N ... If you do`), decline (`did = false`) and discard nothing when fewer than `N` eligible cards are available instead of paying a partial discard and granting the bonus.
-- [ ] **#219 — Parse Mew's Re-creation and gate LEGEND discard attacks** (`modern/826/a`): add grammar support in `plugins/pokemon/text.ts` for copying an attack from a Pokémon in the opponent's discard pile, and exclude Stage `Legend` halves in the discard pile from copyable attack sources (since LEGEND attacks are only usable when both halves are in play).
+- [x] **#209 — Failed Confusion check does not spend the GX/VSTAR attack** (`modern/857/a`): move `t.mean(seat, 'gx')` (and the VSTAR equivalent) in `begins()` / `launch()` so the once-per-game allowance is marked spent only after Confusion and pre-attack failure coin checks succeed (or refunded if the attack fails before executing).
+- [x] **#213 — Metronome / mimic excludes GX/VSTAR attacks once used** (`modern/318/a`): filter GX (and VSTAR) attacks out of `shown()` / `mimics()` candidate lists when `t.done(seat, 'gx')` (or VSTAR) is already set, so unplayable attacks are never offered.
+- [x] **#214 — Copied optional fixed-count discard costs require the full count** (`modern/327/a`): in optional `discard` / `strip` handling (`You may discard N ... If you do`), decline (`did = false`) and discard nothing when fewer than `N` eligible cards are available instead of paying a partial discard and granting the bonus.
+- [x] **#219 — Parse Mew's Re-creation and gate LEGEND discard attacks** (`modern/826/a`): add grammar support in `plugins/pokemon/text.ts` for copying an attack from a Pokémon in the opponent's discard pile, and exclude Stage `Legend` halves in the discard pile from copyable attack sources (since LEGEND attacks are only usable when both halves are in play).
 
 **Exit check** — Corpus audit is clean (Re-creation moves from manual to read; Mist Energy changes only on attack-only prevent wordings); all 9 backlog entries pass; existing `words-damage*`, `words-copy*` and `test/compendium/attacks-general.ts` pass unchanged.
 
@@ -88,10 +88,10 @@ Grouped into two clean sub-batches across [plugins/pokemon/attack.ts](../plugins
 
 Focused grammar + runtime additions in [plugins/pokemon/text.ts](../plugins/pokemon/text.ts) and [plugins/pokemon/play.ts](../plugins/pokemon/play.ts). Keeping these separate from Phase 3 isolates corpus-audit diffs.
 
-- [ ] **#203 — Legacy Energy Burn wording and card-versus-unit counting** (`bw/176/h`, `modern/666/a`):
+- [x] **#203 — Legacy Energy Burn wording and card-versus-unit counting** (`bw/176/h`, `modern/666/a`):
   - Teach `plugins/pokemon/text.ts` Base Set Charizard's Energy Burn wording.
   - Add distinct card-count semantics (e.g. `count: 'energy cards'` or a `cards: true` flag on Energy counts) for wordings that explicitly say `"[T] Energy card(s) attached"` (both for damage scaling and `"flip a coin for each [T] Energy card"`), counting attached Energy cards that provide type `T` after type conversions (1 burned DCE = 1 card = 1 flip) while keeping `"[T] Energy attached"` counting Energy units (1 burned DCE = 2 units).
-- [ ] **#221 — Legacy Trainer wordings and empty-hand deck shuffles** (`modern/930/a`):
+- [x] **#221 — Legacy Trainer wordings and empty-hand deck shuffles** (`modern/930/a`):
   - Teach `plugins/pokemon/text.ts` and `play.ts` Pokémon Trader's trade wording (`trade a card in your hand for a card in your deck`, enforcing that a card is in hand to trade) and Lass's filtered Trainer-card shuffle (`shuffle all Trainer cards in your hand back into your deck`).
   - Fix `'shuffle your hand into your deck'` in `play.ts` so an empty hand still shuffles the deck (Gambler ruling).
 
@@ -105,18 +105,18 @@ All five issues here modify the turn-end / Knock Out / Prize / Victory pipeline 
 
 Coordinate with Phase 1 of [docs/architecture-decoupling.md](architecture-decoupling.md): store any new Pokémon-specific batch/Tiebreaker state in Pokémon plugin saved state (or narrow `GameCode` callbacks) rather than adding Pokémon-only top-level fields to `GameData`.
 
-1. [ ] **#210 — Checkup wake-up order is next-turn-player first** (`modern/867/a`): order `recovers` (between-turns Asleep / Burn recovery coins) starting from the player whose turn is next (`nextSeat(d.turn.seat)`) rather than ascending seat index.
-2. [ ] **#197 — Batched simultaneous Knock Outs with next-turn-player-first Prizes and promotions** (`modern/815/a`):
+1. [x] **#210 — Checkup wake-up order is next-turn-player first** (`modern/867/a`): order `recovers` (between-turns Asleep / Burn recovery coins) starting from the player whose turn is next (`nextSeat(d.turn.seat)`) rather than ascending seat index.
+2. [x] **#197 — Batched simultaneous Knock Outs with next-turn-player-first Prizes and promotions** (`modern/815/a`):
    - Collect all Pokémon that reached lethal damage during an action/Checkup step into a single Knock Out batch before awarding any Prizes or prompting for promotions.
    - Discard/relocate every Knocked Out Pokémon in the batch first.
    - Award Prizes for the batch in next-turn-player-first order.
    - Prompt/resolve Active replacements (`fallen` / `promote`) in next-turn-player-first order after all Prizes for the batch have been taken.
-3. [ ] **#223 & #224 — End-of-resolution win-condition counting, Tiebreaker Game and Time Control** (`modern/1832/a`, `modern/245/a`, `modern/626/a`, `modern/640/a`, `modern/882/a`, `modern/884/a`):
+3. [x] **#223 & #224 — End-of-resolution win-condition counting, Tiebreaker Game and Time Control** (`modern/1832/a`, `modern/245/a`, `modern/626/a`, `modern/640/a`, `modern/882/a`, `modern/884/a`):
    - Defer victory evaluation until the full attack/card effect and its Knock Out batch have finished resolving, so self-shuffling attacks like Lumineon V's Aqua Return do not declare an opponent's no-Pokémon win before the defender's Knock Out and last Prize are processed (`1832`).
    - Replace first-caller-wins `victory()` with a post-resolution evaluator that counts each player's satisfied win conditions (0 Prizes remaining; opponent has no Pokémon left in play). Highest count wins; equal non-zero counts trigger a **Tiebreaker Game** outcome/state.
    - Model Tiebreaker Game win evaluation (including the Prize-advantage win condition: having fewer remaining Prizes than the opponent after an action/Checkup resolves, for `626` and `640`).
    - Teach `plugins/pokemon/text.ts` Palkia & Dialga LEGEND's Time Control wording (`"Add the top 2 cards of your opponent's deck to his or her Prize cards"`).
-4. [ ] **#222 — Sequential one-at-a-time Prize selection** (`modern/809/a`):
+4. [x] **#222 — Sequential one-at-a-time Prize selection** (`modern/809/a`):
    - Replace bulk `transfer(pick: 'top', n)` in multi-Prize Knock Outs with sequential single-Prize takes.
    - When a player has face-up / known Prize cards (e.g. Blazer), prompt the player to pick each Prize one at a time so card-reveal / on-take effects and face-up choices are represented faithfully; keep face-down indistinguishable Prizes ergonomic (auto-take or default choice when all remaining Prizes are face down, verified against `modern/809/a` and existing `test/knockout.test.ts`).
 
@@ -128,7 +128,7 @@ Coordinate with Phase 1 of [docs/architecture-decoupling.md](architecture-decoup
 
 Two self-contained enhancements that add new lookup/validation capabilities without altering in-match turn mechanics.
 
-- [ ] **#204 — Production Pokémon deck-construction validator** (18 backlog variants: `modern/771/a`, `772/a`, `773/a`, `775/a`, `777/a`, `778/a`, `779/a`, `780/a`, `781/a`, `783/a`, `784/a`, `785/a`, `824/a`, `825/a`, `830/a`, `1520/a`, `1614/a`, `1989/a`):
+- [x] **#204 — Production Pokémon deck-construction validator** (18 backlog variants: `modern/771/a`, `772/a`, `773/a`, `775/a`, `777/a`, `778/a`, `779/a`, `780/a`, `781/a`, `783/a`, `784/a`, `785/a`, `824/a`, `825/a`, `830/a`, `1520/a`, `1614/a`, `1989/a`):
   - Implement a pure, offline-testable `validatePokemonDeck(cards)` function in `plugins/pokemon/` (wired into deck loading/validation via `GameCode` / [server/decks.ts](../server/decks.ts) as warnings or opt-in strict mode so casual custom decks are not unexpectedly broken, while tests invoke the production validator directly per [docs/compendium-tests.md](compendium-tests.md)).
   - Rules covered:
     - Minimum Basic Pokémon requirement (`783`).
@@ -138,7 +138,7 @@ Two self-contained enhancements that add new lookup/validation capabilities with
     - LEGEND halves: `LEGEND` is part of the name (`830`), combined 4-copy limit across halves (`824`), and asymmetric splits like 3+1 are legal (`825`).
     - V-UNION deck composition: up to 4 total of the same V-UNION name, with incomplete sets permitted in a deck (`1614`).
   - **Explicit non-goals for this validator:** `modern/767/a` (promo legality by release category), `modern/1739/a` (set release date / reprint legality timing) and `modern/1740/a` (jumbo card physical size) depend on tournament-format / physical-card metadata absent from `CardDb`; keep them in the backlog with updated reasons until format metadata exists.
-- [ ] **#227 — Use newest legal printing's card text for older printings** (`modern/770/a`):
+- [x] **#227 — Use newest legal printing's card text for older printings** (`modern/770/a`):
   - Add a canonical text lookup in `plugins/pokemon/` that resolves an older printing's `text` to the newest printing of the same card (matching Trainer/card errata rules and using set-order/release metadata from `CardDb` or an injected catalog for offline tests).
   - Keep invented-card tests (which have no `CardDb` entry) falling back directly to the card's own `fields.text` so offline tests remain deterministic and fast.
 
@@ -150,13 +150,13 @@ Two self-contained enhancements that add new lookup/validation capabilities with
 
 Optional game-context extensions that do not alter standard modern casual games. Phase 7 depends on Phase 5 (`#224` simultaneous-win counting and Tiebreaker Game).
 
-- [ ] **#226 — Legacy rules-era context for WotC damage rules** (`modern/324/a`, `modern/811/a`):
+- [x] **#226 — Legacy rules-era context for WotC damage rules** (`modern/324/a`, `modern/811/a`):
   - Add an explicit `era` setting in Pokémon plugin state (`'modern' | 'wotc'`, defaulting to `'modern'`), selectable by room config and test fixtures (`duel` / `course`).
   - Under `'wotc'`:
     - Self-damage from an attack is treated as attack damage subject to Weakness, Resistance and Defender-style reduction (`324`).
     - Damage calculation follows the WotC phase order: existing status effects → Pokémon Powers → damage → new status effects from the attack (`811`).
   - This same `era` hook establishes the mechanism needed later in [docs/compendium-tests.md](compendium-tests.md) when expanding into the WotC, EX, LV.X and BW legacy sections.
-- [ ] **#225 — Tournament Double/Quad Prize Loss penalties** (`modern/878/a`, `modern/879/a`, `modern/880/a`, `modern/881/a`):
+- [x] **#225 — Tournament Double/Quad Prize Loss penalties** (`modern/878/a`, `modern/879/a`, `modern/880/a`, `modern/881/a`):
   - Add per-seat Prize Loss penalty state in Pokémon plugin state (remaining Prize target adjustment, non-declinable benefit tracking for `880`).
   - Enforce immediate-win check whenever a player's Prize Loss penalty meets or exceeds their opponent's remaining Prizes needed to win (`881`), integrate with Prize-count-changing attacks like Stinger GX (`878`), and feed simultaneous penalty wins into Phase 5's win-condition counter and Tiebreaker Game (`879`).
 
