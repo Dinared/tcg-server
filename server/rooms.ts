@@ -590,7 +590,9 @@ export class Room {
   }
   /** The table is deleted: everybody is sent away and nothing is written any more. */
   end() { for (const c of [...this.clients]) { c.link.send({ t: 'gone', text: 'This table was deleted' }); c.link.close(); this.leave(c) } this.gone = true; this.close() }
-  close() { this.save(); clearTimeout(this.sorting); this.sorting = undefined; for (const s of this.game.seats) this.s.downloads.keepOnly(this.wanter(s), new Set()) }
+  // A socket may finish closing after this room has already been reopened
+  // from disk. Its final music pause must not overwrite the newer save.
+  close() { this.save(); this.gone = true; clearTimeout(this.sorting); this.sorting = undefined; for (const s of this.game.seats) this.s.downloads.keepOnly(this.wanter(s), new Set()) }
 }
 
 /** All tables. Those nobody sits at are kept on disk only. */

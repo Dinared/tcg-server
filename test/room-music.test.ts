@@ -201,3 +201,21 @@ test('a score failure leaves the move and room save intact and a new game can re
   host.do({ do: 'propose', what: 'new-game' })
   assert.notEqual(last(watcher).game, before.game)
 })
+
+test('a late disconnect cannot overwrite the score of a reopened room', t => {
+  const { rooms, dir, ours, again } = setup(t)
+  ours.set('test', plugins.get('pokemon')!)
+  const room = rooms.create('test')
+  const host = new Viewer(room, 'Ann')
+  rooms.close()
+
+  const reopened = again().get(room.id)!
+  const player = new Viewer(reopened, null, host.key)
+  player.do({ do: 'propose', what: 'new-game' })
+  assert.notEqual(last(player).game, last(host).game)
+  reopened.save()
+  const file = join(dir, room.id + '.json')
+  const saved = readFileSync(file, 'utf8')
+  room.leave(host.c!)
+  assert.equal(readFileSync(file, 'utf8'), saved)
+})
