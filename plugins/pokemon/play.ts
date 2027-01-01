@@ -3,13 +3,20 @@ import { field } from '../../server/cardDb.ts'
 import type { GameCard } from '../../server/game.ts'
 import type { Carried, CardOption, PlayQuestion } from '../../server/rules/code.ts'
 import type { PokemonTable as PlayTable } from './table.ts'
-import { countUnits, damage, halve, extras, fitsUnit, label, mayMatter, pays, provides, resistanceText, spare, TYPES, weakTo, weaknessText } from './attack.ts'
+import { countUnits, damage, type Era, halve, extras, fitsUnit, label, mayMatter, pays, provides, resistanceText, spare, TYPES, weakTo, weaknessText } from './attack.ts'
 import { USED, type Amount, type Attack, BASICS, cardName, linesIn, type Count, type Kind, type Lasting, type Line, type Mon, type Pick, type Place, put, readAttacks, readPokemon, type Special, type Step, type Test, type Who } from './text.ts'
 
 /**
  * Carries out what a card says, step by step. What is still to do is plain data that is saved with the table, so a card can wait for a player
  * for as long as it takes. A card with a single step that is not known here is left to the players as a whole: half a card is worse than none.
  */
+export type { Era }
+
+/** The plugin's own room configuration, saved with the table. */
+const configured = (t: PlayTable) => ((t.config?.() ?? {}) as { era?: unknown })
+/** The rules era of this game: `modern` unless the room asks for the WotC era. */
+export const eraOf = (t: PlayTable): Era => ((t.kept('era') ?? configured(t).era) === 'wotc' ? 'wotc' : 'modern')
+
 type Todo = Step | { /** The attack that was chosen, once what comes before it is paid. */ do: 'launch'; name: string; by?: string; /** The first coin of the attack, when its attacker chooses it. */ chosen?: 'heads' | 'tails' } | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string; /** A Tool that is moved, so an attack's protection counts. */ tool?: true } | { do: 'leap'; id: string; early?: true } | { /** The Energy card that was switched, once another came for it. */ do: 'swap out'; id: string; to: 'deck' | 'discard' } | { /** Attacks of the cards revealed on top of a deck. */ do: 'copied'; ids: string[]; of: Kind; from: Place } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { /** Before a card that was just played from the hand takes effect, what other cards say about it. */ do: 'calls' } | { /** The other player uses the card that was played instead. */ do: 'lend'; seat: number } | { /** Changes which card is saying what follows, after one effect has set off another. */ do: 'source'; card: string; seat: number; power?: true; name: string; attacker?: string; took?: number; lent?: boolean } | { /** For what follows, this player does it, and this one answers for it. */ do: 'who'; seat: number; decides?: number | null } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom'; every?: true }
 interface Entry { /** Who does it. */ as: number; step: Todo; /** Pokémon that were chosen for it. */ ids?: string[]; /** It belongs to the one before: "if you do" is about both. */ more?: true; /** It may be done for less, or not at all. */ free?: true; /** What comes before an attack's damage already did its part. */ prepped?: true; /** Comes once the attack is done, and stays when it does nothing. */ after?: true }
 /** What was moved or paid while it is carried out. */
@@ -912,7 +919,7 @@ const SPECIAL: Special[] = ['asleep', 'burned', 'confused', 'paralyzed', 'poison
 /** What attacks before have left. It is over when the one with this bond has left its place, and those that no effects of attacks reached are spared. */
 type Kept = Lasting & { bond?: string; spares?: string[]; /** An attack said so. */ hit?: true }
 const bound = (q: Kept, t: PlayTable) => !q.bond || t.all().some(c => t.marks(c).some(m => (m as { tie?: string }).tie === q.bond))
-interface Lasts { effect: Lasting; why: string; /** By what it counts only once, see `Always`. */ once?: string; ability?: boolean; /** The Pokémon whose text it is, or that has the card. */ host?: string; /** The card itself. */ card?: string }
+interface Lasts { effect: Lasting; why: string; /** By what it counts only once, see `Always`. */ once?: string; ability?: boolean; /** It comes from a Pokemon Power (Poke-Power, Pokemon Power or Poke-Body). */ power?: boolean; /** The Pokémon whose text it is, or that has the card. */ host?: string; /** The card itself. */ card?: string }
 const plain = (t: PlayTable, c: GameCard) => withCopy(t, c, t.print(c)).name.replace(/ \([^()]*\)$/, '')
 /** Whether this card is hit by what an effect says about a group on one side, also when it is in a hand or discard pile. */
 const offPlay = (effect: Lasting, on: Mon, as: Effect, c: GameCard, t: PlayTable) => {
@@ -950,7 +957,7 @@ function lasting(e: Effect, c: GameCard, t: PlayTable, only?: Lasting['rule'][],
     // While it is worked out who has abilities, only what takes them away is looked at once more. Two of them would ask each other for ever.
     const silences = effect.rule === 'no abilities'; if (l.ability && (cards || (silences || !asPrinted) && hushed(from, l.label, l.name, silences, t) || from.holder !== c.holder && untouched(c, t))) continue
     if (l.once) { if (once.has(l.once)) { better(out, l, { ...as, by: host.id }, from, t); continue } once.add(l.once) }
-    out.push({ ...(l.once ? { once: l.once } : {}), host: host.id, card: from.id, effect: 'n' in effect && typeof effect.n !== 'string' ? { ...effect, n: number({ ...as, by: host.id, ...(effect.rule === 'deals more' ? { attacker: c.id } : {}) }, effect.n, t) } : effect, ability: l.ability, why: plain(t, from) })
+    out.push({ ...(l.once ? { once: l.once } : {}), host: host.id, card: from.id, effect: 'n' in effect && typeof effect.n !== 'string' ? { ...effect, n: number({ ...as, by: host.id, ...(effect.rule === 'deals more' ? { attacker: c.id } : {}) }, effect.n, t) } : effect, ability: l.ability, ...(l.ability && /Power|Body/.test(l.label) ? { power: true } : {}), why: plain(t, from) })
   }
   const turned: Special[] = ['asleep', 'confused', 'paralyzed'], affected = (x: GameCard, mode: true | 'turned') => (mode === 'turned' ? turned : SPECIAL).some(w => t.has(x, w))
   return out.filter(({ effect }) => {
@@ -1695,7 +1702,10 @@ export function falls(t: PlayTable) {
 }
 /** What one damage to a card comes to before any coin is tossed, so that a redirect is judged on what will really come. Says and changes nothing. */
 function prepare(e: Effect, to: GameCard, n: number, t: PlayTable, by: GameCard, apply = false, through = false) {
-  const active = t.mons(to.holder).find(m => m.card.id === to.id)?.slot === 'active' && to.holder !== by.holder
+  const era = eraOf(t)
+  // In the WotC era, damage an attack does to itself counts as attack damage, so Weakness and Resistance apply.
+  const self = by.id === to.id && era === 'wotc'
+  const active = (t.mons(to.holder).find(m => m.card.id === to.id)?.slot === 'active' && to.holder !== by.holder) || self
   if (!apply && e.hit && to.holder !== by.holder && lasting(e, by, t, ['bench counts']).length) apply = true
   if (e.hit && lasting(blankOf(by), by, t, ['doubled']).some(({ effect: f }) => f.rule === 'doubled' && f.attack === e.hit!.name && (f.self || by.id !== to.id))) n *= 2
   // Attacks do not reach a Benched Pokemon that prevents them.
@@ -1704,13 +1714,13 @@ function prepare(e: Effect, to: GameCard, n: number, t: PlayTable, by: GameCard,
   const ignore = [...through ? ['weakness', 'resistance'] : [], ...e.hit?.ignore ?? [], ...e.ignores ?? [], ...e.todo.flatMap(q => (q.step.do === 'ignore' ? q.step.what : [])), ...(active && mine.some(q => q.effect.rule === 'ignores effects') ? ['effects'] : [])]
   // "Any effects" does not include effects that change Weakness or Resistance.
   const affectsWeakness = (rule: Lasting['rule']) => rule === 'no weakness' || rule === 'weakness is' || rule === 'no resistance' || rule === 'resistance is' || rule === 'weak times' || rule === 'resistance counts'
-  return { by, n, safe, front: active || apply && to.holder !== by.holder, ignore, mine, theirs: ignore.includes('effects') ? theirs.filter(q => affectsWeakness(q.effect.rule)) : theirs }
+  return { by, n, safe, front: active || apply && to.holder !== by.holder, ignore, era, mine, theirs: ignore.includes('effects') ? theirs.filter(q => affectsWeakness(q.effect.rule)) : theirs }
 }
 /** The damage that a redirect could still move off this card: what is due after what is already moved off it, before any coin. */
 const pendingDamage = (e: Effect, by: GameCard | undefined, to: GameCard, t: PlayTable, n = e.hit?.n ?? 0, apply = false, through = false): number => {
   if (!by || n <= 0) return 0
   const p = prepare(e, to, n, t, by, apply, through); if (p.safe || by.id === to.id || p.ignore.includes('effects')) return 0
-  const left = damage({ by: face(t, p.by), to: face(t, to), n: p.n, active: p.front, ignore: p.ignore, mine: p.mine, theirs: p.theirs.filter(q => !(q.effect.rule === 'takes less' && q.effect.coin)) }).n
+  const left = damage({ by: face(t, p.by), to: face(t, to), n: p.n, active: p.front, ignore: p.ignore, era: p.era, mine: p.mine, theirs: p.theirs.filter(q => !(q.effect.rule === 'takes less' && q.effect.coin)) }).n
   return left - (e.cut && (e.cutFor === undefined || e.cutFor === to.id) ? Math.min(e.cut, left) : 0)
 }
 /** The card that does the damage a redirect is about: the one the redirect was made for, or else the one that is attacking now. */
@@ -1728,15 +1738,21 @@ function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness a
   if (to.zone === 'table' && isDown(t, to) && !revealDown(to, t)) return 0
   const by = attackerOf(e, t), slot = t.mons(to.holder).find(m => m.card.id === to.id)?.slot, cutting = e.cut && (e.cutFor === undefined || e.cutFor === to.id) ? e.cut : 0, cutWhy = e.cutWhy; delete e.cut; delete e.cutWhy; delete e.cutFor; if (!by) return 0
   if (n <= 0) { if (e.hit && by.id !== to.id && to.holder !== by.holder) t.struck(e, to, 0); return 0 }
-  const pre = prepare(e, to, n, t, by, apply, through), { ignore, mine, theirs } = pre; n = pre.n
-  // What it does to itself is not changed by anything.
+  const era = eraOf(t)
   if (by.id === to.id) {
     if (rules(to, t, 'no own damage').length) { t.say(to.holder, `: ${plain(t, to)} takes no damage from its own attack`); return 0 }
-    const half = lasting(e, to, t).find(q => q.effect.rule === 'halved')?.effect, had = harm(t, to), cap = capacity(to, t), more = n + selfMore(e, to, t), self = half?.rule === 'halved' ? halve(more, half.up) : more; if (!self) return 0; if (e.hit) t.struck(e, to, self); t.hurt(to, self); if (cap && had < cap && had + self >= cap) fell(to, by, had, true, t); return self
+    if (era !== 'wotc') {
+      // Modern rules: what it does to itself is not changed by anything.
+      if (e.hit && lasting(blankOf(by), by, t, ['doubled']).some(({ effect: f }) => f.rule === 'doubled' && f.attack === e.hit!.name && f.self)) n *= 2
+      const half = lasting(e, to, t).find(q => q.effect.rule === 'halved')?.effect, had = harm(t, to), cap = capacity(to, t), more = n + selfMore(e, to, t), self = half?.rule === 'halved' ? halve(more, half.up) : more; if (!self) return 0; if (e.hit) t.struck(e, to, self); t.hurt(to, self); if (cap && had < cap && had + self >= cap) fell(to, by, had, true, t); return self
+    }
+    // WotC rules: its own damage is attack damage, subject to Weakness, Resistance and defender effects.
+    n += selfMore(e, to, t)
   }
+  const pre = prepare(e, to, n, t, by, apply, through), { ignore, mine, theirs } = pre; n = pre.n
   const active = slot === 'active' && to.holder !== by.holder
   if (pre.safe) { t.struck(e, to, 0, true); t.say(to.holder, `: ${plain(t, to)} takes no damage on the Bench`); return 0 }
-  const chancy = (f: Lasting) => f.rule === 'takes less' && !!f.coin, worked = (l: Lasts[]) => damage({ by: face(t, by), to: face(t, to), n, active: pre.front, ignore, mine, theirs: l })
+  const chancy = (f: Lasting) => f.rule === 'takes less' && !!f.coin, worked = (l: Lasts[]) => damage({ by: face(t, by), to: face(t, to), n, active: pre.front, ignore, era: pre.era, mine, theirs: l })
   const attack = !!e.hit; let r = worked(theirs.filter(q => !chancy(q.effect))), bite = 0
   // A coin is only flipped if there is damage it could be about.
   if (r.n && !ignore.includes('effects')) {
@@ -1754,7 +1770,7 @@ function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness a
       e.shields[`seen|${to.id}`] = true
     }
   }
-  if (bite) { const back = damage({ by: face(t, to), to: face(t, by), n: bite, active: true, ignore: [], mine: [], theirs: [] }); if (back.n) t.hurt(by, back.n, [bite, ...back.how].join(' ')) }
+  if (bite) { const back = damage({ by: face(t, to), to: face(t, by), n: bite, active: true, ignore: [], era: pre.era, mine: [], theirs: [] }); if (back.n) t.hurt(by, back.n, [bite, ...back.how].join(' ')) }
   const cut = cutting && !ignore.includes('effects') ? Math.min(cutting, r.n) : 0; if (cut) { r.n -= cut; r.how.push(`${cut} less${cutWhy ? ` by ${cutWhy}` : ''}`) }
   const had = harm(t, to), cap = capacity(to, t), final = r.n, spent = ignore.includes('effects') || r.how.some(h => h.startsWith('prevented')) ? [] : theirs.flatMap(q => (q.effect.rule === 'takes less' && q.effect.once && q.card ? [q.card] : []))
   if (attack && cap && had < cap && had + r.n >= cap && !ignore.includes('effects')) for (const q of theirs) if (q.effect.rule === 'survives' && !(q.effect.full && had) && r.n >= (q.effect.least ?? 0) && (!q.effect.coin || toss(t, to.holder, 1, q.why, undefined, e).heads)) { if (q.effect.to) { t.struck(e, to, final); t.note(by.holder, { kind: 'hit', id: to.id, n: final, active: slot === 'active', move: e.hit?.name } satisfies Hit); t.say(to.holder, `: ${plain(t, to)} is not Knocked Out and goes into the deck with all that is attached to it, because of ${q.why}`); t.leave(to, q.effect.to); return 0 } r.n = Math.max(0, cap - q.effect.hp - had); r.how.push(`${q.effect.hp} HP left because of ${q.why}`); if (q.effect.once) spent.push(q.card!); break }
@@ -1764,7 +1780,7 @@ function strike(e: Effect, to: GameCard, n: number, t: PlayTable, /** Weakness a
   if (r.n) t.hurt(to, r.n, how, by); else t.say(to.holder, `: ${plain(t, to)} takes no damage${how ? ` (${how})` : ''}`)
   const look = [...new Set([...unread(e, to, t), ...([...mine, ...theirs].some(q => q.ability) ? stoppers(t) : [])])]; if (look.length) t.say(to.holder, `: look at ${look.join(' and ')}, whose text may change that`)
   if (attack && r.n) { t.use(`${by.id} hits`); if (active) t.use(`${by.id} hits the front`); if (by.holder !== to.holder) t.use(`${to.id} is hit`) }
-  if (r.n && attack) react(to, by, t, r.n, e)
+  if (r.n && attack && by.id !== to.id) react(to, by, t, r.n, e)
   if (r.n && attack && active) for (const { effect: f } of mine) if (f.rule === 'afflicts') for (const w of f.which) if (!immune(e, to, w, t)) t.afflict(to, w)
   if (attack && r.n) t.unmark(to, q => (q as { broken?: true }).broken === true)
   for (const id of spent) shed(id, t)

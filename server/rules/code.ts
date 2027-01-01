@@ -320,6 +320,8 @@ export interface CardTable {
   win(seat: number, text?: string): void
   kept(key: string): unknown
   keep(key: string, value: unknown): void
+  /** The config of the game's plugin for this table, as plain data from its `ours` block. */
+  config?(): Readonly<Record<string, unknown>> | undefined
 }
 
 /** Backward-compatible alias for `CardTable`. */

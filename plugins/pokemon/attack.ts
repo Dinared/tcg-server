@@ -71,7 +71,8 @@ const against = (says: string, of: string[]) => {
 /** Effects on the defender that change Weakness or Resistance, which "any effects" do not include. */
 const altersWeakness = (rule: Lasting['rule']) => rule === 'no weakness' || rule === 'weakness is' || rule === 'no resistance' || rule === 'resistance is' || rule === 'weak times' || rule === 'resistance counts'
 
-export interface Hit { by: Card; to: Card; n: number; /** Weakness and Resistance only count there. */ active: boolean; ignore: readonly string[]; /** What else changes it: for the one who attacks, and for the one that is hit. */ mine: { effect: Lasting; why: string }[]; theirs: { effect: Lasting; why: string }[] }
+export type Era = 'modern' | 'wotc'
+export interface Hit { by: Card; to: Card; n: number; /** Weakness and Resistance only count there. */ active: boolean; ignore: readonly string[]; /** What else changes it: for the one who attacks, and for the one that is hit. */ mine: { effect: Lasting; why: string; /** It comes from a Pokemon Power. */ power?: boolean }[]; theirs: { effect: Lasting; why: string; /** It comes from a Pokemon Power. */ power?: boolean }[]; /** The rules era whose damage order applies. */ era?: Era }
 /** How much it is was counted before. */
 const sure = (n: Amount) => (typeof n === 'number' ? n : 0)
 /** Half of the damage, rounded to the nearest 10. */
@@ -84,19 +85,36 @@ export function damage(h: Hit): { n: number; how: string[] } {
   const inRange = (e: Extract<Lasting, { rule: 'takes less' | 'deals less' }>) => (!('least' in e) || e.least === undefined || n >= e.least) && (!('most' in e) || e.most === undefined || n <= e.most)
   const reduces = (e: Extract<Lasting, { rule: 'takes less' | 'deals less' }>, why: string) => { if ('becomes' in e && e.becomes !== undefined) { n = e.becomes; how.push(`${n} ${why}`) } else change(-sure(e.n), why) }
   const ignoresWeakness = (q: { effect: Lasting }) => q.effect.rule === 'no weakness' && (!q.effect.weak || types(h.by).includes(TYPES[q.effect.weak]))
+  const ordered = <T extends { power?: boolean }>(l: T[]) => (h.era === 'wotc' ? [...l.filter(q => !q.power), ...l.filter(q => q.power)] : l), mine = ordered(h.mine), hit = ordered(theirs)
+  const weakRes = () => {
+    if (!h.active || !n) return
+    const of = types(h.by), texts = (rule: Lasting['rule']) => hit.flatMap(q => (q.effect.rule === rule ? [q.effect] : []))
+    let weak = h.ignore.includes('weakness') || hit.some(ignoresWeakness) ? [] : against(weaknessText(h.to, texts('weakness is')), of), strong = h.ignore.includes('resistance') || mine.some(q => q.effect.rule === 'ignores resistance') ? [] : against(resistanceText(h.to, texts('resistance is')), of)
+    // How much Weakness and Resistance count can be said by others, and Resistance can be gone.
+    const through = mine.flatMap(q => (q.effect.rule === 'hits through' ? q.effect.what : [])), often = hit.find(q => q.effect.rule === 'weak times')?.effect, away = hit.find(q => q.effect.rule === 'resistance counts')?.effect
+    if (often?.rule === 'weak times') weak = weak.map(w => ({ ...w, sign: 'x', n: often.n })); if (away?.rule === 'resistance counts') strong = strong.map(s => ({ ...s, n: away.less ? Math.max(0, s.n - away.n) : away.n }))
+    if (through.includes('weakness')) weak = []; if (through.includes('resistance')) strong = []
+    for (const w of weak) if (w.sign === '+') change(w.n, 'Weakness'); else { const own = mine.find(q => q.effect.rule === 'weakness counts')?.effect, x = own?.rule === 'weakness counts' ? own.x : w.n; n *= x; how.push(`×${x} Weakness`) }
+    for (const s of strong) change(-s.n, 'Resistance')
+  }
+  if (h.era === 'wotc') {
+    // Existing status effects first, then Pokemon Powers, then damage is assigned.
+    const apply = (from: typeof h.mine, to: typeof h.theirs) => {
+      for (const { effect: e, why } of from) if (e.rule === 'deals more') change(sure(e.n), why); else if (e.rule === 'deals less') change(-sure(e.n), why)
+      for (const { effect: e, why } of to) if (e.rule === 'takes less' && (n || sure(e.n) > 0) && inRange(e)) reduces(e, why)
+      if (n) for (const { effect: e, why } of from) if (e.rule === 'adds damage') change(sure(e.n), why)
+      for (const { effect: e } of to) if (n && e.rule === 'halved') { n = halve(n, e.up); how.push('half of it'); break }
+      const stops = to.find(q => q.effect.rule === 'prevent' && q.effect.what !== 'effects' && n <= (q.effect.most ?? n) && n >= (q.effect.least ?? n) && (!q.effect.exact || q.effect.exact.includes(n))); if (stops && n) { n = 0; how.push(`prevented by ${stops.why}`) }
+    }
+    apply(h.mine.filter(q => !q.power), hit.filter(q => !q.power))
+    apply(h.mine.filter(q => q.power), hit.filter(q => q.power))
+    weakRes()
+    return { n, how }
+  }
   // Some of what makes it less comes first, and is multiplied with the rest then.
   for (const { effect: e, why } of theirs) if (e.rule === 'takes less' && e.early && inRange(e)) reduces(e, why)
   for (const { effect: e, why } of h.mine) if ('late' in e && e.late) continue; else if (e.rule === 'deals more') change(sure(e.n), why); else if (e.rule === 'deals less') change(-sure(e.n), why)
-  if (h.active && n) {
-    const of = types(h.by), texts = (rule: Lasting['rule']) => theirs.flatMap(q => (q.effect.rule === rule ? [q.effect] : []))
-    let weak = h.ignore.includes('weakness') || theirs.some(ignoresWeakness) ? [] : against(weaknessText(h.to, texts('weakness is')), of), strong = h.ignore.includes('resistance') || h.mine.some(q => q.effect.rule === 'ignores resistance') ? [] : against(resistanceText(h.to, texts('resistance is')), of)
-    // How much Weakness and Resistance count can be said by others, and Resistance can be gone.
-    const through = h.mine.flatMap(q => (q.effect.rule === 'hits through' ? q.effect.what : [])), often = theirs.find(q => q.effect.rule === 'weak times')?.effect, away = theirs.find(q => q.effect.rule === 'resistance counts')?.effect
-    if (often?.rule === 'weak times') weak = weak.map(w => ({ ...w, sign: 'x', n: often.n })); if (away?.rule === 'resistance counts') strong = strong.map(s => ({ ...s, n: away.less ? Math.max(0, s.n - away.n) : away.n }))
-    if (through.includes('weakness')) weak = []; if (through.includes('resistance')) strong = []
-    for (const w of weak) if (w.sign === '+') change(w.n, 'Weakness'); else { const own = h.mine.find(q => q.effect.rule === 'weakness counts')?.effect, x = own?.rule === 'weakness counts' ? own.x : w.n; n *= x; how.push(`×${x} Weakness`) }
-    for (const s of strong) change(-s.n, 'Resistance')
-  }
+  weakRes()
   if (n) for (const { effect: e, why } of h.mine) if (e.rule === 'deals more' && e.late) change(sure(e.n), why); else if (e.rule === 'deals less' && e.late) change(-sure(e.n), why)
   if (h.active && n) for (const { effect: e, why } of h.mine) if (e.rule === 'adds damage') change(sure(e.n), why)
   for (const { effect: e, why } of theirs) if (e.rule === 'takes less' && !e.early && (n || sure(e.n) > 0) && inRange(e)) reduces(e, why)

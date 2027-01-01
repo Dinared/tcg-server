@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { driven } from '../driven.ts'
 import { match as duel } from '../duel.ts'
 import type { Scenario, Variant } from './_types.ts'
 
@@ -543,10 +544,80 @@ const defendingIsActive: Variant = {
   },
 }
 
-// modern/324/a is blocked, see the batch report: the WotC-era ruling treats damage an attack does
-// to itself as attack damage affected by Weakness and prevented by Defender, while the engine
-// follows the current rule that self-damage is not changed by Weakness and there is no legacy
-// rules context to select the old answer.
+// modern/324/a: https://compendium.pokegym.net/ruling/324/
+// Q: When a card's attack "does damage to itself", is this damage considered to be an ATTACK against
+//    the Defending Pokemon? ... You Thunderpunched with Electabuzz and flipped tails. Would Electabuzz
+//    receive 10 or 20 damage? Furthermore, would Defender prevent this damage?
+// A: 1) 20, it is considered an attack. 2) assuming it was an attack that did damage to itself,
+//    Defender would help with that damage. (WotC Chat, 2000-08-03)
+// The modern rules card context is different: self-damage is not changed by Weakness or Resistance.
+const wotcSelfDamage: Variant = {
+  name: 'rule',
+  expected: 'In the WotC era, 10 self-damage from a Lightning attack used by a Lightning-weak Pokemon is doubled to 20 by Weakness, and a Defender-style Tool reduces the 20 back to 0; under the default modern era the same attack does 10 to itself.',
+  run: t => {
+    const CARDS: Cards = {
+      Electabuzz: mon('[L] Thunderpunch: 40 damage. Flip a coin. If tails, this Pokemon does 10 damage to itself.', { HP: '80', Type: 'Lightning', Weakness: 'Lightning x2' }),
+      Target: mon(undefined, { HP: '200' }),
+      Guard: { Stage: 'Trainer - Pokemon Tool', Text: 'Any damage done to the Pokemon this card is attached to by attacks is reduced by 20 (after applying Weakness and Resistance).' },
+      'Lightning Energy': energy,
+    }
+    const tails = (g: ReturnType<typeof duel>) => { const coin = g.room.game.coin; g.room.game.coin = () => false; t.after(() => { g.room.game.coin = coin }) }
+
+    const weak = duel(t, CARDS, ['Electabuzz'], ['Target'], { a: ['Lightning Energy'] }, [], { era: 'wotc' })
+    tails(weak)
+    attack(weak, 'Thunderpunch')
+    assert.equal(weak.harm('Electabuzz', 0), 20, 'Weakness doubles the 10 damage the attack does to itself when it is an attack under the WotC era')
+
+    const guard = duel(t, CARDS, ['Electabuzz'], ['Target'], { a: ['Lightning Energy', 'Guard'] }, [], { era: 'wotc' })
+    tails(guard)
+    attack(guard, 'Thunderpunch')
+    assert.equal(guard.harm('Electabuzz', 0), 0, 'Defender-style reduction applies to the self-damage as attack damage')
+
+    const modern = duel(t, CARDS, ['Electabuzz'], ['Target'], { a: ['Lightning Energy'] }, [])
+    tails(modern)
+    attack(modern, 'Thunderpunch')
+    assert.equal(modern.harm('Electabuzz', 0), 10, 'the default modern era keeps self-damage unaffected by Weakness')
+  },
+}
+
+// modern/811/a: https://compendium.pokegym.net/ruling/811/
+// Q: Do you apply Pokemon Powers before status effects?
+// A: Existing status effects are applied first, then Pokemon powers, then damage is assigned, then
+//    lastly new status effects from the attack are applied (basically). (WotC Chat, 2000-09-07)
+const wotcDamageOrder: Variant = {
+  name: 'rule',
+  expected: 'In the WotC era, an existing halving status effect applies before a Poke-Body that reduces damage by 20 (60 becomes 10), and the attack Confuses the defender only after the damage; a defender already affected by a Special Condition has its Poke-Body stopped (30 damage), while the default modern order gives 20.',
+  run: t => {
+    const CARDS: Cards = {
+      Striker: mon('[C] Strike: 60 damage. The Defending Pokemon is now Confused.', { HP: '200', Type: 'Fire' }),
+      Dim: mon("Poke-Body: Dense. Any damage done to this Pokemon by attacks is reduced by 20 (after applying Weakness and Resistance). This power stops working while this Pokemon is affected by a Special Condition. | [C] Guard: 10 damage. Whenever an attack does damage to this Pokemon (after applying Weakness and Resistance) during your opponent's next turn, that attack only does half the damage to this Pokemon (rounded down to the nearest 10).", { HP: '200', Type: 'Colorless', 'Retreat Cost': '0' }),
+      'Fire Energy': energy,
+      'Water Energy': energy,
+      Plain: mon(),
+    }
+    const go = (era: 'modern' | 'wotc' | undefined, affected: boolean) => {
+      const g = driven(CARDS)(t, ['Striker'], ['Dim'], { a: ['Fire Energy'], b: ['Water Energy'], deck: Array(10).fill('Plain'), bobsDeck: Array(10).fill('Plain'), ...(era ? { era } : {}) })
+      g.pass(0)
+      assert.equal(g.data.turn.seat, 1, 'Bob takes a turn to leave the halving status effect on Dim')
+      g.attack('Guard', 1)
+      assert.equal(g.data.turn.seat, 0, "Ann's next turn begins")
+      if (affected) g.card('Dim', 1)!.turn = 2
+      g.attack('Strike')
+      return g
+    }
+
+    const wotc = go('wotc', false)
+    assert.equal(wotc.harm('Dim', 1), 10, 'existing status effect halves 60 to 30 before the Poke-Body reduces it by 20')
+    assert.equal(wotc.card('Dim', 1)?.turn, 2, "the attack's new Confused Special Condition is applied after damage")
+
+    const already = go('wotc', true)
+    assert.equal(already.harm('Dim', 1), 30, 'a Special Condition already affecting Dim stops its Poke-Body, leaving only the halving status effect')
+
+    const modern = go(undefined, false)
+    assert.equal(modern.harm('Dim', 1), 20, 'the default modern order applies the Poke-Body reduction before halving')
+    assert.equal(modern.card('Dim', 1)?.turn, 2, 'the attack still applies its new Special Condition after damage')
+  },
+}
 
 // modern/325/a: https://compendium.pokegym.net/ruling/325/
 // Q: When I attack, do I discard the Energy card(s) I used to power the attack?
@@ -616,7 +687,9 @@ const scenarios: Scenario[] = [
   { key: 'modern/320/a', variants: [countersAreNotDamage] },
   { key: 'modern/322/a', variants: [attackIsPokemonType] },
   { key: 'modern/323/a', variants: [defendingIsActive] },
+  { key: 'modern/324/a', variants: [wotcSelfDamage] },
   { key: 'modern/325/a', variants: [energyStays] },
+  { key: 'modern/811/a', variants: [wotcDamageOrder] },
   { key: 'modern/327/a', variants: [copiedOptionalDiscard] },
 ]
 export default scenarios

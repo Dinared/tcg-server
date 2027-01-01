@@ -4,7 +4,7 @@
     "bw": 1429,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1762,
+    "modern": 1760,
     "wotc": 1800
   },
   "entries": {
@@ -19512,10 +19512,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/324/a#rule": {
-      "reason": "Historical WotC ruling treats damage an attack does to itself as attack damage affected by Weakness and prevented by Defender. The engine applies the current self-damage rule (confirmed: a Fire-weak Fire attacker takes 10, not 20, from its own attack) and has no legacy rules context to select the old answer.",
-      "nextStep": "Add an era/legacy rules context for self-damage as attack damage with Weakness/Resistance and Defender prevention, then register this WotC ruling under that context. Until then it is blocked as superseded historical behavior."
-    },
     "modern/329/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -21395,10 +21391,6 @@
     "modern/81/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/811/a#rule": {
-      "reason": "Engine gap: the historical damage-calculation order (existing status effects, then Pokemon Powers, then damage, then new status effects from the attack) is not modelled; the modern engine resolves damage and effects in one pipeline without era-specific ordering phases.",
-      "nextStep": "Block as a historical rules-era ordering decision; implement only if a legacy damage-calculation context is added to the engine."
     },
     "modern/816/a#rule": {
       "reason": "Engine gap: Prizes are awarded automatically at the Knock Out and cannot be forgotten or claimed later; there is no judge or player-responsibility procedure for a missed Prize.",

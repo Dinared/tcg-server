@@ -1081,6 +1081,7 @@ export class Game {
       },
       kept: name => d.saved?.[name],
       keep: (name, value) => { if (value === undefined) { if (d.saved) { delete d.saved[name]; if (!Object.keys(d.saved).length) delete d.saved } } else (d.saved ??= {})[name] = value },
+      config: () => ours as unknown as Record<string, unknown>,
     }
   }
   /** Carries out a card that was just played, if all of its text is understood. Otherwise whoever played it does that, and is told so. */

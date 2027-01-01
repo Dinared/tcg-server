@@ -1,6 +1,7 @@
 {
   "extends": "pokemon",
   "energyIcons": true,
+  "era": "modern",
   "peek": 0.13,
   "coin": 2,
   "cries": true,
