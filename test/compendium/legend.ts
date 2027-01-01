@@ -49,6 +49,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Mew: mon("[C] Re-creation: Choose an attack on 1 of your opponent's Pokemon in his or her discard pile. Re-creation copies that attack except for its Energy cost. (You must still do anything else required for that attack.) Mew performs that attack.", { HP: '60', Type: 'Psychic' }),
   'Lugia LEGEND (LUG-1)': mon('[C] Elemental Blast: 200 damage.', { Stage: 'Legend', HP: '140', Type: 'Colorless' }),
   'Attack Mon': mon('[C] Best: 70 damage.', { HP: '100', Type: 'Colorless' }),
+  'Spent GX': mon("[C] Tap: 10 damage. | [C] Huge GX: 120 damage. (You can't use more than 1 GX attack in a game.)", { Stage: 'Basic (GX)', HP: '200', Type: 'Colorless' }),
 }
 
 type G = ReturnType<ReturnType<typeof driven>>
@@ -286,6 +287,14 @@ const recreateLegend: Variant = {
     cardsIn(control, 1, ['Attack Mon'], zoneKey(control, 'Discard'))
     control.attack('Re-creation')
     assert.equal(control.harm('Zed', 1), 70, 'Re-creation copies an ordinary Pokemon\'s attack without a LEGEND half present')
+
+    // Once a GX attack has been spent, Re-creation excludes GX attacks in the discard pile too.
+    const spent = driven(CARDS)(t, ['Mew'], ['Zed'], { a: ['Fire Energy'], deck: ['Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+    spent.data.done = ['0 gx']
+    cardsIn(spent, 1, ['Spent GX'], zoneKey(spent, 'Discard'))
+    spent.attack('Re-creation')
+    assert.equal(spent.q(spent.a) ?? null, null, 'only the non-GX attack remains after the GX attack is spent')
+    assert.equal(spent.harm('Zed', 1), 10, 'Re-creation copied Tap instead of offering Huge GX')
   },
 }
 
