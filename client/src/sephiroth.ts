@@ -8,23 +8,45 @@ const roots = [
   34, 41, 36, 31, 34, 35, 39, 33,
   38, 39, 35, 33, 38, 38, 39, 38,
 ]
-const callBar = (bar: number) => [12, 13, 28, 29].includes(bar)
+export const callBar = (bar: number) => [12, 13, 28, 29].includes(bar)
 
-// The bass and strings keep moving under each pair of calls. In a mix,
-// leave the guest lines intact and pull the rest of the ensemble back.
-export function chorus(score: { band: Band; tones: Tone[] }, guest: boolean) {
+// The chant and the calls share a melody. Octave doublings move with it,
+// while the descant takes its own breaths across the longer rests.
+function connectVoices(band: Band, voices: Tone[]) {
+  for (const parts of [['chant', 'invocation'], ['descant']]) {
+    const glides = new Map<number, number>()
+    for (const part of parts) for (const player of band[part]) {
+      player.glides = glides
+      player.fall = 0.32
+    }
+    let previous: Tone[] = []
+    for (const tone of voices) {
+      if (!parts.includes(tone[0])) continue
+      const last = previous[0]
+      if (last && last[1] === tone[1]) {
+        previous.push(tone)
+        continue
+      }
+      if (last && tone[1] - last[1] - last[2] <= 1) {
+        for (const voice of previous) voice[2] = tone[1] - last[1]
+        glides.set(last[1], tone[3] - last[3])
+      }
+      previous = [tone]
+    }
+  }
+}
+
+export function chorus(score: { band: Band; tones: Tone[] }, guest: boolean, legato: boolean) {
   const { band, tones } = score
   const level = guest ? 0.52 : 1
   band.chant = [{ of: 'choir', loud: 0.39 * level, pan: -0.16, rise: 0.045, fall: 0.2, hall: 0.43 }]
   band.descant = [{ of: 'ooh', loud: 0.24 * level, pan: 0.22, rise: 0.16, fall: 0.32, hall: 0.45 }]
   band.invocation = [
-    { of: 'choir', loud: 0.56, pan: -0.18, rise: 0.025, fall: 0.16, hall: 0.42 },
-    { of: 'ooh', up: 12, loud: 0.36, pan: 0.18, rise: 0.045, fall: 0.2, hall: 0.46 },
+    { of: 'choir', loud: 0.56 * level, pan: -0.18, rise: 0.025, fall: 0.16, hall: 0.42 },
+    { of: 'ooh', up: 12, loud: 0.36 * level, pan: 0.18, rise: 0.045, fall: 0.2, hall: 0.46 },
   ]
   const backing = tones.filter(([part]) => ['bass', 'pad', 'organ'].includes(part))
-  for (const tone of tones) {
-    if (callBar(Math.floor(tone[1] / 4)) && (guest ? !['coil', 'shake'].includes(tone[0]) : tone[0] === 'drum')) tone[4] *= 0.38
-  }
+  const voices: Tone[] = []
   roots.forEach((root, bar) => {
     if (bar < 2 || bar >= 16 && bar < 22 || bar === 31) return
     const start = bar * 4
@@ -43,14 +65,14 @@ export function chorus(score: { band: Band; tones: Tone[] }, guest: boolean) {
       return note
     }
     const sing = (part: string, at: number, beats: number, pitch: number, loud: number) => {
-      tones.push([part, start + at, beats, fit(pitch), loud])
+      voices.push([part, start + at, beats, fit(pitch), loud])
     }
     if (callBar(bar)) {
       // Two short pulses resolve to a held note. Move all three together.
       const landing = fit(50)
-      tones.push(['invocation', start + 0.25, 0.625, landing + 2, 0.94])
-      tones.push(['invocation', start + 1.25, 0.5, landing + 5, 0.82])
-      tones.push(['invocation', start + 2, 1.625, landing, 1])
+      voices.push(['invocation', start + 0.25, 0.625, landing + 2, 0.94])
+      voices.push(['invocation', start + 1.25, 0.5, landing + 5, 0.82])
+      voices.push(['invocation', start + 2, 1.625, landing, 1])
       return
     }
     const high = bar >= 8 && bar < 16 || bar >= 24
@@ -66,6 +88,8 @@ export function chorus(score: { band: Band; tones: Tone[] }, guest: boolean) {
       sing('descant', 2, 1.75, base + (bar % 2 ? 15 : 19), 0.95)
     }
   })
+  if (legato) connectVoices(band, voices)
+  tones.push(...voices)
   tones.sort((a, b) => a[1] - b[1])
 }
 

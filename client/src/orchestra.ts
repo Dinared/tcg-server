@@ -71,7 +71,7 @@ export class Orchestra implements Instruments {
     sends.add(send); strips[m].set(p, s)
     return s
   }
-  private sound(m: Mode, part: string, p: Player, note: number, t: number, d: number, v: number) {
+  private sound(m: Mode, part: string, p: Player, note: number, t: number, d: number, v: number, beat: number) {
     const got = loaded.get(p.of); if (!got) return
     const { is, sound } = got; let k: number, rate = 1
     if ('names' in is) { k = is.names.indexOf(KIT[note]); if (k < 0) return } else { const n = note + (p.up ?? 0); k = Math.max(0, Math.min(is.n - 1, Math.round((n - is.low) / is.by))); rate = 2 ** ((n - is.low - k * is.by) / 12) }
@@ -79,6 +79,12 @@ export class Orchestra implements Instruments {
     const g = new GainNode(this.c, { gain: 0 }), s = new AudioBufferSourceNode(this.c, { buffer: sound, playbackRate: rate })
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + rise); g.gain.setValueAtTime(loud, end); g.gain.setTargetAtTime(0, end, fall / 4)
     if (p.slide) { const [steps, seconds] = p.slide; s.detune.setValueAtTime(steps * 100, t); s.detune.linearRampToValueAtTime(0, Math.min(t + seconds, end)) }
+    const glide = p.glides?.get(beat)
+    if (glide) {
+      // Arrive on the next pitch before the two samples crossfade.
+      s.detune.setValueAtTime(0, end - Math.min(0.1, d * 0.4))
+      s.detune.linearRampToValueAtTime(glide * 100, end)
+    }
     if (p.sway && end - t > 0.5) { const o = new OscillatorNode(this.c, { frequency: 5.2 + Math.random() * 0.6 }), deep = new GainNode(this.c, { gain: 0 }); deep.gain.setValueAtTime(0, t + 0.25); deep.gain.linearRampToValueAtTime(p.sway, t + 0.6); o.connect(deep).connect(s.detune); this.run(o, t, end + fall * 1.3) }
     s.connect(g).connect(this.strip(m, part, p)); this.live.add(s); s.onended = () => { this.live.delete(s); g.disconnect() }; s.start(t, k * is.slot); s.stop(end + fall * 1.3)
   }
@@ -89,8 +95,8 @@ export class Orchestra implements Instruments {
     source.stop(end)
   }
 
-  play(m: Mode, [part, , beats, note, v]: Tone, t: number, second: number) {
-    for (const p of this.track.band?.[m][part] ?? []) this.sound(m, part, p, note, t + Math.random() * LOOSE, beats * second, v * (0.94 + Math.random() * 0.06))
+  play(m: Mode, [part, beat, beats, note, v]: Tone, t: number, second: number) {
+    for (const p of this.track.band?.[m][part] ?? []) this.sound(m, part, p, note, t + Math.random() * LOOSE, beats * second, v * (0.94 + Math.random() * 0.06), beat)
   }
   release(group: Release, end: number, start?: number) { this.output.release(group, end, start) }
   hush() { for (const s of this.live) s.stop(); this.live.clear(); this.output.clear() }

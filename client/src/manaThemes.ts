@@ -1,4 +1,4 @@
-import { chorus, sephiroth } from './sephiroth.ts'
+import { callBar, chorus, sephiroth } from './sephiroth.ts'
 import { outgoingTrack } from './musicVariation.ts'
 import { substitute } from './manaInstruments.ts'
 import { ozai, ozaiMotif } from './ozai.ts'
@@ -200,7 +200,9 @@ function arrange(mode: Mode, ids: string[]) {
   if (second && !colorsOnly) {
     const donor = solo(mode, second)
     band.drum = donor.band.drum
-    const keep = score.tones.filter(([part]) => part !== 'drum')
+    // The exposed calls belong to the solo score. Keep the host pulse
+    // where Sephiroth's visiting drum part would leave a two-bar rest.
+    const keep = score.tones.filter(([part, at]) => part !== 'drum' || second === 'sephiroth' && callBar(Math.floor(at / 4)))
     // Azula brings her own line even when another theme supplies the drums.
     if (first !== 'azula' && ids.includes('azula')) {
       const azula = second === 'azula' ? donor : solo(mode, 'azula')
@@ -215,7 +217,7 @@ function arrange(mode: Mode, ids: string[]) {
       for (const tone of score.tones) if (tone[0] === 'lead' && tone[1] >= 32 && tone[1] < 64) tone[0] = 'leadB'
     }
   }
-  if (ids.includes('sephiroth')) chorus(score, first !== 'sephiroth')
+  if (ids.includes('sephiroth')) chorus(score, first !== 'sephiroth', mode === 'combat' || ids.length > 1)
   if (!second) return score
   const roles: Record<string, Share> = { leadB: 'second', motif: 'second', rally: 'second', figure: 'figure', pursuit: 'figure', answer: 'figure', bass: 'bass', pad: 'pad', organ: 'pad' }
   for (const [part, role] of Object.entries(roles)) {
