@@ -25,6 +25,7 @@ test('review presets compare the same outgoing beats and cover the named routes'
   assert.equal(routes.get('white-blue-sparse'), 'stagger')
   assert.equal(routes.get('white-blue-ending-fall'), 'stagger')
   assert.equal(routes.get('white-blue-ending-rise'), 'pulse')
+  assert.equal(routes.get('dragon-calm-ending-rise'), 'pulse')
 })
 
 test('passage handoffs replay seeded returns and alternate endings at matched score steps', () => {
@@ -54,7 +55,7 @@ test('passage handoffs replay seeded returns and alternate endings at matched sc
 })
 
 test('preview handoffs preserve the same tune or enter a new tune on its pickup', () => {
-  for (const theme of ['water', 'green', 'lightning', 'red', 'psychic', 'black', 'pokemon-colorless', 'mana-colorless', 'fighting', 'darkness', 'metal', 'fairy']) {
+  for (const theme of ['water', 'green', 'lightning', 'red', 'psychic', 'black', 'pokemon-colorless', 'mana-colorless', 'fighting', 'darkness', 'metal', 'fairy', 'dragon']) {
     for (const mode of ['calm', 'combat']) {
       for (const [name, arrangement, section] of [
         ['sparse', 'sparse', 2], ['ending-fall', 'ending-fall', 3], ['ending-rise', 'ending-rise', 7], ['boundary', 'ending-fall', 3],
