@@ -3,7 +3,7 @@ import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { NEUTRAL, trackNamed, tuneOf } from '../client/src/themes.ts'
 import { renderMedley } from '../client/src/music.ts'
-import { blackTeam, manaColorlessTeam, pokemonColorlessTeam, psychicTeam, reviewStyles } from '../client/src/musicReviewScenarios.ts'
+import { blackTeam, fightingTeam, manaColorlessTeam, pokemonColorlessTeam, psychicTeam, reviewStyles } from '../client/src/musicReviewScenarios.ts'
 import { vary } from '../client/src/musicVariation.ts'
 import { PokemonMusic } from '../plugins/pokemon/music.ts'
 import { MESH, MusicTiming, STEP } from '../shared/music.ts'
@@ -118,6 +118,7 @@ for (const [style, theme] of [
 
 for (const [style, theme, key] of [
   [pokemon, 'colorless', 'pokemon-colorless'], [pokemon, pokemonColorlessTeam, 'pokemon-colorless'],
+  [pokemon, 'fighting', 'fighting'], [pokemon, fightingTeam, 'fighting'],
   [MANA, 'colorless', 'mana-colorless'], [MANA, manaColorlessTeam, 'mana-colorless'],
 ] as const) {
   test(`${key} (${theme}) stays in listening review even when restoring a preview in play`, () => {
@@ -128,8 +129,9 @@ for (const [style, theme, key] of [
       review.step()
       assert.equal(live.step().now?.variation, undefined)
     }
-    assert.equal(style.tuneOf(theme), 'colorless')
-    assert.equal(review.medley.now?.track.tune, 'colorless')
+    const tune = key === 'fighting' ? 'fighting' : 'colorless'
+    assert.equal(style.tuneOf(theme), tune)
+    assert.equal(review.medley.now?.track.tune, tune)
     assert.equal(review.medley.now?.variation?.tune, key)
     assert.equal(review.medley.now?.variation?.section, 2)
     live.restore(review.save())

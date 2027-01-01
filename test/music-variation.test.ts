@@ -3,7 +3,7 @@ import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { HANDHELD, renderMedley, type Tone } from '../client/src/music.ts'
 import {
-  blackTeam, lightningTeam, manaColorlessTeam, pokemonColorlessTeam, psychicTeam, redTeam, reviewStyles,
+  blackTeam, fightingTeam, lightningTeam, manaColorlessTeam, pokemonColorlessTeam, psychicTeam, redTeam, reviewStyles,
 } from '../client/src/musicReviewScenarios.ts'
 import { vary } from '../client/src/musicVariation.ts'
 import { BAR, MusicTiming, STEP } from '../shared/music.ts'
@@ -22,6 +22,7 @@ const pilots = ([
   { tune: 'black', style: MANA, mixed: blackTeam },
   { tune: 'pokemon-colorless', solo: 'colorless', style: reviewStyles.pokemon, mixed: pokemonColorlessTeam },
   { tune: 'mana-colorless', solo: 'colorless', style: reviewStyles.mana, mixed: manaColorlessTeam },
+  { tune: 'fighting', style: reviewStyles.pokemon, mixed: fightingTeam },
 ] as const).map(profile => ({ ...profile, solo: 'solo' in profile ? profile.solo : profile.tune }))
 const leads = (tones: Tone[]) => tones.filter(([part]) => part === 'lead' || part === 'lead2' || part === 'leadB')
 const notes = (tones: Tone[]) => leads(tones).map(([, at, beats, note]) => [at, beats, note])
@@ -188,8 +189,23 @@ for (const { tune, solo, style, mixed } of pilots) {
             const source = original.filter(([part, at]) => part === 'figure' && (at - start) % (2 * BAR) === 0)
             assert.deepEqual(ticks.map(([, , , note]) => note), source.map(([, , , note]) => note + 12))
           }
+          if (tune === 'fighting' && arrangement === 'light') {
+            const replies = inside.filter(([part]) => part === 'harm' || part === 'harm2')
+            assert.ok(replies.length)
+            assert.ok(replies.every(([, at, duration]) =>
+              [0, 1, 2, 2.75].includes((at - start) % BAR) && duration <= 0.25))
+            const bass = inside.filter(([part]) => part === 'bass' || part === 'bass2')
+            assert.ok(bass.every(([, at, duration]) => (at - start) % 2 === 0 && duration === 0.35))
+          }
+          if (tune === 'fighting' && arrangement === 'sparse') {
+            const kicks = inside.filter(([part]) => part === 'k')
+            assert.deepEqual(kicks.map(([, at]) => at - start),
+              Array.from({ length: 4 }, (_, pair) => (pair * 2 + 1) * BAR))
+            assert.ok(inside.every(([part]) => ['lead', 'lead2', 'pad', 'bass', 'bass2', 'k'].includes(part)))
+          }
           if (arrangement === 'sparse') {
             const roots = inside.filter(([part]) => part === 'bass' || part === 'bass2')
+            if (tune === 'fighting') assert.ok(roots.every(([, , duration]) => duration === 1.25))
             const spacing = tune === 'black' ? 2 : 1
             assert.deepEqual(roots.map(tone => tone[1]), Array.from({ length: 8 / spacing }, (_, bar) => start + bar * spacing * BAR))
           }
@@ -202,6 +218,18 @@ for (const { tune, solo, style, mixed } of pilots) {
               const octave = arrangement === 'ending-rise' ? 12 : -12
               assert.ok(actualNotes.every(([, , note], index) =>
                 [0, octave].includes(note - originalNotes[index][2])))
+            }
+            if (tune === 'fighting') {
+              const rise = arrangement === 'ending-rise'
+              const shiftFrom = rise ? 30 : 29.5
+              assert.deepEqual(actualNotes, originalNotes.map(([at, beats, note]) =>
+                [at, beats, note + (at - start >= shiftFrom ? (rise ? 12 : -12) : 0)]))
+              const finalBar = inside.filter(([, at]) => at >= start + 28)
+              if (!rise) {
+                assert.deepEqual(new Set(finalBar.map(([part]) => part)),
+                  new Set(mode === 'idle' ? ['lead2', 'pad', 'bass2'] : ['lead', 'bass']))
+                assert.ok(finalBar.some(([part, , duration]) => (part === 'bass' || part === 'bass2') && duration === 3))
+              }
             }
             if (['psychic', 'black', 'pokemon-colorless', 'mana-colorless'].includes(tune)) {
               const rise = arrangement === 'ending-rise'

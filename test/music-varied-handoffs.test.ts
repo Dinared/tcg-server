@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { HANDHELD, renderMedley, type Track } from '../client/src/music.ts'
-import { reviewStyles } from '../client/src/musicReviewScenarios.ts'
+import { fightingTeam, reviewStyles } from '../client/src/musicReviewScenarios.ts'
 import { pokemonTiming } from '../plugins/pokemon/music.ts'
 import { RoomMusic } from '../server/music.ts'
 import { routeHandoff } from '../shared/harmony.ts'
@@ -12,9 +12,9 @@ const grassMix = 'grass+water+fire>grass+metal'
 const whiteMix = 'white+blue+green>white+red+black'
 const input = (theme: string) => ({ theme, heat: 1, fighting: false, attacks: 0, low: false })
 
-function start(style: TimingStyle<Track>, seed: string, theme: string, beat: number) {
+function start(style: TimingStyle<Track>, seed: string, theme: string, beat: number, fighting = false) {
   const timing = new MusicTiming(style, seed)
-  timing.follow(input(theme), true)
+  timing.follow({ ...input(theme), fighting }, true)
   while (timing.nextStep * STEP < MESH + beat) timing.step()
   return timing
 }
@@ -35,6 +35,15 @@ function comparable(frame: MedleyFrame<Track>) {
 }
 
 const handoffs = [
+  { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 75.625, arrangement: 'sparse',
+    expected: { kind: 'pulse', resume: 124, conflicts: [65] } },
+  { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 127.125, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [61] } },
+  { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 255.125, arrangement: 'ending-rise',
+    expected: { kind: 'pulse', resume: 124, conflicts: [61, 85] } },
+  // The raised final note still rings one step into the next opening.
+  { style: reviewStyles.pokemon, seed: 'transition-review-1', from: fightingTeam, to: 'water', beat: 256.125, arrangement: 'opening',
+    expected: { kind: 'pulse', resume: 124, conflicts: [61, 85, 53] } },
   { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'colorless', to: 'fire', beat: 66.25, arrangement: 'sparse',
     expected: { kind: 'pulse', resume: 124, conflicts: [55] } },
   { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'colorless', to: 'grass', beat: 124.125, arrangement: 'ending-fall',
@@ -160,21 +169,23 @@ test('the combat tail of mixed Grass clears a clash at the sparse return barline
   assert.deepEqual(frame.route, { kind: 'stagger' })
 })
 
-for (const { style, seed, solo, mixed, arrangement } of [
+for (const { style, seed, solo, mixed, arrangement, fighting = false } of [
   { style: HANDHELD, seed: 'alpha', solo: 'grass', mixed: grassMix, arrangement: 'sparse' },
+  { style: reviewStyles.pokemon, seed: 'transition-review-1', solo: 'fighting', mixed: fightingTeam, arrangement: 'sparse', fighting: true },
   { style: MANA, seed: 'match', solo: 'white', mixed: whiteMix, arrangement: 'ending-fall' },
 ]) {
   test(`${solo} keeps the ${arrangement} choice and beat when its lineup changes`, () => {
     const beat = arrangement === 'sparse' ? 72.5 : 124.5
-    const timing = start(style, seed, solo, beat)
+    const timing = start(style, seed, solo, beat, fighting)
     const choice = timing.medley.now!.variation
     assert.equal(choice?.arrangement, arrangement)
-    timing.follow(input(mixed))
+    timing.follow({ ...input(mixed), fighting })
     const frame = timing.step()
     assert.equal(frame.now?.theme, mixed)
     assert.equal(frame.same, true)
     assert.equal(frame.route, undefined)
     for (const side of [frame.now, frame.old]) {
+      assert.equal(side?.mix, fighting ? 1 : 0)
       assert.equal(side?.beat, beat)
       assert.deepEqual(side?.variation, choice)
     }
@@ -183,6 +194,7 @@ for (const { style, seed, solo, mixed, arrangement } of [
 
 for (const { style, from, to, part, note } of [
   { style: HANDHELD, from: 'fire', to: 'grass', part: 'lead2', note: 78 },
+  { style: reviewStyles.pokemon, from: 'lightning', to: 'fighting', part: 'lead2', note: 69 },
   { style: MANA, from: 'red', to: 'white', part: 'lead', note: 81 },
 ]) {
   test(`${to} plays its original incoming pickup before its first varied section`, () => {
