@@ -1,5 +1,5 @@
 import { outgoingTrack } from '../../client/src/musicVariation.ts'
-import type { GameMusic } from '../../server/music.ts'
+import type { GameMusic } from '../../server/modes/cardMusic.ts'
 import { familyMotif, NEUTRAL, themeAgainst, trackNamed, tuneOf } from '../../client/src/themes.ts'
 import type { PlayerInfo, TableCard, TableInfo } from '../../shared/messages.ts'
 import { FULL, type Now } from '../../shared/music.ts'

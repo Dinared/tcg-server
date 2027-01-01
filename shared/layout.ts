@@ -7,6 +7,17 @@ export const FLOOR = -2.4
 export const MAT_W = 6.1, MAT_D = 3.56, GAP = 0.2
 
 export interface Seat { index: number; x: number; z: number; yaw: number }
+/** Outer bounds of a table surface. `mats` marks where personal mats end and shared zones begin, when a layout has them. */
+export interface TableBounds { left: number; right: number; depth: number; mats?: number }
+export interface CameraPose { y: number; back: number; pitch: number }
+/** Geometry of a tabletop: where seats sit, how large the surface is, turn order, and where a seated camera starts. */
+export interface TableLayout {
+  readonly id: string
+  seats(count: number): Seat[]
+  bounds(taken: number[], extras?: { x: number; z: number }[]): TableBounds
+  clockwise(taken: number[]): number[]
+  home: CameraPose
+}
 
 /** Two rows facing each other. Even seats sit on the near side, odd seats opposite; columns fill outwards. */
 export function seats(count: number): Seat[] {
@@ -37,14 +48,18 @@ export function allOnTable(t: TableTop, at: { x: number; z: number }[]): { x: nu
 
 /** Seat-local position to table position. Local +z points at the player, +x to their right. */
 export function toTable(s: Seat, x: number, z: number): { x: number; z: number } {
-  const k = s.yaw ? -1 : 1
-  return { x: s.x + x * k, z: s.z + z * k }
+  if (s.yaw === 0) return { x: s.x + x, z: s.z + z }
+  if (s.yaw === Math.PI) return { x: s.x - x, z: s.z - z }
+  const c = Math.cos(s.yaw), sn = Math.sin(s.yaw)
+  return { x: s.x + x * c + z * sn, z: s.z - x * sn + z * c }
 }
 
 /** Table position to seat-local position. */
 export function toSeat(s: Seat, x: number, z: number): { x: number; z: number } {
-  const k = s.yaw ? -1 : 1
-  return { x: (x - s.x) * k, z: (z - s.z) * k }
+  if (s.yaw === 0) return { x: x - s.x, z: z - s.z }
+  if (s.yaw === Math.PI) return { x: s.x - x, z: s.z - z }
+  const dx = x - s.x, dz = z - s.z, c = Math.cos(s.yaw), sn = Math.sin(s.yaw)
+  return { x: dx * c - dz * sn, z: dx * sn + dz * c }
 }
 
 /** The pile that takes a card put down here: the nearest one it reaches, unless a place for cards in play is nearer still. */
@@ -102,4 +117,36 @@ export function previewPlace(o: { window: { width: number; height: number }; wid
 export function clockwise(taken: number[]): number[] {
   const all = seats(Math.max(0, ...taken) + 1).filter(s => taken.includes(s.index)), side = (near: boolean) => all.filter(s => !s.yaw === near).sort((a, b) => (near ? b.x - a.x : a.x - b.x))
   return [...side(true), ...side(false)].map(s => s.index)
+}
+
+/** Card-table layout: two opposing rows of personal playmats, with shared zones to the right. */
+export const opposingMatsLayout: TableLayout = {
+  id: 'opposing-mats',
+  seats,
+  bounds: (taken, extras = []) => tableTop(taken, extras.map(e => ({ shared: true, x: e.x }))),
+  clockwise,
+  home: HOME,
+}
+
+/** Shared-board layout: players sit around the perimeter of a central board (e.g. for TTRPGs or board games). */
+export function aroundBoardLayout(boardW = 10, boardD = 7, margin = 1.4): TableLayout {
+  const halfW = boardW / 2, halfD = boardD / 2
+  const ring = (count: number): Seat[] => {
+    const out: Seat[] = []
+    for (let i = 0; i < count; i++) {
+      // Seat 0 sits at the near center (e.g. GM/head); remaining seats distribute clockwise around the perimeter.
+      const angle = (i / Math.max(1, count)) * Math.PI * 2
+      const x = Math.sin(angle) * (halfW + margin * 0.4)
+      const z = Math.cos(angle) * (halfD + margin * 0.4)
+      out.push({ index: i, x, z, yaw: Math.atan2(x, z) })
+    }
+    return out
+  }
+  return {
+    id: 'around-board',
+    seats: ring,
+    bounds: () => ({ left: -(halfW + margin), right: halfW + margin, depth: boardD + margin * 2 }),
+    clockwise: taken => [...taken].sort((a, b) => a - b),
+    home: { y: 3.2, back: 3.6, pitch: -0.62 },
+  }
 }

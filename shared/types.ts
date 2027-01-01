@@ -36,9 +36,20 @@ export type CardArt = { url: string } | { at: [number, number, number, number] }
 /** Where a player's camera is and looks, seen from their own seat. Shared so others can see them lean in. */
 export interface Gaze { eye: number[]; yaw: number; pitch: number }
 
+/** Role of a seated participant at a table. Card games use 'player'; asymmetric modes such as TTRPGs may also use 'gm'. */
+export type SeatRole = 'player' | 'gm'
+/** Who is viewing a room: a seated participant with a role, or a spectator (`seat: null`). */
+export interface Viewer { seat: number | null; role: SeatRole }
+
 /** `tens` is the second die of a D100; `any` is a blank die that shows whatever number was drawn. */
 export type DieKind = 'd3' | 'd4' | 'd6' | 'd8' | 'd10' | 'tens' | 'd12' | 'd20' | 'coin' | 'any'
-export interface RollRequest { dice: DieKind[]; seat: number; seats: number; /** Size of coins. */ coin?: number; piles: { x: number; z: number; h: number }[] }
+/** Rectangular drop area on the table where dice are thrown. `yaw` matches Seat.yaw (0 = near edge throwing toward -z). */
+export interface RollArea { x: number; z: number; width: number; depth: number; yaw: number }
+/** Axis-aligned box obstacle resting on the table surface (card piles, GM screen, props). */
+export interface RollObstacle { x: number; z: number; width: number; depth: number; height: number }
+export type RollRequest =
+  | { dice: DieKind[]; area: RollArea; obstacles?: RollObstacle[]; /** Size of coins. */ coin?: number }
+  | { dice: DieKind[]; seat: number; seats: number; /** Size of coins. */ coin?: number; piles: { x: number; z: number; h: number }[] }
 export interface RollResult {
   dice: { kind: DieKind; value: number; /** What it counts for: a D10 showing 0 is a ten. */ label: string; /** Fixed turn of the drawn die inside the simulated one. */ turn: number[] }[]
   coin?: number
