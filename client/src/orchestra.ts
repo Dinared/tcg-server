@@ -5,7 +5,7 @@ import type { Instruments, Mode, Player, Tone, Track } from './music.ts'
 type Recording = { slot: number } & ({ low: number; by: number; n: number } | { names: string[] })
 const FOLDER = '/orchestra/'
 /** The drums by the number they have as a note. */
-export const KIT = ['boom', 'taiko', 'taikoHigh', 'kick', 'snare', 'crash', 'cymbal', 'ride', 'tomLow', 'tom', 'rockKick', 'rockSnare', 'rim', 'tambourine', 'shaker', 'conga', 'bongo', 'bongoLow', 'block', 'blockHigh', 'claves', 'triangle', 'triangleShut', 'cowbell'] as const
+export const KIT = ['boom', 'taiko', 'taikoHigh', 'kick', 'snare', 'crash', 'cymbal', 'ride', 'tomLow', 'tom', 'rockKick', 'rockSnare', 'rim', 'tambourine', 'shaker', 'conga', 'bongo', 'bongoLow', 'block', 'blockHigh', 'claves', 'triangle', 'triangleShut', 'cowbell', 'timbale', 'timbaleLow'] as const
 export type Drum = (typeof KIT)[number]
 
 let index: Promise<Record<string, Recording>> | null = null

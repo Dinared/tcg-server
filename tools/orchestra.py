@@ -20,6 +20,8 @@ RATE = 44100
 # Bank, program, lowest and highest note, steps between notes, seconds of each.
 HELD, STRUCK = 3.8, 2.2
 TUNED = {
+    'piano': (0, 0, 28, 88, 4, STRUCK), 'viola': (0, 41, 48, 76, 4, HELD),
+    'piccolo': (0, 72, 72, 96, 4, HELD), 'xylophone': (0, 13, 60, 92, 4, 1.2),
     'violin': (0, 40, 55, 91, 4, HELD), 'cello': (0, 42, 36, 72, 4, HELD), 'strings': (0, 48, 36, 88, 4, HELD), 'slow': (0, 49, 48, 76, 4, HELD), 'tremolo': (0, 44, 48, 76, 4, HELD),
     'contrabass': (0, 43, 28, 48, 4, HELD), 'pizzicato': (0, 45, 36, 84, 4, 1.2), 'harp': (0, 46, 40, 92, 4, STRUCK), 'timpani': (0, 47, 38, 53, 3, 2.0), 'choir': (0, 52, 48, 80, 4, HELD), 'ooh': (0, 53, 48, 80, 4, HELD),
     'trumpet': (0, 56, 55, 87, 4, HELD), 'trombone': (0, 57, 34, 66, 4, HELD), 'horn': (0, 60, 40, 76, 4, HELD), 'brass': (0, 61, 40, 80, 4, HELD),
@@ -37,6 +39,7 @@ DRUMS = {
     'tomLow': (128, 0, 43), 'tom': (128, 0, 47), 'rockKick': (128, 16, 36), 'rockSnare': (128, 16, 38), 'rim': (128, 0, 37),
     'tambourine': (128, 0, 54), 'shaker': (128, 0, 82), 'conga': (128, 0, 64), 'bongo': (128, 0, 60), 'bongoLow': (128, 0, 61),
     'block': (128, 0, 77), 'blockHigh': (128, 0, 76), 'claves': (128, 0, 75), 'triangle': (128, 0, 81), 'triangleShut': (128, 0, 80), 'cowbell': (128, 0, 56),
+    'timbale': (128, 0, 65), 'timbaleLow': (128, 0, 66),
 }
 
 def var(n):
@@ -71,8 +74,34 @@ def write(name, notes, slot):
     for i, a in enumerate(notes): all[i * n:i * n + len(a)] = a
     subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-f', 'f32le', '-ar', str(RATE), '-ac', '1', '-i', '-', '-map_metadata', '-1', '-c:a', 'libmp3lame', '-b:a', '72k', os.path.join(OUT, name + '.mp3')], input=all.tobytes(), check=True)
 
+# Sustained vowels with short consonant attacks. Each singer has slightly
+# different formants and vibrato, and the score controls the vowel length.
+VOWELS = {'seh': (550, 1850, 2550), 'fee': (300, 2250, 3000), 'roh': (500, 900, 2450)}
+
+def syllable(name, note):
+    rng = np.random.default_rng(note)
+    t = np.arange(int(RATE * 1.9)) / RATE
+    f = 440 * 2 ** ((note - 69) / 12)
+    voices = np.zeros_like(t)
+    for detune in [-0.006, -0.002, 0.002, 0.006]:
+        phase = 2 * np.pi * f * ((1 + detune) * t + 0.00012 * np.sin(2 * np.pi * rng.uniform(4, 6) * t))
+        centers = np.array(VOWELS[name]) * rng.uniform(0.97, 1.06)
+        for k in range(1, int(4200 / f)):
+            peaks = 1 / (1 + ((k * f - centers) / [90, 125, 155]) ** 2)
+            voices += (peaks @ [1, 0.58, 0.32]) * np.sin(k * phase + rng.uniform(0, 6.28)) / k ** 0.55
+    voices *= np.clip((t - 0.045) / 0.035, 0, 1) * 0.14 / np.std(voices)
+    noise = rng.normal(size=len(t))
+    if name == 'seh': noise = np.diff(noise, prepend=0)
+    if name == 'roh': noise = 0.8 * np.sin(2 * np.pi * f * 0.93 * t) * np.sin(2 * np.pi * 17 * t)
+    voices += noise * 0.065 * np.clip(np.minimum(t, 0.085 - t) / 0.025, 0, 1)
+    return cut(voices, 1.9, 0.14, True)
+
 def record(name):
     """One file, and what index.json says about it."""
+    if name in VOWELS:
+        notes = [syllable(name, n) for n in range(44, 77, 4)]
+        write(name, notes, 2)
+        return {'low': 44, 'by': 4, 'n': len(notes), 'slot': 2}
     if name == 'drums':
         write(name, [cut(a, 2.2, 0.2, False) for a in perform(list(DRUMS.values()), 1.5, 4)], 2.3); return {'names': list(DRUMS), 'slot': 2.3}
     bank, program, low, high, by, seconds = TUNED[SHORT.get(name, name)]; notes, begins = list(range(low, high + 1, by)), 0.02
@@ -153,7 +182,7 @@ def gong():
     return {'low': 48, 'by': 1, 'n': 1, 'slot': 7.1}
 
 def main():
-    os.makedirs(OUT, exist_ok=True); names = [*TUNED, *SHORT, 'drums']; old = {}
+    os.makedirs(OUT, exist_ok=True); names = [*TUNED, *SHORT, *VOWELS, 'drums']; old = {}
     if 'only' in FLAGS:
         names = [n for n in names if n in FLAGS['only'].split(',')]
         with open(os.path.join(OUT, 'index.json')) as f: old = json.load(f)
