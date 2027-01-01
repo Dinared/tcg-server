@@ -114,6 +114,80 @@ pub struct FrameCardSpec {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct AuraSpec {
+    pub p: [f32; 3],
+    pub q: [f32; 4],
+    pub s: f32,
+    pub style: u32,
+    pub color: String,
+    pub bright: String,
+    #[serde(default)]
+    pub time: f32,
+    #[serde(default)]
+    pub stir: f32,
+    #[serde(default)]
+    pub power: f32,
+    #[serde(default)]
+    pub crowd: f32,
+    #[serde(default, rename = "inHand")]
+    pub in_hand: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PropSpec {
+    pub look: String,
+    pub p: [f32; 3],
+    pub q: [f32; 4],
+    pub s: f32,
+    pub color: String,
+    #[serde(default)]
+    pub rim: Option<String>,
+    #[serde(default = "default_one")]
+    pub opacity: f32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DieSpec {
+    pub kind: String,
+    #[serde(default)]
+    pub label: String,
+    pub p: [f32; 3],
+    pub q: [f32; 4],
+    #[serde(default = "default_one")]
+    pub s: f32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ParticleSpec {
+    pub at: [f32; 3],
+    #[serde(default)]
+    pub wait: f32,
+    pub speed: [f32; 3],
+    pub life: f32,
+    pub size: [f32; 2],
+    #[serde(default)]
+    pub shape: u32,
+    #[serde(default)]
+    pub seed: f32,
+    #[serde(default = "default_one")]
+    pub drag: f32,
+    #[serde(default)]
+    pub lift: f32,
+    #[serde(default)]
+    pub sway: f32,
+    #[serde(default = "default_one")]
+    pub solid: f32,
+    pub young: String,
+    pub old: String,
+    #[serde(default = "default_one")]
+    pub rate: f32,
+}
+
+fn default_one() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Deserialize)]
 pub struct CardSpec {
     pub holder: i32,
     pub zone: String,
@@ -163,7 +237,39 @@ pub enum HostCommand {
     Frame {
         camera: CameraSpec,
         cards: Vec<FrameCardSpec>,
+        #[serde(default)]
+        auras: Vec<AuraSpec>,
+        #[serde(default)]
+        props: Vec<PropSpec>,
+        #[serde(default)]
+        dice: Vec<DieSpec>,
     },
+    #[serde(rename = "setOptions")]
+    SetOptions {
+        #[serde(default)]
+        quality: String,
+        #[serde(default)]
+        calm: bool,
+        #[serde(default)]
+        auras: bool,
+        #[serde(default)]
+        holograms: bool,
+        #[serde(default)]
+        sprites: bool,
+        #[serde(default)]
+        others: bool,
+        #[serde(default, rename = "hideHeads")]
+        hide_heads: bool,
+    },
+    #[serde(rename = "burst")]
+    Burst {
+        pos: [f32; 3],
+        #[serde(default)]
+        yaw: f32,
+        particles: Vec<ParticleSpec>,
+    },
+    #[serde(rename = "clearEffects")]
+    ClearEffects,
     #[serde(rename = "clearScope")]
     ClearScope,
     #[serde(rename = "syncCards")]

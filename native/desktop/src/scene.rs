@@ -2,6 +2,8 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use bytemuck::{Pod, Zeroable};
 
+use crate::effects::{AuraInstance, ParticleInput, ParticlePool};
+
 pub const CARD_W: f32 = 0.63;
 pub const CARD_H: f32 = 0.88;
 pub const MAT_W: f32 = 6.1;
@@ -91,6 +93,60 @@ pub struct FrameCard {
     pub front_url: Option<String>,
     pub back_url: Option<String>,
     pub aura: Option<[f32; 4]>,
+}
+
+#[derive(Clone, Debug)]
+pub struct RenderOptions {
+    pub quality: String,
+    pub calm: bool,
+    pub auras: bool,
+    #[allow(dead_code)]
+    pub holograms: bool,
+    #[allow(dead_code)]
+    pub sprites: bool,
+    #[allow(dead_code)]
+    pub others: bool,
+    #[allow(dead_code)]
+    pub hide_heads: bool,
+}
+
+impl Default for RenderOptions {
+    fn default() -> Self {
+        Self {
+            quality: "high".to_owned(),
+            calm: false,
+            auras: true,
+            holograms: true,
+            sprites: true,
+            others: true,
+            hide_heads: false,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FrameProp {
+    pub look: String,
+    pub pos: [f32; 3],
+    pub quat: [f32; 4],
+    pub scale: f32,
+    pub color: [f32; 4],
+    pub rim: Option<[f32; 4]>,
+    pub opacity: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct FrameDie {
+    pub kind: String,
+    pub pos: [f32; 3],
+    pub quat: [f32; 4],
+    pub scale: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct FrameAura {
+    pub instance: AuraInstance,
+    pub in_hand: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -248,6 +304,25 @@ impl Camera {
         }
     }
 
+    pub fn basis(&self) -> ([f32; 3], [f32; 3]) {
+        if let Some(quat) = self.external_quat {
+            return (
+                normalize(apply_quat([1.0, 0.0, 0.0], quat)),
+                normalize(apply_quat([0.0, 1.0, 0.0], quat)),
+            );
+        }
+        let eye = self.eye_pos();
+        let center = [
+            self.target[0] + self.fly_offset[0],
+            self.target[1] + self.fly_offset[1],
+            self.target[2] + self.fly_offset[2],
+        ];
+        let f = normalize(sub(center, eye));
+        let r = normalize(cross(f, [0.0, 1.0, 0.0]));
+        let u = normalize(cross(r, f));
+        (r, u)
+    }
+
     pub fn eye_pos(&self) -> [f32; 3] {
         if let Some(eye) = self.external_eye {
             return eye;
@@ -306,6 +381,11 @@ pub struct TableScene {
     pub live_figures: Vec<FigureLayout>,
     pub live_cards: Vec<LiveCard>,
     pub frame_cards: Vec<FrameCard>,
+    pub frame_auras: Vec<FrameAura>,
+    pub frame_props: Vec<FrameProp>,
+    pub frame_dice: Vec<FrameDie>,
+    pub particles: ParticlePool,
+    pub options: RenderOptions,
     pub marks: Vec<ResolvedMark>,
     pub sketch: Option<ResolvedMark>,
     pub last_card_count: usize,
@@ -316,6 +396,7 @@ pub struct TableScene {
     env_dirty: bool,
     cards_dirty: bool,
     marks_dirty: bool,
+    auras_dirty: bool,
 }
 
 impl TableScene {
@@ -332,6 +413,11 @@ impl TableScene {
             live_figures: Vec::new(),
             live_cards: Vec::new(),
             frame_cards: Vec::new(),
+            frame_auras: Vec::new(),
+            frame_props: Vec::new(),
+            frame_dice: Vec::new(),
+            particles: ParticlePool::new(),
+            options: RenderOptions::default(),
             marks: Vec::new(),
             sketch: None,
             last_card_count: 0,
@@ -342,6 +428,7 @@ impl TableScene {
             env_dirty: true,
             cards_dirty: true,
             marks_dirty: true,
+            auras_dirty: true,
         };
         if stress_mode {
             scene.camera.zoom = -2.2;
@@ -355,12 +442,17 @@ impl TableScene {
         self.room_back_url = back_url;
         self.room_zones = zones;
         self.frame_cards.clear();
+        self.frame_auras.clear();
+        self.frame_props.clear();
+        self.frame_dice.clear();
+        self.particles.clear();
         self.marks.clear();
         self.sketch = None;
         self.has_live_frame = false;
         self.env_dirty = true;
         self.cards_dirty = true;
         self.marks_dirty = true;
+        self.auras_dirty = true;
     }
 
     pub fn clear_room(&mut self) {
@@ -371,6 +463,10 @@ impl TableScene {
         self.live_figures.clear();
         self.live_cards.clear();
         self.frame_cards.clear();
+        self.frame_auras.clear();
+        self.frame_props.clear();
+        self.frame_dice.clear();
+        self.particles.clear();
         self.marks.clear();
         self.sketch = None;
         self.has_live_frame = false;
@@ -378,6 +474,55 @@ impl TableScene {
         self.env_dirty = true;
         self.cards_dirty = true;
         self.marks_dirty = true;
+        self.auras_dirty = true;
+    }
+
+    pub fn clear_effects(&mut self) {
+        self.frame_props.clear();
+        self.particles.clear();
+    }
+
+    pub fn add_burst(&mut self, pos: [f32; 3], yaw: f32, particles: &[ParticleInput]) {
+        if !self.options.calm {
+            self.particles.add_burst(pos, yaw, particles);
+        }
+    }
+
+    pub fn set_options(&mut self, opts: RenderOptions) {
+        self.options = opts;
+        self.auras_dirty = true;
+    }
+
+    pub fn set_frame_extras(
+        &mut self,
+        auras: Vec<FrameAura>,
+        props: Vec<FrameProp>,
+        dice: Vec<FrameDie>,
+    ) {
+        self.frame_auras = auras;
+        self.frame_props = props;
+        self.frame_dice = dice;
+        self.auras_dirty = true;
+    }
+
+    pub fn take_auras_dirty(&mut self) -> bool {
+        std::mem::replace(&mut self.auras_dirty, false)
+    }
+
+    pub fn split_auras(&self) -> (Vec<AuraInstance>, Vec<AuraInstance>) {
+        if !self.options.auras {
+            return (Vec::new(), Vec::new());
+        }
+        let mut world = Vec::new();
+        let mut hand = Vec::new();
+        for a in &self.frame_auras {
+            if a.in_hand {
+                hand.push(a.instance);
+            } else {
+                world.push(a.instance);
+            }
+        }
+        (world, hand)
     }
 
     pub fn toggle_stress(&mut self) {

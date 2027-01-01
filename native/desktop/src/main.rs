@@ -1,4 +1,6 @@
 mod cef_host;
+mod dice;
+mod effects;
 mod input;
 mod metrics;
 mod renderer;
@@ -18,12 +20,13 @@ use cef::{
     WindowInfo,
 };
 use cef_host::{AppShared, ClientShared, HostCommand, UserEvent};
+use effects::{AuraInstance, ParticleInput};
 use input::InputState;
 use metrics::Metrics;
 use renderer::Renderer;
 use scene::{
-    FigureLayout, FrameCard, LiveCard, MatLayout, ResolvedMark, SeatLayout, TableScene, ZoneLayout,
-    parse_hex_color,
+    FigureLayout, FrameAura, FrameCard, FrameDie, FrameProp, LiveCard, MatLayout, RenderOptions,
+    ResolvedMark, SeatLayout, TableScene, ZoneLayout, parse_hex_color,
 };
 use tabletop_client::connection::Destination;
 use tabletop_client::server_config::discover_server_txt;
@@ -384,7 +387,13 @@ impl DesktopAppState {
                     });
                     self.scene.set_marks(resolved, resolved_sketch);
                 }
-                HostCommand::Frame { camera, cards } => {
+                HostCommand::Frame {
+                    camera,
+                    cards,
+                    auras,
+                    props,
+                    dice,
+                } => {
                     self.scene.camera.sync_external(
                         camera.eye,
                         camera.quat,
@@ -412,10 +421,105 @@ impl DesktopAppState {
                             }
                         })
                         .collect();
+                    let frame_auras = auras
+                        .into_iter()
+                        .map(|a| FrameAura {
+                            instance: AuraInstance {
+                                pos: a.p,
+                                scale: a.s,
+                                quat: a.q,
+                                color: parse_hex_color(&a.color).unwrap_or([0.21, 0.78, 0.35, 1.0]),
+                                bright: parse_hex_color(&a.bright).unwrap_or([0.78, 1.0, 0.62, 1.0]),
+                                params: [a.time, a.stir, a.power, a.crowd],
+                                style: a.style,
+                                _pad: [0; 3],
+                            },
+                            in_hand: a.in_hand,
+                        })
+                        .collect();
+                    let frame_props = props
+                        .into_iter()
+                        .map(|p| FrameProp {
+                            look: p.look,
+                            pos: p.p,
+                            quat: p.q,
+                            scale: p.s,
+                            color: parse_hex_color(&p.color).unwrap_or([1.0, 0.9, 0.6, 1.0]),
+                            rim: p.rim.as_deref().and_then(parse_hex_color),
+                            opacity: p.opacity.clamp(0.0, 1.0),
+                        })
+                        .collect();
+                    let frame_dice = dice
+                        .into_iter()
+                        .map(|d| {
+                            let _ = &d.label;
+                            FrameDie {
+                                kind: d.kind,
+                                pos: d.p,
+                                quat: d.q,
+                                scale: d.s,
+                            }
+                        })
+                        .collect();
                     self.scene.set_frame_cards(frame_cards);
+                    self.scene.set_frame_extras(frame_auras, frame_props, frame_dice);
                     if let Ok(mut renderer) = shared.renderer.lock() {
                         renderer.sync_textures_for_scene(&self.scene);
                     }
+                }
+                HostCommand::SetOptions {
+                    quality,
+                    calm,
+                    auras,
+                    holograms,
+                    sprites,
+                    others,
+                    hide_heads,
+                } => {
+                    let q = if quality.is_empty() {
+                        "high".to_owned()
+                    } else {
+                        quality
+                    };
+                    eprintln!("[telemetry] setOptions quality={q} calm={calm} auras={auras}");
+                    self.scene.set_options(RenderOptions {
+                        quality: q,
+                        calm,
+                        auras,
+                        holograms,
+                        sprites,
+                        others,
+                        hide_heads,
+                    });
+                }
+                HostCommand::Burst {
+                    pos,
+                    yaw,
+                    particles,
+                } => {
+                    let mapped: Vec<ParticleInput> = particles
+                        .into_iter()
+                        .map(|p| ParticleInput {
+                            at: p.at,
+                            wait: p.wait,
+                            speed: p.speed,
+                            life: p.life,
+                            size: p.size,
+                            shape: p.shape,
+                            seed: p.seed,
+                            drag: p.drag,
+                            lift: p.lift,
+                            sway: p.sway,
+                            solid: p.solid,
+                            young: p.young,
+                            old: p.old,
+                            rate: p.rate,
+                        })
+                        .collect();
+                    self.scene.add_burst(pos, yaw, &mapped);
+                }
+                HostCommand::ClearEffects => {
+                    self.scene.clear_effects();
                 }
                 HostCommand::ClearScope => {
                     if let Ok(mut renderer) = shared.renderer.lock() {

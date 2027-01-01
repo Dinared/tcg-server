@@ -19,6 +19,11 @@ pub struct Metrics {
     pub active_card_textures: usize,
     pub hand_cards_rendered: usize,
     pub marks_rendered: usize,
+    pub dice_rendered: usize,
+    pub auras_rendered: usize,
+    pub props_rendered: usize,
+    pub particles_active: usize,
+    pub quality: String,
     pub eval_js_done: bool,
 }
 
@@ -41,6 +46,11 @@ impl Metrics {
             active_card_textures: 0,
             hand_cards_rendered: 0,
             marks_rendered: 0,
+            dice_rendered: 0,
+            auras_rendered: 0,
+            props_rendered: 0,
+            particles_active: 0,
+            quality: "high".to_owned(),
             eval_js_done: false,
         }
     }
@@ -107,6 +117,11 @@ impl Metrics {
             "active_card_textures": self.active_card_textures,
             "hand_cards_rendered": self.hand_cards_rendered,
             "marks_rendered": self.marks_rendered,
+            "dice_rendered": self.dice_rendered,
+            "auras_rendered": self.auras_rendered,
+            "props_rendered": self.props_rendered,
+            "particles_active": self.particles_active,
+            "quality": self.quality,
             "rss_mb": current_rss_mb().map(round2),
         })
     }

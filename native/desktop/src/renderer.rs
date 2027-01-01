@@ -7,11 +7,29 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
+use crate::dice::{DieAssets, DieVertex};
+use crate::effects::{
+    AuraInstance, MAX_PARTICLES, ParticleInstance, PropLibrary, PropUniform, PropVertex,
+};
 use crate::metrics::Metrics;
 use crate::scene::{
-    BoxInstance, CardInstance, MAT_D, MAT_W, MarkVertex, TableScene, TexturedMatDraw,
+    BoxInstance, CardInstance, FrameDie, FrameProp, MAT_D, MAT_W, MarkVertex, TableScene,
+    TexturedMatDraw,
 };
 use crate::textures::{TextureCache, TextureKind, TexturePriority};
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Pod, Zeroable)]
+struct DieInstance {
+    pos_scale: [f32; 4],
+    quat: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Pod, Zeroable)]
+struct ParticleTimeUniform {
+    time: [f32; 4],
+}
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
@@ -26,6 +44,8 @@ struct CubeVertex {
 struct CameraUniform {
     view_proj: [[f32; 4]; 4],
     eye: [f32; 4],
+    right: [f32; 4],
+    up: [f32; 4],
 }
 
 #[repr(C)]
@@ -124,6 +144,11 @@ impl OverlaySurface {
     }
 }
 
+struct PropDrawSlot {
+    buffer: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+}
+
 struct MatDrawSlot {
     buffer: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
@@ -173,6 +198,33 @@ pub struct Renderer {
     mark_index_buffer: wgpu::Buffer,
     mark_index_capacity: usize,
     mark_index_count: u32,
+
+    die_assets: DieAssets,
+    die_pipeline: wgpu::RenderPipeline,
+    die_instance_buffer: wgpu::Buffer,
+    die_instance_capacity: usize,
+    die_draws: Vec<(String, u32, u32)>, // (kind, start_instance, count)
+
+    aura_world_pipeline: wgpu::RenderPipeline,
+    aura_hand_pipeline: wgpu::RenderPipeline,
+    aura_world_buffer: wgpu::Buffer,
+    aura_world_capacity: usize,
+    aura_world_count: u32,
+    aura_hand_buffer: wgpu::Buffer,
+    aura_hand_capacity: usize,
+    aura_hand_count: u32,
+
+    prop_library: PropLibrary,
+    prop_pipeline: wgpu::RenderPipeline,
+    prop_uniform_layout: wgpu::BindGroupLayout,
+    prop_draw_slots: Vec<PropDrawSlot>,
+    prop_draws: Vec<(String, bool)>, // (look, has_rim)
+
+    particle_pipeline: wgpu::RenderPipeline,
+    particle_time_buffer: wgpu::Buffer,
+    particle_bind_group: wgpu::BindGroup,
+    particle_instance_buffer: wgpu::Buffer,
+    last_render_at: Instant,
 
     overlay_pipeline: wgpu::RenderPipeline,
     overlay_layout: wgpu::BindGroupLayout,
@@ -278,6 +330,8 @@ impl Renderer {
             contents: bytemuck::bytes_of(&CameraUniform {
                 view_proj: [[0.0; 4]; 4],
                 eye: [0.0, 4.0, 6.0, 1.0],
+                right: [1.0, 0.0, 0.0, 0.0],
+                up: [0.0, 1.0, 0.0, 0.0],
             }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
@@ -580,6 +634,300 @@ impl Renderer {
             mapped_at_creation: false,
         });
 
+        let die_assets = DieAssets::new(&device, &queue);
+        let die_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("die pipeline layout"),
+            bind_group_layouts: &[Some(&camera_layout), Some(&die_assets.atlas_layout)],
+            immediate_size: 0,
+        });
+        let die_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("die pipeline"),
+            layout: Some(&die_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_die"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: size_of::<DieVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![
+                            0 => Float32x3,
+                            1 => Float32x3,
+                            2 => Float32x2,
+                            3 => Float32x4
+                        ],
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: size_of::<DieInstance>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![
+                            4 => Float32x4,
+                            5 => Float32x4
+                        ],
+                    }),
+                ],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24Plus,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Less),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_die"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let die_instance_capacity = 32usize;
+        let die_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("die instances"),
+            size: (die_instance_capacity * size_of::<DieInstance>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let premul_blend = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let make_aura_pipeline = |label: &str, depth_compare: wgpu::CompareFunction| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&box_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_aura"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: size_of::<AuraInstance>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![
+                            0 => Float32x4,
+                            1 => Float32x4,
+                            2 => Float32x4,
+                            3 => Float32x4,
+                            4 => Float32x4,
+                            5 => Uint32
+                        ],
+                    })],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth24Plus,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(depth_compare),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_aura"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(premul_blend),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let aura_world_pipeline =
+            make_aura_pipeline("aura world pipeline", wgpu::CompareFunction::LessEqual);
+        let aura_hand_pipeline =
+            make_aura_pipeline("aura hand pipeline", wgpu::CompareFunction::Always);
+        let aura_world_capacity = 64usize;
+        let aura_world_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aura world instances"),
+            size: (aura_world_capacity * size_of::<AuraInstance>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let aura_hand_capacity = 32usize;
+        let aura_hand_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("aura hand instances"),
+            size: (aura_hand_capacity * size_of::<AuraInstance>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let prop_library = PropLibrary::new(&device);
+        let prop_uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("prop uniform layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let prop_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("prop pipeline layout"),
+            bind_group_layouts: &[Some(&camera_layout), Some(&prop_uniform_layout)],
+            immediate_size: 0,
+        });
+        let prop_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("prop pipeline"),
+            layout: Some(&prop_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_prop"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<PropVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x3,
+                        1 => Float32
+                    ],
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24Plus,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_prop"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let particle_time_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("particle time layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let particle_time_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("particle time uniform"),
+            contents: bytemuck::bytes_of(&ParticleTimeUniform { time: [0.0; 4] }),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let particle_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("particle time bind group"),
+            layout: &particle_time_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: particle_time_buffer.as_entire_binding(),
+            }],
+        });
+        let particle_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("particle pipeline layout"),
+            bind_group_layouts: &[Some(&camera_layout), Some(&particle_time_layout)],
+            immediate_size: 0,
+        });
+        let particle_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("particle pipeline"),
+            layout: Some(&particle_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_particle"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<ParticleInstance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x4,
+                        1 => Float32x4,
+                        2 => Float32x4,
+                        3 => Float32x4,
+                        4 => Float32x4,
+                        5 => Float32x4
+                    ],
+                })],
+            },
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24Plus,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_particle"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(premul_blend),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let particle_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("particle instances"),
+            size: (MAX_PARTICLES * size_of::<ParticleInstance>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         let depth_view = create_depth_view(&device, width, height);
 
         let overlay_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -716,6 +1064,29 @@ impl Renderer {
             mark_index_buffer,
             mark_index_capacity,
             mark_index_count: 0,
+            die_assets,
+            die_pipeline,
+            die_instance_buffer,
+            die_instance_capacity,
+            die_draws: Vec::new(),
+            aura_world_pipeline,
+            aura_hand_pipeline,
+            aura_world_buffer,
+            aura_world_capacity,
+            aura_world_count: 0,
+            aura_hand_buffer,
+            aura_hand_capacity,
+            aura_hand_count: 0,
+            prop_library,
+            prop_pipeline,
+            prop_uniform_layout,
+            prop_draw_slots: Vec::new(),
+            prop_draws: Vec::new(),
+            particle_pipeline,
+            particle_time_buffer,
+            particle_bind_group,
+            particle_instance_buffer,
+            last_render_at: Instant::now(),
             overlay_pipeline,
             overlay_layout,
             overlay_sampler,
@@ -927,6 +1298,107 @@ impl Renderer {
         Ok(())
     }
 
+    fn ensure_prop_slots(&mut self, count: usize) {
+        while self.prop_draw_slots.len() < count {
+            let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("prop uniform"),
+                contents: bytemuck::bytes_of(&PropUniform {
+                    pos_scale: [0.0, 0.0, 0.0, 1.0],
+                    quat: [0.0, 0.0, 0.0, 1.0],
+                    color_alpha: [1.0, 1.0, 1.0, 1.0],
+                }),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+            let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("prop uniform bind group"),
+                layout: &self.prop_uniform_layout,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+            self.prop_draw_slots.push(PropDrawSlot { buffer, bind_group });
+        }
+    }
+
+    fn upload_dice(&mut self, dice: &[FrameDie]) {
+        if dice.is_empty() {
+            self.die_draws.clear();
+            return;
+        }
+        let mut sorted: Vec<&FrameDie> = dice.iter().collect();
+        sorted.sort_by(|a, b| a.kind.cmp(&b.kind));
+        let instances: Vec<DieInstance> = sorted
+            .iter()
+            .map(|d| DieInstance {
+                pos_scale: [d.pos[0], d.pos[1], d.pos[2], d.scale],
+                quat: d.quat,
+            })
+            .collect();
+        if instances.len() > self.die_instance_capacity {
+            self.die_instance_capacity = instances.len().next_power_of_two();
+            self.die_instance_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("die instances"),
+                size: (self.die_instance_capacity * size_of::<DieInstance>()) as u64,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+        }
+        self.queue
+            .write_buffer(&self.die_instance_buffer, 0, bytemuck::cast_slice(&instances));
+        self.die_draws.clear();
+        let mut start = 0usize;
+        while start < sorted.len() {
+            let kind = &sorted[start].kind;
+            let mut end = start + 1;
+            while end < sorted.len() && &sorted[end].kind == kind {
+                end += 1;
+            }
+            self.die_draws
+                .push((kind.clone(), start as u32, (end - start) as u32));
+            start = end;
+        }
+    }
+
+    fn upload_props(&mut self, props: &[FrameProp]) {
+        self.prop_draws.clear();
+        if props.is_empty() {
+            return;
+        }
+        let mut total_slots = 0usize;
+        for p in props {
+            total_slots += 1 + usize::from(p.rim.is_some());
+        }
+        self.ensure_prop_slots(total_slots);
+        let mut slot = 0usize;
+        for p in props {
+            if let Some(rim_color) = p.rim {
+                self.queue.write_buffer(
+                    &self.prop_draw_slots[slot].buffer,
+                    0,
+                    bytemuck::bytes_of(&PropUniform {
+                        pos_scale: [p.pos[0], p.pos[1], p.pos[2], p.scale],
+                        quat: p.quat,
+                        color_alpha: [rim_color[0], rim_color[1], rim_color[2], p.opacity],
+                    }),
+                );
+                self.prop_draws.push((p.look.clone(), true));
+                slot += 1;
+            }
+            self.queue.write_buffer(
+                &self.prop_draw_slots[slot].buffer,
+                0,
+                bytemuck::bytes_of(&PropUniform {
+                    pos_scale: [p.pos[0], p.pos[1] + 0.003, p.pos[2], p.scale],
+                    quat: p.quat,
+                    color_alpha: [p.color[0], p.color[1], p.color[2], p.opacity],
+                }),
+            );
+            self.prop_draws.push((p.look.clone(), false));
+            slot += 1;
+        }
+    }
+
     fn ensure_mat_slots(&mut self, count: usize) {
         while self.mat_draw_slots.len() < count {
             let buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1054,11 +1526,77 @@ impl Renderer {
             }
         }
 
+        if scene.take_auras_dirty() {
+            let (world_auras, hand_auras) = scene.split_auras();
+            if world_auras.len() > self.aura_world_capacity {
+                self.aura_world_capacity = world_auras.len().next_power_of_two();
+                self.aura_world_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("aura world instances"),
+                    size: (self.aura_world_capacity * size_of::<AuraInstance>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            if !world_auras.is_empty() {
+                self.queue.write_buffer(
+                    &self.aura_world_buffer,
+                    0,
+                    bytemuck::cast_slice(&world_auras),
+                );
+            }
+            self.aura_world_count = world_auras.len() as u32;
+
+            if hand_auras.len() > self.aura_hand_capacity {
+                self.aura_hand_capacity = hand_auras.len().next_power_of_two();
+                self.aura_hand_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("aura hand instances"),
+                    size: (self.aura_hand_capacity * size_of::<AuraInstance>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            if !hand_auras.is_empty() {
+                self.queue.write_buffer(
+                    &self.aura_hand_buffer,
+                    0,
+                    bytemuck::cast_slice(&hand_auras),
+                );
+            }
+            self.aura_hand_count = hand_auras.len() as u32;
+
+            let dice_copy = scene.frame_dice.clone();
+            let props_copy = scene.frame_props.clone();
+            self.upload_dice(&dice_copy);
+            self.upload_props(&props_copy);
+        }
+
+        let dt = self.last_render_at.elapsed().as_secs_f32().clamp(0.0, 0.05);
+        self.last_render_at = Instant::now();
+        scene.particles.step(dt);
+        if scene.particles.dirty {
+            scene.particles.dirty = false;
+            self.queue.write_buffer(
+                &self.particle_instance_buffer,
+                0,
+                bytemuck::cast_slice(&scene.particles.items),
+            );
+        }
+        self.queue.write_buffer(
+            &self.particle_time_buffer,
+            0,
+            bytemuck::bytes_of(&ParticleTimeUniform {
+                time: [scene.particles.time, 0.0, 0.0, 0.0],
+            }),
+        );
+
         let aspect = self.config.width as f32 / self.config.height.max(1) as f32;
         let eye = scene.camera.eye_pos();
+        let (right, up) = scene.camera.basis();
         let uniform = CameraUniform {
             view_proj: scene.camera.view_proj(aspect),
             eye: [eye[0], eye[1], eye[2], 1.0],
+            right: [right[0], right[1], right[2], 0.0],
+            up: [up[0], up[1], up[2], 0.0],
         };
         self.queue
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
@@ -1073,6 +1611,11 @@ impl Renderer {
         metrics.active_card_textures = self.textures.active_card_textures();
         metrics.hand_cards_rendered = scene.last_hand_count;
         metrics.marks_rendered = scene.last_mark_count;
+        metrics.dice_rendered = scene.frame_dice.len();
+        metrics.auras_rendered = (self.aura_world_count + self.aura_hand_count) as usize;
+        metrics.props_rendered = scene.frame_props.len();
+        metrics.particles_active = scene.particles.active_count();
+        metrics.quality = scene.options.quality.clone();
 
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame)
@@ -1170,7 +1713,29 @@ impl Renderer {
                 pass.draw_indexed(0..self.cube_index_count, 0, 0..self.card_world_count);
             }
 
-            // 4. Table marks (arrows and rings).
+            // 4. World card auras (premultiplied blend, depth-tested).
+            if self.aura_world_count > 0 {
+                pass.set_pipeline(&self.aura_world_pipeline);
+                pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.aura_world_buffer.slice(..));
+                pass.draw(0..6, 0..self.aura_world_count);
+            }
+
+            // 5. 3D dice (depth-tested).
+            if !self.die_draws.is_empty() {
+                pass.set_pipeline(&self.die_pipeline);
+                pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                pass.set_bind_group(1, &self.die_assets.atlas_bind_group, &[]);
+                pass.set_vertex_buffer(1, self.die_instance_buffer.slice(..));
+                for (kind, start_inst, count) in &self.die_draws {
+                    let mesh = self.die_assets.mesh(kind);
+                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                    pass.draw_indexed(0..mesh.index_count, 0, *start_inst..(*start_inst + *count));
+                }
+            }
+
+            // 6. Table marks (arrows and rings).
             if self.mark_index_count > 0 {
                 pass.set_pipeline(&self.mark_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -1179,7 +1744,42 @@ impl Renderer {
                 pass.draw_indexed(0..self.mark_index_count, 0, 0..1);
             }
 
-            // 5. Screen-space hand cards (drawn back-to-front above the 3D table).
+            // 7. Battle animation props (alpha-blended).
+            if !self.prop_draws.is_empty() {
+                pass.set_pipeline(&self.prop_pipeline);
+                pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                for (slot_idx, (look, is_rim)) in self.prop_draws.iter().enumerate() {
+                    let entry = self.prop_library.get(look);
+                    let mesh = if *is_rim {
+                        entry.rim.as_ref().unwrap_or(&entry.main)
+                    } else {
+                        &entry.main
+                    };
+                    pass.set_bind_group(1, &self.prop_draw_slots[slot_idx].bind_group, &[]);
+                    pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                    pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                    pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                }
+            }
+
+            // 8. Battle particles (premultiplied blend, camera-facing billboards).
+            if scene.particles.until > 0.0 {
+                pass.set_pipeline(&self.particle_pipeline);
+                pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                pass.set_bind_group(1, &self.particle_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.particle_instance_buffer.slice(..));
+                pass.draw(0..6, 0..MAX_PARTICLES as u32);
+            }
+
+            // 9. Hand card auras (always on top of the 3D table).
+            if self.aura_hand_count > 0 {
+                pass.set_pipeline(&self.aura_hand_pipeline);
+                pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.aura_hand_buffer.slice(..));
+                pass.draw(0..6, 0..self.aura_hand_count);
+            }
+
+            // 10. Screen-space hand cards (drawn back-to-front above the 3D table).
             if self.card_hand_count > 0 {
                 pass.set_pipeline(&self.card_hand_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -1190,7 +1790,7 @@ impl Renderer {
                 pass.draw_indexed(0..self.cube_index_count, 0, 0..self.card_hand_count);
             }
 
-            // 6. Transparent CEF OSR UI overlay (+ optional popup).
+            // 11. Transparent CEF OSR UI overlay (+ optional popup).
             if let Some(bg) = &self.view_overlay.bind_group {
                 pass.set_pipeline(&self.overlay_pipeline);
                 pass.set_bind_group(0, bg, &[]);
