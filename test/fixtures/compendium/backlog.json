@@ -4,7 +4,7 @@
     "bw": 1429,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1790,
+    "modern": 1789,
     "wotc": 1800
   },
   "entries": {
@@ -21555,10 +21555,6 @@
     "modern/863/a#rule": {
       "reason": "Tournament procedure: tournament time being called, finishing the active player's turn, and ending the game before between-turns Special Conditions is not modeled by the server (no clock/time-called state or tournament end-of-turn rule).",
       "nextStep": "Add an optional tournament time-called state that resolves end-of-turn effects during the current turn but skips between-turns Special Conditions (Poison/Burn/Asleep) before ending the game; then add a scenario where a Poisoned/Burned Active Pokemon is not affected after time is called."
-    },
-    "modern/867/a#rule": {
-      "reason": "Engine gap: with both Active Pokemon Asleep at the end of a turn, Checkup recovers cards in table order, so Ann (seat 0) flips before Bob (seat 1). The ruling says that if order matters, the player whose turn is next flips first (here Bob). Reproduced with roll seats [0, 1] instead of [1, 0].",
-      "nextStep": "Order the Checkup 'recovers' card list so coins for cards of the player whose turn is next are processed first (or batch simultaneous flips), then register the rule variant."
     },
     "modern/87/a#rule": {
       "reason": "Not yet covered during rollout",

@@ -730,8 +730,31 @@ const whoFlips: Variant = {
   },
 }
 
-// modern/867/a is blocked, see the batch report: at the end of a turn with both Active Pokemon Asleep the engine
-// resolves the wake-up coins in table order (Ann before Bob), not with the player whose turn is next flipping first.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/867/a: Gameplay / Special Conditions
+// https://compendium.pokegym.net/ruling/867/
+// Q: When both Active Pokemon are Asleep, who tries to wake up first?
+// A: Usually you do them at the same time. If for some future reason it would matter, then the player whose turn is
+//    next would flip first.
+// --------------------------------------------------------------------------------------------------------------------
+const bothAsleep: Variant = {
+  name: 'rule',
+  expected: 'At the end of a turn in which both Active Pokemon are Asleep, Bob, whose turn is next, flips his wake-up coin before Ann.',
+  run: t => {
+    const g = auto(WHO_FLIPS)(t, ['AnnMon'], ['Dummy'], {
+      coins: [false, false], deck: lots(), bobsDeck: lots(),
+    })
+    g.card('AnnMon', 0)!.turn = 3
+    g.card('Dummy', 1)!.turn = 3
+    g.a.got = []
+    g.pass(0)
+    assert.equal(g.flips(), 2, 'both Active Pokemon flip a wake-up coin')
+    const rolls = g.a.got.filter(m => m.t === 'roll') as { t: 'roll'; seat: number }[]
+    assert.deepEqual(rolls.map(r => r.seat), [1, 0], 'Bob, whose turn is next, flips first and Ann second')
+    assert.equal(g.card('AnnMon', 0)!.turn, 3, 'tails kept AnnMon Asleep')
+    assert.equal(g.card('Dummy', 1)!.turn, 3, 'tails kept Dummy Asleep')
+  },
+}
 
 // --------------------------------------------------------------------------------------------------------------------
 // modern/874/a: Zap Zone's "any effects" does not ignore Clear Humming's effect that gives Altaria no Weakness.
@@ -929,6 +952,7 @@ const scenarios: Scenario[] = [
   { key: 'modern/864/a', variants: [evolution] },
   { key: 'modern/865/a', variants: [poisonTick] },
   { key: 'modern/866/a', variants: [whoFlips] },
+  { key: 'modern/867/a', variants: [bothAsleep] },
   { key: 'modern/874/a', variants: [zapWeaknessAltered] },
   { key: 'modern/875/a', variants: [zapWeakness] },
   { key: 'modern/876/a', variants: [anyEffectsWeakness] },

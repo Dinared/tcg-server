@@ -658,13 +658,18 @@ export class Game {
       if (!this.runEnding(o)) { this.data.endWait = { at: 'phase', phase, ending, seat }; return true }
       if (this.skipBetween()) this.data.turn.between = true; else this.between(o)
     }
-    if (!this.skipBetween()) for (const r of s.recovers) for (const c of r.cards as GameCard[]) {
-      const got = this.code?.cards?.recover?.(c, r.why, r.coin, r.counter, this.desk(o))
-      if (got?.gone) continue
-      const recovers = got ? got.recovers : (() => { const n = !r.counter && c.deep?.turn === c.turn ? c.deep.coins ?? 1 : 1; return !r.coin || this.flip(o, c.holder, n, `${this.names([c])}, which is ${r.why}`).heads === n })()
-      this.told = []
-      if (recovers) { if (r.counter) { delete c.counters[r.counter]; if (c.worse) delete c.worse[r.counter] } else { c.turn = 0; delete c.deep } }
-      o.log.push({ ...this.line(`: ${this.names([c])} is ${recovers ? 'no longer' : 'still'} ${r.why}`), seat: c.holder })
+    if (!this.skipBetween()) {
+      const ring = clockwise(this.seats), start = d.turn.seat === null ? null : this.nextSeat(d.turn.seat, 1), at = start === null ? -1 : ring.indexOf(start)
+      const order = at < 0 ? ring : [...ring.slice(at), ...ring.slice(0, at)], rank = new Map(order.map((s, i) => [s, i])), pairs = s.recovers.flatMap((r, ri) => (r.cards as GameCard[]).map((c, ci) => ({ r, c, ri, ci })))
+      pairs.sort((a, b) => (rank.get(a.c.holder) ?? 1e9) - (rank.get(b.c.holder) ?? 1e9) || a.ri - b.ri || a.ci - b.ci)
+      for (const { r, c } of pairs) {
+        const got = this.code?.cards?.recover?.(c, r.why, r.coin, r.counter, this.desk(o))
+        if (got?.gone) continue
+        const recovers = got ? got.recovers : (() => { const n = !r.counter && c.deep?.turn === c.turn ? c.deep.coins ?? 1 : 1; return !r.coin || this.flip(o, c.holder, n, `${this.names([c])}, which is ${r.why}`).heads === n })()
+        this.told = []
+        if (recovers) { if (r.counter) { delete c.counters[r.counter]; if (c.worse) delete c.worse[r.counter] } else { c.turn = 0; delete c.deep } }
+        o.log.push({ ...this.line(`: ${this.names([c])} is ${recovers ? 'no longer' : 'still'} ${r.why}`), seat: c.holder })
+      }
     }
     if (pause && !this.skipBetween()) this.remained(o)
     if (s.between && this.halt(o, name)) return true
