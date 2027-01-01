@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { tuneOf } from '../client/src/themes.ts'
+import { PokemonMusic } from '../plugins/pokemon/music.ts'
 import { MusicMemory, type MusicCue } from '../shared/musicMemory.ts'
 
 function cue(memory: MusicMemory, seq: number, beat: number, kind: MusicCue['kind'], theme: string | null, seat = 0, game = 'match') {
@@ -67,6 +69,51 @@ test('evolution develops the current motif and commander returns stay at the sec
   assert.equal(memory.poll(64, false)?.intensity, 2)
   cue(memory, 4, 96, 'commander', 'red', 1)
   assert.equal(memory.poll(96, false)?.intensity, 2)
+})
+
+test('public Caterpie stages share one lead history and a saved return follows the current stage', () => {
+  const observer = new PokemonMusic(), memory = new MusicMemory()
+  const players = [{ id: 'a', seat: 0 }]
+  const observe = (beat: number, types: string[], seed = 'match', hidden: number[] = []) => {
+    const events = observer.update({ music: { seed }, types: { 0: types }, out: [], hidden }, players, tuneOf)
+    for (const event of events) memory.observe(event, beat)
+    return events.map(({ kind, theme, tune }) => [kind, theme, tune])
+  }
+
+  assert.deepEqual(observe(0, ['caterpie', 'water']), [['reset', null, null], ['lead', 'caterpie', 'caterpie']])
+  assert.deepEqual(observe(10, ['caterpie', 'fire']), [])
+  assert.deepEqual(observe(11.5, ['metapod', 'fire']), [['evolve', 'metapod', 'caterpie']])
+  assert.equal(memory.poll(12, false, 'caterpie'), null)
+  assert.deepEqual(observe(48, ['butterfree']), [['evolve', 'butterfree', 'caterpie']])
+  assert.equal(memory.poll(48, false, 'caterpie'), null)
+
+  // The hidden card cannot serve as the distinct lead required to earn a return.
+  assert.deepEqual(observe(50, ['fire'], 'match', [0]), [['lead', null, null]])
+  assert.deepEqual(observe(86, ['caterpie']), [['lead', 'caterpie', 'caterpie']])
+  assert.equal(memory.poll(88, false, 'caterpie'), null)
+
+  observe(90, ['water'])
+  observe(124, ['metapod'])
+  assert.equal(memory.poll(124, true, 'caterpie'), null)
+  const saved = JSON.parse(JSON.stringify(memory.save()))
+  const restored = new MusicMemory()
+  restored.restore(saved)
+  const revoice = observer.update({ music: { seed: 'match' }, types: { 0: ['butterfree', 'fire'] }, out: [] }, players, tuneOf)
+  for (const event of revoice) {
+    memory.observe(event, 125)
+    restored.observe(event, 125)
+  }
+  const recall = { kind: 'return', seat: 0, theme: 'butterfree', tune: 'caterpie', intensity: 1 }
+  for (const history of [memory, restored]) {
+    assert.deepEqual(history.poll(128, false, 'caterpie'), recall)
+    assert.equal(history.poll(160, false, 'caterpie'), null)
+  }
+
+  observe(161, ['water'])
+  observe(196, ['caterpie'])
+  observe(197, ['metapod'], 'rematch')
+  assert.equal(memory.poll(200, false, 'caterpie'), null)
+  assert.deepEqual(memory.save().seats[0].departures, [])
 })
 
 test('confirmed winners preempt queued returns and reprise their opening exactly once', () => {
