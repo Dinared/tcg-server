@@ -31,6 +31,8 @@ const CARDS: Record<string, Record<string, string>> = {
   Dragonair: mon('[C] Tap: 30 damage.', { Stage: 'Stage 1 - Dratini', HP: '160' }),
   SkilledBasic: mon('Ability: Single Draw. Once during your turn, you may draw a card. | [C] Tap: 10 damage.', { HP: '120' }),
   SkilledEvo: mon('[C] Tap: 30 damage.', { Stage: 'Stage 1 - SkilledBasic', HP: '220' }),
+  Greninja: mon("Ability: Water Shuriken. Once during your turn, you may put 3 damage counters on 1 of your opponent's Pokemon. | [C] Tap: 10 damage.", { HP: '130' }),
+  'Greninja BREAK': mon("Greninja BREAK retains the attacks, Abilities, Weakness, Resistance, and Retreat Cost of its previous Evolution. | Ability: Giant Water Shuriken. Once during your turn, you may put 6 damage counters on 1 of your opponent's Pokemon.", { Stage: 'Break - Greninja', HP: '170' }),
   Cleffa: mon('[C] Grasping Draw: Draw cards until you have 7 cards in your hand.', { Stage: 'Basic', HP: '30', Type: 'Psychic', 'Retreat Cost': '0' }),
   Clefairy: mon('[C] Tap: 10 damage.', { Stage: 'Basic', HP: '80', Type: 'Psychic' }),
   ClefairyEvo: mon('[C] Tap: 20 damage.', { Stage: 'Stage 1 - Cleffa', HP: '110', Type: 'Psychic' }),
@@ -212,9 +214,30 @@ const evolveActiveOrBench: Variant = {
   },
 }
 
-// ---- modern/798/a is blocked, see the batch report ------------------------------------------------
-// The engine keys once-per-turn Ability use to the card id, so evolving into a card that retains the
-// Ability (such as a BREAK Evolution) lets the retained once-per-turn Ability be used again that turn.
+// ---- modern/798/a -------------------------------------------------------------------------------------------------
+// Modern ruling 798: https://compendium.pokegym.net/ruling/798/
+// Q: If I use Greninja's "Water Shuriken" ability first and then evolve to Greninja BREAK on the same turn, would I be
+// able to use its "Water Shuriken" ability again? A: No, you cannot. Even though Greninja evolved into Greninja BREAK
+// and retains the Abilities of its previous evolution, it still remembers that it has already used up its once-per-turn
+// Water Shuriken ability for that turn.
+const retainedAbilityUsed: Variant = {
+  name: 'rule',
+  expected: 'After Water Shuriken is used and Greninja evolves into Greninja BREAK, the retained Water Shuriken is not offered again that turn while BREAK\'s own Giant Water Shuriken is still available.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Greninja'], ['Zed'], { hand: ['Greninja BREAK'], deck: Array(8).fill('Zed'), bobsDeck: Array(10).fill('Zed') })
+    const greninja = g.card('Greninja')!
+    g.a.do({ do: 'ability', id: greninja.id })
+    g.settle()
+    assert.equal(g.harm('Zed', 1), 30, 'Water Shuriken put 3 damage counters on the opponent\'s Active Pokemon')
+
+    const evo = g.a.hand().find(c => c.front.name === 'Greninja BREAK')!
+    g.a.do({ do: 'evolve', id: evo.id, on: greninja.id })
+    assert.equal(g.slot('Greninja BREAK'), 'active', 'Greninja evolved into Greninja BREAK')
+    const offered = g.game.availability(0).options[g.card('Greninja BREAK')!.id]?.activate?.map(o => o.label) ?? []
+    assert.ok(offered.includes('Giant Water Shuriken'), 'Greninja BREAK\'s own Giant Water Shuriken is offered')
+    assert.ok(!offered.includes('Water Shuriken'), 'the retained once-per-turn Water Shuriken is not offered again this turn')
+  },
+}
 
 // ---- modern/799/a -------------------------------------------------------------------------------------------------
 // Modern ruling 799: https://compendium.pokegym.net/ruling/799/
@@ -431,6 +454,7 @@ const scenarios: Scenario[] = [
   { key: 'modern/794/a', variants: [dratiniDragonair] },
   { key: 'modern/796/a', variants: [evolvedBasicAbility] },
   { key: 'modern/797/a', variants: [evolveActiveOrBench] },
+  { key: 'modern/798/a', variants: [retainedAbilityUsed] },
   { key: 'modern/799/a', variants: [rapidEvolutionFirstTurn] },
   { key: 'modern/800/a', variants: [evolutionTiming] },
   { key: 'modern/801/a', variants: [lunarPower] },

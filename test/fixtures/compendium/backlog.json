@@ -4,7 +4,7 @@
     "bw": 1430,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1805,
+    "modern": 1804,
     "wotc": 1800
   },
   "entries": {
@@ -21475,10 +21475,6 @@
     "modern/791/a#rule": {
       "reason": "Tournament procedure and meta-ruling: counting discard/deck is a physical action and 'too often during a timed tournament could be deemed stalling' is not modeled by the engine.",
       "nextStep": "No engine behavior to test unless tournament procedure/stalling enforcement is modeled; keep as a reviewed blocked entry."
-    },
-    "modern/798/a#rule": {
-      "reason": "Known engine issue reproduced: once-per-turn Ability usage is keyed to the card id. After using Greninja's single-draw Ability and evolving into Greninja BREAK (which retains the Ability), the retained once-per-turn Ability can be used again and draws another card in the same turn, contrary to the ruling that it remembers the use.",
-      "nextStep": "Carry the once-per-turn Ability usage key across evolution for cards that retain the Ability (BREAK/inherits) only, since a normal evolution resets the use (ruling 317), then register a scenario using a once-per-turn Ability and a BREAK evolution, asserting the second use is refused."
     },
     "modern/8/a#rule": {
       "reason": "Not yet covered during rollout",
