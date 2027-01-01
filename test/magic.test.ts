@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { Print } from '../server/game.ts'
 import { readOurs } from '../server/ours.ts'
-import { Rooms, type Services } from '../server/rooms.ts'
+import { cardRooms, type LegacyCardServices as Services } from '../server/modes/card.ts'
 import { connectSockets } from '../server/sockets.ts'
 import { parsePluginInfo } from '../shared/lackey/plugininfo.ts'
 import { kindOf, type Ours } from '../shared/ours.ts'
@@ -63,11 +63,10 @@ async function table(t: TestContext) {
     plugins: { installed: new Map([['magic', { data: { info: INFO }, pictures, folder: () => dir }]]), folder: () => dir },
     downloads: { keepOnly: () => {}, waiting: 0, running: 0 },
     db: { find, get: () => undefined },
-    sounds: { said: () => 'gamechat' },
     mentions: { find: () => [], links: () => [] },
     fronts: { front, back: () => '/img/back', other: () => null, face: () => null, artFile: () => null },
   } as unknown as Services
-  const rooms = new Rooms(services)
+  const rooms = cardRooms(services)
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://x')
     const json = (v: unknown, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(v)) }

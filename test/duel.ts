@@ -1,12 +1,13 @@
 import type { TestContext } from 'node:test'
 import { seats } from '../shared/layout.ts'
 import { slotOf } from '../shared/ours.ts'
-import { ACTIVE, BENCH, plugins, table } from './course.ts'
+import { ACTIVE, BENCH, NO_AUTO, plugins, table } from './course.ts'
+import type { Ours } from '../shared/ours.ts'
 import type { Viewer } from './room.ts'
 
 /** Ann's third turn. The first Pokémon of each is Active; `on` says what is attached to those of Ann and of Bob. */
-export function match(t: TestContext, CARDS: Record<string, Record<string, string>>, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = []) {
-  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game, name = (c: { print: number }) => data.prints[c.print].name
+export function match(t: TestContext, CARDS: Record<string, Record<string, string>>, anns: string[], bobs: string[], on: { a?: string[]; b?: string[] } = {}, hand: string[] = [], more: Partial<Ours> = {}) {
+  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, { ...NO_AUTO, ...more }, CARDS), { room, all: [a, b], load, put } = g, { data } = room.game, name = (c: { print: number }) => data.prints[c.print].name
   const card = (n: string, seat = 0) => data.table.filter(c => name(c) === n && c.holder === seat)[0]
   const lay = (v: Viewer, names: string[], tied: string[], more: string[]) => {
     const n: Record<string, number> = {}; for (const c of [...names, ...tied, ...more]) n[c] = (n[c] ?? 0) + 1; load(v, n); v.do({ do: 'draw', n: 60 }); names.forEach((c, i) => put(v, c, i ? BENCH[0] + (i - 1) * 0.66 : ACTIVE[0], i ? BENCH[1] : ACTIVE[1], true))

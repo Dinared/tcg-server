@@ -1,7 +1,10 @@
+import { choirBar, chorus, sephiroth } from './sephiroth.ts'
+import { outgoingTrack } from './musicVariation.ts'
 import { substitute } from './manaInstruments.ts'
-import { ozai } from './ozai.ts'
+import { ozai, ozaiMotif } from './ozai.ts'
 import { fireTheme, fitCoil } from './azula.ts'
 import type { Band, Mode, Player, Style, Tone, Track } from './music.ts'
+import { withHarmony } from './musicHarmony.ts'
 import { type Drum, KIT, Orchestra, ready } from './orchestra.ts'
 import { chordsOf, into, LYDIAN, MAJOR, MINOR, MIXOLYDIAN, type Part, read, step } from './themes.ts'
 
@@ -167,6 +170,7 @@ function write(mode: Mode, all: Theme[]): { tones: Tone[]; band: Band } {
 const AND = '+', VERSUS = '>'
 export const THEMES: Record<string, { name: string; mood: string; pace: [number, number, number] }> = {
   ...COLORS,
+  sephiroth: { name: 'Sephiroth', mood: 'Low voices rise through the strings, answered by a high choir over bells.', pace: [76, 94, 172] },
   azula: { name: 'Fire Lord Azula', mood: 'A coiling flute between the horn calls', pace: [72, 90, 128] },
   ozai: { name: 'Fire Lord Ozai', mood: 'A royal procession of horns and low brass gives way to a choral oath', pace: [66, 80, 112] },
   'fire-nation': { name: 'Fire Nation', mood: 'Two ranks of war drums trade calls under the horns', pace: [72, 90, 128] },
@@ -177,25 +181,28 @@ const listOf = (id: string) => {
 }
 const mixOf = (all: string[], k: 0 | 1 | 2) => (THEMES[all[0]].pace[k] + all.reduce((s, id) => s + THEMES[id].pace[k], 0)) / (all.length + 1)
 export const tuneOf = (id: string) => id.split(VERSUS)[0].split(AND)[0]
-const fire = (id: string) => id === 'ozai' || id === 'azula' || id === 'fire-nation'
+const character = (id: string) => !Object.hasOwn(COLORS, id)
 
 function solo(mode: Mode, id: string) {
-  if (!fire(id)) return write(mode, [COLORS[id]])
-  return id === 'ozai' ? ozai(mode) : fireTheme(id, mode)
+  if (id === 'sephiroth') return sephiroth(mode)
+  if (id === 'ozai') return ozai(mode)
+  if (id === 'azula' || id === 'fire-nation') return fireTheme(id, mode)
+  return write(mode, [COLORS[id]])
 }
 
 function arrange(mode: Mode, ids: string[]) {
   const [first, second] = ids
-  if (!second) return solo(mode, first)
   // Colour scores can fit one another's calls and figures to the lead chords.
   // The through-composed scores instead share their actual drum performances.
-  const colorsOnly = ids.every(id => !fire(id))
+  const colorsOnly = ids.every(id => !character(id))
   const score = colorsOnly ? write(mode, ids.map(id => COLORS[id])) : solo(mode, first)
   const { band } = score
-  if (!colorsOnly) {
+  if (second && !colorsOnly) {
     const donor = solo(mode, second)
     band.drum = donor.band.drum
-    const keep = score.tones.filter(([part]) => part !== 'drum')
+    // The quiet choral interludes belong to the solo score. Keep the host pulse
+    // where Sephiroth's visiting drum part would leave a two-bar rest.
+    const keep = score.tones.filter(([part, at]) => part !== 'drum' || second === 'sephiroth' && choirBar(Math.floor(at / 4)))
     // Azula brings her own line even when another theme supplies the drums.
     if (first !== 'azula' && ids.includes('azula')) {
       const azula = second === 'azula' ? donor : solo(mode, 'azula')
@@ -205,11 +212,13 @@ function arrange(mode: Mode, ids: string[]) {
       keep.push(...fitCoil(line, keep))
     }
     score.tones = keep.concat(donor.tones.filter(([part]) => part === 'drum')).sort((a, b) => a[1] - b[1])
-    if (fire(first)) {
+    if (character(first)) {
       band.leadB = band.lead
       for (const tone of score.tones) if (tone[0] === 'lead' && tone[1] >= 32 && tone[1] < 64) tone[0] = 'leadB'
     }
   }
+  if (ids.includes('sephiroth')) chorus(score, first !== 'sephiroth')
+  if (!second) return score
   const roles: Record<string, Share> = { leadB: 'second', motif: 'second', rally: 'second', figure: 'figure', pursuit: 'figure', answer: 'figure', bass: 'bass', pad: 'pad', organ: 'pad' }
   for (const [part, role] of Object.entries(roles)) {
     const donor = ids[owner(role, ids.length)]
@@ -225,12 +234,28 @@ export function trackNamed(id: string): Track | null {
   const [calm, fight = calm] = sides.map(listOf)
   if (!calm || !fight || calm[0] !== fight[0]) return null
   const a = arrange('idle', calm), b = arrange('combat', fight)
-  return { len: 128, bpm: mixOf(fight, 2), pace: [mixOf(calm, 0), mixOf(calm, 1)], tune: tuneOf(id), band: { idle: a.band, combat: b.band }, idle: a.tones, combat: b.tones }
+  const track: Track = { len: 128, bpm: mixOf(fight, 2), pace: [mixOf(calm, 0), mixOf(calm, 1)], tune: tuneOf(id), band: { idle: a.band, combat: b.band }, idle: a.tones, combat: b.tones }
+  if (track.tune === 'colorless') track.variationTune = 'mana-colorless'
+  return withHarmony(track, () => {
+    const lead = calm[0]
+    if (character(lead)) {
+      // The character scores use open or dissonant voicings. Take the bass
+      // and held backing at the downbeat, including Ozai's court chant.
+      const chords: number[][] = Array.from({ length: 32 }, () => [])
+      for (const [part, at, beats, note] of a.tones) {
+        if (at % 4 === 0 && beats >= 2 && (part === 'bass' || part === 'pad' || part === 'organ' || part === 'voices')) chords[at / 4].push(note)
+      }
+      return chords
+    }
+    const color = COLORS[lead]
+    return [color.a, color.b, color.a, color.c].flatMap(p => chordsOf(color, p))
+  })
 }
 /** The colours of a player and, for the fight, of the opponents. Those of the opponents take the place of all but the first. */
 export function themeFor(mine: string[], foes: string[] = []): string {
   const calm = mine.join(AND), fight = [mine[0], ...foes.filter(f => f !== mine[0])].join(AND); return foes.length && fight !== calm ? calm + VERSUS + fight : calm
 }
 const tracks = new Map<string, Track | null>()
+export { ozaiMotif }
 /** The music of Magic. */
-export const MANA: Style = { tuneOf, find(theme) { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }, instruments: (c, out, track) => new Orchestra(c, out, track), ready, atOnce: true }
+export const MANA: Style = { outgoingTrack, tuneOf, motif: ozaiMotif, find(theme) { let t = tracks.get(theme); if (t === undefined) tracks.set(theme, t = trackNamed(theme)); return t }, instruments: (c, out, track, routed) => new Orchestra(c, out, track, routed), ready, atOnce: true }

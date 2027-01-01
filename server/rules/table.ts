@@ -17,13 +17,13 @@ export interface IntoPlay { readonly card: Readonly<GameCard>; /** The zone it w
 export interface CardInPlay { readonly card: Readonly<GameCard>; readonly slot: string | null; /** Empty while not everybody can read it. */ readonly text: string }
 export interface PhaseBegins {
   readonly phase: string; /** Whose turn it is. */ readonly seat: number; /** The first turn of the game. */ readonly first: boolean; /** How many are still in the game. */ readonly players: number; /** Cards in the hand. */ readonly hand: number; readonly cards: readonly CardInPlay[]
-  untap: boolean; draw: number; between: boolean; goesOn: boolean; waits: { why: string; cards: Readonly<GameCard>[] }[]
+  untap: boolean; draw: number; loses: boolean; between: boolean; goesOn: boolean; waits: { why: string; cards: Readonly<GameCard>[] }[]
   recovers: { why: string; coin: boolean; cards: Readonly<GameCard>[]; counter?: string }[]
 }
 
 export const PHASE: Contract = {
   name: 'A phase begins', asks: 'When the turn moves on into a phase by "Next phase" or "Next turn", but not when somebody picks one by hand: what happens by itself, and does it wait for the players?',
-  decides: '`untap`, `draw`, `between` and then `recovers` for what happens, `goesOn` if the next phase follows at once, and `waits` with reasons why it does not after all. Nothing happens and it waits when no rule says so.', stops: 'The rules after it have no say about this phase.',
+  decides: '`untap`, `draw`, `loses` and `between` and then `recovers` for what happens, `goesOn` if the next phase follows at once, and `waits` with reasons why it does not after all. Nothing happens and it waits when no rule says so.', stops: 'The rules after it have no say about this phase.',
 }
 export const BETWEEN: Contract = {
   name: 'Between turns', asks: 'Before the next turn begins, for every card on the table: what is added to it?',
@@ -60,6 +60,7 @@ export function tableBooks({ ours, zones }: { ours: Ours | null; zones: Pick<Zon
     const at = (s: PhaseBegins) => s.phase === name, add = (what: string, priority: number, execute: (s: PhaseBegins) => void, check = at) => { phase.push({ name: `${name}: ${what}`, priority, check, execute: s => { execute(s); return 'next' } }) }
     if (p.untap) add('the cards of the player untap', MEDIUM, s => { s.untap = true })
     if (p.draw) add(`the player draws ${p.draw === 1 ? 'a card' : `${p.draw} cards`}${p.beginnerSkips ? ', but not whoever begins a game of two' : ''}`, MEDIUM, s => { s.draw += p.draw! }, s => at(s) && !(p.beginnerSkips && s.first && s.players === 2))
+    if (p.losesOnEmpty) add('the player loses the game when there are no cards left to draw', MEDIUM, s => { s.loses = true })
     if (p.between) add('counters such as Poison do what they do between turns', MEDIUM, s => { s.between = true })
     for (const r of p.recovers ?? []) add(`${r.why} ends${r.coin ? ' if a coin shows heads' : ''} for ${r.cards.whose === 'own' ? 'cards of the player' : r.cards.whose === 'others' ? 'cards of the others' : 'any card'}`, MEDIUM, s => { s.recovers.push({ why: r.why, coin: !!r.coin, cards: waiting(r, s).map(c => c.card), ...(r.cards.counter ? { counter: r.cards.counter } : {}) }) }, s => at(s) && waiting(r, s).length > 0)
     if (p.goesOn) add('goes on by itself', LOW, s => { s.goesOn = true })

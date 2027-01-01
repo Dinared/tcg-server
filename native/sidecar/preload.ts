@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import sea from 'node:sea'
 import { registerOwnCode } from '../../server/ownCode.ts'
 import { sources as magicSources } from '../../plugins/magic/sources.ts'
+import { music as pokemonMusic } from '../../plugins/pokemon/music.ts'
 import { code as pokemonRules } from '../../plugins/pokemon/rules.ts'
 import { sources as pokemonSources } from '../../plugins/pokemon/sources.ts'
 
@@ -28,3 +29,4 @@ if (sea.isSea() && !process.env.APP_ROOT) {
 
 registerOwnCode('sources', 'sources', [magicSources, pokemonSources])
 registerOwnCode('rules', 'code', [pokemonRules])
+registerOwnCode('music', 'music', [pokemonMusic])

@@ -4,7 +4,9 @@ import fastWasm from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url'
 import worklet from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url'
 import type { ToClient, ToServer, VoiceServer } from '../../shared/messages.ts'
 import { options } from './options.ts'
-import type { ListenerPose, Vec3 } from './tableRenderer.ts'
+
+export type Vec3 = readonly [x: number, y: number, z: number]
+export type ListenerPose = { position: Vec3; forward: Vec3; up: Vec3 }
 
 /** Full volume up to NEAR (1 unit = 10 cm); beyond that half as loud at twice the distance. Somebody opposite is about 10 away while both sit back. */
 export const NEAR = 3

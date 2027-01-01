@@ -1,5 +1,9 @@
 # TCG table: implementation plan
 
+[Music over a whole match](docs/music-plan.md) covers musical memory, variation, harmonic transitions and synchronization between players.
+[Decoupling the tabletop platform](docs/architecture-decoupling.md) plans separating the shared 3D room, presence, voice, dice and music platform from card-game state before adding TTRPGs.
+[Fixing Pokémon Compendium issues](docs/compendium-fixes.md) sequences the 30 bugs and enhancements opened during the [Compendium test rollout](docs/compendium-tests.md).
+
 A browser-based 3D card table for 2 to 10 players, hosted by one Node server. It installs any LackeyCCG plugin
 from its `updatelist.txt`. Our own plugins sit on top of Lackey's and add placement buttons, playmat layouts and
 game-specific animations. It is a table, not a rules engine: players decide everything, and the app helps with placement and routine work.
@@ -307,6 +311,7 @@ A test keeps words of a game out of `server/`.
 What happens by itself is decided by rulebooks (`server/rules/rulebook.ts`): the game asks a question, such as what is added to a card between turns, and small rules with names answer it.
 [docs/rulebooks.md](docs/rulebooks.md) lists them all. Each table has its own, and a trace of what each rule did, which only the recording gets because it can name hidden cards.
 Poison, Burn, the commander tax and what a phase does by itself work this way. When a phase begins, the rules say what happens and whether it waits; a phase that waits for nobody is passed.
+The [Magic automation plan](docs/magic-automation.md) covers the default actions and phases to revisit, priority, the stack and how to use rulebooks and gates for them.
 
 The limits on playing cards (`limits` in the plugin, `server/rules/limits.ts`) are a rulebook as well. It is asked before a command changes anything (`act` in `server/game.ts`), but not for what a card does while it is carried out.
 

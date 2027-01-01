@@ -4,7 +4,7 @@ For an agent that continues this work. It tells you what is left, where things a
 
 ## Where it stands
 
-See [card-rules.md](card-rules.md) for the count of cards with text. The latest December 2026 audit found 300 incomplete cards, 293 held back by a single line. See the [implementation plan](remaining-plan.md) for the next groups and checks. Look for **parts that several texts share**, such as a condition, a way to choose or something that lasts.
+See [card-rules.md](card-rules.md) for the count of cards with text. The latest December 2026 audit after the tenth batch found 9 incomplete cards, 8 held back by a single line. See the [implementation plan](remaining-plan.md) for the next groups and checks. Look for **parts that several texts share**, such as a condition, a way to choose or something that lasts.
 
 ## The rules
 
@@ -119,7 +119,7 @@ Run the script for cards that are read but not carried out again too: a new word
 - **"can no longer be read" must not appear.** Your wording broke another, or gave a text a second meaning.
 - **"can now be read":** look at the new readings with `--card` and compare them with the text, word by word. This finds the mistakes that tests do not.
 - **"read differently":** you must be able to explain each of them.
-- **"May have lost something"** compares words and numbers. 109 lines were listed on 29 December 2026, and those were fine. Look at every new one: either a part was lost, or `doubts` in `text.ts` has to learn your new step.
+- **"May have lost something"** compares words and numbers. 188 lines were listed on 31 December 2026. The 29 that the sixth batch added were checked and are fine; the seventh batch added none. Look at every new one: either a part was lost, or `doubts` in `text.ts` has to learn your new step.
 
 `tools/lost.ts` checks what a reading holds. It changes or leaves out one word at a time and reads the text again. If the data stays the same, that word is not in it.
 

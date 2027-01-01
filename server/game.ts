@@ -7,12 +7,13 @@ import type { ActionCue, ActionKind, Arrow, Asked, CardActionAvailability, Comma
 import { type Button, homeOf, homePlaces, kindOf, type Ours, slotOf } from '../shared/ours.ts'
 import type { CardFront, CardView } from '../shared/types.ts'
 import { typeOf, typesOf } from './themes.ts'
+import { clean, Refused, withNames } from './mode.ts'
 import { Trace } from './rules/rulebook.ts'
-import { type CardOption, type Carried, codeOf, type GameCode, type PlayTable, type Setup, type SetupSubject } from './rules/code.ts'
+import { type CardOption, type CardTable, type Carried, codeOf, type GameCode, type Setup, type SetupSubject } from './rules/code.ts'
 import type { CardPlayed } from './rules/limits.ts'
 import { type BetweenTurns, cameIntoPlay, type IntoPlay, type PhaseBegins, tableBooks, type TableBooks } from './rules/table.ts'
 import { HAND, parsePlace, placeId, SHARED, seatOf, sharedName, TABLE, type Zone, type ZoneSet } from '../shared/zones.ts'
-import { type BattleAction, type BattleOutcome, type BattlePlace, battleKey, type Condition } from '../shared/battle.ts'
+import { FALLBACK, type BattleAction, type BattleOutcome, type BattlePlace, battleKey, type Condition } from '../shared/battle.ts'
 import type { ActionDraft, CardSnap, DraftOutcome, PileSnap } from './battle.ts'
 
 /** A card as printed. Copied into the game, so an update of the plugin does not change a game that is going on. */
@@ -27,6 +28,8 @@ export interface GameCard {
   counters: Record<string, number>; note: string; hover: boolean; still: boolean
   /** The turn in which it came into play or evolved. */
   since?: number
+  /** Attached, but another card that was attached after it is the one that counts. */
+  spent?: true
   /** With so much damage its player said that it is not beaten. */
   spared?: number
   /** The attack that did damage to it last: whose it was, the turn, and how much damage there was then. */
@@ -42,15 +45,136 @@ export interface GameCard {
   on: string | null
   /** An earlier stage, or the other half of a card: it lies exactly under the card it is attached to. */
   under?: boolean
+  /** Under the card by Transform: the card it has become, which is no earlier stage. */
+  cover?: true
   /** Made during the game. Tokens are gone once they leave the table. */
   made: boolean
   /** What `tax` of our plugin counts. It stays with the card wherever that goes. */
   tax?: number
   /** Where it lay before its last move into the hand, in which turn, and whether that was the draw at the turn's start. */
   from?: { zone: string; up: boolean; turn: number; start?: true }
+  /** Plugin-owned per-card metadata stored as plain JSON. */
+  ext?: Record<string, unknown>
 }
 export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** Gets no more turns, but stays at the table. */ out?: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
-export interface GameData { /** What a limit counted this turn, and which card it went to. */ went?: { on: string; what: string }[]; prints: Print[]; seats: Record<number, SeatState>; shared: Record<string, GameCard[]>; table: GameCard[]; globals: number[]; turn: TableInfo['turn']; arrows: Arrow[]; /** What the code of this game kept with the table. */ saved?: Record<string, unknown>; /** Only while a game is set up with questions. */ setup?: Setup; /** Only while a card is carried out and waits for somebody. */ effect?: Carried; /** Where the turn was interrupted at its end, while a card waits for somebody. */ endWait?: { at: 'phase'; phase: number; ending: boolean; seat: number } | { at: 'next'; seat: number }; /** What was played this turn, by the names of the limits. */ played?: Record<string, number>; /** The cards that were played this turn, by their prints. */ sent?: number[]; /** Who may play one card against the limits. */ allow?: number; /** Whoever has to choose another card for the place in front. */ fallen?: number[]; /** The turn goes on once nobody has a beaten card any more. */ halted?: true; /** Goes up with every answer about that. */ falls?: number; /** What lasts on a card in this place during one turn. Without a place it stays with the card when it moves. */ marks?: { card: string; /** It goes on with the next stage, and back with the one before. */ evolves?: true; slot?: string | null; /** Null for as long as it stays there. */ turn: number | null; effect: unknown }[]; /** What is true for a turn whichever cards there are. `by` is the card that said so. */ standing?: { seat: number; by?: string; why: string; turn: number | null; effect: unknown }[]; /** What players have done that they can do once in a game. */ done?: string[]; /** The same for this turn. */ used?: string[]; /** Cards that came from the hand while another one was carried out, or just now. */ came?: { card: string; how: 'bench' | 'heeded' | 'landed' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten'; /** What was attached, or whose attack it was. */ by?: string; /** Who was beaten, if not the card itself. */ victim?: string }[]; /** Cards of a player that were beaten, in the last turn in which that happened. */ lost?: Record<number, { turn: number; cards: { print: number; attack?: true }[] }>; /** Who may attack a second time in this turn. */ again?: number; /** Attacks that are over, of all matches. */ attacks?: number; /** What players did in the last turns, for cards that ask. */ noted?: { seat: number; turn: number; what: unknown }[]; /** A turn of the same player follows this one, without what lies between turns if `skipBetween`. */ extraTurn?: { seat: number; skipBetween?: true }; /** Players whose next turn ends right after they have drawn at its beginning. */ endAfterDraw?: number[]; /** Who draws no card at the beginning of their next turn. */ skipDraw?: number[]; /** The last turn each player had, for what asks about their last turn. */ last?: Record<number, number> }export interface Rules extends ZoneSet {
+
+/** Named records for pending decisions, delayed effects and per-turn history kept on `GameData`. */
+export interface CardMark {
+  card: string
+  /** It goes on with the next stage, and back with the one before. */
+  evolves?: true
+  /** It is on the card only while that stays a stage, so it ends when the card changes its stage. */
+  stage?: true
+  slot?: string | null
+  /** Null for as long as it stays there. */
+  turn: number | null
+  effect: unknown
+}
+export interface StandingEffect { seat: number; by?: string; why: string; turn: number | null; effect: unknown }
+export interface QueuedArrival { card: string; how: 'bench' | 'heeded' | 'landed' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten'; /** What was attached, or whose attack it was. */ by?: string; /** Who was beaten, if not the card itself. */ victim?: string }
+export interface PendingEndWait { at: 'phase'; phase: number; ending: boolean; seat: number }
+export interface PendingNextWait { at: 'next'; seat: number }
+
+/** Reward cards owed to a player by one Knock Out, taken one card at a time. */
+interface RewardTask { id: number; taker: number | null; n: number; binned: 'discard' | 'lost' | null; others: number; won?: boolean }
+/** A place in the Active spot to fill after the reward cards of a batch are taken. */
+interface PromoteTask { id: number; seat: number; front: boolean; won?: boolean }
+/** Plugin-owned flow state kept in `GameData.saved`: batched Knock Outs, Prize choices and the Tiebreaker Game. */
+interface GameFlow {
+  prizes?: RewardTask[]
+  promote?: PromoteTask[]
+  pick?: { seat: number; step: number; task: number }
+  none?: { seat: number; others: number }[]
+  took?: number[]
+  explicit?: number[]
+  tiebreak?: boolean
+  justTie?: boolean
+  ended?: boolean
+  acted?: boolean
+  judge?: boolean
+  step?: number
+  next?: number
+}
+
+export interface GameData {
+  // ---- Match & table state (lifetime: whole game).
+  prints: Print[]
+  seats: Record<number, SeatState>
+  shared: Record<string, GameCard[]>
+  table: GameCard[]
+  globals: number[]
+  turn: TableInfo['turn']
+  arrows: Arrow[]
+  music?: TableInfo['music']
+  /** What the code of this game kept with the table, as plain JSON. */
+  saved?: Record<string, unknown>
+  /** Cards of a player set aside, out of play and out of the hand. */
+  aside?: Record<number, GameCard[]>
+  /** What players have done that they can do once in a game. */
+  done?: string[]
+  /** Attacks that are over, of all matches. */
+  attacks?: number
+  /** Reward cards discarded instead of taken, by the player who would have taken them. */
+  binned?: Record<number, number>
+  /** Cards of a player that were beaten, in the last turn in which that happened. */
+  lost?: Record<number, { turn: number; cards: { print: number; attack?: true }[] }>
+  /** The last turn each player had, for what asks about their last turn. */
+  last?: Record<number, number>
+  /** What players did in the last turns, for cards that ask. */
+  noted?: { seat: number; turn: number; what: unknown }[]
+
+  // ---- Pending decisions & interrupted flow (lifetime: until answered or canceled).
+  /** Only while a game is set up with questions. */
+  setup?: Setup
+  /** Only while a card is carried out and waits for somebody. */
+  effect?: Carried
+  /** Where the turn was interrupted at its end, while a card waits for somebody. */
+  endWait?: PendingEndWait | PendingNextWait
+  /** A play that waits for other cards to answer before it happens. */
+  waiting?: { seat: number; card: string; cmd: Command; counts: string[]; sent: number[] }
+  /** Whoever has to choose another card for the place in front. */
+  fallen?: number[]
+  /** Seats whose front slot waits until the card that emptied it is done. */
+  held?: number[]
+  /** Who chooses the replacement for them, by the seat it is for, if not they themselves. */
+  chooser?: Record<number, number>
+  /** The turn goes on once nobody has a beaten card any more. */
+  halted?: true
+  /** Goes up with every answer about beaten cards. */
+  falls?: number
+
+  // ---- Continuous & delayed effects (lifetime: turn count or until card leaves).
+  /** What lasts on a card in this place during one turn. Without a place it stays with the card when it moves. */
+  marks?: CardMark[]
+  /** What is true for a turn whichever cards there are. `by` is the card that said so. */
+  standing?: StandingEffect[]
+  /** A turn of the same player follows this one, without what lies between turns if `skipBetween`. */
+  extraTurn?: { seat: number; skipBetween?: true }
+  /** Players whose next turn ends right after they have drawn at its beginning. */
+  endAfterDraw?: number[]
+  /** Who draws no card at the beginning of their next turn. */
+  skipDraw?: number[]
+
+  // ---- Per-turn tracking (cleared in `forget()` at the start of each turn).
+  /** What a limit counted this turn, and which card it went to. */
+  went?: { on: string; what: string }[]
+  /** What was played this turn, by the names of the limits. */
+  played?: Record<string, number>
+  /** The cards that were played this turn, by their prints. */
+  sent?: number[]
+  /** Who may play one card against the limits. */
+  allow?: number
+  /** Once-per-turn actions already used this turn. */
+  used?: string[]
+  /** Cards that came into play or triggered reactions while another card was carried out. */
+  came?: QueuedArrival[]
+  /** Who may attack a second time in this turn. */
+  again?: number
+  /** A card that was carried out said it does not count for the limits of the turn. */
+  spared?: true
+}
+
+export interface Rules extends ZoneSet {
   version: 2
   stats: { label: string; initial: number }[]; globals: { label: string; initial: number }[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]
   worth: Record<string, number>; peek: boolean; /** Cards may have their own backs. */ backs: boolean; ours: Ours | null
@@ -97,9 +221,13 @@ const many = (n: number) => (n === 1 ? 'a card' : `${n} cards`)
 const clamp = (n: number, most: number) => Math.max(-most, Math.min(most, n))
 const sum = (old: number, op: string, n: number) => clamp(Math.trunc(op === '=' ? n : op === '+' ? old + n : op === '-' ? old - n : old * n), 999_999)
 const seatName = (n: number) => `\u0001${n}\u0001`
-/** Puts names in the place of seat numbers. The marks around them cannot occur in card names or chat. */
-export const withNames = (text: string, name: (seat: number) => string) => text.replace(/\u0001(\d+)\u0001/g, (_, n: string) => name(Number(n)))
-export class Refused extends Error {}
+/** Whether two origins of an outcome are the same pile or card. */
+const samePlace = (a: PileSnap | CardSnap | undefined, b: PileSnap | CardSnap | undefined) =>
+  !a || !b ? !a && !b : 'id' in a && 'id' in b ? a.id === b.id : !('id' in a) && !('id' in b) && a.seat === b.seat && a.zone === b.zone
+/** Condition keys declared in a plugin's `texts` block (excluding slot and damage keys). */
+const conditionKeys = (x: Record<string, string | number>): Condition[] =>
+  Object.keys(x).filter(k => k !== 'slot' && k !== 'active' && k !== 'bench' && k !== 'damage') as Condition[]
+export { clean, Refused, withNames }
 /** What a question to a player looks like in here, with the cards themselves. */
 /** A way to play a card from the hand: the button that says it, or the command for the card with the id it is given. A place the button of the plugin finds itself. */
 interface Way { label: string; button?: Button; /** The slot it goes to, if that is one that can be full. */ slot?: string; make(id: string): Command }
@@ -118,10 +246,14 @@ export class Game {
   private code: GameCode | undefined
   /** For the tests: whether a coin shows heads. */
   coin = () => randomInt(2) === 1
+  /** For the tests: how a pile is shuffled. */
+  shuffle = (l: GameCard[]) => { for (let i = l.length - 1; i > 0; i--) { const j = randomInt(i + 1); [l[i], l[j]] = [l[j], l[i]] } }
   /** A card that is drawn by the phase that begins a turn, so that texts can tell it from other draws. */
   private drawingStart = false
   /** What the cards with a name evolve from, as printed on them. Whoever makes the game knows all cards. */
   before: (name: string) => string[] = () => []
+  /** Whether some card evolves from a card with this name, in small letters. Until the cards are known, every name may evolve, so that nothing is blocked. */
+  evolves: (name: string) => boolean = () => true
   constructor(rules: Rules, data: GameData = emptyGame()) {
     this.rules = rules; this.data = data; this.books = tableBooks(rules); this.code = codeOf(rules.ours?.extends)
     for (const z of rules.zones) if (z.shared) data.shared[z.key] ??= []
@@ -145,7 +277,7 @@ export class Game {
     this.data.seats[seat] = { piles: Object.fromEntries(this.rules.zones.filter(z => !z.shared).map(z => [z.key, []])), stats: this.rules.stats.map(s => s.initial), list: [], hidden: false, damage: {} }
   }
   leave(seat: number) {
-    this.endEffect(); this.remove(seat); delete this.data.seats[seat]; for (const s of Object.values(this.data.seats)) delete s.damage?.[seat]
+    this.endEffect(); this.remove(seat); delete this.data.seats[seat]; if (this.data.aside) delete this.data.aside[seat]; for (const s of Object.values(this.data.seats)) delete s.damage?.[seat]
     // Cards of others that this player held go back to their owners.
     const back = this.data.table.filter(c => c.holder === seat); for (const c of back) c.holder = c.owner; for (const c of back) this.arrange(c)
     if (this.data.turn.seat === seat) this.data.turn.seat = null
@@ -157,6 +289,7 @@ export class Game {
     const rest = (l: GameCard[]) => l.filter(c => c.owner !== owner)
     this.data.table = rest(this.data.table); this.data.shared = Object.fromEntries(Object.entries(this.data.shared).map(([k, l]) => [k, rest(l)]))
     for (const s of Object.values(this.data.seats)) for (const k in s.piles) s.piles[k] = rest(s.piles[k])
+    if (this.data.aside) { for (const k in this.data.aside) this.data.aside[Number(k)] = rest(this.data.aside[Number(k)]); for (const k in this.data.aside) if (!this.data.aside[Number(k)].length) delete this.data.aside[Number(k)] }
     this.loose()
   }
   private pile(seat: number, zone: string): GameCard[] { return seat === SHARED ? this.data.shared[zone] : this.seat(seat).piles[zone] }
@@ -164,7 +297,7 @@ export class Game {
   private piles(): [number, Zone, GameCard[]][] {
     return this.rules.zones.flatMap((z): [number, Zone, GameCard[]][] => (z.shared ? [[SHARED, z, this.data.shared[z.key]]] : this.seats.map(s => [s, z, this.data.seats[s].piles[z.key]])))
   }
-  cards(): GameCard[] { return [...this.data.table, ...this.piles().flatMap(p => p[2])] }
+  cards(): GameCard[] { return [...this.data.table, ...this.piles().flatMap(p => p[2]), ...Object.values(this.data.aside ?? {}).flat()] }
 
   // ---- What each player may see. `viewer` is null for spectators.
   private seesZone = (viewer: number | null, seat: number, zone: Zone) => (zone.others || (zone.owner && viewer !== null && (seat === SHARED || viewer === seat)))
@@ -190,7 +323,7 @@ export class Game {
         const f = front(this.data.prints[c.print], this.inPlay(z)), match = this.code?.cards?.extraHost
         if (!match || !f.from || z.key !== HAND || viewer !== seat) return f
         const t = this.desk({ log: [], moved: [] })
-        const extraHosts = this.mons(seat).filter(m => match(m.card, c, t)).map(m => m.card.id)
+        const extraHosts = this.mons(seat).filter(m => this.open(m.card) && match(m.card, c, t)).map(m => m.card.id)
         return extraHosts.length ? { ...f, extraHosts } : f
       }
       const seen = (c: GameCard): SeenCard => ({ id: c.id, front: face(c), ...(z.shared ? { owner: c.owner } : {}), ...(c.tax === undefined ? {} : { tax: c.tax }) })
@@ -207,12 +340,192 @@ export class Game {
   }
   /** The front of a card in play, with what it can take now. */
   private fresh(c: GameCard, f: CardFront): CardFront { const n = this.changed(c); return n === null ? f : { ...f, limit: n, ...(f.vitals ? { vitals: { ...f.vitals, health: String(n) } } : {}) } }
+  /** The table cards any spectator can see, without consulting their piles or private views. */
+  publicMusicCards(front: (p: Print, inPlay: boolean) => CardFront): TableCard[] {
+    return this.data.table.filter(c => this.sees(null, c)).map(c => ({
+      id: c.id, owner: c.owner, holder: c.holder, up: true, x: c.x, z: c.z, turn: c.turn,
+      front: this.fresh(c, front(this.data.prints[c.print], true)), counters: { ...c.counters },
+      ...(c.on && { on: c.on }),
+    }))
+  }
   /** The types of what each player has in play and shows. */
   private types(): Record<number, string[]> | undefined {
     const { themes } = this.rules.ours ?? {}, print = (m: { card: GameCard }) => this.data.prints[m.card.print]; if (!themes) return
-    return Object.fromEntries((this.data.setup ? [] : this.seats).flatMap(s => { const all = this.mons(s), front = all.find(m => m.active); return all.length ? [[s, typesOf(themes, front && print(front), all.filter(m => m !== front).map(print))]] : [] }))
+    return Object.fromEntries((this.data.setup ? [] : this.seats).flatMap(s => { const all = this.mons(s).filter(m => this.open(m.card)), front = all.find(m => m.active); return all.length ? [[s, typesOf(themes, front && print(front), all.filter(m => m !== front).map(print))]] : [] }))
   }
-  info(): TableInfo { const types = this.types(); return { ...(types ? { types } : {}), turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out), attacks: (this.data.attacks ?? 0) + (this.data.effect?.attacked ? 1 : 0), ...(this.data.effect?.attacked ? { attacking: true as const } : {}) } }
+  info(): TableInfo { const types = this.types(); return { ...(types ? { types } : {}), ...(this.data.music && { music: { ...this.data.music } }), turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out), attacks: (this.data.attacks ?? 0) + (this.data.effect?.attacked ? 1 : 0), ...(this.data.effect?.attacked ? { attacking: true as const } : {}) } }
+  private victory(seat: number) {
+    if (this.data.music) this.data.music.winner = seat
+  }
+  /** State the game keeps for its plugin, under the plugin's name in `saved`. */
+  private flowOf(create = false): GameFlow | undefined {
+    const key = this.rules.ours?.extends; if (!key) return
+    const old = this.data.saved?.[key] as GameFlow | undefined
+    if (old || !create) return old
+    const made: GameFlow = { prizes: [], promote: [] }
+    ;(this.data.saved ??= {})[key] = made
+    return made
+  }
+  /** Forgets the plugin flow when nothing is left of it. */
+  private pruneFlow() {
+    const key = this.rules.ours?.extends, f = this.flowOf(); if (!key || !f) return
+    const busy = (f.prizes?.length ?? 0) + (f.promote?.length ?? 0) + (f.took?.length ?? 0) + (f.explicit?.length ?? 0) + (f.none?.length ?? 0)
+      + (f.pick ? 1 : 0) + (f.tiebreak ? 1 : 0) + (f.justTie ? 1 : 0) + (f.judge ? 1 : 0) + (f.ended ? 1 : 0) + (f.acted ? 1 : 0)
+    if (!busy) {
+      if (this.data.saved) { delete this.data.saved[key]; if (!Object.keys(this.data.saved).length) delete this.data.saved }
+    }
+  }
+  private markJudge(acted = false) { const f = this.flowOf(true); if (f) { f.judge = true; if (acted) f.acted = true } }
+  private markExplicit(seat: number) {
+    const f = this.flowOf(true); if (!f) return
+    f.explicit = [...new Set([...(f.explicit ?? []), seat])]; f.judge = true; f.acted = true
+  }
+  private markTook(seat: number) {
+    const f = this.flowOf(true); if (!f) return
+    f.took = [...new Set([...(f.took ?? []), seat])]; f.judge = true; f.acted = true
+  }
+  /** The seats in the order of turns, beginning with the player whose turn comes next. */
+  private around(list: number[]): number[] {
+    const ring = clockwise(this.seats), start = this.data.turn.seat === null ? null : this.nextSeat(this.data.turn.seat, 1)
+    if (start === null) return list
+    const at = ring.indexOf(start), order = [...ring.slice(at), ...ring.slice(0, at)], rank = (s: number) => { const i = order.indexOf(s); return i < 0 ? order.length : i }
+    return [...list].sort((a, b) => rank(a) - rank(b))
+  }
+  /** Whether a game outcome has already been reached. */
+  private decided() { return !!this.flowOf()?.ended }
+  private flowBusy() { const f = this.flowOf(); return !!f && ((f.prizes?.length ?? 0) > 0 || (f.promote?.length ?? 0) > 0) }
+  /** Takes all reward cards owed for a batch, one at a time, and then promotes replacements in turn order. */
+  private settleKOs(o: Outcome) {
+    const f = this.flowOf(); if (!f || this.data.effect || this.beaten().length || f.pick) return
+    if (f.prizes?.length) {
+      const order = this.around(this.seats), rank = (s: number | null) => { const i = s === null ? -1 : order.indexOf(s); return i < 0 ? order.length : i }
+      f.prizes.sort((a, b) => rank(a.taker) - rank(b.taker))
+    }
+    while (f.prizes?.length) {
+      const task = f.prizes[0]
+      if (!this.runRewards(o, task)) return
+      f.prizes.shift()
+    }
+    if (f.promote?.length) {
+      const tasks = this.around(f.promote.map(t => t.seat)).flatMap(s => f.promote!.filter(t => t.seat === s))
+      const seen = new Set<number>(), groups: { seat: number; front: boolean; won: boolean }[] = []
+      for (const t of tasks) {
+        if (seen.has(t.seat)) continue
+        seen.add(t.seat)
+        const same = f.promote!.filter(q => q.seat === t.seat)
+        groups.push({ seat: t.seat, front: same.some(q => q.front), won: same.some(q => q.won) })
+      }
+      f.promote = []
+      for (const g of groups) this.succeed(o, g.seat, g.won, g.front)
+    }
+  }
+  /** Awards the reward cards of one Knock Out one card at a time; false while a choice of a known card waits. */
+  private runRewards(o: Outcome, task: RewardTask): boolean {
+    const f = this.flowOf()!, zone = this.prizeZone, { prize } = this.code!.words
+    if (!task.n) return true
+    if (!zone || task.taker === null || !this.data.seats[task.taker].piles[zone].length) {
+      if (task.others) o.log.push({ text: `: ${task.taker === null ? 'somebody' : seatName(task.taker)} may take ${prize.some(task.n)}` })
+      return true
+    }
+    const pile = () => zone ? this.data.seats[task.taker!].piles[zone] : []
+    while (task.n > 0 && pile().length) {
+      if (pile().some(c => c.up)) {
+        const step = 1_500_000 + ((f.step = ((f.step ?? 0) + 1) % 500_000))
+        f.pick = { seat: task.taker, step, task: task.id }
+        return false
+      }
+      this.takeReward(o, task, pile()[pile().length - 1])
+    }
+    return true
+  }
+  /** Moves one reward card into the hand (or its destination), logging the last Prize and marking the win condition. */
+  private takeReward(o: Outcome, task: RewardTask, card: GameCard) {
+    const f = this.flowOf()!, zone = this.prizeZone!, taker = task.taker!, { prize } = this.code!.words
+    const to = task.binned === 'discard' ? (this.rules.discard ?? this.rules.deck) : task.binned === 'lost' ? (this.rules.zones.find(z => z.label === this.code?.cards?.lost)?.key ?? this.rules.discard ?? this.rules.deck) : HAND
+    this.also(o, taker, { do: 'pile', ids: [card.id], zone: to, at: 'top' })
+    task.n--
+    if (task.binned === 'discard') (this.data.binned ??= {})[taker] = (this.data.binned[taker] ?? 0) + 1
+    if (!this.data.seats[taker].piles[zone].length) {
+      task.won = true; f.took = [...new Set([...(f.took ?? []), taker])]
+      for (const p of f.promote ?? []) if (p.id === task.id) p.won = true
+      delete this.data.halted
+      o.log.push({ seat: taker, text: prize.last })
+    }
+  }
+  /** The question for choosing which known Prize card to take now. */
+  private rewardAsk(p: { seat: number; step: number; task: number }): AskedCards['question'] {
+    const f = this.flowOf(), task = f?.prizes?.find(t => t.id === p.task) ?? f?.prizes?.[0], zone = this.prizeZone
+    const pile = task?.taker !== null && task?.taker !== undefined && zone ? this.data.seats[task.taker].piles[zone] : []
+    if (!pile.length) return null
+    const label = this.code?.words.prize.which ?? 'Which card?'
+    return {
+      step: p.step, title: label, text: '', choices: pile.map((c, value) => ({
+        port: 'n', value, label: c.up ? this.data.prints[c.print].name : String(value + 1),
+      })),
+    }
+  }
+  /** Answer to a pending choice among known Prize cards. */
+  private answerRewards(o: Outcome, seat: number, c: Extract<Command, { do: 'answer' }>): boolean {
+    const f = this.flowOf(), p = f?.pick; if (!p || !f) return false
+    if (c.step !== p.step) return false
+    if (seat !== p.seat) return true
+    const task = f.prizes?.find(t => t.id === p.task) ?? f.prizes?.[0], zone = this.prizeZone
+    const pile = task?.taker !== null && task?.taker !== undefined && zone ? this.data.seats[task.taker].piles[zone] : []
+    const idx = c.port === 'n' ? c.value : undefined
+    if (!task || idx === undefined || !Number.isInteger(idx) || idx < 0 || idx >= pile.length) return true
+    delete f.pick
+    this.takeReward(o, task, pile[idx])
+    return true
+  }
+  /** Settles pending Knock Outs and evaluates the game once its resolution is complete. */
+  private finishResolution(o: Outcome) {
+    const d = this.data; if (d.setup) return
+    this.settleKOs(o)
+    if (d.effect || this.beaten().length || this.flowBusy() || this.flowOf()?.pick || d.fallen?.some(s => this.orphans(s).length)) return
+    const f = this.flowOf(); if (!f?.judge) return
+    delete f.judge
+    this.evaluate(o)
+  }
+  /** Counts each player's satisfied win conditions and declares a winner or a Tiebreaker Game. */
+  private evaluate(o: Outcome) {
+    const d = this.data, f = this.flowOf(), code = this.code; if (!f || !code || d.setup) return
+    const seats = this.seats.filter(s => d.seats[s] && !d.seats[s].out), tie = !!f.tiebreak && !f.justTie, acted = !!f.acted
+    const left = (seat: number) => { const zone = this.prizeZone; return zone ? (d.seats[seat].piles[zone]?.length ?? 0) : 0 }
+    const bare = (seat: number) => acted && !this.mons(seat).length && d.seats[seat].list.length > 0
+    const desk = this.code?.winConditions || this.code?.prizesNeeded ? this.desk({ log: [], moved: [] }) : undefined
+    const needed = (seat: number) => desk && this.code?.prizesNeeded ? this.code.prizesNeeded(seat, desk) : left(seat)
+    const extra = new Set<number>()
+    const scores = new Map<number, number>()
+    for (const s of seats) {
+      let n = 0
+      if (f.took?.includes(s)) n++
+      if (f.explicit?.includes(s)) n += 100
+      const others = seats.filter(q => q !== s); if (others.length === 1 && bare(others[0])) n++
+      if (tie && others.length === 1 && needed(s) < needed(others[0])) n++
+      const more = desk && this.code?.winConditions ? this.code.winConditions(s, desk) : 0
+      if (more) { n += more; extra.add(s) }
+      scores.set(s, n)
+    }
+    const max = Math.max(0, ...scores.values())
+    const gone = f.none ?? [], took = new Set(f.took ?? [])
+    delete f.took; delete f.explicit; delete f.acted; delete f.none
+    const win = max > 0 && seats.filter(s => scores.get(s) === max).length === 1 ? seats.find(s => scores.get(s) === max)! : undefined
+    for (const rec of gone) if (bare(rec.seat)) o.log.push({ seat: rec.seat, text: `${code.words.prize.noneLeft}${win !== undefined && rec.others === 1 && win !== rec.seat ? `, so ${seatName(win)} wins` : ''}` })
+    if (max > 0) {
+      const leaders = seats.filter(s => scores.get(s) === max)
+      if (leaders.length === 1) {
+        const winner = leaders[0]
+        f.ended = true; this.victory(winner); delete d.halted
+        if (tie) o.log.push({ seat: winner, text: 'wins the game' })
+        else if (extra.has(winner) && !took.has(winner)) o.log.push({ seat: winner, text: code.words.prize.penalty ?? 'wins the game' })
+      } else if (!f.tiebreak) {
+        f.tiebreak = true; f.justTie = true; f.ended = true; delete d.halted
+        if (d.music) delete d.music.winner
+        o.log.push({ text: 'The game goes to a Tiebreaker Game' })
+      }
+    }
+    this.pruneFlow()
+  }
   /** Tells a viewer which card went where, in the names that viewer knows the cards by. */
   moves(viewer: number | null, o: Outcome): StateMessage['moves'] {
     return o.moved.map(({ card, from, order }) => {
@@ -243,7 +556,7 @@ export class Game {
   /** Cards that nothing holds on to any more: attachments of cards that left, and arrows to them. */
   private loose() {
     const here = new Set(this.data.table.map(c => c.id)), lost = (p: Point) => 'id' in p && !here.has(p.id)
-    for (const c of this.data.table) if (c.on && !here.has(c.on)) { c.on = null; c.under = false }
+    for (const c of this.data.table) if (c.on && !here.has(c.on)) { c.on = null; c.under = false; delete c.cover }
     this.data.arrows = this.data.arrows.filter(a => !lost(a.from) && !lost(a.to))
   }
   /** The other half of a card in a shared zone goes wherever that one goes. */
@@ -266,7 +579,7 @@ export class Game {
       const old = from[i].zone
       c.zone = to; c.holder = seat
       if (target) {
-        Object.assign(c, { turn: 0, counters: {}, note: '', hover: false, still: false, on: null, under: false, up: false }); delete c.since; delete c.spared; delete c.struck; delete c.was; delete c.rose; delete c.healed; delete c.grown; delete c.shrunk; delete c.worse; delete c.deep
+        Object.assign(c, { turn: 0, counters: {}, note: '', hover: false, still: false, on: null, under: false, up: false }); delete c.cover; delete c.since; delete c.spared; delete c.struck; delete c.was; delete c.rose; delete c.healed; delete c.grown; delete c.shrunk; delete c.worse; delete c.deep
         if (to === HAND && old !== HAND) c.from = { zone: this.rules.zones.find(q => q.key === old)?.label ?? old, up: was[i].up, turn: this.data.turn.n, ...(this.drawingStart ? { start: true as const } : {}) }
         // A new name in every zone that somebody cannot see into: whoever saw this card before cannot recognise it later.
         if (!inside && !this.isPublic(target)) c.id = randomUUID()
@@ -281,7 +594,7 @@ export class Game {
   private home = (to: string) => (c: GameCard) => (seatOf(to, 0) === SHARED ? SHARED : c.zone === to ? c.holder : c.owner)
   private mix(seat: number, zone: string) {
     const l = this.pile(seat, zone)
-    for (let i = l.length - 1; i > 0; i--) { const j = randomInt(i + 1); [l[i], l[j]] = [l[j], l[i]] }
+    this.shuffle(l)
     // Everybody sees where cards of an open pile end up, so those may keep their names.
     if (!this.isPublic(this.zone(zone))) for (const c of l) c.id = randomUUID()
   }
@@ -332,14 +645,17 @@ export class Game {
   private pass(from: GameCard, to: GameCard) {
     for (const a of this.data.table) if (a.on === from.id && a !== to) a.on = to.id
     // What lasts on a card ends when it changes its stage, unless a text says that it goes along.
+    if (this.data.marks) this.data.marks = this.data.marks.filter(m => !(m.stage && m.card === from.id))
     for (const m of this.data.marks ?? []) if (m.card === from.id && m.slot === undefined) m.card = to.id
-    Object.assign(to, { x: from.x, z: from.z, turn: 0, on: null, under: false, counters: { ...from.counters }, note: from.note, hover: from.hover, still: from.still }); Object.assign(from, { counters: {}, note: '', turn: 0, hover: false, still: false })
+    delete to.cover; Object.assign(to, { x: from.x, z: from.z, turn: 0, on: null, under: false, counters: { ...from.counters }, note: from.note, hover: from.hover, still: from.still }); Object.assign(from, { counters: {}, note: '', turn: 0, hover: false, still: false })
   }
   private root(c: GameCard): GameCard { const h = c.on && this.data.table.find(q => q.id === c.on); return h ? h : c }
   private names(cards: GameCard[], seen: boolean[] = []) { return cards.length === 1 && (seen.length ? seen[0] || cards[0].zone === TABLE && this.open(cards[0]) : this.open(cards[0])) ? this.tell(cards[0]) : many(cards.length) }
   /** The name of a card, for the log. The next line that is written knows which cards it names. */
   private tell(c: GameCard) { const p = this.data.prints[c.print]; this.told.push(p); return p.name }
   private told: Print[] = []
+  /** Cards attached to hosts during the command being resolved, for the printing-only effect of a card that cures conditions where it is attached. */
+  private justAttached = new Set<string>()
   /** While a card is put away when its text is done: that is not an action of its own. */
   private quiet = false
   /** How deep commands of the game itself are nested. What a player does by hand is at 0, and no card that waits for an answer is the cause of that. */
@@ -358,7 +674,19 @@ export class Game {
   /** Notes in `o` what happened to a card, if the Action Cam should hear of it. */
   private note(o: Outcome, card: GameCard, kind: ActionKind) { const cues = this.cue(card, kind, true); if (cues.length) (o.cues ??= []).push(...cues) }
   /** Adds what an effect did to its action, if it is one that is told. */
-  private record(e: Carried | undefined, what: DraftOutcome) { if (e?.action) e.action.outcomes.push(what) }
+  private record(e: Carried | ActionDraft | undefined, what: DraftOutcome) {
+    const a = e && ('outcomes' in e ? e : e.action); if (!a) return
+    // Repeated attachments to the same host and from the same place are one outcome, in the order they happened.
+    if (what.what === 'attach') {
+      const last = a.outcomes.at(-1)
+      if (last?.what === 'attach' && last.host.id === what.host.id && samePlace(last.from, what.from)) {
+        last.cards.push(...what.cards); last.n += what.n; return
+      }
+    }
+    a.outcomes.push(what)
+  }
+  /** Where a card lies right now, as a pile that says nothing about what is in it. */
+  private pileSnap(c: GameCard): PileSnap { return { seat: c.holder, zone: c.zone } }
   /** Moves that an action has already, as one command can be part of another. */
   private counted = new WeakSet<Outcome['moved'][number]>()
   /** What cards that an effect moved between piles did, for its action. Moves on the table, and the card itself, are not told. Counts always show, prints only where they are public. */
@@ -379,7 +707,7 @@ export class Game {
       case 'pile': case 'attach': return this.mine(seat, c.ids)
       case 'place': return this.mine(seat, c.moves.map(m => m.id))
       case 'flip': case 'turn': return this.mine(seat, c.ids, TABLE)
-      case 'evolve': return this.mine(seat, [c.id])
+      case 'evolve': case 'cover': return this.mine(seat, [c.id])
       case 'devolve': return this.data.table.filter(q => q.id === c.id || q.on === c.id)
       case 'control': return this.lying(c.ids)
       case 'all': return this.data.table.filter(q => q.holder === seat)
@@ -414,7 +742,8 @@ export class Game {
     return { id: card.id, kind, name: p.name, title: cause.name, text: cause.text, ...(cause.cost ? { cost: cause.cost } : {}), ...(cause.damage ? { damage: cause.damage } : {}), ...(from !== card ? { source: { id: from.id, name: this.data.prints[from.print].name } } : {}) }
   }
   private line(text: string, sound?: string): Outcome['log'][number] { const cards = this.told.splice(0); return { text, ...(sound ? { sound } : {}), ...(cards.length ? { cards } : {}) } }
-  private sound(cards: GameCard[], otherwise: string) { const p = cards.length === 1 && this.open(cards[0]) ? field(this.data.prints[cards[0].print], 'sound') : ''; return p || otherwise }
+  // Only a card's own sound plays. Moves have no general one: that is a spoken phrase in some plugins.
+  private sound(cards: GameCard[]) { return cards.length === 1 && this.open(cards[0]) ? field(this.data.prints[cards[0].print], 'sound') : '' }
   /** Lays cards down, all of them on the table and with room for what is attached to them. */
   private put(cards: GameCard[], at: ({ x: number; z: number } | undefined)[]) {
     const spots = cards.map((c, i) => at[i] ?? at[0] ?? { x: SEATS[c.holder]?.x ?? 0, z: SEATS[c.holder]?.z ?? 0 }), to = allOnTable(this.top(), [...spots, ...cards.flatMap((c, i) => this.below(c, spots[i]))])
@@ -443,10 +772,15 @@ export class Game {
   private create(seat: number, print: number, zone: string, made: boolean): GameCard {
     return { id: randomUUID(), print, owner: seat, holder: seatOf(zone, seat), zone, up: false, x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, made }
   }
+  /** Whether the plugin wants a new game by itself: at least two players at the table, and each has a deck. */
+  get autoNewGame(): boolean {
+    return !!this.rules.ours?.setup?.auto && this.seats.length > 1 && this.seats.every(s => this.data.seats[s].list.length > 0)
+  }
   /** Replaces all cards of a player by a new deck. */
   load(seat: number, cards: { print: Print; zone: string }[]): Outcome {
     const s = this.seat(seat), index = new Map<string, number>()
     s.list = cards.map(c => { const k = `${c.print.plugin}\t${c.print.name}\t${c.print.set}\t${c.print.faces}`; let n = index.get(k); if (n === undefined) { index.set(k, n = this.data.prints.length); this.data.prints.push(c.print) } return { print: n, zone: c.zone } })
+    if (this.autoNewGame) { this.stopSetup({ log: [], moved: [] }); this.tidy(); return this.carryOut('new-game') }
     const o = this.restart(seat); this.stopSetup(o); this.tidy(); return o
   }
   private restart(seat: number): Outcome {
@@ -485,8 +819,11 @@ export class Game {
     }
     if (what === 'shuffle-all') { for (const s of this.seats) this.mix(s, this.rules.deck); o.shuffled = `*/${this.rules.deck}`; say('All decks are shuffled', 'shuffle'); return o }
     if (what === 'clear-table') { this.endEffect(); this.data.table = []; this.data.arrows = []; say('The table is cleared', 'cardclear'); return o }
+    if (this.data.music) this.data.music = { seed: randomUUID() }
+    const flowKey = this.rules.ours?.extends
+    if (flowKey && this.data.saved) { delete this.data.saved[flowKey]; if (!Object.keys(this.data.saved).length) delete this.data.saved }
     for (const s of this.seats) { delete this.data.seats[s].out; if (this.data.seats[s].list.length) this.restart(s) }
-    Object.assign(this.data, { turn: { n: 1, phase: 0, seat: null }, globals: this.rules.globals.map(g => g.initial), arrows: [] }); for (const k of ['played', 'allow', 'fallen', 'halted', 'marks', 'standing', 'lost', 'again', 'done', 'noted', 'endWait', 'extraTurn', 'endAfterDraw', 'skipDraw', 'last'] as const) delete this.data[k]
+    Object.assign(this.data, { turn: { n: 1, phase: 0, seat: null }, globals: this.rules.globals.map(g => g.initial), arrows: [] }); for (const k of ['played', 'allow', 'fallen', 'held', 'chooser', 'halted', 'marks', 'standing', 'lost', 'again', 'done', 'noted', 'endWait', 'extraTurn', 'endAfterDraw', 'skipDraw', 'last', 'aside', 'waiting', 'spared'] as const) delete this.data[k]
     o.shuffled = `*/${this.rules.deck}`; say('A new game begins', 'shuffle'); this.beginSetup(o); return o
   }
 
@@ -503,7 +840,7 @@ export class Game {
   private enter(o: Outcome, phase: number, ending = false): boolean {
     const d = this.data, seat = d.turn.seat!, st = this.seat(seat), name = this.rules.phases[phase] ?? '', { ours } = this.rules; d.turn.phase = phase
     const s: PhaseBegins = {
-      phase: name, seat, first: d.turn.n === 1, players: this.seats.filter(q => !d.seats[q].out).length, hand: st.piles[HAND].length, untap: false, draw: 0, between: false, goesOn: false, waits: [], recovers: [],
+      phase: name, seat, first: d.turn.n === 1, players: this.seats.filter(q => !d.seats[q].out).length, hand: st.piles[HAND].length, untap: false, draw: 0, loses: false, between: false, goesOn: false, waits: [], recovers: [],
       cards: ours ? d.table.map(card => ({ card, slot: slotOf({ ours, me: card.holder, seat: SEATS[card.holder] }, card), text: this.open(card) ? field(this.data.prints[card.print], 'text') : '' })) : [],
     }
     this.books.phase.run(s, this.trace, () => `${name || 'the turn'} of seat ${seat + 1}`)
@@ -513,21 +850,31 @@ export class Game {
       if (!this.runEnding(o)) { this.data.endWait = { at: 'phase', phase, ending, seat }; return true }
       if (this.skipBetween()) this.data.turn.between = true; else this.between(o)
     }
-    if (!this.skipBetween()) for (const r of s.recovers) for (const c of r.cards as GameCard[]) {
-      const got = this.code?.cards?.recover?.(c, r.why, r.coin, r.counter, this.desk(o))
-      if (got?.gone) continue
-      const recovers = got ? got.recovers : (() => { const n = !r.counter && c.deep?.turn === c.turn ? c.deep.coins ?? 1 : 1; return !r.coin || this.flip(o, c.holder, n, `${this.names([c])}, which is ${r.why}`).heads === n })()
-      this.told = []
-      if (recovers) { if (r.counter) { delete c.counters[r.counter]; if (c.worse) delete c.worse[r.counter] } else { c.turn = 0; delete c.deep } }
-      o.log.push({ ...this.line(`: ${this.names([c])} is ${recovers ? 'no longer' : 'still'} ${r.why}`), seat: c.holder })
+    if (!this.skipBetween()) {
+      const ring = clockwise(this.seats), start = d.turn.seat === null ? null : this.nextSeat(d.turn.seat, 1), at = start === null ? -1 : ring.indexOf(start)
+      const order = at < 0 ? ring : [...ring.slice(at), ...ring.slice(0, at)], rank = new Map(order.map((s, i) => [s, i])), pairs = s.recovers.flatMap((r, ri) => (r.cards as GameCard[]).map((c, ci) => ({ r, c, ri, ci })))
+      pairs.sort((a, b) => (rank.get(a.c.holder) ?? 1e9) - (rank.get(b.c.holder) ?? 1e9) || a.ri - b.ri || a.ci - b.ci)
+      for (const { r, c } of pairs) {
+        const got = this.code?.cards?.recover?.(c, r.why, r.coin, r.counter, this.desk(o))
+        if (got?.gone) continue
+        const recovers = got ? got.recovers : (() => { const n = !r.counter && c.deep?.turn === c.turn ? c.deep.coins ?? 1 : 1; return !r.coin || this.flip(o, c.holder, n, `${this.names([c])}, which is ${r.why}`).heads === n })()
+        this.told = []
+        if (recovers) { if (r.counter) { delete c.counters[r.counter]; if (c.worse) delete c.worse[r.counter] } else { c.turn = 0; delete c.deep } }
+        o.log.push({ ...this.line(`: ${this.names([c])} is ${recovers ? 'no longer' : 'still'} ${r.why}`), seat: c.holder })
+      }
     }
     if (pause && !this.skipBetween()) this.remained(o)
+    if (s.between) {
+      this.markJudge()
+      this.finishResolution(o)
+    }
     if (s.between && this.halt(o, name)) return true
+    if (s.between && this.pending()) { this.data.halted = true; return true }
     // Nobody without a deck has to be told that it is empty.
-    if (s.draw && d.skipDraw?.includes(seat)) { const left = d.skipDraw.filter(q => q !== seat); if (left.length) d.skipDraw = left; else delete d.skipDraw; o.log.push({ seat, text: 'draws no card at the beginning of this turn' }) } else if (s.draw && st.list.length) { if (st.piles[this.rules.deck].length) { this.drawingStart = true; try { this.also(o, seat, { do: 'draw', n: s.draw }) } finally { this.drawingStart = false } } else { o.log.push({ seat, text: 'has no cards left to draw' }); s.goesOn = false } }
+    if (s.draw && d.skipDraw?.includes(seat)) { const left = d.skipDraw.filter(q => q !== seat); if (left.length) d.skipDraw = left; else delete d.skipDraw; o.log.push({ seat, text: 'draws no card at the beginning of this turn' }) } else if (s.draw && st.list.length) { if (st.piles[this.rules.deck].length) { this.drawingStart = true; try { this.also(o, seat, { do: 'draw', n: s.draw }) } finally { this.drawingStart = false } } else { const others = s.loses ? this.seats.filter(q => q !== seat && !d.seats[q].out) : []; if (others.length === 1) this.victory(others[0]); o.log.push({ seat, text: `has no cards left to draw${others.length === 1 ? `, so ${seatName(others[0])} wins` : ''}` }); s.goesOn = false } }
     const waits = s.waits.length > 0 || (!s.goesOn && !ending); if (!waits) return false
-    const sound = `phase${phase + 1}`; if (phase && !s.waits.length) o.log.push({ seat, text: `: ${name}`, sound })
-    for (const w of s.waits) { const cards = w.cards as GameCard[]; o.log.push({ ...this.line(cards.length ? `: ${name} waits because of ${cards.slice(0, 5).map(c => this.names([c])).join(', ')}${cards.length > 5 ? ` and ${cards.length - 5} more` : ''}: ${w.why}` : `: ${name} waits: ${w.why}`, sound), seat }) }
+    if (phase && !s.waits.length) o.log.push({ seat, text: `: ${name}` })
+    for (const w of s.waits) { const cards = w.cards as GameCard[]; o.log.push({ ...this.line(cards.length ? `: ${name} waits because of ${cards.slice(0, 5).map(c => this.names([c])).join(', ')}${cards.length > 5 ? ` and ${cards.length - 5} more` : ''}: ${w.why}` : `: ${name} waits: ${w.why}`), seat }) }
     return true
   }
   /** Goes on from the phase that is over, to the next one that waits. `ending` leaves out those that only wait for a player to go on. */
@@ -580,26 +927,69 @@ export class Game {
   private forget() { const d = this.data; delete d.went; delete d.sent; delete d.played; delete d.allow; delete d.used; delete d.came; delete d.again }
 
   /** Coins that the game flips. Everybody sees them fall. */
-  private flip(o: Outcome, seat: number, n: number | 'until tails', why: string, as?: 'heads' | 'tails') {
+  private flip(o: Outcome, seat: number, n: number | 'until tails' | 'until heads', why: string, as?: 'heads' | 'tails') {
     const coin = () => { const v = this.coin(); return as === 'tails' ? 0 : as === 'heads' ? 1 : v ? 1 : 0 }
-    const values: number[] = []; if (n === 'until tails') do values.push(coin()); while (values.at(-1) && values.length < 100); else for (let i = 0; i < n; i++) values.push(coin())
+    const values: number[] = []; if (typeof n === 'string') do values.push(coin()); while (values.at(-1) === (n === 'until tails' ? 1 : 0) && values.length < 100); else for (let i = 0; i < n; i++) values.push(coin())
     ;(o.coins ??= []).push({ seat, values, text: `flips ${values.length === 1 ? 'a coin' : `${values.length} coins`} for ${why}: ${values.map(v => (v ? 'heads' : 'tails')).join(', ')}` })
     return { coins: values.length, heads: values.filter(Boolean).length }
   }
 
   // ---- Carrying out what cards say.
-  /** What a card can do at this table. */
-  private desk(o: Outcome): PlayTable {
-    const d = this.data, ours = this.rules.ours!, x = ours.texts!, { deck, discard } = this.rules, key = { deck, bottom: deck, hand: HAND, discard: discard ?? deck, lost: this.rules.zones.find(z => z.label === this.code?.cards?.lost)?.key ?? discard ?? deck }, also = (seat: number, c: Command) => this.also(o, seat, c), piles = (seat: number) => this.seat(seat).piles
-    const slot = (c: GameCard) => slotOf({ ours, me: c.holder, seat: SEATS[c.holder] }, c), print = (c: GameCard) => this.data.prints[c.print], poke = (c: GameCard) => !!ours.vitals?.kinds.includes(kindOf(ours, print(c).fields).kind ?? ''), names = (l: string | undefined) => l?.toLowerCase().split(' or ').map(n => n.trim()) ?? []
-    const mons = (seat: number) => d.table.filter(c => c.holder === seat && !c.on && this.open(c) && poke(c)).map(card => ({ card, slot: slot(card) === x.active ? 'active' : 'bench', damage: (card.counters[x.damage] ?? 0) * (this.rules.worth[x.damage] ?? 1) })), bench = ours.slots.find(s => s.key === x.bench)!
-    const well = (c: GameCard) => { const was = !!c.turn || (ours.conditions).some(k => c.counters[k]); c.turn = 0; for (const k of ours.conditions) delete c.counters[k]; return was }, say = (seat: number, text: string) => { o.log.push({ ...this.line(text), seat }) }
-    const labelled = (seat: number, label: string) => { const z = this.rules.zones.find(q => !q.shared && q.label === label); return z && { key: z.key, cards: piles(seat)[z.key] } }
-    let desk: PlayTable
-    const placed = (seat: number) => d.table.filter(c => c.holder === seat && !c.on && slot(c) === x.bench).length, room = (seat: number) => Math.max(0, (this.code?.cards?.bench?.(seat, desk) ?? bench.max) - placed(seat))
-    desk = {
-      whose: () => d.turn.seat, seats: () => clockwise(this.seats).filter(s => !d.seats[s].out), pile: (seat, zone) => piles(seat)[key[zone]], print, mons, say, stadium: () => this.piles().some(([, z, l]) => this.inPlay(z) && l.length > 0),
-      benchMax: () => bench.max, room,
+  /** Generic card-table primitive adapter exposed to game plugins (`plugins/<game>/rules.ts`). */
+  private desk(o: Outcome): CardTable {
+    const d = this.data, ours = this.rules.ours!, x = ours.texts!, { deck, discard } = this.rules
+    const key = { deck, bottom: deck, hand: HAND, discard: discard ?? deck, lost: this.rules.zones.find(z => z.label === this.code?.cards?.lost)?.key ?? discard ?? deck }
+    const also = (seat: number, c: Command) => this.also(o, seat, c), piles = (seat: number) => this.seat(seat).piles
+    const slot = (c: GameCard) => slotOf({ ours, me: c.holder, seat: SEATS[c.holder] }, c), print = (c: GameCard) => this.data.prints[c.print]
+    const poke = (c: GameCard) => !!ours.vitals?.kinds.includes(kindOf(ours, print(c).fields).kind ?? ''), names = (l: string | undefined) => l?.toLowerCase().split(' or ').map(n => n.trim()) ?? []
+    const well = (c: GameCard) => { const was = !!c.turn || (ours.conditions).some(k => c.counters[k]); c.turn = 0; for (const k of ours.conditions) delete c.counters[k]; return was }
+    const say = (seat: number, text: string) => { o.log.push({ ...this.line(text), seat }) }
+    const labelled = (seat: number, label: string) => { const z = this.rules.zones.find(q => !q.shared && q.label === label); return z && { key: z.key, label: z.label, cards: piles(seat)[z.key] } }
+    return {
+      seats: () => clockwise(this.seats).filter(s => !d.seats[s].out),
+      hasSeat: seat => !!d.seats[seat],
+      anySeat: () => this.seats[0],
+      whose: () => d.turn.seat,
+      turn: () => d.turn.n,
+      zoneKey: kind => key[kind],
+      zoneOf: label => { const z = this.rules.zones.find(q => !q.shared && q.label === label); return z ? { key: z.key, label: z.label } : undefined },
+      zoneCards: (seat, zoneKey) => piles(seat)[zoneKey] ?? [],
+      pile: (seat, zone) => piles(seat)[key[zone]],
+      sharedInPlay: () => this.piles().filter(([, z]) => this.inPlay(z)).map(([, z, cards]) => ({ key: z.key, cards })),
+      tableCards: seat => (seat === undefined ? d.table : d.table.filter(c => c.holder === seat)),
+      owned: (seat, ids) => this.mine(seat, ids),
+      print,
+      prints: () => d.prints,
+      all: () => [...d.table.filter(c => this.open(c)), ...this.piles().flatMap(([, z, l]) => (this.inPlay(z) ? l.filter(c => !c.under) : []))],
+      faceDown: () => d.table.filter(c => !c.up && !c.on && !c.under),
+      attached: c => d.table.filter(q => q.on === c.id),
+      host: c => this.root(c),
+      slotOf: slot,
+      slotMax: slotKey => ours.slots.find(s => s.key === slotKey)?.max ?? 0,
+      hasVitals: poke,
+      isOpen: c => this.open(c),
+      damageOn: c => (c.counters[x.damage] ?? 0) * (this.rules.worth[x.damage] ?? 1),
+
+      run: also,
+      placeInSlot: (seat, slotKey, ids, up = true, home = false) => {
+        const s = ours.slots.find(q => q.key === slotKey); if (!s) return
+        const p = toTable(SEATS[seat], ...s.at)
+        also(seat, { do: 'place', moves: ids.map(id => ({ id, ...p })), up, ...(home ? { home: true } : {}) })
+      },
+      moveToZone: (cards, zoneKey, at) => {
+        const put = at === 'bottom' ? (l: GameCard[], m: GameCard[]) => l.unshift(...m) : at === 'top' ? (l: GameCard[], m: GameCard[]) => l.push(...m) : (l: GameCard[], m: GameCard[]) => l.splice(Math.min(at, l.length), 0, ...m)
+        this.move(cards, zoneKey, put, o, this.home(zoneKey))
+      },
+      shuffleZone: (seat, zoneKey, text) => { this.mix(seat, zoneKey); o.shuffled = `${seat}/${zoneKey}`; o.log.push({ ...this.line(text, 'shuffle'), seat }) },
+      logShuffle: (seat, text) => { o.log.push({ ...this.line(text, 'shuffle'), seat }) },
+      swapHiddenCards: (a, b) => { const held = a.print; a.print = b.print; b.print = held; a.id = randomUUID(); b.id = randomUUID() },
+      clearMoved: () => { o.moved = [] },
+      remark: (fromId, toId) => this.remark(fromId, toId),
+      succeed: seat => this.succeed(o, seat),
+      binned: seat => d.binned?.[seat] ?? 0,
+
+      say,
+      win: (seat, text = 'wins the game', prize = false) => { if (prize) this.markTook(seat); else this.markExplicit(seat); say(seat, text) },
       anotherTurn: skipBetween => { if (d.turn.seat !== null) d.extraTurn = { seat: d.turn.seat, ...(skipBetween ? { skipBetween: true as const } : {}) } },
       skipDraw: seat => { d.skipDraw = [...new Set([...(d.skipDraw ?? []), seat])] },
       // The last announcement of a card replaces the one before, such as a copied attack.
@@ -612,50 +1002,45 @@ export class Game {
       },
       struck: (e, c, damage, prevented) => this.record(e, { what: 'hit', target: snapOf(c), damage, ...(prevented ? { prevented: true as const } : {}) }),
       missed: e => { if (e.action && !e.action.outcomes.some(q => q.what === 'hit')) e.action.missed = true },
-      ground: (seat, id) => { const z = this.rules.zones.find(q => this.inPlay(q)); if (z) { desk.discardStadium(); also(seat, { do: 'pile', ids: [id], zone: z.key, at: 'top' }) } },
       endAfterDraw: seat => { d.endAfterDraw = [...new Set([...(d.endAfterDraw ?? []), seat])] },
-      lastTurn: seat => (d.noted ?? []).filter(q => q.seat === seat && q.turn === d.last?.[seat]).map(q => q.what),      move: (seat, ids, to, reveal) => also(seat, { do: 'pile', ids, zone: key[to], at: to === 'bottom' ? 'bottom' : 'top', ...(reveal ? { reveal } : {}) }),
+      lastTurn: seat => (d.noted ?? []).filter(q => q.seat === seat && q.turn === d.last?.[seat]).map(q => q.what),
+      move: (seat, ids, to, reveal) => also(seat, { do: 'pile', ids, zone: key[to], at: to === 'bottom' ? 'bottom' : 'top', ...(reveal ? { reveal } : {}) }),
       cameFrom: c => (c.from && c.from.turn === d.turn.n ? { zone: c.from.zone, up: c.from.up, ...(c.from.start ? { start: true as const } : {}) } : null),
       sort: (seat, ids) => { const l = piles(seat)[deck], put = ids.flatMap(id => l.filter(c => c.id === id)); l.splice(0, l.length, ...l.filter(c => !put.includes(c)), ...put.reverse()) },
       stack: (seat, ids) => { const l = piles(seat)[deck], put = l.filter(c => ids.includes(c.id)); l.splice(0, l.length, ...l.filter(c => !put.includes(c))); this.mix(seat, deck); for (const c of put) c.id = randomUUID(); l.push(...put); o.shuffled = `${seat}/${deck}`; o.log.push({ ...this.line(`shuffles their deck and puts ${put.length === 1 ? 'a card' : many(put.length)} on top`, 'shuffle'), seat }) },
-      devolve: (c, to) => {
-        const seat = c.holder, below = d.table.filter(q => q.on === c.id && q.under).at(-1); if (!below) return null
-        also(seat, { do: 'devolve', id: c.id }); below.since = below.shrunk = d.turn.n; if (to === 'deck') { also(seat, { do: 'pile', ids: [c.id], zone: deck, at: 'top' }); also(seat, { do: 'shuffle', zone: deck }) } else if (to === 'discard') also(seat, { do: 'pile', ids: [c.id], zone: key.discard, at: 'top' }); this.remark(c.id, below.id); return below.id
-      },
-      // The cards are somebody else once they are shuffled, so nothing that moved before can be followed.
-      hand: (seat, to) => { if (!piles(seat)[HAND].length) return; also(seat, { do: 'hand', to: key[to], at: to === 'deck' ? 'shuffle' : 'top' }); if (to === 'deck') o.moved = [] },
-      draw: (seat, n) => { if (piles(seat)[deck].length) also(seat, { do: 'draw', n }); else say(seat, 'has no cards left to draw') },
-      shuffle: seat => { also(seat, { do: 'shuffle', zone: deck }) }, mill: (seat, n) => { if (piles(seat)[deck].length) also(seat, { do: 'transfer', from: deck, pick: 'top', to: key.discard, at: 'top', up: true, n }) },
-      show: seat => { if (piles(seat)[HAND].length) also(seat, { do: 'show', zone: HAND, to: null }) },
-      bench: (seat, ids) => { const p = toTable(SEATS[seat], ...bench.at); also(seat, { do: 'place', moves: ids.map(id => ({ id, ...p })), up: true, home: true }) },
-      attach: (seat, ids, to) => also(seat, { do: 'attach', ids, to }), evolve: (seat, id, on) => also(seat, { do: 'evolve', id, on }),
-      early: () => d.turn.n <= this.seats.filter(s => !d.seats[s].out).length, fresh: c => c.since === d.turn.n, shrunk: c => c.shrunk === d.turn.n, from: c => names(kindOf(ours, print(c).fields).from), before: name => this.before(name).flatMap(names),
+      early: () => d.turn.n <= this.seats.filter(s => !d.seats[s].out).length,
+      fresh: c => c.since === d.turn.n,
+      shrunk: c => c.shrunk === d.turn.n,
+      from: c => names(kindOf(ours, print(c).fields).from),
+      before: name => this.before(name).flatMap(names),
+      evolves: name => this.evolves(name),
       swap: (seat, a, b) => { this.record(d.effect, { what: 'switch', from: snapOf(a), to: snapOf(b) }); const at = { x: a.x, z: a.z }; Object.assign(a, { x: b.x, z: b.z }); Object.assign(b, at); well(a); this.arrange(a); this.arrange(b); say(seat, `: ${this.names([b])} is now Active instead of ${this.names([a])}`); this.note(o, b, 'switch'); this.notice() },
-      discardStadium: () => { for (const [, z, l] of this.piles()) if (this.inPlay(z) && l.length) { const [c] = l; also(this.data.seats[c.owner] ? c.owner : this.seats[0], { do: 'pile', ids: l.map(q => q.id), zone: key.discard, at: 'top' }) } },
-      heal: (c, n) => { const worth = this.rules.worth[x.damage] ?? 1, old = c.counters[x.damage] ?? 0, now = n === 'all' ? 0 : Math.max(0, old - Math.round(n / worth)); if (now < old) c.healed = d.turn.n; if (now) c.counters[x.damage] = now; else delete c.counters[x.damage]; say(c.holder, `: ${this.names([c])} is healed of ${(old - now) * worth} damage and has ${now * worth} left`) },
-      cure: (c, w) => { if (w) { const by = x[w as keyof typeof x]; if (typeof by === 'number') c.turn = 0; else delete c.counters[by]; return say(c.holder, `: ${this.names([c])} is not ${w[0].toUpperCase()}${w.slice(1)} any more`) } say(c.holder, well(c) ? `: ${this.names([c])} recovers from its conditions` : `: ${this.names([c])} has no conditions`) },
+      heal: (c, n) => { const worth = this.rules.worth[x.damage] ?? 1, old = c.counters[x.damage] ?? 0, now = n === 'all' ? 0 : Math.max(0, old - Math.round(n / worth)); if (now < old) { c.healed = d.turn.n; this.record(d.effect, { what: 'recovery', target: snapOf(c), healed: (old - now) * worth, cured: [] }) } if (now) c.counters[x.damage] = now; else delete c.counters[x.damage]; say(c.holder, `: ${this.names([c])} is healed of ${(old - now) * worth} damage and has ${now * worth} left`) },
+      cure: (c, w, by) => {
+        const conditions = conditionKeys(x as unknown as Record<string, string | number>)
+        const present = (key: Condition) => { const tags = x[key]; return typeof tags === 'number' ? c.turn === tags : !!c.counters[tags] }
+        const before = conditions.filter(present), removed = (w && conditions.includes(w as Condition) && present(w as Condition) ? [w as Condition] : []) as Condition[]
+        if (w) {
+          const tag = x[w as keyof typeof x]; if (typeof tag === 'number') c.turn = 0; else delete c.counters[tag]
+          say(c.holder, `: ${this.names([c])} is not ${w[0].toUpperCase()}${w.slice(1)} any more`)
+        } else { removed.push(...before); say(c.holder, well(c) ? `: ${this.names([c])} recovers from its conditions` : `: ${this.names([c])} has no conditions`) }
+        if (!removed.length) return
+        const what: DraftOutcome = { what: 'recovery', target: snapOf(c), healed: 0, cured: removed }
+        if (d.effect?.action) { this.record(d.effect, what); return }
+        // A recovery that is already part of an animated action belongs to that action.
+        if (o.actions?.length) { this.record(o.actions.at(-1), what); return }
+        // A card that cures where it is attached is an effect of its printing alone, once, when the attachment clears a condition.
+        if (!by || !this.justAttached.has(by.id) || by.on !== c.id || by.under) return
+        const p = print(by), key = battleKey(p)
+        if (!key) return
+        o.actions = [...o.actions ?? [], { id: randomUUID(), key, seat: by.holder, cue: { id: by.id, kind: 'play', name: p.name, text: field(p, 'text').split(' | ')[0] }, source: snapOf(by), outcomes: [what] }]
+        o.cues = o.cues?.filter(q => q.card !== by || !(q.kind === 'play' || q.kind === 'attach' || q.kind === 'move'))
+      },
+      hurts: (c, w) => { const by = x[w as keyof typeof x]; return typeof by === 'string' ? c.worse?.[by] : undefined },
       afflict: (c, w, n, coins, ko) => { this.record(d.effect, { what: 'condition', target: snapOf(c), which: w as Condition }); const by = x[w as keyof typeof x]; if (typeof by === 'number') { c.turn = by; delete c.deep; if (coins || n || ko) c.deep = { turn: by, ...(coins ? { coins } : {}), ...(n ? { hurt: n } : {}), ...(ko ? { ko: true } : {}) } } else { c.counters[by] = 1; if (c.worse) delete c.worse[by]; if (n) (c.worse ??= {})[by] = n } say(c.holder, `: ${this.names([c])} is now ${w[0].toUpperCase()}${w.slice(1)}`) },
-      tradePrize: (seat, at) => {
-        const all = this.prizeZone ? piles(seat)[this.prizeZone] : [], lie = all.filter(c => !c.up), top = piles(seat)[deck].at(-1), c = at !== undefined ? all[at] : lie.length ? lie[randomInt(lie.length)] : undefined
-        if (!c || c.up || !top) return false
-        // Both are other cards from now on, so that nobody can follow what they have seen before.
-        const held = c.print; c.print = top.print; top.print = held
-        c.id = randomUUID(); top.id = randomUUID(); say(seat, 'has a face-down card and the top card of the deck change places'); return true
-      },
-      swapPrize: (seat, at, id, up = false) => {
-        const zone = this.prizeZone; if (!zone) return false
-        const l = piles(seat)[zone], old = l[at], card = this.mine(seat, [id]).find(c => c.zone !== TABLE || !c.on); if (!old || !card) return false
-        this.move([card], zone, (l2, m) => l2.splice(Math.min(at, l2.length), 0, ...m), o, this.home(zone))
-        this.move([old], HAND, (h, m) => h.push(...m), o, this.home(HAND))
-        card.up = up
-        say(seat, `switches a card with one of their Prize cards`); return true
-      },
-      shufflePrizes: seat => {
-        const zone = this.prizeZone, l = zone ? piles(seat)[zone] : []; if (!zone || l.length < 2) return
-        this.mix(seat, zone); o.shuffled = `${seat}/${zone}`; o.log.push({ ...this.line('shuffles their Prize cards', 'shuffle'), seat })
-      },
       laid: c => c.laid === d.turn.n,
       flip: (seat, n, why, as) => this.flip(o, seat, n, why, as),
+      secretCoin: () => this.coin(),
       lying: (seat, label) => labelled(seat, label)?.cards ?? [],
       turnUp: (seat, label, ids) => {
         const z = labelled(seat, label); if (!z) return []
@@ -663,68 +1048,51 @@ export class Game {
         for (const c of cards) c.up = true
         return cards
       },
-      banish: (c, label) => { const seat = c.holder, z = labelled(seat, label); if (!z) return; also(seat, { do: 'pile', ids: [c.id], zone: z.key, at: 'top', all: true }); this.succeed(o, seat) },
+      aside: seat => d.aside?.[seat] ?? [],
+      stow: (seat, ids) => { const hand = piles(seat)[HAND], cards = hand.filter(c => ids.includes(c.id)); if (!cards.length) return 0; for (const c of cards) hand.splice(hand.indexOf(c), 1); const list = ((d.aside ??= {})[seat] ??= []); for (const c of cards) { c.zone = 'aside'; c.holder = seat; c.up = false; c.on = null; delete c.under; list.push(c) } return cards.length },
+      unstow: (seat, ids) => { const list = d.aside?.[seat] ?? [], cards = list.filter(c => ids.includes(c.id)); if (!cards.length) return 0; for (const c of cards) list.splice(list.indexOf(c), 1); for (const c of cards) { c.zone = HAND; c.holder = seat; c.up = false; c.from = { zone: 'aside', up: false, turn: d.turn.n } } piles(seat)[HAND].push(...cards); if (!list.length) delete d.aside![seat]; return cards.length },
       expose: (seat, zone, ids) => { const cards = piles(seat)[key[zone]].filter(c => ids.includes(c.id)); if (!cards.length) return; (o.passing ??= []).push({ by: seat, from: `their ${zone === 'hand' ? 'hand' : this.zone(deck).label}`, cards }); o.log.push({ ...this.line(`reveals ${cards.map(c => this.tell(c)).join(', ')}`), seat }) },
-      prize: (seat, n) => { const zone = this.prizeZone, l = zone ? piles(seat)[zone] : []; if (!l.length) return; also(seat, { do: 'transfer', from: zone!, pick: 'top', to: HAND, at: 'top', up: true, n: Math.min(n, l.length) }); if (!piles(seat)[zone!].length) o.log.push({ seat, text: this.code!.words.prize.last }) },
-      addPrizes: (seat, ids, up = false) => {
-        const zone = this.prizeZone; if (!zone) return 0
-        const cards = this.mine(seat, ids).filter(c => c.zone !== TABLE || !c.on); if (!cards.length) return 0
-        const from = cards[0].zone, where = from === HAND ? 'hand' : from === TABLE ? 'play' : 'discard pile', n = cards.length
-        this.move(cards, zone, (l, m) => l.push(...m), o, this.home(zone))
-        for (const c of cards) c.up = up
-        say(seat, `adds ${many(n)} from their ${where} ${up ? 'face up' : 'face down'} to their ${this.zone(zone).label}`); return n
-      },
-      topToPrizes: (seat, n) => {
-        const zone = this.prizeZone; if (!zone || n <= 0) return 0
-        const cards = this.pile(seat, deck).slice(-n); if (!cards.length) return 0
-        this.move(cards, zone, (l, m) => l.push(...m), o, this.home(zone))
-        say(seat, `puts the top ${cards.length === 1 ? 'card' : `${cards.length} cards`} of their deck face down in their ${this.zone(zone).label}`); return cards.length
-      },
-      prizesToHand: (seat, n, at) => {
-        const zone = this.prizeZone; if (!zone) return 0
-        const l = this.pile(seat, zone)
-        if (at !== undefined) { const card = l[at]; if (!card) return 0; this.move([card], HAND, (h, m) => h.push(...m), o, this.home(HAND)); say(seat, `puts a card from their ${this.zone(zone).label} into their hand`); return 1 }
-        const count = n === 'all' ? l.length : Math.min(n, l.length); if (count <= 0) return 0
-        const cards = l.slice(-count)
-        this.move(cards, HAND, (h, m) => h.push(...m), o, this.home(HAND))
-        say(seat, `puts ${count === 1 ? 'a card' : `${count} cards`} from their ${this.zone(zone).label} into their hand`); return count
-      },
-      prizesToDeck: (seat, to) => {
-        const zone = this.prizeZone; if (!zone) return 0
-        const cards = [...this.pile(seat, zone)], count = cards.length; if (!count) return 0
-        if (to === 'bottom') for (let i = count - 1; i > 0; i--) { const j = randomInt(i + 1); [cards[i], cards[j]] = [cards[j], cards[i]] }
-        this.move(cards, deck, to === 'bottom' ? (l, m) => l.unshift(...m) : (l, m) => l.push(...m), o, this.home(deck))
-        if (to === 'bottom') o.log.push({ ...this.line(`shuffles their ${this.zone(zone).label} and puts them on the bottom of their deck`, 'shuffle'), seat })
-        else { this.mix(seat, deck); o.shuffled = `${seat}/${deck}`; o.log.push({ ...this.line(`shuffles their ${this.zone(zone).label} into their deck`, 'shuffle'), seat }) }
-        return count
-      },
-      attached: c => d.table.filter(q => q.on === c.id), host: c => this.root(c), all: () => [...d.table.filter(c => this.open(c)), ...this.piles().flatMap(([, z, l]) => (this.inPlay(z) ? l.filter(c => !c.under) : []))],
       has: (c, w) => { const by = x[w as keyof typeof x]; return typeof by === 'number' ? c.turn === by : !!c.counters[by] },
-      hurt: (c, n, how, by) => { const worth = this.rules.worth[x.damage] ?? 1, now = Math.min(9999, (c.counters[x.damage] ?? 0) + Math.round(n / worth)); if (now) c.counters[x.damage] = now; o.log.push({ ...this.line(`: ${this.names([c])} takes ${n} damage${how ? ` (${how})` : ''} and now has ${now * worth}`, 'pop'), seat: c.holder }); if (by) c.struck = { by: by.id, turn: d.turn.n, damage: now * worth, n: n + (c.struck?.turn === d.turn.n && c.struck.by === by.id ? c.struck.n ?? 0 : 0) } },
-      grew: c => c.grown === d.turn.n, noted: (seat, ago) => (d.noted ?? []).filter(q => q.seat === seat && q.turn === d.turn.n - ago).map(q => q.what), note: (seat, what) => { const keep = new Set([d.turn.n, ...Object.values(d.last ?? {})]); d.noted = [...(d.noted ?? []).filter(q => keep.has(q.turn)), { seat, turn: d.turn.n, what }] },
-      rose: c => c.rose === d.turn.n, healed: c => c.healed === d.turn.n, hitBefore: c => { const other = this.seats.find(s => s !== c.holder && !d.seats[s].out); return c.struck?.turn === ((other === undefined ? undefined : d.last?.[other]) ?? d.turn.n - 1) ? c.struck.n ?? 0 : 0 }, played: what => (d.played?.[what] ?? 0) > 0, sent: () => (d.sent ?? []).flatMap(n => d.prints[n] ?? []),
-      marks: c => (d.marks ?? []).filter(m => m.card === c.id && (m.turn ?? d.turn.n) === d.turn.n && (m.slot === undefined || m.slot === slot(c))).map(m => m.effect), mark: (c, after, effect, follows) => { (d.marks ??= []).push({ card: c.id, ...(follows ? {} : { slot: slot(c) }), ...(follows === 'evolves' ? { evolves: true as const } : {}), turn: after === null ? null : d.turn.n + after, effect }) },
-      prizes: seat => { const n = ours.setup?.prizes.n ?? 0, left = this.prizeZone ? piles(seat)[this.prizeZone].length : 0; return { left, taken: left ? Math.max(0, n - left) : 0 } },
-      opening: () => d.turn.n === 1 && this.seats.filter(s => !d.seats[s].out).length > 1, done: (seat, what) => !!d.done?.includes(`${seat} ${what}`), mean: (seat, what) => { (d.done ??= []).push(`${seat} ${what}`) },
-      used: what => !!d.used?.includes(what), use: what => { (d.used ??= []).push(what) }, lost: (seat, by) => { const l = d.lost?.[seat], other = by ?? this.seats.find(s => s !== seat && !d.seats[s].out), ago = other !== undefined && d.last?.[other] !== undefined ? d.last[other] : d.turn.n - 1; return l?.turn === ago ? l.cards.map(c => ({ print: d.prints[c.print], attack: !!c.attack })) : [] }, standing: () => (d.standing ?? []).filter(m => (m.turn ?? d.turn.n) === d.turn.n), stand: (seat, after, effect, why, by) => { (d.standing ??= []).push({ seat, ...(by ? { by } : {}), why, turn: after === null ? null : d.turn.n + after, effect }) },
+      hurt: (c, n, how, by) => { const worth = this.rules.worth[x.damage] ?? 1, now = Math.min(9999, (c.counters[x.damage] ?? 0) + Math.round(n / worth)); if (now) c.counters[x.damage] = now; o.log.push({ ...this.line(`: ${this.names([c])} takes ${n} damage${how ? ` (${how})` : ''} and now has ${now * worth}`), seat: c.holder }); if (by) c.struck = { by: by.id, turn: d.turn.n, damage: now * worth, n: n + (c.struck?.turn === d.turn.n && c.struck.by === by.id ? c.struck.n ?? 0 : 0) } },
+      grew: c => c.grown === d.turn.n,
+      noted: (seat, ago) => (d.noted ?? []).filter(q => q.seat === seat && q.turn === d.turn.n - ago).map(q => q.what),
+      note: (seat, what) => { const keep = new Set([d.turn.n, ...Object.values(d.last ?? {})]); d.noted = [...(d.noted ?? []).filter(q => keep.has(q.turn)), { seat, turn: d.turn.n, what }] },
+      rose: c => c.rose === d.turn.n,
+      roseLast: c => c.rose === (d.last?.[c.holder] ?? d.turn.n - 1),
+      healed: c => c.healed === d.turn.n,
+      hitBefore: c => { const other = this.seats.find(s => s !== c.holder && !d.seats[s].out); return c.struck?.turn === ((other === undefined ? undefined : d.last?.[other]) ?? d.turn.n - 1) ? c.struck.n ?? 0 : 0 },
+      played: what => (d.played?.[what] ?? 0) > 0,
+      sent: () => (d.sent ?? []).flatMap(n => d.prints[n] ?? []),
+      marks: c => (d.marks ?? []).filter(m => m.card === c.id && (m.turn ?? d.turn.n) === d.turn.n && (m.slot === undefined || m.slot === slot(c))).map(m => m.effect),
+      unmark: (c, which) => { d.marks = d.marks?.filter(m => m.card !== c.id || !which(m.effect)) },
+      mark: (c, after, effect, follows) => { (d.marks ??= []).push({ card: c.id, ...(follows ? {} : { slot: slot(c) }), ...(follows === 'evolves' ? { evolves: true as const } : {}), ...(follows === 'bench' ? { stage: true as const } : {}), turn: after === null ? null : d.turn.n + after, effect }) },
+      opening: () => d.turn.n === 1 && this.seats.filter(s => !d.seats[s].out).length > 1,
+      done: (seat, what) => !!d.done?.includes(`${seat} ${what}`),
+      mean: (seat, what) => { (d.done ??= []).push(`${seat} ${what}`) },
+      used: what => !!d.used?.includes(what),
+      use: what => { (d.used ??= []).push(what) },
+      lost: (seat, by) => { const l = d.lost?.[seat], other = by ?? this.seats.find(s => s !== seat && !d.seats[s].out), ago = other !== undefined && d.last?.[other] !== undefined ? d.last[other] : d.turn.n - 1; return l?.turn === ago ? l.cards.map(c => ({ print: d.prints[c.print], attack: !!c.attack })) : [] },
+      standing: () => (d.standing ?? []).filter(m => (m.turn ?? d.turn.n) === d.turn.n),
+      stand: (seat, after, effect, why, by) => { (d.standing ??= []).push({ seat, ...(by ? { by } : {}), why, turn: after === null ? null : d.turn.n + after, effect }) },
       recast: change => {
         const over = <T extends { effect: unknown }>(l: T[] | undefined, at: (m: T) => Parameters<typeof change>[1]) => l?.flatMap(m => { const effect = change(m.effect, at(m)); return effect === null ? [] : [{ ...m, effect }] })
         if (d.marks) d.marks = over(d.marks, m => ({ card: m.card })); if (d.standing) d.standing = over(d.standing, m => ({ seat: m.seat }))
-      }, beat: c => this.knockOut(o, c.holder, c),
+      },
+      beat: (c, how) => this.knockOut(o, c.holder, c, how),
       carry: (a, b, n) => { const worth = this.rules.worth[x.damage] ?? 1, k = Math.min(a.counters[x.damage] ?? 0, Math.round(n / worth)); if (!k || a === b) return; if (!(a.counters[x.damage] -= k)) delete a.counters[x.damage]; b.counters[x.damage] = Math.min(9999, (b.counters[x.damage] ?? 0) + k); say(a.holder, `: ${k * worth} damage goes from ${this.names([a])} to ${this.names([b])}, which now has ${b.counters[x.damage] * worth}`) },
       exchange: (c, id) => { const q = [deck, HAND, ...(discard ? [discard] : [])].flatMap(z => piles(c.holder)[z]).find(k => k.id === id); if (!q || q.owner !== c.owner) return; const was = this.names([c]); [c.print, q.print] = [q.print, c.print]; this.note(o, c, 'switch'); say(c.holder, `: ${this.names([c])} takes the place of ${was}`) },
       later: (c, how, by, victim) => { (d.came ??= []).push({ card: c.id, how, by: by.id, ...(victim ? { victim: victim.id } : {}) }) },
-      leave: (c, to, alone, replacement) => {
+      leave: (c, to, alone, replacement, hold) => {
         const { x, z, holder: seat } = c, rest = alone ? d.table.filter(q => this.root(q) === c && q !== c && !q.under).map(q => q.id) : []
         if (rest.length) also(seat, { do: 'pile', ids: rest, zone: key.discard, at: 'top' })
         also(seat, { do: 'pile', ids: [c.id], zone: key[to], at: to === 'bottom' ? 'bottom' : 'top', all: true })
         if (replacement) also(seat, { do: 'place', moves: [{ id: replacement, x, z }], up: true })
-        this.succeed(o, seat)
+        if (hold) (d.held ??= []).push(seat); else this.succeed(o, seat)
       },
       kept: name => d.saved?.[name],
       keep: (name, value) => { if (value === undefined) { if (d.saved) { delete d.saved[name]; if (!Object.keys(d.saved).length) delete d.saved } } else (d.saved ??= {})[name] = value },
+      config: () => ours as unknown as Record<string, unknown>,
     }
-    return desk
   }
   /** Carries out a card that was just played, if all of its text is understood. Otherwise whoever played it does that, and is told so. */
   private carryCard(o: Outcome, seat: number) {
@@ -733,7 +1101,7 @@ export class Game {
     const hit = fresh[0]?.card; if (!hit) return
     const p = d.prints[hit.print], byHand = (why = '') => { (o.notes ??= []).push(`Do what ${p.name} says by hand${why && `: ${why}`}`) }; if (kindOf(ours!, p.fields).kind !== 'trainer' || !field(p, 'text')) return
     if (d.effect) return byHand(`${d.effect.name} is not done yet`)
-    const play = code.read(p); if (!play) return byHand()
+    const play = code.read(p) ?? code.instead?.(seat, hit.id, this.desk(o)); if (!play) return byHand()
     const prints = fresh.map(({ card }) => d.prints[card.print]), rule = code.playGroup?.(p, prints)
     const group = rule ? fresh.filter(({ card }, i) => rule.same.includes(i)).map(({ card }) => card) : [hit]
     const e = code.begin({ seat, id: hit.id, name: p.name, text: field(p, 'text').split(' | ')[0], fromHand: true, ...(group.length > 1 ? { count: group.length } : {}) }, play, randomInt(1e6), this.desk(o)); if (typeof e === 'string') return byHand(e)
@@ -778,10 +1146,26 @@ export class Game {
   /** Goes on with the card until somebody is asked or it is done, and then puts it away. */
   private goOnWith(o: Outcome, fresh = false) {
     const e = this.data.effect; if (!e || !this.code!.cards!.run(e, this.desk(o))) return
+    // Whose Active place was held open by this card is decided now that it is done.
+    const { held } = this.data; if (held) { delete this.data.held; for (const s of held) this.succeed(o, s) }
     delete this.data.effect; if (e.action) { (o.actions ??= []).push(e.action); delete e.action }; if (e.attacked) this.attacked(); else if (e.ends) this.past()
+    this.markJudge(true)
+    if (e.spared) this.data.spared = true
     const twice = e.attacked && e.again; if (twice) this.data.again = e.seat
     // What somebody still gets for a card that was beaten comes before the next turn.
-    if (e.ends && !twice) { const { came } = this.data; if (came) { this.data.came = came.filter(q => q.how === 'beaten' || q.how === 'back' || q.how === 'landed'); if (!this.data.came.length) delete this.data.came } if (!this.over() && !this.halt(o, this.code!.words.turn)) if (this.pending() || this.data.came) this.data.halted = true; else this.goOn(o, e.seat, false) }
+    if (e.ends && !twice) { const { came } = this.data; if (came) { this.data.came = came.filter(q => q.how === 'beaten' || q.how === 'back' || q.how === 'landed'); if (!this.data.came.length) delete this.data.came } if (!this.decided() && !this.over() && !this.halt(o, this.code!.words.turn)) if (this.pending() || this.data.came) this.data.halted = true; else this.goOn(o, e.seat, false) }
+    // A play that waited for what other cards say goes on, or not if its card has left the hand.
+    if (this.data.waiting) {
+      const w = this.data.waiting; delete this.data.waiting
+      const card = this.seat(w.seat).piles[HAND].find(c => c.id === w.card)
+      if (card) {
+        const r = this.act(w.seat, w.cmd, true)
+        o.log.push(...r.log); o.moved.push(...r.moved); if (r.coins) (o.coins ??= []).push(...r.coins); if (r.shown) o.shown = r.shown; if (r.shuffled) o.shuffled = r.shuffled; if (r.passing) (o.passing ??= []).push(...r.passing); if (r.cues) (o.cues ??= []).push(...r.cues); if (r.actions) (o.actions ??= []).push(...r.actions); if (r.notes) (o.notes ??= []).push(...r.notes); if (r.reply) o.reply = r.reply
+      } else {
+        const d = this.data; for (const k of w.counts) (d.played ??= {})[k] = (d.played[k] ?? 0) + 1
+        for (const i of w.sent) (d.sent ??= []).push(i)
+      }
+    }
     if (e.stays) return
     const { discard } = this.rules; if (!discard) return
     const cards = [e.card, ...e.also ?? []].flatMap(id => { const c = this.data.table.find(q => q.id === id); return c && c.holder === e.seat ? [c] : [] }); if (!cards.length) return
@@ -801,7 +1185,7 @@ export class Game {
   /** Somebody has nothing left to play with, so there is no next turn. */
   private over() { return this.seats.some(s => !this.data.seats[s].out && this.data.seats[s].list.length > 0 && !this.mons(s).length) }
   /** Stops in the middle of a card. A deck that somebody may have looked through is shuffled. */
-  private endEffect() { const e = this.data.effect; if (!e) return; delete this.data.effect; delete this.data.came; if (e.attacked) this.attacked(); for (const s of this.code!.cards!.shuffles(e)) if (this.data.seats[s]) this.mix(s, this.rules.deck) }
+  private endEffect() { const e = this.data.effect; if (!e) return; delete this.data.effect; delete this.data.waiting; delete this.data.came; if (e.attacked) this.attacked(); for (const s of this.code!.cards!.shuffles(e)) if (this.data.seats[s]) this.mix(s, this.rules.deck) }
 
   // ---- Setting up a game with questions.
   private basic(c: GameCard) { return Object.entries(this.rules.ours!.setup!.basic).every(([f, p]) => new RegExp(p, 'i').test(field(this.data.prints[c.print], f.toLowerCase()))) }
@@ -815,7 +1199,9 @@ export class Game {
     delete this.data.setup; delete this.data.effect; const rules = this.code?.setup && this.rules.ours?.setup, d = this.data, seats = this.seats.filter(s => d.seats[s].list.length); if (!rules || !seats.length) return
     const poor = seats.filter(s => { const l = d.seats[s].piles[this.rules.deck]; return l.length <= rules.hand + rules.prizes.n || !l.some(c => this.canStart(c)) })
     if (poor.length || !this.prizeZone) { o.log.push({ text: `Set up by hand this time: ${poor.length ? `the deck of ${poor.map(seatName).join(' and ')} ${this.code!.words.setup.poor}` : this.code!.words.setup.noPrizes}` }); return }
-    const winner = seats[randomInt(seats.length)]
+    const before = this.code?.beforeCoin, precoin = !!before && seats.some(s => this.pile(s, this.rules.deck).slice(-rules.hand).some(c => !!before(this.data.prints[c.print])))
+    if (precoin) { d.setup = { winner: -1, first: null, precoin: true, seats: Object.fromEntries(seats.map(s => [s, { ...this.code!.setup!.begin(), redrawn: 0 }])) }; this.settle(o); return }
+    const winner = seats.length === 2 ? (this.coin() ? seats[0] : seats[1]) : seats.length === 1 ? seats[0] : seats[randomInt(seats.length)]
     d.setup = { winner, first: seats.length === 1 ? winner : null, seats: Object.fromEntries(seats.map(s => [s, { ...this.code!.setup!.begin(), redrawn: 0 }])) }
     if (seats.length > 1) o.log.push({ seat: winner, text: 'wins the coin flip and says who begins', sound: 'flipcoin' })
     this.settle(o)
@@ -839,6 +1225,23 @@ export class Game {
       },
       // Somebody may have laid them out already.
       prizes: () => { const n = rules.prizes.n - piles[this.prizeZone!].length; if (n > 0 && piles[this.rules.deck].length) this.also(o, seat, { do: 'transfer', from: this.rules.deck, pick: 'top', to: this.prizeZone!, at: 'top', up: false, n }) },
+      front: who => { const mat = { ours: this.rules.ours!, me: who, seat: SEATS[who] }, c = d.table.find(c => c.holder === who && !c.on && !this.isToken(c) && slotOf(mat, c) === rules.active); return c ? this.data.prints[c.print] : null },
+      precoin: (who = seat) => {
+        const hook = this.code?.beforeCoin; if (!hook) return []
+        const seen = new Set<string>(), out: { id: string; name: string; only: number }[] = []
+        for (const c of [...this.seat(who).piles[HAND]].reverse()) { const p = this.data.prints[c.print], said = hook(p); if (!said) continue; const key = p.name.toLowerCase(); if (seen.has(key)) continue; seen.add(key); out.push({ id: c.id, name: p.name, only: said.only }) }
+        return out
+      },
+      playPrecoin: id => {
+        const c = piles[HAND].find(q => q.id === id); if (!c || !piles[HAND].includes(c)) return
+        const name = this.data.prints[c.print].name, discard = this.rules.discard!
+        this.move([c], discard, (l, m) => l.push(...m), o, this.home(discard)); o.log.push({ ...this.line(`plays ${name}`), seat })
+      },
+      flipCoin: among => {
+        const w = among.length === 2 ? (this.coin() ? among[0] : among[1]) : among[randomInt(among.length)]
+        if (among.length > 1) o.log.push({ seat: w, text: 'wins the coin flip and says who begins', sound: 'flipcoin' }); return w
+      },
+      say: text => { o.log.push({ text }) },
     }
   }
   /** Lets everybody go on as far as they can without an answer, and begins the game once all are ready. */
@@ -852,9 +1255,10 @@ export class Game {
     this.startTurn(o, setup.first!)
   }
   // ---- Cards that have taken all they can. Nothing about them is saved but what was answered: lowering the damage takes the question away as well.
+  private hiddenMon(c: GameCard) { return !c.up && !c.on && !c.under && c.zone === TABLE && !!this.code?.cards?.mon?.(c, this.desk({ log: [], moved: [] })) }
   private mons(seat: number) {
     const { ours } = this.rules, x = ours?.texts; if (!ours || !x) return []
-    return this.data.table.filter(c => c.holder === seat && !c.on && this.open(c) && !!ours.vitals?.kinds.includes(kindOf(ours, this.data.prints[c.print].fields).kind ?? '')).map(card => ({ card, active: slotOf({ ours, me: seat, seat: SEATS[seat] }, card) === x.active }))
+    return this.data.table.filter(c => c.holder === seat && !c.on && ((this.open(c) && !!ours.vitals?.kinds.includes(kindOf(ours, this.data.prints[c.print].fields).kind ?? '')) || this.hiddenMon(c))).map(card => ({ card, active: slotOf({ ours, me: seat, seat: SEATS[seat] }, card) === x.active }))
   }
   private damageOn(c: GameCard) { const x = this.rules.ours!.limit!.counter; return (c.counters[x] ?? 0) * (this.rules.worth[x] ?? 1) }
   /** What it can take now, or null if that is what is printed on it. */
@@ -868,7 +1272,8 @@ export class Game {
     return (seat === undefined ? this.seats : [seat]).flatMap(s => this.mons(s)).map(m => m.card).filter(c => { const hp = this.limitOf(c), n = this.damageOn(c); return !!hp && n >= hp && c.spared !== n })
   }
   /** Those on the bench, for a player who lost the one in front and has not got a new one yet. */
-  private heirs(seat: number) { const all = this.data.fallen?.includes(seat) && this.data.seats[seat] ? this.mons(seat) : []; return all.some(m => m.active) ? [] : all.map(m => m.card) }
+  private heirs(seat: number) { const { fallen, chooser } = this.data; for (const s of fallen ?? []) if ((chooser?.[s] ?? s) === seat) { const l = this.orphans(s); if (l.length) return l } return [] }
+  private orphans(seat: number) { const all = this.data.fallen?.includes(seat) && this.data.seats[seat] ? this.mons(seat) : []; return all.some(m => m.active) ? [] : all.map(m => m.card) }
   private halt(o: Outcome, what: string) {
     const all = this.beaten(); if (!all.length) return false
     this.data.halted = true; o.log.push(this.line(`: ${this.code!.words.beaten.waits(what, all.map(c => this.names([c])))}`)); return true
@@ -884,38 +1289,41 @@ export class Game {
     const q = this.fallAsks(seat); if (!q || a.step !== this.fallStep || !q.choices.some(c => c.port === a.port)) return
     const [c] = this.beaten(seat), to = q.cards?.find(k => a.ids?.length === 1 && k.card.id === a.ids[0])?.card; if (!c && !to) return
     this.data.falls = ((this.data.falls ?? 0) + 1) % 1_000_000
-    if (!c) this.promote(o, seat, to!); else if (a.port === 'stays') { c.spared = this.damageOn(c); o.log.push(this.line(`: ${this.code!.words.beaten.stayed(this.names([c]), c.spared)}`)) } else this.knockOut(o, seat, c)
+    if (!c) this.promote(o, to!.holder, to!); else if (a.port === 'stays') { c.spared = this.damageOn(c); o.log.push(this.line(`: ${this.code!.words.beaten.stayed(this.names([c]), c.spared)}`)) } else this.knockOut(o, seat, c)
   }
   private promote(o: Outcome, seat: number, c: GameCard) {
     const { ours } = this.rules, at = ours!.slots.find(s => s.key === ours!.texts!.active)!.at; this.also(o, seat, { do: 'place', moves: [{ id: c.id, ...toTable(SEATS[seat], ...at) }] })
-    o.log.push({ ...this.line(`: ${this.code!.words.next.came(this.names([c]))}`), seat }); this.data.fallen = this.data.fallen?.filter(s => s !== seat)
+    o.log.push({ ...this.line(`: ${this.code!.words.next.came(this.names([c]))}`), seat }); this.data.fallen = this.data.fallen?.filter(s => s !== seat); if (this.data.chooser) delete this.data.chooser[seat]
   }
-  private knockOut(o: Outcome, seat: number, c: GameCard) {
+  private knockOut(o: Outcome, seat: number, c: GameCard, how?: { stays?: true; plain?: true }) {
     const d = this.data, print = d.prints[c.print], text = field(print, 'text'), others = this.seats.filter(s => s !== seat && !d.seats[s].out), taker = others.length === 1 ? others[0] : d.turn.seat !== seat ? d.turn.seat : null
-    const s = c.struck, hit = s && s.turn === d.turn.n && s.damage === this.damageOn(c) ? this.cards().find(q => q.id === s.by) ?? null : null, own = this.code!.prizes!(text), n = this.code!.cards?.spoils?.(c, hit, own, this.desk(o)) ?? own, { beaten, prize } = this.code!.words
+    const s = c.struck, hit = s && s.turn === d.turn.n && s.damage === this.damageOn(c) ? this.cards().find(q => q.id === s.by) ?? null : null, own = this.code!.prizes!(text), front = this.mons(seat).some(m => m.card === c && m.active), depart = how?.stays || how?.plain ? null : this.code!.cards?.departs?.(c, hit, this.desk(o)), n = depart?.free ? 0 : this.code!.cards?.spoils?.(c, hit, own, this.desk(o)) ?? own, binned = this.code!.cards?.prizeTo?.(c, hit, this.desk(o)) ?? null, { beaten } = this.code!.words
     if (!d.turn.between) { const all = d.lost ??= {}; if (all[seat]?.turn !== d.turn.n) all[seat] = { turn: d.turn.n, cards: [] }; all[seat].cards.push({ print: c.print, ...(hit && hit.holder !== seat ? { attack: true as const } : {}) }) }
-    const depart = this.code!.cards?.departs?.(c, hit, this.desk(o)), cardTo = depart?.card ?? 'discard', attachedTo = depart?.attached ?? 'discard', keyOf = (to: 'discard' | 'lost') => (to === 'lost' ? this.rules.zones.find(z => z.label === this.code?.cards?.lost)?.key : undefined) ?? this.rules.discard ?? this.rules.deck
-    o.log.push({ ...this.line(`: ${beaten.gone(this.names([c]))}`, 'pop'), seat })
-    if (cardTo === attachedTo) this.also(o, seat, { do: 'pile', ids: [c.id], zone: keyOf(cardTo), at: 'top', all: true })
-    else {
-      const on = d.table.filter(a => a.on === c.id), rest = on.filter(a => !a.under).map(a => a.id), under = on.filter(a => a.under).map(a => a.id)
-      if (rest.length) this.also(o, seat, { do: 'pile', ids: rest, zone: keyOf(attachedTo), at: 'top' })
-      this.also(o, seat, { do: 'pile', ids: [...under, c.id], zone: keyOf(cardTo), at: 'top' })
+    const cardTo = depart?.card ?? 'discard', attachedTo = depart?.attached ?? 'discard', keyOf = (to: 'discard' | 'lost' | 'deck') => to === 'deck' ? this.rules.deck : (to === 'lost' ? this.rules.zones.find(z => z.label === this.code?.cards?.lost)?.key : undefined) ?? this.rules.discard ?? this.rules.deck
+    o.log.push({ ...this.line(`: ${beaten.gone(this.names([c]))}`), seat })
+    if (!how?.stays) {
+      if (cardTo === attachedTo) this.also(o, seat, { do: 'pile', ids: [c.id], zone: keyOf(cardTo), at: 'top', all: true })
+      else {
+        const on = d.table.filter(a => a.on === c.id), rest = on.filter(a => !a.under).map(a => a.id), under = on.filter(a => a.under).map(a => a.id)
+        if (rest.length) this.also(o, seat, { do: 'pile', ids: rest, zone: keyOf(attachedTo), at: 'top' })
+        this.also(o, seat, { do: 'pile', ids: [...under, c.id], zone: keyOf(cardTo), at: 'top' })
+      }
+      if (cardTo === 'deck' || attachedTo === 'deck') this.also(o, seat, { do: 'shuffle', zone: this.rules.deck })
     }
-    const zone = this.prizeZone, prizes = prize.some(n); let won = false
-    if (n && (taker === null || !zone || !d.seats[taker].piles[zone].length)) { if (others.length) o.log.push({ text: `: ${taker === null ? 'somebody' : seatName(taker)} may take ${prizes}` }) }
-    else if (n) { this.also(o, taker!, { do: 'transfer', from: zone!, pick: 'top', to: HAND, at: 'top', up: true, n: Math.min(n, d.seats[taker!].piles[zone!].length) }); if (!d.seats[taker!].piles[zone!].length) { won = true; delete d.halted; o.log.push({ seat: taker!, text: prize.last }) } }
-    this.succeed(o, seat, won)
+    const f = this.flowOf(true)!, id = f.next = (f.next ?? 0) + 1
+    if (n > 0) (f.prizes ??= []).push({ id, taker, n, binned, others: others.length })
+    if (!how?.stays) (f.promote ??= []).push({ id, seat, front })
+    f.judge = true; f.acted = true
   }
   /** Somebody may have lost the card in the place in front: another one takes it. */
-  private succeed(o: Outcome, seat: number, won = false) {
-    const d = this.data, left = this.mons(seat), others = this.seats.filter(s => s !== seat && !d.seats[s].out); if (left.some(m => m.active)) return
-    if (!left.length) { delete d.halted; if (!won) o.log.push({ seat, text: `${this.code!.words.prize.noneLeft}${others.length === 1 ? `, so ${seatName(others[0])} wins` : ''}` }); return }
-    if (left.length === 1) this.promote(o, seat, left[0].card); else d.fallen = [...new Set([...d.fallen ?? [], seat])]
+  private succeed(o: Outcome, seat: number, won = false, beaten = false) {
+    const d = this.data, left = this.mons(seat), others = this.seats.filter(s => s !== seat && !d.seats[s].out); this.markJudge(true); if (left.some(m => m.active)) return
+    if (!left.length) { delete d.halted; const f = this.flowOf(true); if (f) f.none = [...(f.none ?? []), { seat, others: others.length }]; return }
+    if (left.length === 1) this.promote(o, seat, left[0].card); else { d.fallen = [...new Set([...d.fallen ?? [], seat])]; const by = beaten ? this.code!.cards?.heirsBy?.(seat, this.desk(o)) ?? null : null; if (by !== null) (d.chooser ??= {})[seat] = by }
   }
   /** Goes on with a turn that was held up, once nobody has to answer any more. */
   private resume(o: Outcome) {
-    const d = this.data; if (d.fallen && !d.fallen.some(s => this.heirs(s).length)) delete d.fallen
+    const d = this.data; if (d.fallen && !d.fallen.some(s => this.orphans(s).length)) { delete d.fallen; delete d.chooser }
     if (d.endWait && !this.pending()) {
       const w = d.endWait; delete d.endWait
       if (w.at === 'phase') this.goOn(o, w.seat, w.ending, w.phase); else this.nextTurn(o, w.seat)
@@ -925,15 +1333,23 @@ export class Game {
   }
   private stopSetup(o: Outcome) {
     if (this.data.effect) { o.log.push({ text: `ends the questions. Do the rest of ${this.data.effect.name} by hand` }); this.endEffect() }
+    delete this.data.waiting
     if (this.data.setup) { delete this.data.setup; o.log.push({ text: 'ends the questions. Set up the rest by hand' }) }
-    for (const c of this.beaten()) c.spared = this.damageOn(c); delete this.data.fallen
+    for (const c of this.beaten()) c.spared = this.damageOn(c); delete this.data.fallen; delete this.data.chooser
   }
   /** What a player is asked, and whom the setup waits for. Others only learn that somebody has to answer, not what. Names are still seat numbers. */
   asked(viewer: number | null): AskedCards | null {
     const { effect: e } = this.data, now = e && this.code!.cards!.asks(e, this.desk({ log: [], moved: [] }))
     if (e && now) { const { seat, text, ...q } = now; return { question: seat === viewer ? { step: e.step, title: e.name, text: e.text, hint: text, ...q } : null, card: e.name, waiting: seat === viewer ? [] : [seatName(seat)] } }
+    const f = this.flowOf(), pick = f?.pick
+    if (pick) {
+      const q = viewer === pick.seat ? this.rewardAsk(pick) : null
+      return { question: q, card: q?.title ?? null, waiting: viewer === pick.seat ? [] : [seatName(pick.seat)] }
+    }
     const { setup } = this.data; if (!setup) {
-      const falls = this.seats.filter(s => this.fallAsks(s)), q = viewer !== null && this.data.seats[viewer] ? this.fallAsks(viewer) : null; if (!falls.length) return null
+      const falls = this.around(this.seats.filter(s => this.fallAsks(s))); if (!falls.length) return null
+      const beaten = falls.filter(s => this.beaten(s).length), active = beaten.length ? falls : falls.slice(0, 1)
+      const q = viewer !== null && this.data.seats[viewer] && active.includes(viewer) ? this.fallAsks(viewer) : null
       const { title, text, ...rest } = q ?? { title: '', text: '' }; return { question: q && { step: this.fallStep, title, text, ...rest as { choices: { port: string; label: string }[] } }, card: this.beaten().map(c => this.data.prints[c.print].name)[0] ?? this.code!.words.next.because, waiting: falls.filter(s => s !== viewer).map(seatName) }
     }
     const asks = (s: number) => { const p = this.code!.setup!.place(setup.seats[s]); return p.kind === 'ask' ? p : null }, p = viewer !== null && setup.seats[viewer] ? asks(viewer) : null, s = p && this.subject({ log: [], moved: [] }, viewer!)
@@ -960,7 +1376,7 @@ export class Game {
       for (const b of s.add) { const n = q.worse?.[b.by]; if (n) b.amount = n }
       for (const b of s.add) q.counters[b.counter] = Math.min(9999, (q.counters[b.counter] ?? 0) + b.amount / (worth[b.counter] ?? 1))
       const now = [...new Set(s.add.map(b => b.counter))].map(k => `${counterName(cardActions, k)} ${q.counters[k] * (worth[k] ?? 1)}`).join(' and ')
-      o.log.push(this.line(`: between turns, ${this.names([q])} of ${seatName(q.holder)} takes ${s.add.map(b => `${b.amount} from ${counterName(cardActions, b.by)}`).join(' and ')} and now has ${now}`, 'pop'))
+      o.log.push(this.line(`: between turns, ${this.names([q])} of ${seatName(q.holder)} takes ${s.add.map(b => `${b.amount} from ${counterName(cardActions, b.by)}`).join(' and ')} and now has ${now}`))
     }
     if (ours.texts) this.code?.cards?.between?.(this.desk(o))
   }
@@ -1012,8 +1428,10 @@ export class Game {
   }
   private pending(): string | null {
     const { effect: e } = this.data; if (e) return `${e.name} is not done yet`
+    const f = this.flowOf(); if (f?.pick) return this.code?.words.prize.pending ?? 'A card has to be chosen first'
+    if (this.flowBusy()) return this.code?.words.prize.pending ?? 'The Knock Outs are not finished'
     const [c] = this.beaten(); if (c) return this.code!.words.beaten.pending(this.data.prints[c.print].name)
-    return this.data.fallen?.some(s => this.heirs(s).length) ? this.code!.words.next.pending : null
+    return this.data.fallen?.some(s => this.orphans(s).length) ? this.code!.words.next.pending : null
   }
 
   /** The cards of a command that count as played, and every reason against it. Nothing is changed. */
@@ -1058,7 +1476,7 @@ export class Game {
   private attacking() { return !!this.rules.ours?.phases?.[this.rules.phases[this.data.turn.phase]]?.attack }
   /** The cards in play that a card can be attached or evolved onto. A name shared by several is told apart by where each lies. */
   private hosts(seat: number): Host[] {
-    const d = this.data, { ours } = this.rules, vit = !!ours?.vitals, all = vit ? this.mons(seat).map(m => ({ card: m.card, where: m.active ? 'active' : '' })) : d.table.filter(q => q.holder === seat && !q.on).map(card => ({ card, where: '' }))
+    const d = this.data, { ours } = this.rules, vit = !!ours?.vitals, all = vit ? this.mons(seat).filter(m => this.open(m.card)).map(m => ({ card: m.card, where: m.active ? 'active' : '' })) : d.table.filter(q => q.holder === seat && !q.on).map(card => ({ card, where: '' }))
     let bench = 0; const named = all.map((h, i) => ({ card: h.card, name: d.prints[h.card.print].name.replace(/ \([^()]*\)$/, ''), where: vit ? (h.where || `bench ${++bench}`) : `card ${i + 1}` }))
     return named.map(h => ({ card: h.card, label: named.filter(o => o.name === h.name).length > 1 ? `${h.name} (${h.where})` : h.name }))
   }
@@ -1091,7 +1509,7 @@ export class Game {
     // Some are played together with others of the same name, and there have to be enough of them.
     const pairs = [...(rule?.must ? [] : [1]), ...(rule && same.length + 1 >= rule.n ? [rule.n] : [])]; if (!pairs.length) return true
     // Once they are played they are not in the hand any more, so they cannot pay for themselves.
-    return !!play && pairs.every(n => { const gone = [q, ...same.slice(0, n - 1)], after: PlayTable = { ...desk, pile: (who, zone) => (who === seat && zone === 'hand' ? desk.pile(who, zone).filter(c => !gone.includes(c)) : desk.pile(who, zone)) }
+    return !!play && pairs.every(n => { const gone = [q, ...same.slice(0, n - 1)], after: CardTable = { ...desk, pile: (who, zone) => (who === seat && zone === 'hand' ? desk.pile(who, zone).filter(c => !gone.includes(c)) : desk.pile(who, zone)) }
       return typeof code.begin({ seat, id: q.id, name: p.name, text: field(p, 'text').split(' | ')[0], fromHand: true, ...(n > 1 ? { count: n } : {}) }, play, 0, after) === 'string' })
   }
   /** Adds the cards that a card of the hand is played together with, and refuses counts that its text does not allow. */
@@ -1120,24 +1538,45 @@ export class Game {
   }
 
   /** Carries out what a player asked for, or throws `Refused` without changing anything. */
-  act(seat: number, c: Command): Outcome {
-    const setup = !!this.data.setup; this.quiet = false
-    const d = this.data, cmd = d.seats[seat] && this.books.play.rules.length ? this.gather(seat, c) : c, { all, why } = this.against(seat, cmd)
+  act(seat: number, c: Command, answered = false): Outcome {
+    const setup = !!this.data.setup; this.quiet = false; this.justAttached = new Set()
+    const d = this.data, f0 = this.flowOf(); if (f0?.justTie) { delete f0.justTie; this.pruneFlow() }
+    delete d.spared
+    const cmd = d.seats[seat] && this.books.play.rules.length ? this.gather(seat, c) : c, { all, why } = this.against(seat, cmd)
     // An answer is all it takes, so no exception is made for that.
     const busy = this.pending(); if (busy && why.includes(busy)) throw new Refused(busy)
     if (why.length && d.allow !== seat) throw new Refused(`${why.join('. ')}. If a card says otherwise, /allow lets you play one card all the same`)
     // What comes to nothing goes from the hand to the discard pile instead of where it was meant to go.
     // Asked before the command is done, as the card is still in hand then.
     const adaptive = cmd.do === 'evolve' ? this.adaptive(seat, cmd) : null
-    const foil = this.foil(seat, cmd, all), o = foil?.how ? foil.o : this.perform(seat, cmd); if (foil && !foil.how) { o.log.unshift(...foil.o.log); if (foil.o.coins) o.coins = [...foil.o.coins, ...o.coins ?? []] }
+    const foil = this.foil(seat, cmd, all); let o: Outcome
+    if (foil?.how) o = foil.o
+    else {
+      const fresh = all.find(s => s.fresh)
+      const ids = cmd.do === 'place' ? cmd.moves.map(m => m.id) : cmd.do === 'attach' || cmd.do === 'pile' ? cmd.ids : []
+      const card = fresh && this.mine(seat, ids, HAND).find(c => d.prints[c.print].name === fresh.name && d.prints[c.print].fields === fresh.fields)
+      const pre: Outcome = { log: [], moved: [] }
+      // A play that has been answered by what other cards say is not asked about again.
+      const before = !answered && card && fresh && this.code?.cards?.before?.(seat, { id: card.id, name: fresh.name, fields: fresh.fields }, this.desk(pre))
+      if (before) {
+        d.waiting = { seat, card: card.id, cmd, counts: all.flatMap(s => s.counts), sent: all.filter(s => s.fresh).map(s => d.prints.findIndex(p => p.name === s.name && p.fields === s.fields)).filter(i => i >= 0) }
+        d.effect = before; this.goOnWith(pre); return pre
+      }
+      o = this.perform(seat, cmd)
+    }
+    if (foil && !foil.how) { o.log.unshift(...foil.o.log); if (foil.o.coins) o.coins = [...foil.o.coins, ...o.coins ?? []] }
+    const sparedPlay = foil?.how === 'free' || !!d.spared || !!d.effect?.spared
     if (adaptive && !foil?.how) this.adapted(o, seat, adaptive)
+    this.finishResolution(o)
     this.notice(); if (!foil?.how) this.fed(o, cmd.do === 'attach')
     const heeds = this.code?.cards?.heeds; if (heeds && this.rules.ours?.texts && all.some(s => s.fresh && heeds(s))) for (const s of this.seats) if (s !== seat) for (const { card: q } of this.mons(s)) (d.came ??= []).push({ card: q.id, how: 'heeded' })
     this.welcome(o); this.resume(o); this.comeBack(o); if (this.rules.ours?.texts && d.turn.seat !== null && !d.setup && !d.effect) { const wait = this.code?.cards?.tidy?.(this.desk(o)); if (wait) { d.effect = wait; this.goOnWith(o) } } if (d.standing) { d.standing = d.standing.filter(m => (m.turn ?? d.turn.n) >= d.turn.n); if (!d.standing.length) delete d.standing } if (d.marks && this.rules.ours) { d.marks = d.marks.filter(m => (m.turn ?? d.turn.n) >= d.turn.n && d.table.some(q => q.id === m.card && !q.on && (m.slot === undefined || slotOf({ ours: this.rules.ours!, me: q.holder, seat: SEATS[q.holder] }, q) === m.slot))); if (!d.marks.length) delete d.marks }
     if (why.length) { delete d.allow; o.log.push({ text: 'plays one card more than the rules allow' }) }
-    for (const s of all) if (s.fresh) { const i = d.prints.findIndex(p => p.name === s.name && p.fields === s.fields); if (i >= 0) (d.sent ??= []).push(i) }
-    if (foil?.how !== 'free' && cmd.do === 'attach' && all.some(s => s.counts.length)) { const on = d.table.find(q => q.id === cmd.to); if (on) (d.went ??= []).push(...all.flatMap(s => s.counts.map(what => ({ on: this.root(on).id, what })))) }
-    if (foil?.how !== 'free') for (const k of all.flatMap(s => s.counts)) (d.played ??= {})[k] = (d.played[k] ?? 0) + 1
+    if (!sparedPlay) for (const s of all) if (s.fresh) { const i = d.prints.findIndex(p => p.name === s.name && p.fields === s.fields); if (i >= 0) (d.sent ??= []).push(i) }
+    if (!sparedPlay && cmd.do === 'attach' && all.some(s => s.counts.length)) { const on = d.table.find(q => q.id === cmd.to); if (on) (d.went ??= []).push(...all.flatMap(s => s.counts.map(what => ({ on: this.root(on).id, what })))) }
+    if (!sparedPlay) for (const k of all.flatMap(s => s.counts)) (d.played ??= {})[k] = (d.played[k] ?? 0) + 1
+    delete d.spared
+    this.finishResolution(o)
     // Setting up is not an action, and neither is starting again.
     if (setup || d.setup || cmd.do === 'restart') { delete o.cues; delete o.actions }
     return o
@@ -1145,7 +1584,7 @@ export class Game {
   /** The evolution that Adaptive Evolution of the card below allows: that one came into play this turn, or it is the first turn. Null otherwise. */
   private adaptive(seat: number, c: Extract<Command, { do: 'evolve' }>): { print: Print; next: GameCard } | null {
     const d = this.data, host = d.table.find(q => q.id === c.on && !q.on), [next] = this.mine(seat, [c.id]), print = host && d.prints[host.print]
-    if (!host || !print || !next || !battleKey(print, ADAPTIVE) || !this.code?.cards?.evolves?.(host, this.desk({ log: [], moved: [] }), next)) return null
+    if (!host || !print || !next || battleKey(print, ADAPTIVE) === FALLBACK || !this.code?.cards?.evolves?.(host, this.desk({ log: [], moved: [] }), next)) return null
     return host.since === d.turn.n || d.turn.n <= this.seats.filter(s => !d.seats[s].out).length ? { print, next } : null
   }
   /** Tells the evolution that Adaptive Evolution allowed, as an ability of its own, and not as a play. Nothing else is in it. */
@@ -1160,17 +1599,40 @@ export class Game {
     const seen = (s: CardSnap) => s.zone !== TABLE || (s.up && (!this.data.seats[s.holder]?.hidden || viewer === s.holder))
     const card = (s: CardSnap): BattlePlace => (s.zone === TABLE ? { at: 'card', id: s.id, seat: s.holder, x: s.x, z: s.z, turn: s.turn, front: front(this.data.prints[s.print], true) } : { at: 'zone', seat: s.holder, zone: s.zone })
     const pile = (p: PileSnap): BattlePlace => ({ at: 'zone', seat: p.seat, zone: p.zone })
+    /** A pile anchor, or a card pose only when this viewer may see the card. */
+    const place = (s: PileSnap | CardSnap): BattlePlace | undefined => ('id' in s ? (seen(s) ? card(s) : undefined) : pile(s))
+    const places = (l: CardSnap[]) => l.filter(seen).map(card)
     return (o.actions ?? []).flatMap((a): BattleAction[] => {
       if (!seen(a.source)) return []
       const outcomes = a.outcomes.flatMap((q): BattleOutcome[] => {
         switch (q.what) {
           case 'hit': return seen(q.target) ? [{ what: 'hit', target: card(q.target), damage: q.damage, ...(q.prevented ? { prevented: true as const } : {}) }] : []
           case 'condition': return seen(q.target) ? [{ what: 'condition', target: card(q.target), which: q.which }] : []
+          case 'recovery': return seen(q.target) ? [{ what: 'recovery', target: card(q.target), healed: q.healed, cured: [...q.cured] }] : []
           case 'switch': return seen(q.from) && seen(q.to) ? [{ what: 'switch', from: card(q.from), to: card(q.to) }] : []
           case 'cards': return [{ what: 'cards', from: pile(q.from), to: pile(q.to), n: q.n, ...(q.prints ? { fronts: q.prints.map(p => front(this.data.prints[p], false)) } : {}) }]
+          case 'attach': {
+            if (!seen(q.host)) return []
+            const from = q.from ? place(q.from) : undefined
+            return [{ what: 'attach', host: card(q.host), cards: places(q.cards), n: q.n, ...(from ? { from } : {}) }]
+          }
+          case 'detach': {
+            if (!seen(q.host)) return []
+            return [{ what: 'detach', host: card(q.host), cards: places(q.cards), n: q.n, ...(q.to ? { to: pile(q.to) } : {}) }]
+          }
+          case 'bench': {
+            if (!seen(q.card)) return []
+            const from = q.from ? place(q.from) : undefined
+            return [{ what: 'bench', card: card(q.card), ...(from ? { from } : {}) }]
+          }
+          case 'evolve': {
+            if (!seen(q.from) || !seen(q.to)) return []
+            return [{ what: 'evolve', from: card(q.from), to: card(q.to), ...(q.pile ? { pile: pile(q.pile) } : {}) }]
+          }
         }
       })
-      return [{ id: a.id, key: a.key, seat: a.seat, cue: a.cue, source: card(a.source), ...(a.missed ? { missed: true as const } : {}), outcomes }]
+      const accent = this.code?.cards?.accent?.(this.data.prints[a.source.print])
+      return [{ id: a.id, key: a.key, seat: a.seat, cue: a.cue, source: card(a.source), ...(accent ? { accent } : {}), ...(a.missed ? { missed: true as const } : {}), outcomes }]
     })
   }
   /** Lets the game code say whether what is played comes to nothing. If so it is discarded from the hand, and maybe does not count. */
@@ -1225,11 +1687,26 @@ export class Game {
           if (stay.length) say(`leaves ${this.names(stay)} in place, because tokens and cards of others do not go to ${label(c.zone)}`)
           cards = cards.filter(q => !stay.includes(q)); if (!cards.length) break
         }
+        const draft = this.data.effect?.action
+        const attached = draft ? cards.flatMap(q => {
+          if (q.zone !== TABLE || !q.on || q.under) return []
+          const host = d.table.find(h => h.id === q.on)
+          return host ? [{ q, host: snapOf(host), hostId: host.id }] : []
+        }) : []
         const seen = cards.map(q => this.open(q)), from = new Set(cards.map(q => q.zone)), names = c.reveal && !from.has(c.zone) ? reveal(cards, places(cards)) : ''
         this.move(cards, c.zone, (l, m) => l.splice(c.at === 'top' ? l.length : c.at === 'bottom' ? 0 : Math.min(c.at, l.length), 0, ...m), o, this.home(c.zone)); if (whole && half) { half.on = whole.id; half.under = true }
+        if (draft && attached.length) {
+          const groups = new Map<string, { host: CardSnap; to: Map<string, { to?: PileSnap; cards: CardSnap[] }> }>()
+          for (const { q, host, hostId } of attached) {
+            const dest = q.zone === TABLE ? undefined : this.pileSnap(q), g = groups.get(hostId) ?? { host, to: new Map() }; groups.set(hostId, g)
+            const gk = dest ? `${dest.seat}/${dest.zone}` : '', d = g.to.get(gk) ?? { ...(dest ? { to: dest } : {}), cards: [] as CardSnap[] }
+            d.cards.push(snapOf(q)); g.to.set(gk, d)
+          }
+          for (const g of groups.values()) for (const d of g.to.values()) this.record(draft, { what: 'detach', host: g.host, cards: d.cards, n: d.cards.length, ...(d.to ? { to: d.to } : {}) })
+        }
         if (from.size > 1 || !from.has(c.zone)) {
           const where = from.size === 1 && !from.has(TABLE) ? ` from ${label([...from][0])}` : ''
-          say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`}${where} to ${c.zone === this.rules.deck && typeof c.at === 'string' ? `the ${c.at} of ` : ''}${label(c.zone)}`, 'pop')
+          say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`}${where} to ${c.zone === this.rules.deck && typeof c.at === 'string' ? `the ${c.at} of ` : ''}${label(c.zone)}`, this.sound(cards))
         }
         break
       }
@@ -1240,7 +1717,7 @@ export class Game {
         const n = Math.min(c.n ?? 1, l.length), rest = [...l], cards = [...new Set(Array.from({ length: n }, () => this.upper(rest.splice(c.pick === 'top' ? rest.length - 1 : c.pick === 'bottom' ? 0 : randomInt(rest.length), 1)[0])))]
         const seen = cards.map(q => this.open(q)), which = c.pick === 'top' ? (n > 1 ? 'the top of ' : '') : c.pick === 'bottom' ? 'the bottom of ' : n > 1 ? 'random places in ' : 'a random place in ', names = c.reveal && c.to !== c.from ? reveal(cards, label(c.from)) : ''
         if (c.to === TABLE) { this.move(cards, TABLE, (t, m) => t.push(...m), o, () => seat); this.put(cards, this.homes(seat, cards, c.up, c.spots ?? [], o)); for (const q of cards) { q.up = c.up; this.arrange(q) } } else this.move(cards, c.to, (t, m) => (c.at === 'top' ? t.push(...m) : t.unshift(...[...m].reverse())), o, this.home(c.to))
-        say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`} from ${which}${label(c.from)} to ${c.to === TABLE ? `the table${side(c.up, ', face down')}` : `${c.to === this.rules.deck || c.to === c.from ? `the ${c.at} of ` : ''}${label(c.to)}`}`, this.sound(cards, 'pop'))
+        say(`${names ? `reveals and moves ${names}` : `moves ${this.names(cards, seen)}`} from ${which}${label(c.from)} to ${c.to === TABLE ? `the table${side(c.up, ', face down')}` : `${c.to === this.rules.deck || c.to === c.from ? `the ${c.at} of ` : ''}${label(c.to)}`}`, this.sound(cards))
         break
       }
       case 'hand': {
@@ -1248,7 +1725,7 @@ export class Game {
         // Where others see the cards, their order would tell which ones were drawn last.
         if (z.others) for (let i = cards.length - 1; i > 0; i--) { const j = randomInt(i + 1); [cards[i], cards[j]] = [cards[j], cards[i]] }
         this.move(cards, z.key, (l, m) => l.splice(c.at === 'bottom' ? 0 : l.length, 0, ...m), o, this.home(z.key))
-        if (c.at !== 'shuffle') { say(`moves their whole hand (${n}) to ${z.key === this.rules.deck ? `the ${c.at} of ` : ''}${label(z.key)}`, 'pop'); break }
+        if (c.at !== 'shuffle') { say(`moves their whole hand (${n}) to ${z.key === this.rules.deck ? `the ${c.at} of ` : ''}${label(z.key)}`); break }
         for (const to of new Set([seatOf(z.key, seat), ...o.moved.map(m => m.card.holder)])) {
           this.mix(to, z.key); if (this.isPublic(z)) continue
           // Nobody may learn where the cards ended up, so they are said to be the ones now on top.
@@ -1261,13 +1738,27 @@ export class Game {
         const at = new Map(c.moves.map(m => { const q = this.find(seat, m.id); return [q && this.upper(q), m] })); at.delete(undefined)
         let cards = [...at.keys()] as GameCard[]; if (!cards.length) break
         const fresh = cards.filter(q => q.zone !== TABLE), origin = places(fresh), seen = fresh.map(q => this.open(q)), turned = cards.filter(q => q.zone === TABLE && c.up !== undefined && q.up !== c.up), names = c.reveal && fresh.length ? reveal(fresh, origin) : ''
+        const draft = this.data.effect?.action
+        const pre = draft ? cards.map(q => {
+          const host = q.zone === TABLE && q.on ? d.table.find(h => h.id === q.on) : undefined
+          return { q, host: host ? snapOf(host) : undefined, stays: host ? cards.some(h => h.id === q.on) : false, from: q.zone === TABLE ? undefined : this.pileSnap(q), card: q.zone === TABLE ? snapOf(q) : undefined }
+        }) : []
         // Dragged away from its host, a card comes off; moved together with it, it stays.
-        for (const q of cards) if (q.on && !cards.some(h => h.id === q.on)) { q.on = null; q.under = false }
+        for (const q of cards) if (q.on && !cards.some(h => h.id === q.on)) { q.on = null; q.under = false; delete q.cover }
         cards = cards.filter(q => !q.on)
         this.move(cards, TABLE, (l, m) => l.push(...m), o, () => seat)
         const to = cards.map(q => at.get(q)); this.put(cards, c.home ? this.homes(seat, cards, c.up, to, o) : to); for (const q of cards) q.up = c.up ?? q.up
         for (const q of cards) if (!q.on) this.arrange(q)
-        if (fresh.length) say(`${names ? `reveals and puts ${names}` : `puts ${this.names(fresh, seen)}`} from ${origin} on the table${side(fresh[0].up, ' face down')}`, this.sound(fresh, 'pop'))
+        if (draft) {
+          for (const p of pre) if (p.host && !p.stays && cards.includes(p.q) && !p.q.on) this.record(draft, { what: 'detach', host: p.host, cards: [snapOf(p.q)], n: 1 })
+          const { ours } = this.rules, bench = ours?.texts?.bench
+          if (ours && bench) for (const q of cards) {
+            if (slotOf({ ours, me: q.holder, seat: SEATS[q.holder] }, q) !== bench) continue
+            const p = pre.find(x => x.q === q), from = p?.from ?? p?.card
+            this.record(draft, { what: 'bench', card: snapOf(q), ...(from ? { from } : {}) })
+          }
+        }
+        if (fresh.length) say(`${names ? `reveals and puts ${names}` : `puts ${this.names(fresh, seen)}`} from ${origin} on the table${side(fresh[0].up, ' face down')}`, this.sound(fresh))
         else if (turned.length) say(`turns over ${this.names(turned)}`, 'cardflip')
         break
       }
@@ -1283,14 +1774,14 @@ export class Game {
       case 'counter': {
         const cards = laid(c.ids), worth = this.rules.worth[c.color] ?? 1
         for (const q of cards) { const n = Math.max(0, Math.min(9999, c.set ?? (q.counters[c.color] ?? 0) + (c.by ?? 0))); if (n) q.counters[c.color] = n; else delete q.counters[c.color] }
-        if (cards.length === 1) say(`: ${this.names(cards)} now has ${counterName(this.rules.cardActions, c.color)} ${(cards[0].counters[c.color] ?? 0) * worth}`, 'pop')
+        if (cards.length === 1) say(`: ${this.names(cards)} now has ${counterName(this.rules.cardActions, c.color)} ${(cards[0].counters[c.color] ?? 0) * worth}`)
         break
       }
       case 'tax': {
         const t = this.rules.ours?.tax; if (!t) throw new Refused('There is no such counter')
         // Elsewhere the log would tell which card it is.
         const cards = need(this.mine(seat, c.ids)).filter(q => this.open(q)); if (!cards.length) throw new Refused('Everybody has to see the card for that')
-        for (const q of cards) { const old = q.tax ?? 0; q.tax = Math.max(0, Math.min(9999, old + c.by)); if (q.tax !== old) say(`: ${t.label} of ${this.names([q])} is now ${q.tax}`, 'pop') }
+        for (const q of cards) { const old = q.tax ?? 0; q.tax = Math.max(0, Math.min(9999, old + c.by)); if (q.tax !== old) say(`: ${t.label} of ${this.names([q])} is now ${q.tax}`) }
         break
       }
       case 'note': { const cards = laid(c.ids); for (const q of cards) q.note = c.text; say(c.text ? `writes "${c.text}" on ${this.names(cards)}` : `removes the note from ${this.names(cards)}`, 'cardedit'); break }
@@ -1314,32 +1805,82 @@ export class Game {
       }
       case 'attach': {
         const cards = c.to === null ? laid(c.ids) : need(this.mine(seat, c.ids))
-        if (c.to === null) { const hosts = cards.map(q => this.root(q)); for (const q of cards) { q.on = null; q.under = false; this.put([q], [{ x: q.x + 0.35, z: q.z }]) } for (const h of hosts) this.arrange(h); break }
+        const draft = this.data.effect?.action
+        if (c.to === null) {
+          const hosts = cards.map(q => this.root(q)), before = hosts.map(q => snapOf(q))
+          for (const q of cards) { q.on = null; q.under = false; delete q.cover; this.put([q], [{ x: q.x + 0.35, z: q.z }]) }
+          for (const h of hosts) this.arrange(h)
+          if (draft) {
+            const groups = new Map<string, { host: CardSnap; cards: CardSnap[] }>()
+            cards.forEach((q, i) => { const h = hosts[i]!, g = groups.get(h.id) ?? { host: before[i]!, cards: [] }; g.cards.push(snapOf(q)); groups.set(h.id, g) })
+            for (const g of groups.values()) this.record(draft, { what: 'detach', host: g.host, cards: g.cards, n: g.cards.length })
+          }
+          break
+        }
         const to = d.table.find(q => q.id === c.to); if (!to) break
         const host = this.root(to), own = cards.filter(q => q !== host); if (!own.length) break
+        const pre = draft ? own.map(q => {
+          const old = q.zone === TABLE && q.on ? d.table.find(h => h.id === q.on) : undefined
+          return { q, from: q.zone === TABLE ? (old ? snapOf(old) : undefined) : this.pileSnap(q) }
+        }) : []
         const fresh = own.filter(q => q.zone !== TABLE); if (fresh.length) { this.move(fresh, TABLE, (l, m) => l.push(...m), o, () => seat); for (const q of fresh) q.up = true }
         // Whatever hangs on a card that gets attached moves along to the new host.
-        for (const q of own) { for (const a of d.table) if (a.on === q.id) { a.on = host.id; a.under = false } q.on = host.id; q.under = false; q.turn = 0 }
+        for (const q of own) { for (const a of d.table) if (a.on === q.id) { a.on = host.id; a.under = false; delete a.cover } q.on = host.id; q.under = false; delete q.cover; q.turn = 0 }
         d.table = [...own, ...d.table.filter(q => !own.includes(q))]
-        this.arrange(host); say(`attaches ${this.names(own)} to ${this.names([host])}`, 'pop')
+        this.arrange(host)
+        for (const q of own) this.justAttached.add(q.id)
+        if (draft) {
+          const hostSnap = snapOf(host), groups = new Map<string, { from?: PileSnap | CardSnap; cards: CardSnap[] }>()
+          for (const { q, from } of pre) {
+            const k = from ? ('id' in from ? `c:${from.id}` : `p:${from.seat}/${from.zone}`) : ''
+            const g = groups.get(k) ?? { ...(from ? { from } : {}), cards: [] as CardSnap[] }
+            g.cards.push(snapOf(q)); groups.set(k, g)
+          }
+          for (const g of groups.values()) this.record(draft, { what: 'attach', host: hostSnap, cards: g.cards, n: g.cards.length, ...(g.from ? { from: g.from } : {}) })
+        }
+        say(`attaches ${this.names(own)} to ${this.names([host])}`)
         break
       }
       case 'evolve': {
         const card = need(this.mine(seat, [c.id]))[0], to = d.table.find(q => q.id === c.on); if (!to) break
         const host = this.root(to); if (host.holder !== seat) throw new Refused('That is not your card'); if (host === card) break
+        if (this.code?.cards?.beforeChange && this.code.cards.beforeChange(host, 'evolve', this.desk(o)) === false) break
+        const draft = this.data.effect?.action, fromSnap = draft ? snapOf(host) : undefined, pile = draft && card.zone !== TABLE ? this.pileSnap(card) : undefined
         const held = this.hold(host), keep = this.code?.cards?.keeps?.(host, 'evolve', this.desk(o)) ?? []
         const before = this.names([host]); if (card.zone !== TABLE) this.move([card], TABLE, (l, m) => l.push(...m), o, () => seat)
         this.pass(host, card); card.up = true; for (const k of ['was', 'rose', 'healed', 'struck'] as const) if (host[k] !== undefined) Object.assign(card, { [k]: host[k] }); this.restore(card, held, keep); this.remark(host.id, card.id); delete host.deep; delete host.worse
         card.grown = d.turn.n; Object.assign(host, { on: card.id, under: true })
         // The stage just covered comes first below the new one.
-        d.table = [...d.table.filter(q => q !== host && q !== card), host, card]; this.arrange(card); say(`puts ${this.names([card])} on ${before}`, this.sound([card], 'pop'))
+        d.table = [...d.table.filter(q => q !== host && q !== card), host, card]; this.arrange(card)
+        if (draft && fromSnap) this.record(draft, { what: 'evolve', from: fromSnap, to: snapOf(card), ...(pile ? { pile } : {}) })
+        say(`puts ${this.names([card])} on ${before}`, this.sound([card]))
+        break
+      }
+      case 'cover': {
+        const card = need(this.mine(seat, [c.id]))[0], to = d.table.find(q => q.id === c.on); if (!to) break
+        const host = this.root(to); if (host.holder !== seat) throw new Refused('That is not your card'); if (host === card || card.zone === TABLE) break
+        const draft = this.data.effect?.action, fromSnap = draft ? snapOf(host) : undefined, pile = draft ? this.pileSnap(card) : undefined
+        const before = this.names([host]); this.move([card], TABLE, (l, m) => l.push(...m), o, () => seat); o.moved = o.moved.filter(m => m.card !== card); card.up = true
+        // Everything that lay on it or was true of it goes over, conditions and turns in play as well.
+        for (const a of d.table) if (a.on === host.id && a !== card) a.on = card.id
+        if (d.marks) for (const m of d.marks) if (m.card === host.id) m.card = card.id
+        const moved: Partial<GameCard> = {}
+        for (const k of ['turn', 'counters', 'note', 'hover', 'still', 'since', 'spared', 'struck', 'grown', 'shrunk', 'was', 'rose', 'healed', 'laid'] as const) if (host[k] !== undefined) Object.assign(moved, { [k]: host[k] })
+        if (host.worse) moved.worse = { ...host.worse }; if (host.deep) moved.deep = { ...host.deep }
+        moved.counters = { ...host.counters }
+        Object.assign(card, { x: host.x, z: host.z }, moved)
+        for (const k of ['turn', 'counters', 'note', 'hover', 'still', 'since', 'spared', 'struck', 'grown', 'shrunk', 'was', 'rose', 'healed', 'laid', 'worse', 'deep'] as const) delete host[k]
+        Object.assign(host, { turn: 0, counters: {}, note: '', hover: false, still: false, on: card.id, under: true, cover: true })
+        d.table = [...d.table.filter(q => q !== host && q !== card), host, card]; this.arrange(card)
+        if (draft && fromSnap) this.record(draft, { what: 'evolve', from: fromSnap, to: snapOf(card), ...(pile ? { pile } : {}) })
+        say(`${this.names([card])} is put on ${before} and takes its place`, this.sound([card]))
         break
       }
       case 'devolve': {
-        const card = this.root(laid([c.id])[0]), below = d.table.filter(q => q.on === card.id && q.under).at(-1); if (!below) throw new Refused('There is no earlier stage under it')
+        const card = this.root(laid([c.id])[0]), below = d.table.filter(q => q.on === card.id && q.under && !q.cover).at(-1); if (!below) throw new Refused('There is no earlier stage under it')
         const held = this.hold(card), keep = this.code?.cards?.keeps?.(card, 'devolve', this.desk(o)) ?? []
         const name = this.names([card]), up = this.open(card); Object.assign(below, { on: null, under: false }); this.pass(card, below); this.restore(below, held, keep); delete card.deep; delete card.worse
-        this.move([card], HAND, (l, m) => l.push(...m), o, this.home(HAND)); this.arrange(below); say(`takes ${up ? name : 'a card'} off ${this.names([below])}`, 'pop')
+        this.move([card], HAND, (l, m) => l.push(...m), o, this.home(HAND)); this.arrange(below); say(`takes ${up ? name : 'a card'} off ${this.names([below])}`)
         break
       }
       case 'stat': {
@@ -1387,12 +1928,12 @@ export class Game {
         this.free()
         if (c.by && c.by > 0 && d.turn.seat !== null) { this.goOn(o, seat, false); break }
         const to = c.n ?? d.turn.phase + (c.by ?? 0); if (to >= n && c.by) return this.perform(seat, { do: 'turnto', by: 1 })
-        d.turn.phase = Math.max(0, Math.min(n - 1, to)); say(`: ${this.rules.phases[d.turn.phase]}`, `phase${d.turn.phase + 1}`)
+        d.turn.phase = Math.max(0, Math.min(n - 1, to)); say(`: ${this.rules.phases[d.turn.phase]}`)
         break
       }
       case 'answer': {
         if (d.effect) { const done = d.effect.step === c.step && this.code!.cards!.answer(d.effect, seat, c, this.desk(o)); if (typeof done === 'string') throw new Refused(done); if (done) this.goOnWith(o); break }
-        if (!d.setup) { this.answerFall(o, seat, c); break }
+        if (!d.setup) { if (this.answerRewards(o, seat, c)) break; this.answerFall(o, seat, c); break }
         const mine = d.setup?.seats[seat], p = mine && this.code!.setup!.place(mine)
         // A second click arrives when the question has already changed.
         if (!mine || mine.step !== c.step || p?.kind !== 'ask') break
@@ -1465,7 +2006,7 @@ export class Game {
       case 'restart': { const r = this.restart(seat); this.stopSetup(r); r.log.push({ text: 'starts again with the same deck', sound: 'shuffle' }); return r }
     }
     this.changes(o, before, c)
-    for (const { card, from } of o.moved) if (cameIntoPlay(card, from.zone)) card.since = d.turn.n
+    if (c.do !== 'cover') for (const { card, from } of o.moved) if (cameIntoPlay(card, from.zone)) card.since = d.turn.n
     this.intoPlay(o, c.do === 'place' && !!c.free); if (c.do === 'place' || c.do === 'evolve') this.arrivals(o, seat, c.do === 'place' ? 'bench' : 'evolve'); if (c.do === 'place' || c.do === 'transfer') this.carryCard(o, seat)
     return o
   }
@@ -1496,7 +2037,6 @@ const num = (v: unknown, most: number): v is number => typeof v === 'number' && 
 const whole = (v: unknown, most: number, least = -most): v is number => num(v, most) && Number.isInteger(v) && v >= least
 export const parseSpots = (v: unknown, most: number): { x: number; z: number }[] | null =>
   (Array.isArray(v) && v.length > 0 && v.length <= most && v.every(q => q && num(q.x, 100) && num(q.z, 100)) ? v.map(q => ({ x: q.x, z: q.z })) : null)
-export const clean = (s: string, most: number) => s.replace(/\p{C}/gu, ' ').trim().slice(0, most)
 
 /** Checks everything that arrives from a browser. Returns null for anything unexpected. */
 export function parseCommand(m: Record<string, unknown>): Command | null {
@@ -1527,7 +2067,7 @@ export function parseCommand(m: Record<string, unknown>): Command | null {
     case 'note': return ids && text(m.text, 500) ? { do: 'note', ids, text: clean(m.text, 120) } : null
     case 'mark': return ids && (m.what === 'hover' || m.what === 'still') && flag(m.on) ? { do: 'mark', ids, what: m.what, ...(m.on === undefined ? {} : { on: m.on as boolean }) } : null
     case 'clone': { const at = parseSpots(m.at, 200); return ids && at && ids.length <= 200 ? { do: 'clone', ids, at } : null }
-    case 'evolve': return str(m.id) && str(m.on) ? { do: 'evolve', id: m.id, on: m.on } : null
+    case 'evolve': case 'cover': return str(m.id) && str(m.on) ? { do: m.do, id: m.id, on: m.on } : null
     case 'devolve': return str(m.id) ? { do: 'devolve', id: m.id } : null
     case 'attach': return ids && (m.to === null || str(m.to)) ? { do: 'attach', ids, to: m.to } : null
     case 'stat': { const q = sumOf(); return q && (m.seat === undefined || whole(m.seat, 9, 0)) ? { do: 'stat', ...q, ...(m.seat === undefined ? {} : { seat: m.seat }) } : null }

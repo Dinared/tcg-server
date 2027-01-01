@@ -1,33 +1,18 @@
-import { action, parseLine, type Context as Lines, type Local } from '../../shared/commands.ts'
-import { CARD_H, CARD_W, seats as makeSeats, toSeat, toTable } from '../../shared/layout.ts'
-import { type Button, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, PLAIN, pileButtons, press } from '../../shared/ours.ts'
-import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToClient, ToServer } from '../../shared/messages.ts'
-import { lifeStat, lostLife, unnamed, WATCHERS } from '../../shared/messages.ts'
-import type { CardView, Gaze, RollResult } from '../../shared/types.ts'
-import { HAND, seatOf, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
-import { ActionPanel } from './actionPanel.ts'
-import { bumpSound, readyKiss } from './bumpSound.ts'
-import { cry } from './cry.ts'
-import { type Change, RemoteGame, savedKey } from './game.ts'
-import { connect } from './input.ts'
-import { openLibrary, type Page } from './library.ts'
+import { opposingMatsLayout } from '../../shared/layout.ts'
+import type { Profile } from '../../shared/messages.ts'
+import { RemoteGame, savedKey } from './game.ts'
 import { remember } from './lobby.ts'
-import { spoken, suggestions } from './mentions.ts'
-import { mood, Music } from './music.ts'
-import { options, setOption, sound, soundsOf } from './options.ts'
-import { profileForm, readPicture, sharePicture } from './profile.ts'
-import { questionBox } from './question.ts'
-import { RadialMenu } from './radialMenu.ts'
-import { Shy } from './reach.ts'
-import { Speech } from './speech.ts'
-import type { RendererLoader, TableRenderer } from './tableRenderer.ts'
-import { NEUTRAL, themeAgainst } from './themes.ts'
-import { ask, banner, clearLog, dialog, el, log, type MenuItem, picturesLeft, showPreview, toggleHelp, toolbar } from './ui.ts'
-import { Voice } from './voice.ts'
-import { canned, deckWindow, optionsWindow, passing, passwordWindow, pileWindow, savesWindow, shownWindow, spawnWindow } from './windows.ts'
+import { spoken } from './mentions.ts'
+import { startCardTable } from './modes/card/surface.ts'
+import { tableMusicOptions } from './musicRollout.ts'
+import { MusicTrace } from './musicTrace.ts'
+import { sound, soundsOf } from './options.ts'
+import { readPicture, sharePicture } from './profile.ts'
+import type { RendererLoader } from './tableRenderer.ts'
+import { ask, banner, clearLog, el, log, picturesLeft, showPreview } from './ui.ts'
+import { passing, shownWindow } from './windows.ts'
 
 const $ = (id: string) => document.getElementById(id)!
-const GAZE_MS = 100, REACH_MS = 100
 
 /** Sends a picture of yours to the table. When that fails you are told, as nobody else sees it then. */
 const share = (id: string, kind: 'portrait' | 'mat', key = savedKey(id)!) => void sharePicture(id, key, kind).catch((e: Error) => { log(`Your ${kind === 'mat' ? 'playmat' : 'portrait'} was not changed at this table: ${e.message}. Press "Save" under "You" to send it again`); sound('error') })
@@ -46,25 +31,40 @@ export function openTable(id: string, profile: Profile | null, watch = false, lo
   document.body.classList.add('playing')
   // Most of a table is made of these, so there is none without them.
   const models = loader.preload(); models.catch(e => { console.error(e); banner('The table could not be loaded. Reload the page to try again.') })
-  let started: ReturnType<typeof startTable> | null = null, begun = false, seated = !!savedKey(id)
+  let started: ReturnType<typeof startCardTable> | null = null, begun = false, seated = !!savedKey(id)
   const waiting: (() => void)[] = [], later = (f: () => void) => { if (started) f(); else waiting.push(f) }
+  const query = new URLSearchParams(location.search)
+  const wantsMusic = query.get('adaptive') !== '0'
+  let adaptive = false, musicSocket = 0
+  const onMusicSocket = (f: () => void) => {
+    const socket = musicSocket
+    later(() => { if (socket === musicSocket) f() })
+  }
   const game: RemoteGame = new RemoteGame(id, profile, watch, {
     async welcome(room, you) {
       if (!seated && you !== null) { seated = true; for (const k of ['portrait', 'mat'] as const) if (readPicture(k)) share(id, k) }
       // Those who watch are forgotten as soon as they are gone, so it is sent each time.
       if (you === null && game.key && readPicture('portrait')) share(id, 'portrait', game.key)
+      musicSocket++
       if (begun) return later(() => started!.again())
-      begun = true; soundsOf(room.plugin); remember(id, room.plugin); if (location.search.includes('sit')) history.replaceState(null, '', `/t/${id}`)
+      const music = tableMusicOptions(room, query, import.meta.env.DEV)
+      adaptive = music.adaptive
+      begun = true; soundsOf(room.plugin); remember(id, room.plugin)
+      if (query.has('sit')) {
+        const url = new URL(location.href)
+        url.searchParams.delete('sit')
+        history.replaceState(null, '', url)
+      }
       await models
       const renderer = await loader.create({
         canvas: $('table') as HTMLCanvasElement,
         info: room,
-        seats: makeSeats(10),
+        seats: opposingMatsLayout.seats(10),
         me: game.me,
         head: game.head,
-        showFps: new URLSearchParams(location.search).has('fps'),
+        showFps: query.has('fps'),
       })
-      started = startTable(game, room, renderer)
+      started = startCardTable(game, room, renderer, adaptive, share, music.capture ? new MusicTrace() : undefined)
       for (const f of waiting.splice(0)) f()
     },
     change: c => later(() => started!.change(c)),
@@ -73,10 +73,17 @@ export function openTable(id: string, profile: Profile | null, watch = false, lo
     gaze: (seat, g) => later(() => started!.gaze(seat, g)),
     reach: (seat, at) => later(() => started!.reach(seat, at)),
     bump: (seats, hard) => later(() => started!.bump(seats, hard)),
+    music: wantsMusic ? (message, received) => { if (adaptive) onMusicSocket(() => started!.soundtrack(message, received)) } : undefined,
     voice: m => later(() => started!.voice(m)),
     signal: (from, data) => later(() => started!.signal(from, data)),
     roll: (seat, text, r) => later(() => started!.roll(seat, text, r)),
-    table: () => later(() => started!.table()),
+    table() {
+      if (adaptive) {
+        const seed = game.info.music?.seed
+        onMusicSocket(() => started!.musicMatch(seed))
+      }
+      later(() => started!.table())
+    },
     shown: m => { sound('revealingzone'); if (m.brief) passing(m.by, m.from, m.cards); else shownWindow(m.by, m.from, m.cards) },
     whisper: m => { const to = `${m.from} whispers to ${m.to}: `; log(to + m.text, undefined, true, 'whisper', m.links.map(l => ({ ...l, at: l.at + to.length }))); if (m.from !== game.player(game.me)?.name) sound('gamechat') },
     saves: l => later(() => started!.saves(l)),
@@ -88,394 +95,12 @@ export function openTable(id: string, profile: Profile | null, watch = false, lo
     browse: (zone, cards, part) => later(() => started!.browse(zone, cards, part)),
     left: picturesLeft,
     notice: text => { log(text); sound('error') },
-    offline: (text, trying) => { banner(text); if (!trying) { started?.gone(); $('banner').append(' ', el('a', { href: '/' }, 'To the start page')) } },
+    offline(text, trying) {
+      banner(text)
+      musicSocket++
+      if (trying) started?.disconnectMusic()
+      else { later(() => started!.gone()); $('banner').append(' ', el('a', { href: '/' }, 'To the start page')) }
+    },
     online: () => banner(null),
   })
-}
-
-export function startTable(game: RemoteGame, info: RoomInfo, renderer: TableRenderer) {
-  const canvas = $('table') as HTMLCanvasElement, me = game.me, watching = me < 0
-  // Seats keep their place however many players there are, so the table can grow while playing.
-  const seats = makeSeats(10)
-  const shine = () => { renderer.setAuras(game.playable) }
-  /** Quality and motion can be changed while playing. */
-  const look = () => {
-    renderer.applyOptions()
-    document.body.classList.toggle('calm', options.calm)
-    shine()
-  }
-  look()
-  const drawMarks = () => {
-    const at = new Map(game.views().filter(c => c.zone === TABLE).map(c => [c.id, c]))
-    renderer.setMarks(game.info.arrows, s => game.player(s)?.color ?? '#ffd36b', id => at.get(id) ?? null)
-  }
-
-  /** Those you do not want to hear, until you close the page. A seat can go to somebody else, who is then heard. */
-  const quiet = new Set<string>(), whose = (seat: number) => game.watchers.find(w => w.seat === seat)?.id ?? `seat ${seat}`
-  /** What can be done about one person, apart from the game. */
-  const personMenu = (seat: number): MenuItem[] => {
-    const id = whose(seat), who = game.person(seat), off = quiet.has(id); if (!who || seat === me) return []
-    return [[off ? 'Hear their voice again' : 'Mute their voice for me', () => { if (off) quiet.delete(id); else quiet.add(id); voice.hush(); void players() }],
-      ...(game.host === me && (!('online' in who) || who.online) ? [sendAway(who.name, who.id, seat < WATCHERS ? 'Their seat and their cards are taken off this table. ' : '')] : [])]
-  }
-  const sendAway = (name: string, id: string, more = ''): MenuItem => ['Send away…', () => { if (confirm(`Send ${name} away? ${more}They can neither watch nor sit down here until this table has been empty for a while.`)) game.send({ do: 'sendaway', id }) }]
-
-  // Sound comes from the heads, so it follows their necks and yours.
-  const voice = new Voice({ send: m => game.quietly(m), notice: text => log(text), name: s => game.person(s)?.name ?? 'someone', quiet: s => quiet.has(whose(s)), changed: () => { if (laid) void players() } })
-  const speech = new Speech({ distance: s => (s === me || s < 0 ? 0 : renderer.mouthDistance(s)), notice: text => log(text) })
-
-  let heard: { seat: number; theme: string } | null = null
-  /** What each player had in front last: in a fight that is still heard after it is beaten, until the next one comes. */
-  const fronts = new Map<number, string>()
-  const music = new Music(), hum = () => {
-    if (!info.ours?.themes) return
-    const { turn, attacks, attacking } = game.info, who = turn.seat === null ? null : game.player(turn.seat), shown = who && game.info.types?.[who.seat]
-    for (const seat of seats.keys()) { const t = game.info.types?.[seat]; if (!t || game.info.out.includes(seat)) fronts.delete(seat); else if (t.length) fronts.set(seat, t[0]) }
-    // The opponents, beginning with whoever is next.
-    const foes = who ? [...fronts].filter(([s]) => s !== who.seat).sort(([a], [b]) => Number(a < who.seat) - Number(b < who.seat) || a - b).map(([, t]) => t) : []
-    // Between two Active Pokémon the theme stays what it was.
-    const theme = !shown ? NEUTRAL : shown.length ? themeAgainst(shown, foes) : heard?.seat === who.seat ? heard.theme : NEUTRAL; heard = who ? { seat: who.seat, theme } : null
-    music.follow({ theme, fighting: !!shown && (!!attacking || !!info.ours.phases?.[info.phases[turn.phase]]?.attack), attacks, ...(shown ? mood(info.ours, game.views(), who.seat, seats[who.seat]) : { heat: 0, low: false }) })
-  }
-
-  // ---- Players: figures, mats and counters follow the list the server sends.
-  let laid = false
-  async function players() {
-    const list = game.players, others = list.filter(p => p.seat !== me), heads = game.watchers.filter(w => w.seat !== game.head)
-    for (const id of quiet) if (id.startsWith('seat ') && !list.some(p => whose(p.seat) === id)) quiet.delete(id)
-    askOut(); drawStats(); drawTools(); drawTurn()
-    const names = [...others.map(label), ...heads.map(w => [w.name, 'watching', ...mics(w.seat)].join(' · '))]
-    const figures = [...others, ...heads].map((p, i) => ({
-      seat: p.seat,
-      label: names[i],
-      color: p.color,
-      portraitUrl: p.portrait ?? '/demo/portrait.png',
-      online: 'online' in p ? Boolean(p.online) : true,
-    }))
-    const n = Math.max(2, ...list.map(p => p.seat + 1)), here = seats.slice(0, n)
-    const mats = here.map(s => { const p = list.find(q => q.seat === s.index); return p ? { color: p.color, pictureUrl: p.mat ?? null } : null })
-    laid = true
-    await renderer.setPlayers({ figures, seats: here, mats, views: game.views() })
-  }
-  /** Counters our plugin adds show up once they are used. */
-  const extra = new Set(info.ours?.stats?.map(s => s.label)), versus = info.ours?.versus, tax = info.ours?.tax
-  // Older tables counted it for each player. What they have stays to be seen until it is put to 0.
-  if (tax) extra.add(tax.label)
-  let allStats = false
-  const mics = (seat: number) => (quiet.has(whose(seat)) ? ['muted by you'] : voice.all.filter(v => v.seat === seat && !v.listens).map(v => (v.muted ? '🔇' : '🎤')))
-  const label = (p: PlayerInfo) => [p.name, ...(game.info.out.includes(p.seat) ? ['out of the game'] : []), ...p.stats.flatMap((n, i) => (n || !extra.has(info.stats[i]) ? [`${info.stats[i]} ${n}`] : [])), ...(versus ? Object.entries(p.damage).map(([s, n]) => `${n} from ${game.player(Number(s))?.name ?? '?'}`) : []), ...(game.info.hidden.includes(p.seat) ? ['cards hidden'] : []), ...mics(p.seat), ...(p.online ? [] : ['away'])].join(' · ')
-  /** When your life runs out, a button asks for a while whether you are out. Life can be typed wrong, and some cards keep you in. */
-  let lifeWas: number[] | undefined, asking: number | undefined
-  function askOut() {
-    const now = game.player(me)?.stats; if (now && lostLife(info, lifeWas, now)) { clearTimeout(asking); asking = window.setTimeout(() => { asking = undefined; drawStats() }, 30_000) }
-    if (game.info.out.includes(me)) { clearTimeout(asking); asking = undefined }
-    lifeWas = now
-  }
-  function drawStats() {
-    const p = game.player(me), box = $('stats'); box.hidden = !(p && info.stats.length) && !info.globals.length
-    const line = (label: string, n: number, change: (by: number) => void, set: (to: number) => void) => el('div', { className: 'row' }, el('span', { textContent: label }), ...(watching ? [el('b', { textContent: String(n) })] : [
-      ...[-5, -1].map(k => el('button', { textContent: `−${-k}`, ariaLabel: `${label} minus ${-k}`, onclick: () => change(k) })),
-      el('button', { className: 'stat', textContent: String(n), title: 'Click to type a number', ariaLabel: `${label}: ${n}. Set it`, onclick: () => ask(label, String(n), t => { if (/^-?\d+$/.test(t.trim())) set(Math.max(-999_999, Math.min(999_999, Number(t)))) }) }),
-      ...[1, 5].map(k => el('button', { textContent: `+${k}`, ariaLabel: `${label} plus ${k}`, onclick: () => change(k) }))]))
-    const life = lifeStat(info), ran = asking !== undefined && !watching && p && p.stats[life] <= 0
-    box.replaceChildren(...(ran ? [el('button', { textContent: `${info.stats[life]} is ${p.stats[life]}. Are you out of the game?`, title: 'You get no more turns, but stay at the table. You can come back in', className: 'more', onclick: () => game.send({ do: 'out', on: true }) })] : []), ...(p ? info.stats.flatMap((s, i) => (extra.has(s) && (!allStats || s === tax?.label) && !p.stats[i] ? [] : [line(s, p.stats[i], n => game.stat(i, n), n => game.send({ do: 'stat', index: i, op: '=', n }))])) : []),
-      ...(p && versus ? game.players.flatMap(q => {
-        const n = p.damage[q.seat] ?? 0; if (q.seat === me || (!n && !allStats)) return []
-        const row = line(`${versus.label} from ${q.name}`, n, by => game.damage(q.seat, by), to => game.damage(q.seat, to - n)); row.title = `Also goes off your ${versus.stat.toLowerCase()}. ${versus.limit} is the limit`; if (n >= versus.limit) row.classList.add('over'); return [row]
-      }) : []),
-      ...(p && !watching && (extra.size || versus) ? [el('button', { textContent: allStats ? 'Show less' : versus ? `${versus.label}, ${[...extra][0]?.toLowerCase()} and more` : 'More', className: 'more', onclick: () => { allStats = !allStats; drawStats() } })] : []),
-      ...info.globals.map((s, i) => line(`${s} (shared)`, game.info.globals[i] ?? 0, n => game.send({ do: 'global', index: i, op: '+', n }), n => game.send({ do: 'global', index: i, op: '=', n }))))
-  }
-  /** Whose turn it is, and the phases to click through. */
-  let setting = false
-  function drawTurn() {
-    const { turn, hidden, out } = game.info, who = turn.seat === null ? null : game.player(turn.seat), button = (label: string, run: () => void, more: Record<string, unknown> = {}) => el('button', { textContent: label, disabled: watching, onclick: (e: Event) => { run(); (e.currentTarget as HTMLElement).blur() }, ...more })
-    const name = el('b', { textContent: `Turn ${turn.n}${who ? ` · ${turn.seat === me ? 'you' : who.name}` : ''}` }); if (who) name.style.color = `color-mix(in srgb, ${who.color} 45%, #fff)`
-    $('turn').replaceChildren(name, ...(who ? [button('‹', () => game.send({ do: 'turnto', by: -1 }), { title: 'Previous turn', ariaLabel: 'Previous turn' })] : []),
-      ...(who ? info.phases.map((p, i) => button(p, () => game.send({ do: 'phase', n: i }), i === turn.phase ? { ariaCurrent: 'step' } : {})) : []),
-      ...(who && info.phases.length ? [button('Next phase', () => game.send({ do: 'phase', by: 1 }), { title: 'Goes on to the next phase in which you have something to decide. Click a phase itself to go there without anything happening by itself' })] : []), ...(setting ? [] : [button(who ? 'Next turn' : 'I begin', () => game.send({ do: 'turnto', by: 1 }), who ? { title: 'Ends the turn. It may still stop where cards or players have something to do' } : {})]),
-      ...(hidden.includes(me) ? [button('Your cards are hidden from the others. Show them', () => game.send({ do: 'hide' }), { className: 'on' })] : []),
-      ...(out.includes(me) ? [button('You are out of the game. Come back in', () => game.send({ do: 'out', on: false }), { className: 'on' })] : []))
-  }
-
-  // ---- Cards.
-  /** Free places on your mat, for cards that are not dropped anywhere in particular. */
-  let given: { x: number; z: number; until: number; /** The card on its way there, if its front is known. */ card?: CardView }[] = []
-  function free(n: number): { x: number; z: number }[] {
-    const seat = seats[me], now = Date.now(); given = given.filter(g => g.until > now)
-    if (info.ours?.tokens && !watching) { const at = tokenPlaces(field()!, n, given); given.push(...at.map(p => ({ ...p, until: now + 1200 }))); return at }
-    const taken = [...game.views().filter(c => c.zone === TABLE), ...given].map(c => toSeat(seat, c.x, c.z)), out: { x: number; z: number }[] = []
-    // Places our plugin has a use for stay free as long as possible.
-    const kept = (info.ours?.slots ?? []).flatMap(s => Array.from({ length: s.max }, (_, i) => ({ x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0) })))
-    if (kept.length) for (const x of [0.66, -0.66, -1.32]) if (out.length < n && ![...taken, ...kept].some(t => Math.abs(t.x - x) < CARD_W && Math.abs(t.z + 0.72) < CARD_H)) out.push({ x, z: -0.72 })
-    if (!kept.length) for (const z of [-0.95, 0.05, 1.05]) for (let x = -1.35; x < 1.5; x += CARD_W + 0.07) if (out.length < n && !taken.some(t => Math.abs(t.x - x) < CARD_W && Math.abs(t.z - z) < CARD_H)) out.push({ x, z })
-    while (out.length < n) { const k = out.length; out.push({ x: -1.3 + (k % 12) * 0.12, z: -0.4 + (k % 12) * 0.05 }) }
-    // Places given away a moment ago may not be filled yet.
-    const all = out.map(p => toTable(seat, p.x, p.z)); given.push(...all.map(p => ({ ...p, until: now + 1200 }))); return all
-  }
-  /** `seen` are the fronts from a pile somebody looks through, which the view of the table does not have. */
-  const put = (ids: string[], up: boolean, reveal = false, seen: SeenCard[] = []) => {
-    const f = up && !game.info.hidden.includes(me) ? field() : null, at = new Map<string, { x: number; z: number }>()
-    // Cards known to us go where cards of their kind go. Where others see only the back, that would tell what they are.
-    if (f) {
-      const now = Date.now(), there = new Set(f.views.filter(v => v.zone === TABLE).map(v => v.id)); given = given.filter(g => g.until > now && !(g.card && there.has(g.card.id)))
-      const coming = given.flatMap(g => g.card ?? []), views = [...f.views.filter(v => !coming.some(c => c.id === v.id)), ...coming], cards = ids.map(id => ({ id, front: (seen.find(c => c.id === id) ?? f.views.find(v => v.id === id))?.front ?? null }))
-      const homes = homePlaces({ ...f, views }, cards, given.filter(g => !g.card)).filter(h => h !== null)
-      for (const { card } of homes) { const p = { x: card.x, z: card.z }; at.set(card.id, p); given.push({ ...p, card, until: now + 1200 }) }
-      // With other cards among them, the server chooses all the places and says so itself.
-      if (homes.length === ids.length) for (const n of new Set(homes.map(h => h.full))) if (n) log(n)
-    }
-    const rest = ids.filter(id => !at.has(id)); if (rest.length) free(rest.length).forEach((p, i) => at.set(rest[i], p))
-    // Only the server knows what a hidden card is, and so which row it goes to.
-    game.place(ids.map(id => ({ id, ...at.get(id)! })), up, reveal, false, up && rest.length > 0)
-  }
-  const browse = (seat: number, zone: string) => {
-    const z = game.zone(zone)!, seen = game.open(seat, zone)
-    if (seat === SHARED && watching && seen) return pileWindow(game, z.label, seen, null, put)
-    // Piles that everybody can see need no question to the server. Looking into the others is told to all.
-    if ((seat === me || seat === SHARED) && !(z.owner && seen)) return watching ? undefined : game.browse(zone)
-    if (seen) pileWindow(game, seat === me ? z.label : seat === SHARED ? sharedName(z).replace(/^./, c => c.toUpperCase()) : `${z.label} of ${game.player(seat)?.name}`, seen, seat === me || seat === SHARED ? zone : null, put)
-  }
-
-  // ---- Commands: typed, from scripts and from the plugin's buttons.
-  const context = (ids: string[]): Lines => ({ room: info, ids, me, spots: free })
-  const local: Record<Local['local'], () => void> = {
-    clear: clearLog, home: () => renderer.cameraReset(), beep: () => sound('alert'), spawn: () => spawnWindow(game, free), packs: () => library('packs'), 'hide-log': () => {},
-    fullscreen: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}),
-  }
-  const steps = (what: (ToServer | Local)[] | string) => { if (typeof what === 'string') log(what); else for (const s of what) if ('local' in s) local[s.local](); else game.send(s) }
-  const run = (line: string, ids: string[]) => { const r = parseLine(line, context(ids)); steps(r.steps); for (const e of r.errors) log(e) }
-  // ---- Our plugin: its buttons, and what they do.
-  const own = (): Field | null => (watching ? null : { ours: info.ours ?? PLAIN, views: game.views(), me, seat: seats[me], hidden: game.info.hidden.includes(me), lines: context([]) }), field = () => (info.ours ? own() : null)
-  function finish(d: Done, f: Field) {
-    for (const s of d.steps) if (!('local' in s) && s.do === 'place' && s.up && s.moves.every(m => f.views.find(v => v.id === m.id)?.zone !== TABLE)) input.play(s.moves, true, s.free); else if (!('local' in s) && s.do === 'browse' && !s.n) browse(seatOf(s.zone, me), s.zone); else steps([s])
-    for (const n of d.notes) log(n)
-    if (d.pick) { const { hint, then } = d.pick; input.pickCard(hint, id => { const now = own()!; finish(then(id, now), now) }) }
-  }
-  const buttons = (id: string) => { const f = own(); return f ? [...buttonsFor(f, id), ...pileButtons(f, id)] : [] }
-  const pushed = (b: Button, id: string | null) => { const f = own(); if (f) finish(press(b, f, id), f) }
-  const barItem = (b: Button): MenuItem => [b.label, b.menu ? b.menu.map(barItem) : () => pushed(b, null), ...(b.do && 'run' in b.do ? ({ '/draw': ['D'], '/flip': ['C'] }[b.do.run] ?? []) : [])] as MenuItem
-
-  /** The menu around a single card, and the card it is open for. It closes when that card goes to another zone. */
-  let around: string | null = null, aroundIn = ''
-  const radial = new RadialMenu($('radial'), { back: () => input.deselect(), hide: () => { around = null }, grab: e => { const id = around; around = null; radial.hide(); if (id) input.grab(e, id) }, icons: !!info.ours?.energyIcons })
-  // The menu lies over its card, so pointing at it shows the card as well.
-  const onRadialEnter = () => { const f = around ? renderer.card(around)?.front : null; if (f) showPreview(f, '', $('radial').getBoundingClientRect()) }
-  const onRadialLeave = () => showPreview(null)
-  $('radial').addEventListener('pointerenter', onRadialEnter); $('radial').addEventListener('pointerleave', onRadialLeave)
-  function drawAround() {
-    const zone = around ? renderer.card(around)?.zone : undefined, menu = around && zone === aroundIn ? input.menuOf(around) : null; if (menu) radial.show(menu); else { around = null; if (radial.open) { radial.hide(); showPreview(null) } }
-    renderer.redraw()
-  }
-  /** Buttons for the pile or the prize that was clicked: those of our plugin. */
-  function drawScripts() {
-    drawAround()
-    const id = renderer.focus, v = id ? renderer.card(id) : undefined, own = v && v.zone !== HAND && v.zone !== TABLE ? buttons(id!) : [], box = $('scripts'), rows = [...new Set(own.map(b => b.row ?? 0))].sort()
-    const button = (b: Button) => el('button', { textContent: b.label, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); pushed(b, id) }, ...(isOn(b, v!) ? { className: 'on', ariaPressed: 'true' } : {}) }), taxed = tax && v?.tax ? [el('span', { textContent: `${tax.label} ${v.tax}` })] : []
-    box.hidden = !own.length; box.replaceChildren(...rows.map((r, i) => el('div', {}, ...(i ? [] : taxed), ...own.filter(b => (b.row ?? 0) === r).map(button))))
-  }
-  /** Keeps the menu over its card, and the buttons at the top edge of theirs, wherever you look. */
-  function placeScripts() {
-    const box = $('scripts')
-    if (radial.open && around) { const p = renderer.cardScreenPoint(around); if (p) radial.place(p.x, p.y) }
-    const focusId = renderer.focus, c = box.hidden || !focusId ? undefined : renderer.card(focusId); if (!c) return
-    const p = renderer.scriptAnchor(focusId!, !!game.zone(c.zone)?.grid); if (!p) return
-    const side = Math.max(120, box.offsetWidth / 2 + 4)
-    box.style.left = `${Math.max(side, Math.min(innerWidth - side, p.x))}px`; box.style.top = `${Math.max(60, Math.min(innerHeight - 20, p.y))}px`; box.style.visibility = p.visible ? '' : 'hidden'
-  }
-  const say = $('say') as HTMLInputElement
-  const whisper = (seat: number) => { say.value = `/w ${seat + 1} `; say.focus() }
-  const propose = (label: string, what: Proposal): MenuItem => [label, () => game.send({ do: 'propose', what })]
-  const dieMenu = (): MenuItem[] => [
-    ...[4, 6, 8, 10, 12, 20, 100].map((n): MenuItem => [`D${n}`, () => game.roll(n), n === 6 ? '6' : n === 20 ? '2' : undefined]), ['Coin', () => game.roll(2), 'C'],
-    ['Several or other dice…', () => ask('Which dice? For example 3d6, 10d2 for coins, or d7', '2d6', t => { const m = /^\s*(\d*)\s*d\s*(\d+)\s*$/i.exec(t); if (m) run(`/roll d${m[2]} ${m[1] || 1}`, []); else log('Write dice like 3d6') })],
-    ['Random number…', () => ask('Random number from … to …', '1,100', t => run(`/random ${t}`, []))], ['Pick a player by chance', () => game.send({ do: 'pick' })],
-  ]
-  const everybody = (): MenuItem[] => [propose('New game', 'new-game'), propose('Clear the table', 'clear-table'), propose('Shuffle all decks', 'shuffle-all'), propose('Pass all hands clockwise', 'swap-clockwise'), propose('Pass all hands counterclockwise', 'swap-counterclockwise')]
-  const plain = info.actions.filter(a => a.kind !== 'SPAWNPLAYERICON'), act = (a: (typeof plain)[number]): MenuItem => [a.label, () => steps(action(a, context([]))), a.kind === 'DRAWCARD' ? 'D' : a.kind === 'ALLYOURCARDSMAKERIGHT0DEGREES' ? 'U' : undefined]
-  const tableMenu = (): MenuItem[] => [
-    ...(plain.some(a => a.kind === 'DRAWCARD') ? [] : [['Draw a card', () => game.draw(), 'D'] as MenuItem]), ...plain.map(act), ['Dice and chance…', dieMenu()],
-    ...(plain.some(a => a.kind === 'SPAWNCARD') ? [] : [['Make a card or token…', local.spawn] as MenuItem]), [game.info.hidden.includes(me) ? 'Show my cards on the table again' : 'Hide my cards on the table', () => game.send({ do: 'hide' })],
-    game.info.out.includes(me) ? ['Come back into the game', () => game.send({ do: 'out', on: false })] : ['I am out of the game', () => game.send({ do: 'out', on: true })],
-    ...(game.info.arrows.length ? [['Wipe all arrows and marks', () => game.send({ do: 'erase' })] as MenuItem] : []), ['For everybody (all must agree)…', everybody()],
-  ]
-  // A close look at what just happened. Only for a seated player, and only while nothing else needs the screen.
-  let asks = false, votes = false
-  const panel = new ActionPanel($('action'), () => !!info.ours?.energyIcons)
-  const input = connect({
-    canvas, renderer, game, seats, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, personMenu, whisper,
-    selected: open => { around = open ?? null; aroundIn = open ? renderer.card(open)?.zone ?? '' : ''; drawScripts() },
-    shot: { get active() { return renderer.shotActive }, dismiss: () => renderer.dismissShot() },
-  })
-
-  // ---- Buttons.
-  const help: [string, string][] = [
-    ['Hold right button', 'Look around'], ['Right click', 'Menu for a card, pile, player or the table'], ['Wheel', 'Lean straight ahead; rolling back returns to your seat'], ['Click a player', 'Look at that mat (Home goes back)'],
-    ['Drag', 'Move cards; on empty table, select several'], ['Shift or Ctrl and click', 'Select several cards, on the table or in your hand. The keys, the menu and dragging then work on all of them'], ['Click a pile', 'Shows buttons for what you do most with it: draw, shuffle, look through'], ['Double click', 'Tap a card, draw from the deck, look through another pile'], ['Point at a card', `Read it. F turns it over, T taps, X discards, H takes it to your hand, N writes a note, A attaches it, + and - change counters`], ['Middle button, or Shift and drag', 'Draw an arrow; a click with the middle button draws a ring'], ['Click your card', `Opens the menu around it, on the table or in your hand. The big button in the middle plays it, uses its ability or attacks, when the rules allow that. Back or Escape closes it${info.ours ? '. A double click in your hand plays the card' : ''}`],
-    ['D, S, U', 'Draw, shuffle, untap all'], ['V', 'After pressing Voice: mute or unmute your open microphone, or hold it to talk if you chose push to talk. You hear the others from where their heads are, so lean over to talk to somebody'], ['6, 2, C', 'Roll a D6, roll a D20, flip a coin'], ['Enter', 'Chat, or commands such as /draw 7, /roll d20 3, /p=20, /w 2 hello (whisper to player 2), /tts hello (read aloud to everybody), /secret text, /out (no more turns for you) and /in, several joined by ;'], ['@ and # in the chat', 'Name a card (@Name) or a mechanic (#Haste): pick it from the list with the arrow keys and Tab or Enter. Point at such a name to see the card or what it means'],
-  ]
-  const flying: [string, string][] = [
-    ['W, A, S, D or arrows', 'Fly ahead, back and to the sides'], ['E, Q', 'Fly up, down'], ['Shift', 'Hold it to fly faster'], ['Hold a mouse button', 'Look around'], ['Wheel', 'Fly straight ahead or back'], ['Click a player', 'Look at that mat (Home goes back to where you started)'],
-    ['Point at a card', 'Read it'], ['Talk', 'You hear everybody who talks, from where their heads are. Press Talk to answer: they hear you from where you fly. V mutes your microphone, or is held to talk'], ['L', 'Cards and deck editor'],
-  ]
-  const invite = async () => { const only = !info.address && /^(localhost|127\.|\[::1)/.test(location.hostname), url = `${info.address ?? location.origin}/t/${game.id}`; if (only) log('This link only works on this computer. README.md and docs/hosting.md tell how friends can reach you'); try { await navigator.clipboard.writeText(url); log(`Link copied. Send it to the people you want to play with${game.locked ? ', and tell them the password' : ''}`) } catch { dialog('Invite', el('p', { textContent: 'Send this link to the people you want to play with:' }), el('input', { value: url, readOnly: true })) } }
-  const you = () => { const d = dialog('You', profileForm((p, unsent) => { game.send({ do: 'profile', profile: p }); for (const k of unsent) if (!watching) share(game.id, k); else if (k === 'portrait' && game.key) share(game.id, k, game.key); d.close() }, 'Save'), ...(watching ? [] : [el('p', {}, el('button', { textContent: 'Leave the table', onclick: () => leave() }))])) }
-  const leave = () => { const d = dialog('Leave the table?', el('p', { textContent: 'Your seat and your cards are taken off this table. To come back later, just close the page instead.' }), el('div', { className: 'row' }, el('button', { textContent: 'Leave', onclick: () => { game.send({ do: 'leave' }); d.close() } }), el('button', { textContent: 'Stay', onclick: () => d.close() }))) }
-  const library = (page?: Page) => openLibrary(info.plugin, watching ? null : {
-    play: (name, text) => game.send({ do: 'deck', name, text }), zones: info.zones.filter(z => !z.shared).map(z => ({ key: z.key, label: z.key === HAND ? 'your hand' : z.label })), pack: (title, to) => game.send({ do: 'pack', title, to }),
-  }, page)
-  let tools = ''
-  function drawTools() {
-    const deck = !!game.player(me)?.deck, heads = game.watchers.filter(w => w.seat !== game.head), nameless = game.host === me && !watching ? game.unnamed : [], now = `${watching} ${deck} ${game.players.length < 2} ${game.host === me} ${game.locked} ${game.playersOnly} ${JSON.stringify(heads.map(w => [w.id, w.name, quiet.has(w.id)]))} ${JSON.stringify(nameless)} ${voice.on} ${voice.muted} ${options.mic} ${voice.talkers}`; if (now === tools) return
-    tools = now
-    const extra = plain.filter(a => a.button && a.kind !== 'SPAWNCARD' && !/^(ROLLD|FLIPCOIN)/.test(a.kind)).map(act)
-    toolbar([
-      ...(watching ? [] : [
-        ...(deck && info.ours ? [...info.ours.bar.map(barItem), ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : deck ? [...(plain.some(a => a.button && a.kind === 'DRAWCARD') ? [] : [['Draw', () => game.draw(), 'D'] as MenuItem]), ...extra, ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : []),
-        ['Dice', dieMenu()], [deck ? 'Decks' : 'Load a deck', () => void deckWindow(game, () => library())], ...(info.ours && !info.ours.tokens ? [] : [[info.ours ? 'Make a token' : 'Make a card', local.spawn] as MenuItem]),
-      ] as MenuItem[]),
-      ...(watching && game.head === null ? [] : voice.on ? [options.mic === 'push' ? [voice.muted ? 'Hold V to talk' : 'Talking', () => voice.mute()] : [voice.muted ? 'Unmute' : 'Mute', () => voice.mute(), 'V'], [options.mic === 'push' ? 'Use open mic' : 'Use push to talk', () => { setOption('mic', options.mic === 'push' ? 'open' : 'push'); voice.mode() }], [watching ? 'Stop talking' : 'Leave voice', () => voice.stop()]] : [[`${watching ? 'Talk' : 'Voice'}${voice.talkers ? ` (${voice.talkers} talking)` : ''}`, () => void voice.start()]]) as MenuItem[],
-      ...(game.players.length < 2 ? [['Invite', () => void invite()] as MenuItem] : []),
-      ['Menu', [['Cards and deck editor', () => library(), 'L'], ['Booster packs', () => library('packs')], ['Invite others', () => void invite()], ...(watching ? [] : [['Saved games', () => game.send({ do: 'saves' })]] as MenuItem[]), ...(game.host === me && !watching ? [[game.locked ? 'Change the password' : 'Set a password', () => passwordWindow(game)], [game.playersOnly ? 'Let people watch again' : 'Players only: nobody may watch', () => game.send({ do: 'playersonly', on: !game.playersOnly })]] as MenuItem[] : []),
-        ...(heads.length + nameless.length ? [['People watching…', [...heads.map((w): MenuItem => [w.name, personMenu(w.seat)]), ...nameless.map((u): MenuItem => [unnamed(u.n), [sendAway(unnamed(u.n), u.id)]])]]] as MenuItem[] : []), ...(watching && game.head === null ? [] : [[watching ? 'You: name, portrait' : 'You: name, portrait, playmat', you]] as MenuItem[]), [watching ? 'Options' : 'Options and chat buttons', () => optionsWindow(game, drawCanned, look, voice, speech, music)], ['Help', () => toggleHelp(watching ? flying : help)]]],
-    ])
-    $('bar').querySelectorAll('button').forEach(b => { if (b.textContent === 'Load a deck' || b.textContent === 'Unmute' || b.textContent === 'Talking') b.classList.add('main') })
-  }
-  say.hidden = watching
-  const enter = (line: string) => run(line, [...renderer.selected])
-  function drawCanned() { $('canned').replaceChildren(...(watching ? [] : canned(game)).map(l => el('button', { textContent: l, onmousedown: (e: Event) => e.preventDefault(), onclick: () => { enter(l); say.blur() } }))) }
-  drawCanned()
-  const suggesting = suggestions(say, info.plugin)
-  say.onkeydown = e => { if (suggesting(e)) return; if (e.key === 'Enter') { enter(say.value); say.value = ''; say.blur() } else if (e.key === 'Escape') say.blur() }
-  // Letting go counts wherever the focus is by then; in another window it would go unnoticed, so leaving counts too.
-  let held = false; const release = () => { if (held) { held = false; voice.key(false) } }
-  const onKeyUpV = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'v') release() }
-  const onKeyDownGlobal = (e: KeyboardEvent) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || (e.target as HTMLElement).matches('select, input, textarea')) return
-    if (e.key.toLowerCase() === 'l') { e.preventDefault(); library() } else if (e.key.toLowerCase() === 'v') { if (!e.repeat) { held = true; voice.key(true) } } else if (e.key === 'Enter' && !(e.target as HTMLElement).matches('button') && !watching) { e.preventDefault(); say.focus() }
-  }
-  addEventListener('keyup', onKeyUpV); addEventListener('blur', release); addEventListener('keydown', onKeyDownGlobal)
-
-  const onFlyKeyDown = (e: KeyboardEvent) => {
-    renderer.cameraFlyFast(e.shiftKey)
-    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || (e.target as HTMLElement).matches('select, input, textarea')) return
-    if (renderer.cameraFlyKey(e.code, true)) { e.preventDefault(); renderer.redraw() }
-  }
-  const onFlyKeyUp = (e: KeyboardEvent) => { renderer.cameraFlyFast(e.shiftKey); renderer.cameraFlyKey(e.code, false) }
-  const onFlyBlur = () => renderer.cameraFlyStop()
-  if (watching) { addEventListener('keydown', onFlyKeyDown); addEventListener('keyup', onFlyKeyUp); addEventListener('blur', onFlyBlur) }
-
-  const QUESTIONS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'remove every card from the table for good', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game with the same decks', load: 'go back to the saved game' }
-  function vote(m: Extract<ToClient, { t: 'vote' }>) {
-    votes = !!m.what && m.ask; if (votes) renderer.stopPlayback()
-    const box = $('vote'); box.hidden = !m.what; if (!m.what) return
-    const answer = (yes: boolean) => () => game.send({ do: 'agree', yes }), own = !watching && !m.ask && m.by === game.player(me)?.name
-    box.replaceChildren(el('p', { textContent: `${own ? 'You want' : `${m.by} wants`} to ${QUESTIONS[m.what]}${m.name ? ` "${m.name}"` : ''}.` }), ...(m.ask ? [el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Agree', onclick: answer(true) }), el('button', { textContent: 'No', onclick: answer(false) }))]
-      : [el('p', { textContent: `Waiting for ${m.waiting.join(', ')}` }), ...(own ? [el('button', { textContent: 'Never mind', onclick: answer(false) })] : [])]))
-  }
-
-  /** What the server asks for a card or while a game is set up, and whom everybody waits for. */
-  function asked({ asked: a }: Extract<ToClient, { t: 'asked' }>) {
-    asks = !!a?.question; if (asks) { renderer.stopPlayback(); around = null; drawAround() }
-    const box = $('asked'); box.hidden = !a; setting = !!a; drawTurn(); if (!a) return
-    box.replaceChildren(...questionBox(a, watching, !!info.ours?.energyIcons, m => game.send(m)))
-  }
-
-  // An animated shot on a narrow window puts its panel along the bottom, so that the points keep the top.
-  const showPanel = () => { const p = renderer.actionPanelState(innerWidth, innerHeight); panel.show(p.cue, p.box, p.compact) }
-  const resize = () => { renderer.resize(innerWidth, innerHeight); showPanel() }
-  addEventListener('resize', resize); resize()
-
-  /** Tells the others where you look, if that changed. */
-  let told = '', toldAt = 0
-  function tellGaze(t: number) {
-    const g = renderer.gaze(), round3 = (n: number) => Math.round(n * 1000) / 1000, now = { eye: g.eye.map(round3), yaw: round3(g.yaw), pitch: round3(g.pitch) }, text = JSON.stringify(now)
-    if (text !== told) { told = text; toldAt = t; game.gaze(now) }
-  }
-  const shy = new Shy(); let reached = 'null', reachedAt = 0
-  /** Moves your own hand to what you drag, and tells the others where it is, as far as they may know. */
-  function tellReach(t: number) {
-    const held = input.held()
-    renderer.setMyReach(held ? [held.p.x, 0, held.p.z] : null)
-    const at = shy.at(t, held && { ...held, p: toSeat(seats[me], held.p.x, held.p.z) }), text = JSON.stringify(at)
-    if (text !== reached && (!at || t - reachedAt > REACH_MS)) { reached = text; reachedAt = t; game.reach(at) }
-  }
-  // Nothing is drawn in a hidden tab, so nothing would tell that the hand is back. Whoever still drags when they return, reaches again.
-  const onVisibility = () => {
-    if (!document.hidden) return
-    if (!watching && reached !== 'null') { reached = 'null'; game.reach(null) }
-    renderer.stopPlayback()
-  }
-  document.addEventListener('visibilitychange', onVisibility)
-  // The server tells everybody, you too: so all hear the same, once, and both heads bounce or neither. It has to know first that you are there.
-  const faced = !watching || game.head !== null
-  void readyKiss()
-
-  renderer.start({
-    onBump: (seat, hard) => { tellGaze(performance.now()); game.bump(seat, hard) },
-    onRollDone: (r, seat, text) => {
-      const p = game.player(seat); log(text, { name: p?.name ?? '', color: p?.color })
-      if (r.dice[0].kind === 'coin' && r.dice.length === 1) sound(r.dice[0].value ? 'heads' : 'tails')
-    },
-    onShotChange: active => { document.body.classList.toggle('shot', active); if (active) showPreview(null) },
-    onAfterDraw: () => { showPanel(); placeScripts() },
-    onCameraMoved: () => input.follow(),
-    onFps: text => { $('fps').textContent = text },
-    isShotEligible: () => !watching && !options.calm && !document.hidden && !input.busy() && !asks && !votes && !document.querySelector('dialog[open]:not(.passing)') && !!$('menu').hidden,
-    talkLevel: s => Math.max(voice.level(s), speech.level(s)),
-    clockNow: () => game.clock.now,
-  }, t => {
-    if (!watching) tellReach(t)
-    music.duck(voice.talking || speech.reading)
-    renderer.step(t, input.raiseGoal())
-    voice.update(renderer.listenerPose(), s => renderer.mouthPosition(s))
-    if (t - toldAt > GAZE_MS && faced) tellGaze(t)
-  })
-  if (watching && game.head !== null) voice.listen()
-  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), game, renderer, voice, put, free, run, input, info, ...(renderer.devHandle?.() ?? {}) } })
-
-  return {
-    players() { hum(); void players() },
-    change(c: Change) {
-      hum()
-      renderer.syncCards(game.views(), { shuffled: c.shuffled, moves: c.moves, instant: c.instant, played: c.played })
-      if (c.instant) renderer.stopPlayback()
-      if (c.actions?.length && !document.hidden) renderer.offerActions(c.actions, performance.now())
-      if (c.cue && !document.hidden) renderer.offerCue(c.cue, performance.now())
-      if (c.cries) void cry(game.room!.plugin, c.cries)
-      input.arrived()
-      if (game.info.arrows.length) drawMarks()
-      drawScripts()
-      renderer.redraw()
-    },
-    table() { hum(); drawTurn(); drawStats(); drawMarks(); void players(); renderer.redraw() },
-    vote, asked, playable: () => { shine(); drawAround() },
-    saves(l: SavedGame[]) { savesWindow(game, l) },
-    gaze(seat: number, g: Gaze) { renderer.setGaze(seat, g) },
-    reach(seat: number, at: [x: number, z: number] | null) { renderer.setReach(seat, at) },
-    bump(seats: [number, number], hard: boolean) {
-      const own = watching ? game.head : me
-      // Heads you do not want to see are not there for you.
-      if (options.hideHeads && seats.some(s => s !== own && s >= WATCHERS)) return
-      void bumpSound(hard); if (hard && own !== null && seats.includes(own)) renderer.cameraBounce()
-    },
-    voice(m: Parameters<Voice['list']>[0]) { voice.list(m) },
-    signal(from: string, data: string) { voice.signal(from, data) },
-    speak(seat: number, text: string, lang?: string) { if (!quiet.has(whose(seat))) speech.say(seat, text, lang) },
-    /** Connected again. The server forgot where you look and reach, and tells who else does. */
-    again() { told = ''; reached = 'null'; renderer.setConnected(true); renderer.resetFigures(); shine(); voice.again(); renderer.stopPlayback() },
-    gone() { renderer.setConnected(false); voice.gone(); music.close(); renderer.stopPlayback() },
-    roll(seat: number, text: string, r: RollResult) { renderer.playRoll(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie') },
-    browse(zone: string, list: Parameters<typeof pileWindow>[2], part: boolean) { const z = game.zone(zone)!, name = zone === HAND ? 'your hand' : z.shared ? `the ${sharedName(z)}` : `your ${z.label}`; pileWindow(game, part ? `The top of ${name}` : name.replace(/^./, c => c.toUpperCase()), list, zone, put, part) },
-    dispose() {
-      clearTimeout(asking)
-      removeEventListener('keyup', onKeyUpV); removeEventListener('blur', release); removeEventListener('keydown', onKeyDownGlobal)
-      if (watching) { removeEventListener('keydown', onFlyKeyDown); removeEventListener('keyup', onFlyKeyUp); removeEventListener('blur', onFlyBlur) }
-      removeEventListener('resize', resize)
-      document.removeEventListener('visibilitychange', onVisibility)
-      $('radial').removeEventListener('pointerenter', onRadialEnter); $('radial').removeEventListener('pointerleave', onRadialLeave)
-      input.dispose()
-      renderer.dispose()
-    },
-  }
 }

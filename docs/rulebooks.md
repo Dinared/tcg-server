@@ -41,7 +41,7 @@ No rules.
 ## A phase begins
 
 - **Asks:** When the turn moves on into a phase by "Next phase" or "Next turn", but not when somebody picks one by hand: what happens by itself, and does it wait for the players?
-- **Decides:** `untap`, `draw`, `between` and then `recovers` for what happens, `goesOn` if the next phase follows at once, and `waits` with reasons why it does not after all. Nothing happens and it waits when no rule says so.
+- **Decides:** `untap`, `draw`, `loses` and `between` and then `recovers` for what happens, `goesOn` if the next phase follows at once, and `waits` with reasons why it does not after all. Nothing happens and it waits when no rule says so.
 - **When a rule stops:** The rules after it have no say about this phase.
 
 **magic**
@@ -64,12 +64,13 @@ No rules.
 **pokemon**
 
 1. Draw: the player draws a card
-2. Checkup: counters such as Poison do what they do between turns
-3. Checkup: Burned ends if a coin shows heads for any card
-4. Checkup: Asleep ends if a coin shows heads for any card
-5. Checkup: Paralyzed ends for cards of the player
-6. Draw: goes on by itself
-7. Checkup: goes on by itself
+2. Draw: the player loses the game when there are no cards left to draw
+3. Checkup: counters such as Poison do what they do between turns
+4. Checkup: Burned ends if a coin shows heads for any card
+5. Checkup: Asleep ends if a coin shows heads for any card
+6. Checkup: Paralyzed ends for cards of the player
+7. Draw: goes on by itself
+8. Checkup: goes on by itself
 
 ## A card is played
 
@@ -108,11 +109,22 @@ A gate is a course of events that waits for players, from [server/rules/gate.ts]
 
 Begins at `begin`.
 
-- `begin` The coin has been flipped (goes on by itself)
+- `begin` The game begins (goes on by itself)
+  - to `open` if somebody may play a card before the coin; then draw the first hand
   - to `first` if they choose who begins
   - to `hand` if they do not choose who begins; then draw the first hand
+- `open` Looks at the opening hand (goes on by itself)
+  - to `before`
+- `before` Before the coin flip (asks)
+  - `play` to `after`; then play the card before the coin
+  - `pass` to `after`; then does not play a card before the coin
+- `after` Waits for the others (goes on by itself)
+  - to `coin` if everybody has answered about cards before the coin; then write down who begins
+- `coin` The coin is flipped (goes on by itself)
+  - to `first` if they choose who begins
+  - to `hand` if they do not choose who begins
 - `first` Who begins? (asks)
-  - `choose` to `hand`; then write down who begins, draw the first hand
+  - `choose` to `hand`; then write down who begins
 - `hand` Looks at the hand (goes on by itself)
   - to `place` if it is known who begins and the hand has a Basic Pokémon
   - to `again` if it is known who begins and the hand has no Basic Pokémon
@@ -121,8 +133,10 @@ Begins at `begin`.
 - `place` Put down your Pokémon (asks)
   - `done` to `placed` if one Basic Pokémon is Active and nothing but Basic Pokémon is on the table; then lay out the prizes
 - `placed` Waits for the others (goes on by itself)
-  - to `extra` if everybody has put down their Pokémon and it is known who begins and they may draw extra cards
-  - to `ready` if everybody has put down their Pokémon and it is known who begins and they may draw no extra cards
+  - to `who` if everybody has put down their Pokémon and it is known who begins; then the Active Pokémon decides who begins
+- `who` Who begins (goes on by itself)
+  - to `extra` if they may draw extra cards
+  - to `ready` if they may draw no extra cards
 - `extra` Extra cards (asks)
   - `draw` to `bench` if they want some; then draw the extra cards
   - `draw` to `ready` if they want none

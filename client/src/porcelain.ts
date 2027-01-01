@@ -22,24 +22,30 @@ const PARS = /* glsl */`
       c += vec3(1.0, 0.88, 0.72) * 14.0 * gleamLamps * on * smoothstep(3.2, 3.5, p.y); }
     return c;
   }`
-const GLAZE = /* glsl */`
-  {
+const CLAY = /* glsl */`
     // White clay is a little brighter than other things, but keeps its shape in strong light: what is very bright comes closer to white slowly.
     outgoingLight *= 1.3; float most = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)), kept = most < 0.4 ? most : 0.4 + 0.46 * (1.0 - exp(-(most - 0.4) / 0.9));
-    outgoingLight *= kept / max(most, 1e-4);
-    vec3 look = normalize(vViewPosition), n = normalize(normal); float facing = clamp(dot(look, n), 0.0, 1.0), mirror = 0.07 + 0.6 * pow(1.0 - facing, 5.0);
+    outgoingLight *= kept / max(most, 1e-4);`
+/** `first` changes the material under the glaze, and `least` is how much it mirrors when seen straight on. */
+const glaze = (first: string, least: number) => /* glsl */`
+  {${first}
+    vec3 look = normalize(vViewPosition), n = normalize(normal); float facing = clamp(dot(look, n), 0.0, 1.0), mirror = ${f(least)} + 0.6 * pow(1.0 - facing, 5.0);
     vec3 from = (cameraPosition - vViewPosition * mat3(viewMatrix) - vec3(0.0, ${f(FLOOR)}, 0.0)) / ${f(UNIT)}, to = reflect(-look, n) * mat3(viewMatrix);
     outgoingLight = outgoingLight * (1.0 - mirror) + gleamRoom(from, to, 0.02 + 0.7 * length(fwidth(n))) * mirror;
   }
   #include <opaque_fragment>`
 
-/** Makes a lit material look like glazed porcelain: it mirrors the windows and lamps of the room. `key` tells apart materials that change the same shader in another way first. */
-export function porcelain(mat: MeshLambertMaterial, key = ''): MeshLambertMaterial {
+/** Lets a lit material mirror the windows and lamps of the room. */
+function shiny(mat: MeshLambertMaterial, key: string, end: string): MeshLambertMaterial {
   const before = mat.onBeforeCompile
   mat.onBeforeCompile = (s, gl) => {
     before.call(mat, s, gl); s.uniforms.gleamWindows = gleam.windows; s.uniforms.gleamLamps = gleam.lamps
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>${PARS}`).replace('#include <opaque_fragment>', GLAZE)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>${PARS}`).replace('#include <opaque_fragment>', end)
   }
-  mat.customProgramCacheKey = () => `porcelain ${key}`
+  mat.customProgramCacheKey = () => key
   return mat
 }
+/** Makes a lit material look like glazed porcelain. `key` tells apart materials that change the same shader in another way first. */
+export const porcelain = (mat: MeshLambertMaterial, key = '') => shiny(mat, `porcelain ${key}`, glaze(CLAY, 0.07))
+/** Puts clear, polished lacquer over a lit material, which keeps its own colour below. */
+export const lacquer = (mat: MeshLambertMaterial) => shiny(mat, 'lacquer', glaze('', 0.005))

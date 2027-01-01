@@ -5,7 +5,7 @@ import { readPokemon } from '../plugins/pokemon/text.ts'
 import { match as duel } from './duel.ts'
 import { seats as seatPlaces } from '../shared/layout.ts'
 import { slotOf } from '../shared/ours.ts'
-import { ACTIVE, BENCH, plugins, table } from './course.ts'
+import { ACTIVE, BENCH, NO_AUTO, plugins, table } from './course.ts'
 import type { Viewer } from './room.ts'
 
 const mon = (Text = '[C] Tap: 20 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
@@ -86,7 +86,7 @@ const STADIUM = "This card stays in play when you play it. Discard this card if 
 
 test('a Stadium that cuts both Benches to three when it comes into play has each player discard, the player who played it first', t => {
   const cards: Record<string, Record<string, string>> = { ...CARDS, Mate: { Stage: 'Basic', HP: '100', Type: 'Fire', Text: '[C] Tap: 10 damage.' }, Rest: { Stage: 'Trainer - Stadium', Text: STADIUM } }
-  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, cards), { room, all: [a, b], load, put } = g, { data } = room.game
+  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, NO_AUTO, cards), { room, all: [a, b], load, put } = g, { data } = room.game
   const name = (c: { print: number }) => data.prints[c.print].name
   const lay = (v: Viewer, names: string[], extra: string[]) => {
     const all = [...names, ...extra], n: Record<string, number> = {}; for (const c of all) n[c] = (n[c] ?? 0) + 1
@@ -125,7 +125,7 @@ test('a discard search for a Trainer card that leaves out the card itself, after
 
 test('when Bob plays the Stadium, Bob is asked first, and both Benches are cut to three at once, not at the end of the turn', t => {
   const cards: Record<string, Record<string, string>> = { ...CARDS, Mate: { Stage: 'Basic', HP: '100', Type: 'Fire', Text: '[C] Tap: 10 damage.' }, Rest: { Stage: 'Trainer - Stadium', Text: STADIUM } }
-  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, undefined, cards), { all: [a, b], load, put } = g, { data } = g.room.game
+  const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup'], undefined, NO_AUTO, cards), { all: [a, b], load, put } = g, { data } = g.room.game
   const lay = (v: Viewer, names: string[], extra: string[]) => {
     const all = [...names, ...extra], n: Record<string, number> = {}; for (const c of all) n[c] = (n[c] ?? 0) + 1
     load(v, n); v.do({ do: 'draw', n: all.length })

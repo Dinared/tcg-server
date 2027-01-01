@@ -14,7 +14,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Plain: mon(), Next: mon(), Dummy: mon(), BenchOne: mon(), BenchTwo: mon(),
   Weak: mon(undefined, { HP: '40' }), Long: mon(undefined, { HP: '100', 'Retreat Cost': '4' }), Short: mon(undefined, { HP: '100', 'Retreat Cost': '3' }),
   Blaze: mon('[C] Smash: 120 damage.'), Tap: mon('[C] Tap: 50 damage.'), Heavy: mon('[C] Heavy: 250 damage.', { HP: '400' }),
-  Mega: mon('[C] Mega: 250 damage.', { Stage: 'Mega - Evil (ex)', HP: '400' }),
+  Mega: mon('[C] Mega: 250 damage.', { Stage: 'Basic (ex) (Mega)', RegMark: 'J', HP: '400' }),
   Flarewing: mon('When your Pokemon V is Knocked Out, your opponent takes 2 Prize cards.', { Stage: 'Basic (V)', HP: '40', Type: 'Water', Weakness: 'Fire x2', 'Retreat Cost': '2' }),
   Tidefin: mon('When your Pokemon V is Knocked Out, your opponent takes 2 Prize cards.', { Stage: 'Basic (V)', HP: '40', Type: 'Water', Weakness: 'Fire x2', 'Retreat Cost': '2' }),
   OtherV: mon('When your Pokemon V is Knocked Out, your opponent takes 2 Prize cards.', { Stage: 'Basic (V)', HP: '40', Type: 'Water', Weakness: 'Fire x2', 'Retreat Cost': '2' }),

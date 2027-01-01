@@ -29,6 +29,8 @@ function makeElement(id = '') {
     hidden: false,
     textContent: '',
     value: '',
+    offsetLeft: 0,
+    offsetTop: 0,
     offsetWidth: 180,
     offsetHeight: 80,
     scrollHeight: 80,
@@ -120,7 +122,7 @@ Object.assign(globalThis, {
 })
 
 const { connect } = await import('../client/src/input.ts')
-const { startTable } = await import('../client/src/table.ts')
+const { startCardTable } = await import('../client/src/modes/card/surface.ts')
 
 const ZONES: Zone[] = [
   { key: HAND, label: 'Hand', owner: true, others: false, shared: false, x: 0, z: 0 },
@@ -290,9 +292,10 @@ class MockTableRenderer implements TableRenderer {
 
 test('non-3D client modules have zero static imports of three', () => {
   const roots = [
-    'table.ts', 'input.ts', 'tableRenderer.ts', 'lobby.ts', 'library.ts',
-    'editor.ts', 'ui.ts', 'windows.ts', 'radialMenu.ts', 'question.ts',
-    'game.ts', 'voice.ts', 'music.ts', 'speech.ts', 'pictures.ts', 'bumpSound.ts',
+    'table.ts', 'modes/card/surface.ts', 'shell/connection.ts', 'input.ts', 'tableRenderer.ts',
+    'lobby.ts', 'library.ts', 'editor.ts', 'ui.ts', 'windows.ts', 'radialMenu.ts', 'question.ts',
+    'game.ts', 'voice.ts', 'music.ts', 'musicRollout.ts', 'musicSync.ts', 'musicTrace.ts',
+    'speech.ts', 'pictures.ts', 'bumpSound.ts',
   ].map(name => resolve(import.meta.dirname, '..', 'client', 'src', name))
   const seen = new Set<string>()
   const importRe = /(?:^|\n)\s*(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g
@@ -437,7 +440,7 @@ test('input.ts picks, hovers, selects, drags, drops, and sketches via MockTableR
   assert.ok(renderer.calls.some(c => c.op === 'cameraReset'))
 })
 
-test('table.ts startTable syncs state, anchors overlays, and queries spatial audio via MockTableRenderer', async t => {
+test('modes/card/surface.ts startCardTable syncs state, anchors overlays, and queries spatial audio via MockTableRenderer', async t => {
   spoken.length = 0
   const renderer = new MockTableRenderer()
   renderer.distances.set(1, 9)
@@ -473,7 +476,7 @@ test('table.ts startTable syncs state, anchors overlays, and queries spatial aud
     quietly: () => {},
     send: () => {},
   }
-  const table = startTable(game as never, info, renderer)
+  const table = startCardTable(game as never, info, renderer, false, () => {})
   t.after(() => table.dispose())
 
   const action: BattleAction = { id: 'act-1', kind: 'attack', seat: 0, source: { at: 'card', id: 'c1', seat: 0, x: 0, z: 0, turn: 0, front: { url: '/c1.png', name: 'c1', text: '' } }, outcomes: [] } as unknown as BattleAction

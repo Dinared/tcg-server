@@ -104,7 +104,7 @@ export function canned(game: RemoteGame): string[] {
 }
 export function optionsWindow(game: RemoteGame, changed: () => void, look: () => void, voice: Voice, speech: Speech, music: Music) {
   const check = (label: string, k: 'snap' | 'auto' | 'drop') => { const i = el('input', { type: 'checkbox', checked: options[k], onchange: () => setOption(k, i.checked) }); return el('label', { className: 'row' }, i, label) }
-  const volume = el('input', { type: 'range', min: '0', max: '100', value: String(options.volume * 100), onchange: () => { setOption('volume', Number(volume.value) / 100); sound('pop') } })
+  const volume = el('input', { type: 'range', min: '0', max: '100', value: String(options.volume * 100), onchange: () => { setOption('volume', Number(volume.value) / 100); sound('gamechat') } })
   const tunes = el('input', { type: 'range', min: '0', max: '100', value: String(options.music * 100), oninput: () => { setOption('music', Number(tunes.value) / 100); music.volume() } })
   const voices = el('input', { type: 'range', min: '0', max: '100', value: String(options.voices * 100), oninput: () => { setOption('voices', Number(voices.value) / 100); voice.volume() } })
   const aloud = el('input', { type: 'range', min: '0', max: '100', value: String(options.aloud * 100), oninput: () => { setOption('aloud', Number(aloud.value) / 100); speech.volume() } })

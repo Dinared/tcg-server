@@ -1,5 +1,5 @@
 import { energyText } from './energy.ts'
-import { type Box, CARD_H, CARD_W, previewPlace } from '../../shared/layout.ts'
+import { type Box, CARD_H, CARD_W, handLimit, previewPlace } from '../../shared/layout.ts'
 import type { Link } from '../../shared/messages.ts'
 import type { CardFront } from '../../shared/types.ts'
 import { options, setOption } from './options.ts'
@@ -104,22 +104,56 @@ export function openMenu(x: number, y: number, title: string, items: MenuItem[])
 addEventListener('pointerdown', e => { if (!menu.contains(e.target as Node)) closeMenu() }, true)
 
 const preview = $('preview')
-let shown: CardFront | null = null, told = '', aside = false
+let shown: CardFront | null = null, told = '', aside = false, placed = { x: 0, y: 0 }
+/** The card whose picture stays up while a menu is open for it: its front, and where its disc lies on the screen. */
+let pinned: { front: CardFront; card: Box | null } | null = null
+const sameBox = (a: Box | null, b: Box | null) => a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.right === b.right && a.bottom === b.bottom)
+/** Shows the picture of a card for as long as its menu is open, wherever the pointer is. `null` unpins it and hides the preview. A call that changes nothing does no work. */
+export function pinPreview(f: CardFront | null, card: Box | null = null) {
+  if (!f) { if (pinned) { pinned = null; present(null) } return }
+  if (pinned?.front === f) { if (!sameBox(pinned.card, card)) { pinned.card = card; placePreview(card) } return }
+  pinned = { front: f, card }; present(f, '', card)
+}
+/** Callers that hover or pick other cards change nothing while a card is pinned. */
+export function showPreview(f: CardFront | null, more = '', card: Box | null = null) { if (!pinned) present(f, more, card) }
 /** `card` is where the card lies on the screen, which the preview then keeps clear of. */
-export function showPreview(f: CardFront | null, more = '', card: Box | null = null) {
+function present(f: CardFront | null, more = '', card: Box | null = null) {
   if (f === shown && more === told) { if (f) placePreview(card); return }
-  shown = f; told = more; preview.hidden = !f
+  const had = shown?.url; shown = f; told = more; preview.hidden = !f
   if (!f) { aside = false; return }
-  const img = preview.querySelector('img')!; img.hidden = true
-  if (f.url) fetchPicture(f.url, () => shown === f).then(r => { if (shown === f && r.ok) { img.src = f.url; img.hidden = false; fitPreview() } }, () => {})
+  // A card that changed, such as by damage, comes as a new object with the same picture, which then stays.
+  const img = preview.querySelector('img')!, wanted = () => shown?.url === f.url; if (!f.url || f.url !== had) img.hidden = true
+  if (f.url && f.url !== had) fetchPicture(f.url, wanted).then(r => { if (wanted() && r.ok) { img.src = f.url; img.hidden = false; fitPreview() } }, () => {})
   preview.querySelector('b')!.textContent = f.name; preview.querySelector('p')!.replaceChildren(...(more ? [more + '\n'] : []), ...energyText(f.text, f.energyIcons))
   preview.querySelector('.explained')!.textContent = (f.explained ?? []).join('\n'); placePreview(card)
 }
+/** The width beside or below the chat, and the least on the left: the CSS default. */
+const oldWidth = (w: number) => Math.min(330, w * 0.26)
+/** The sizes of the preview for what it shows now, kept while that and the window stay as they are: the left place's width and height, and the height at the old width. */
+let sized: { key: string; homeW: number; homeH: number; awayH: number } | null = null
 /** Counts the picture before it is there, so that the preview does not move when it arrives. */
 function placePreview(card: Box | null) {
-  const text = preview.querySelector('div')!, width = preview.offsetWidth; text.style.fontSize = '13px'
-  const to = previewPlace({ window: { width: innerWidth, height: innerHeight }, width, height: text.offsetHeight + (shown?.url ? (width - 16) * CARD_H / CARD_W : 0) + 16, card, chat: $('chat').getBoundingClientRect(), aside })
-  aside = to.aside; preview.style.setProperty('--x', `${to.x}px`); preview.style.setProperty('--y', `${to.y}px`); fitPreview()
+  const text = preview.querySelector('div')!, chat = $('chat').getBoundingClientRect(), win = { width: innerWidth, height: innerHeight }
+  const key = [shown?.url, shown?.name, shown?.text, (shown?.explained ?? []).join(), told, win.width, win.height, chat.left].join('|')
+  if (sized?.key !== key) sized = { key, ...sizesOf(text, win, chat.left) }
+  const old = oldWidth(win.width), hand = handLimit(win.width / win.height, win.height)
+  const to = previewPlace({ window: win, width: old, height: sized.awayH, home: { width: sized.homeW, height: sized.homeH }, hand, card, chat, aside, at: placed })
+  aside = to.aside; placed = { x: to.x, y: to.y }; preview.style.setProperty('--x', `${to.x}px`); preview.style.setProperty('--y', `${to.y}px`); preview.style.setProperty('--w', `${to.width}px`); preview.style.setProperty('--h', `${to.bottom - to.y}px`); fitPreview()
+}
+/** The height the preview has at a width: the text as it wraps there at 13px, the picture in the card's shape if there is one, and the padding. */
+function heightAt(text: HTMLElement, width: number) {
+  preview.style.setProperty('--w', `${width}px`); text.style.fontSize = '13px'
+  return text.offsetHeight + (shown?.url ? (width - 16) * CARD_H / CARD_W : 0) + 16
+}
+/** The left place takes the widest whole width that fits from the top to the hand, from the old width up to 40% of the window, never into the chat. With a text too long for the old width it keeps that, and the picture gets smaller. */
+function sizesOf(text: HTMLElement, win: { width: number; height: number }, chatLeft: number) {
+  const old = oldWidth(win.width), room = handLimit(win.width / win.height, win.height) - 12, cap = Math.max(old, Math.min(win.width * 0.4, chatLeft - 24))
+  const fits = (w: number) => heightAt(text, w) <= room
+  // Finds the widest that fits, where `a` fits and `b` may not. Taller pictures go with wider ones, so this is a search by halves.
+  const widest = (a: number, b: number) => { while (a < b) { const m = Math.ceil((a + b) / 2); if (fits(m)) a = m; else b = m - 1 } return a }
+  const homeW = shown?.url && fits(old) ? widest(old, cap) : old
+  const homeH = heightAt(text, homeW), awayH = heightAt(text, old)
+  return { homeW, homeH, awayH }
 }
 /** Nobody can scroll here, so long text gets smaller until it fits. The picture has given up some of its room before. */
 function fitPreview() { const text = preview.querySelector('div')!; for (let size = 13; size >= 8; size -= 0.5) { text.style.fontSize = `${size}px`; if (preview.scrollHeight <= preview.clientHeight) break } }

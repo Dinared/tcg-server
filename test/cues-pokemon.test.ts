@@ -5,14 +5,15 @@ import { ACTIVE, table } from './course.ts'
 import { type Cards, driven, mon } from './driven.ts'
 import type { Viewer } from './room.ts'
 
-/** The cues in the messages a viewer has taken so far. */
-const cuesOf = (v: Viewer): ActionCue[] => v.take().flatMap(m => (m.t === 'state' && m.cue ? [m.cue] : []))
+/** The cues in the messages a viewer has taken so far, from ordinary cues and animated actions alike. */
+const cuesOfMessage = (m: { t: string; cue?: ActionCue; actions?: { cue: ActionCue }[] }): ActionCue[] => m.t === 'state' ? [...(m.cue ? [m.cue] : []), ...(m.actions?.map(a => a.cue) ?? [])] : []
+const cuesOf = (v: Viewer): ActionCue[] => v.take().flatMap(cuesOfMessage)
 /** The same, but the messages stay where they are, for a question that is still to be answered. */
-const cuesIn = (v: Viewer): ActionCue[] => v.got.flatMap(m => (m.t === 'state' && m.cue ? [m.cue] : []))
+const cuesIn = (v: Viewer): ActionCue[] => v.got.flatMap(cuesOfMessage)
 
 // ---- Attacks and abilities, with the Pokémon plugin.
 const POKE: Cards = {
-  Burner: mon('[R] Ember: 30 damage. | [R][R][C] Blaze: 120 damage. Discard 2 Energy attached to this Pokemon. | [C] Gaze: Look away.'),
+  Burner: mon('[R] Sizzle: 30 damage. | [R][R][C] Blaze: 120 damage. Discard 2 Energy attached to this Pokemon. | [C] Gaze: Look away.'),
   Wall: mon('[C] Lean: 10 damage.', { Type: 'Water' }), Slab: mon('', { Type: 'Metal' }), Frail: mon('', { Type: 'Grass', HP: '30' }),
   Snare: mon('[C] Snipe: This attack does 20 damage to 1 of your opponent\'s Benched Pokemon.', { Type: 'Colorless' }),
   Peek: mon('Ability: Peek. Once during your turn, you may look at the top card of your deck.', { Type: 'Psychic' }),
@@ -25,12 +26,12 @@ test('an attack with several printed attacks is told with the one that is used, 
   g.settle()
 })
 test('an attack without prose is told by its name, cost and damage alone', t => {
-  const g = driven(POKE)(t, ['Burner'], ['Wall'], { a: ['Fire Energy'] }), { a } = g; cuesOf(a); g.attack('Ember')
-  assert.deepEqual(cuesOf(a), [{ id: g.card('Burner').id, kind: 'attack', name: 'Burner', title: 'Ember', text: '', cost: '[R]', damage: '30' }])
+  const g = driven(POKE)(t, ['Burner'], ['Wall'], { a: ['Fire Energy'] }), { a } = g; cuesOf(a); g.attack('Sizzle')
+  assert.deepEqual(cuesOf(a), [{ id: g.card('Burner').id, kind: 'attack', name: 'Burner', title: 'Sizzle', text: '', cost: '[R]', damage: '30' }])
 })
 test('an attack that misses because of Confusion is told too', t => {
   const g = driven(POKE)(t, ['Burner'], ['Wall'], { a: ['Fire Energy'], coins: [false] }), { a } = g; g.card('Burner').turn = 2; cuesOf(a)
-  g.attack('Ember'); assert.deepEqual(cuesOf(a).map(c => [c.kind, c.title]), [['attack', 'Ember']])
+  g.attack('Sizzle'); assert.deepEqual(cuesOf(a).map(c => [c.kind, c.title]), [['attack', 'Sizzle']])
 })
 test('an attack that asks a question gives exactly one cue over all messages', t => {
   const g = driven(POKE)(t, ['Snare'], ['Wall', 'Slab', 'Frail'], { a: ['Fire Energy'] }), { a } = g; cuesOf(a)
@@ -45,11 +46,11 @@ test('a refused attack gives no cue', t => {
   const g = driven(POKE)(t, ['Burner'], ['Wall'], {}), { a } = g; cuesOf(a); g.a.do({ do: 'allow' }); g.a.do({ do: 'attack' })
   assert.deepEqual(cuesOf(a), [])
 })
-test('a trainer that asks a question: the card it puts into play is told with the trainer as its cause', t => {
+test('a trainer that asks a question is told as its action once it answers', t => {
   const g = driven({ ...POKE, Seek: { Stage: 'Trainer', Text: 'Search your deck for a Basic Pokemon and put it onto your Bench.' } })(t, ['Burner'], ['Wall'], { deck: ['Frail', 'Slab'], hand: ['Seek'] }), { a } = g
   const seek = a.hand().find(c => c.front.name === 'Seek')!.id; cuesOf(a)
-  g.play('Seek'); assert.deepEqual(cuesIn(a).map(c => [c.kind, c.name, c.title]), [['play', 'Seek', undefined]])
-  g.settle(() => ['Frail']); assert.deepEqual(cuesOf(a).filter(c => c.name === 'Frail'), [{ id: g.card('Frail').id, kind: 'play', name: 'Frail', title: 'Seek', text: 'Search your deck for a Basic Pokemon and put it onto your Bench.', source: { id: seek, name: 'Seek' } }])
+  g.play('Seek'); assert.deepEqual(cuesIn(a), [], 'no separate cue while the question waits')
+  g.settle(() => ['Frail']); assert.deepEqual(cuesOf(a), [{ id: seek, kind: 'play', name: 'Seek', title: 'Seek', text: 'Search your deck for a Basic Pokemon and put it onto your Bench.' }])
 })
 test('an evolution from hand is told as the play of the new card', t => {
   const g = driven({ ...POKE, Grown: mon('[C] Gaze: Look away.', { Stage: 'Stage 1 - Burner' }) })(t, ['Burner'], ['Wall'], { hand: ['Grown'] }), { a } = g
@@ -58,10 +59,10 @@ test('an evolution from hand is told as the play of the new card', t => {
 })
 test('a copied attack is told with the attack that is used, by the card that uses it', t => {
   const g = driven({ ...POKE, Mimic: mon("[C] Mimic: Choose 1 of your opponent's Active Pokemon's attacks and use it as this attack.") })(t, ['Mimic'], ['Burner'], { a: ['Fire Energy'] }), { a } = g
-  cuesOf(a); g.attack('Mimic'); const q = g.q(a)!, c = q.choices.find(c => c.label.startsWith('Ember'))!
+  cuesOf(a); g.attack('Mimic'); const q = g.q(a)!, c = q.choices.find(c => c.label.startsWith('Sizzle'))!
   a.do({ do: 'answer', step: q.step, port: c.port, value: c.value })
-  // The attack is told when it is announced, and the copy is another action of its own.
-  assert.deepEqual(cuesOf(a), [{ id: g.card('Mimic').id, kind: 'attack', name: 'Mimic', title: 'Mimic', text: "Choose 1 of your opponent's Active Pokemon's attacks and use it as this attack.", cost: '[C]' }, { id: g.card('Mimic').id, kind: 'attack', name: 'Mimic', title: 'Ember', text: '', cost: '[R]', damage: '30' }])
+  // The copied attack replaces the announcement on the same action.
+  assert.deepEqual(cuesOf(a), [{ id: g.card('Mimic').id, kind: 'attack', name: 'Mimic', title: 'Sizzle', text: '', cost: '[R]', damage: '30' }])
   g.settle()
 })
 test('an attack that switches Pokemon stays on the one that attacks', t => {
@@ -77,7 +78,7 @@ test('what a player moves by hand while a card waits for an answer is not blamed
 test('setting up a game gives no cue', t => {
   const g = table(t, 'pokemon', ['Draw', 'Play', 'Attack', 'Checkup']), { room, all, last, answer, load } = g, { data } = room.game
   for (const v of all) load(v, { Basic: 30, Card: 10 })
-  all[0].do({ do: 'propose', what: 'new-game' }); for (const v of all.slice(1)) v.do({ do: 'agree', yes: true }); assert.ok(data.setup)
+  assert.ok(data.setup)
   for (let n = 0; data.setup; n++) { assert.ok(n < 300, 'comes to an end'); for (const v of all) { const q = last(v)?.question; if (!q) continue; if (q.title === 'Put down your Pokémon') g.put(v, 'Basic', ...ACTIVE); answer(v, q.choices[0].port === 'n' ? 1 : undefined) } }
   assert.deepEqual(all.flatMap(cuesIn), [])
 })

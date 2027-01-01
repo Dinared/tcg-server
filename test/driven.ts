@@ -8,8 +8,8 @@ export type Cards = Record<string, Record<string, string>>
 export const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', 'Retreat Cost': '1', Text, ...more })
 
 /** A match like the one in `duel.ts`, with what it takes to go through whole cards: piles, coins, and answers to every question. */
-export const driven = (CARDS: Cards) => (t: TestContext, anns: string[], bobs: string[], o: { a?: string[]; b?: string[]; hand?: string[]; deck?: string[]; bobsDeck?: string[]; discard?: string[]; prizes?: string[]; coins?: boolean[] } = {}) => {
-  const g = duel(t, CARDS, anns, bobs, { a: o.a, b: o.b }, o.hand ?? []), { game } = g.room, { data } = game, name = (c: { print: number }) => data.prints[c.print].name
+export const driven = (CARDS: Cards) => (t: TestContext, anns: string[], bobs: string[], o: { a?: string[]; b?: string[]; hand?: string[]; deck?: string[]; bobsDeck?: string[]; discard?: string[]; prizes?: string[]; coins?: boolean[]; era?: 'modern' | 'wotc'; prizeLoss?: Record<number, number> } = {}) => {
+  const g = duel(t, CARDS, anns, bobs, { a: o.a, b: o.b }, o.hand ?? [], { ...(o.era ? { era: o.era } : {}), ...(o.prizeLoss ? { prizeLoss: o.prizeLoss } : {}) }), { game } = g.room, { data } = game, name = (c: { print: number }) => data.prints[c.print].name
   const zone = (label: string) => (label === 'hand' ? HAND : game.rules.zones.find(z => z.label === label)!.key)
   const add = (seat: number, names: string[] | undefined, key: string) => { if (names?.length) game.add(seat, names.map(n => ({ plugin: 'pokemon', name: n, set: '', faces: ['x'], fields: CARDS[n] })), key, 'x') }
   add(0, o.deck, game.rules.deck); add(1, o.bobsDeck, game.rules.deck); add(0, o.discard, game.rules.discard!); add(0, o.prizes, zone('Prizes'))

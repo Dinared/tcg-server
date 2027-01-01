@@ -14,8 +14,8 @@ import { readOurs } from '../server/ours.ts'
 import { Pictures } from '../server/pictures.ts'
 import type { Plugins } from '../server/plugins.ts'
 import { type Answers, scryfall } from '../plugins/magic/pictures.ts'
-import { buttonsFor, checkHolograms, checkVitals, type Field, kindOf, type Ours, press, vitalsOf, windowOf } from '../shared/ours.ts'
-import { seats } from '../shared/layout.ts'
+import { asideOf, buttonsFor, checkHolograms, checkPapers, checkVitals, type Field, kindOf, type Ours, press, vitalsOf, windowOf } from '../shared/ours.ts'
+import { seats, toTable } from '../shared/layout.ts'
 import type { CardView } from '../shared/types.ts'
 import { TABLE } from '../shared/zones.ts'
 import { deck, setup, Viewer } from './room.ts'
@@ -164,4 +164,17 @@ test('equal cards share one picture of their art, and pictures nobody needs are 
   const texture = (scene.children[0] as unknown as { material: { uniforms: { map: { value: Texture } } } }).material.uniforms.map.value; texture.addEventListener('dispose', () => gone++)
   for (let i = 0; i < 40; i++) { set(own(`n${i}`, `n${i}`, 0)); h.sync(); await come(); run(1) }
   assert.equal(gone, 1); assert.ok(h.pictures <= 13); assert.equal(scene.children.length, 1)
+})
+test('only the Active of a plugin that says so has its papers aside, and only for the reader\'s own side', () => {
+  const at = (seat: number, z: number) => toTable(seats(2)[seat], 0, z), card = (holder: number, x: number, z: number) => view('a', { holder, x, z })
+  const mine = at(0, -0.72)
+  assert.equal(asideOf(pokemon, seats(2)[0], card(0, mine.x, mine.z), true), true, 'your Active')
+  assert.equal(asideOf(pokemon, seats(2)[0], card(0, mine.x, mine.z), false), false, 'the same across the table is not')
+  assert.equal(asideOf(pokemon, seats(2)[0], card(0, at(0, 0.58).x, at(0, 0.58).z), true), false, 'your Bench stays')
+  assert.equal(asideOf(pokemon, seats(2)[1], card(1, at(1, -0.72).x, at(1, -0.72).z), true), true, 'whoever holds the Active, on its own side')
+  assert.equal(asideOf(magic, seats(2)[0], card(0, mine.x, mine.z), true), false, 'magic does not say so')
+  assert.equal(asideOf(pokemon, seats(2)[0], { ...card(0, mine.x, mine.z), zone: 'Discard' }, true), false, 'a card in a pile is no card in play')
+  assert.throws(() => checkPapers({ ...pokemon, slots: pokemon.slots.map(s => (s.key === 'active' ? { ...s, papers: 'front' } : s)) } as unknown as Ours), 'only "aside" is known')
+  assert.throws(() => checkPapers({ ...pokemon, slots: pokemon.slots.map(s => (s.key === 'bench' ? { ...s, papers: 'aside' } : s)) } as unknown as Ours), 'a row of slots cannot have papers aside')
+  assert.doesNotThrow(() => checkPapers(pokemon))
 })

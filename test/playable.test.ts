@@ -22,7 +22,12 @@ const CARDS: Record<string, Record<string, string>> = {
 const told = (v: Viewer) => (v.got.findLast((m): m is Extract<ToClient, { t: 'playable' }> => m.t === 'playable')?.cards ?? {})
 /** What a player was told, by name. What the duel said while it was laid out is gone, so it is said again. */
 const glow = (v: Viewer) => Object.fromEntries(Object.entries(told(v)).map(([id, type]) => [v.hand().find(c => c.id === id)!.front.name, type]).sort())
-const match = (t: TestContext, hand: string[]) => { const g = duel(t, CARDS, ['Pup'], ['Fin'], {}, hand); for (const v of [g.a, g.b]) v.c!.playable = ''; g.a.do({ do: 'stat', index: 0, op: '+', n: 1 }); return { ...g, id: (n: string) => g.a.hand().find(c => c.front.name === n)!.id } }
+const match = (t: TestContext, hand: string[]) => {
+  const g = duel(t, CARDS, ['Pup'], ['Fin'], {}, hand)
+  // Drawing Trainers need cards in the deck to have an effect.
+  g.room.game.add(0, Array.from({ length: 12 }, () => ({ plugin: 'pokemon', name: 'Fin', set: '', faces: ['x'], fields: CARDS.Fin })), g.room.game.rules.deck, 'x')
+  g.room.mode.resetPlayable(); g.a.do({ do: 'stat', index: 0, op: '+', n: 1 }); return { ...g, id: (n: string) => g.a.hand().find(c => c.front.name === n)!.id }
+}
 
 test('a player is told which cards of their hand they can play, and the type of each', t => {
   const { a, b } = match(t, ['Imp', 'Fin', 'Hound', 'Whale', 'Fire Energy', 'Odd Energy', 'Band', 'Hill', 'Boss', 'Tea', 'Costly'])

@@ -2,11 +2,11 @@ import type { BattleAction } from '../../shared/battle.ts'
 import type { Box, Seat } from '../../shared/layout.ts'
 import type { ActionCue, Arrow, RoomInfo } from '../../shared/messages.ts'
 import type { CardView, Gaze, RollResult } from '../../shared/types.ts'
+import type { ListenerPose, Vec3 } from './voice.ts'
 
-export type Vec3 = readonly [x: number, y: number, z: number]
+export type { ListenerPose, Vec3 }
 export type Point2 = { x: number; z: number }
 export type ScreenPoint = { x: number; y: number; visible: boolean }
-export type ListenerPose = { position: Vec3; forward: Vec3; up: Vec3 }
 export type PickedCard = { view: CardView; pos: Vec3; distance: number }
 export type PointerSurface = { p: Vec3; pile: string | null }
 export type FigureSpec = { seat: number; label: string; color: string; portraitUrl: string; online: boolean }

@@ -2,5 +2,9 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   root: 'client',
-  build: { outDir: '../dist', emptyOutDir: true, chunkSizeWarningLimit: 1200 },
+  build: { 
+    outDir: '../dist', 
+    emptyOutDir: true, 
+    chunkSizeWarningLimit: 102400 
+  },
 })

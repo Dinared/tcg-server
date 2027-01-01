@@ -1,4 +1,5 @@
 import type { Tone, Track } from './music.ts'
+import { inheritHarmony, withHarmony } from './musicHarmony.ts'
 
 /**
  * Music of our own, one theme for each type of Energy. Melodies are written in steps of the scale: 1 to 7, `'` an octave up, `_` an octave down, `b` and `#` half a tone,
@@ -160,9 +161,10 @@ const pattern = (p: string, bar: number, long: number) => [...p].flatMap((c, i) 
 
 /** Writes a theme out: every tone of its fight, and the calmer version with the same tune over less of the rest. */
 export function trackOf(t: Theme): Track {
-  const combat: Tone[] = [], idle: Tone[] = []; let bar = 0
+  const combat: Tone[] = [], idle: Tone[] = [], harmony: number[][] = []; let bar = 0
   for (const [round, p] of [t.a, t.b, t.a, t.c].entries()) {
     const tune = read(t, p), chords = chordsOf(t, p), from = bar * 4
+    harmony.push(...chords)
     for (const n of tune) {
       combat.push(['lead', from + n.at, n.beats, n.note, 0.95]); idle.push(['lead2', from + n.at, n.beats, n.note, 0.85])
       // The second time the tune has company below it, on the nearest tones of the chord.
@@ -184,7 +186,7 @@ export function trackOf(t: Theme): Track {
     })
     bar += 8
   }
-  const inOrder = (a: Tone[]) => a.sort((p, q) => p[1] - q[1]); return { len: bar * 4, bpm: t.bpm, duty: t.duty, warm: t.warm, idle: inOrder(idle), combat: inOrder(combat) }
+  const inOrder = (a: Tone[]) => a.sort((p, q) => p[1] - q[1]); return withHarmony({ len: bar * 4, bpm: t.bpm, duty: t.duty, warm: t.warm, idle: inOrder(idle), combat: inOrder(combat) }, () => harmony)
 }
 /** Between the names of themes that are mixed, and between the calm version and the fight where they are mixed from different ones. */
 const AND = '+', VERSUS = '>'
@@ -205,8 +207,43 @@ export function themeOf(id: string): Theme | null {
   const [tune, second = tune, third = second, fourth = third] = all
   return { ...tune, name: all.map(t => t.name).join(' and '), bpm: second.bpm, drums: second.drums, bass: third.bass, harm: fourth.harm, duty: fourth.duty, warm: fourth.warm }
 }
+const familyVoices = new Map<string, NonNullable<Track['leadSound']>>([
+  ['caterpie', { warm: true }],
+  ['metapod', { duty: 0.5 }],
+  ['butterfree', { duty: 0.125 }],
+])
+
+/** Keep the three-step opening intact in each voice. Metapod holds the third
+ * note, Caterpie repeats the cell, and Butterfree lifts it into a higher arch. */
+function familyTheme(id: string): Theme | null {
+  const theme = themeOf(id)
+  if (!theme || id.split(AND)[0] !== 'metapod') return theme
+  const a = { ...theme.a, tune: theme.a.tune.replace(/^[^|]+/, '1 2 3----- ') }
+  return { ...theme, a }
+}
+
+function namedTrack(id: string, themed: (id: string) => Theme | null): Track | null {
+  const [calm, fight = calm] = id.split(VERSUS).map(themed); if (!calm || !fight) return null
+  const source = trackOf(fight), tune = tuneOf(id)
+  if (tune === 'colorless') source.variationTune = 'pokemon-colorless'
+  if (calm === fight) return Object.assign(source, { tune })
+  const track = { ...source, tune, idle: trackOf(calm).idle, calm: { bpm: calm.bpm, duty: calm.duty, warm: calm.warm } }
+  const [first, second] = id.split(VERSUS).map(tuneOf)
+  return first === second ? inheritHarmony(track, source) : track
+}
+
 /** The track of a theme by its name. Both versions have the same melody and chords, so they can come from different mixes. */
 export function trackNamed(id: string): Track | null {
-  const [calm, fight = calm] = id.split(VERSUS).map(themeOf); if (!calm || !fight) return null
-  const tune = tuneOf(id), track = { ...trackOf(fight), tune }; return calm === fight ? track : { ...track, idle: trackOf(calm).idle, calm: { bpm: calm.bpm, duty: calm.duty, warm: calm.warm } }
+  return namedTrack(id, themeOf)
+}
+
+/** Give an adaptive family lead its own voice even when the band changes. */
+export function familyMotif(track: Track, id: string): Track {
+  const [calm, combat = calm] = id.split(VERSUS).map(theme => theme.split(AND)[0])
+  const leadSound = familyVoices.get(calm)
+  if (!leadSound || calm !== combat) return track
+  const arranged = namedTrack(id, familyTheme)
+  if (!arranged) return track
+  arranged.leadSound = leadSound
+  return arranged
 }

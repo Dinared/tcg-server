@@ -10,6 +10,8 @@ export interface Slot { key: string; label: string; at: [number, number]; /** Fr
   row?: true
   /** A position that matters in the game, not only a row for a kind of card: buttons also use it while the player hides their cards. */
   position?: true
+  /** The papers of the card in this slot, when it is the reader's own, stand to the sides of it instead of on it or in front, so that figures in front of it do not hide them. Only for one card, not a row. */
+  papers?: 'aside'
   /** Equal cards of these kinds or tags lie on each other, each one a bit further. */
   stack?: { of: string[]; by: [number, number]; max: number } }
 export interface Grid { columns: number; rows: number; step: [number, number] }
@@ -59,7 +61,7 @@ export interface Wait {
   cards?: { /** As seen from whose turn it is. */ whose: 'own' | 'others' | 'all'; /** A pattern for the text of the card. */ text?: string; slot?: string; turned?: number; counter?: string }
 }
 /** What happens by itself when a phase begins. Without `goesOn` the players decide when it ends. */
-export interface PhaseRule { untap?: true; draw?: number; /** At a table of two, whoever begins does not draw in the first turn. */ beginnerSkips?: true; /** What counters add between turns is added now. */ between?: true; goesOn?: true; /** An attack brings the turn here. */ attack?: true; waits?: Wait[]
+export interface PhaseRule { untap?: true; draw?: number; /** At a table of two, whoever begins does not draw in the first turn. */ beginnerSkips?: true; /** Failing to draw here because the deck is empty loses the game. */ losesOnEmpty?: true; /** What counters add between turns is added now. */ between?: true; goesOn?: true; /** An attack brings the turn here. */ attack?: true; waits?: Wait[]
   /** Cards that get rid of a counter, or are turned upright again: after a coin shows heads, or in any case. `why` is what they are until then. */
   recovers?: { why: string; coin?: true; cards: { whose: 'own' | 'others' | 'all'; slot: string; turned?: number; counter?: string } }[] }
 /** For the music of a player: the field with the type of a card, several with "/" between them, the types that have a theme, and the names that have one of their own, as a word in the name of the card. */
@@ -78,12 +80,16 @@ export interface LimitRules {
   evolve?: { early: string }
 }
 /** How a game is set up with questions to the players, with one card in front and prizes. */
-export interface SetupRules { hand: number; /** Fits the cards one can begin with. */ basic: Record<string, string>; active: string; prizes: { zone: string; n: number } }
+export interface SetupRules { hand: number; /** Fits the cards one can begin with. */ basic: Record<string, string>; active: string; prizes: { zone: string; n: number }; /** A new game begins by itself once every player at the table has loaded a deck, and whenever a deck is loaded. */ auto?: true }
 /** One of OUR plugins: what it adds to a plugin of Lackey. */
 export interface Ours {
   extends: string
   /** Render Pokémon energy symbols in card text and attack choices. */
   energyIcons?: true
+  /** Rules era for games that keep historical rules. Defaults to "modern" when absent. */
+  era?: 'modern' | 'wotc'
+  /** Tournament Prize Loss penalties by the seat that received them, in Prizes the opponent needs fewer to win. */
+  prizeLoss?: Record<number, number>
   /** How much of each attached card shows. */
   peek: number
   zones: Record<string, { at: [number, number]; grid?: Grid; /** Everybody may see these cards, whatever Lackey's plugin says. */ open?: true }>
@@ -151,6 +157,10 @@ export function checkTax(o: Ours) {
   const t = o.tax; if (t === undefined) return
   if (!t || typeof t.label !== 'string' || !t.label || typeof t.zone !== 'string' || !Object.hasOwn(o.zones, t.zone) || !Number.isInteger(t.by) || t.by < 1 || t.by > 9999) throw new Error('"tax" needs a label, one of the zones, and a whole number from 1')
 }
+/** Throws when a slot with `papers` is not one card in a place of its own. */
+export function checkPapers(o: Ours) {
+  for (const s of o.slots) { if (s.papers === undefined) continue; if (s.papers !== 'aside' || s.row || s.max !== 1) throw new Error(`slot "${s.key}" with "papers" must be "aside", one card and no row`) }
+}
 /** Throws when `phases`, `setup`, `limits` or `texts` is not what the game can work with. */
 export function checkCourse(o: Ours) {
   const slot = (s: string | undefined) => { if (s !== undefined && !o.slots.some(q => q.key === s)) throw new Error(`there is no slot "${s}"`) }, count = (n: unknown) => Number.isInteger(n) && (n as number) > 0
@@ -171,6 +181,11 @@ export function checkCourse(o: Ours) {
     for (const e of l.each) { if (!e.what || !count(e.n)) throw new Error('"each" of "limits" needs "what" and a whole number from 1'); for (const p of [...Object.values(e.when), e.beginner ?? '']) new RegExp(p) }
     for (const [k, n] of Object.entries(l.attached ?? {})) if (!count(n) || !o.kinds.some(q => q.key === k)) throw new Error(`"attached" of "limits" needs one of the kinds and a whole number from 1: ${k}`)
     if (l.inPlay !== undefined && (!count(l.inPlay.n) || !l.inPlay.why)) throw new Error('"inPlay" of "limits" needs a whole number from 1 and "why"'); if (l.evolve) new RegExp(l.evolve.early)
+  }
+  if (o.era !== undefined && o.era !== 'modern' && o.era !== 'wotc') throw new Error('"era" must be "modern" or "wotc"')
+  if (o.prizeLoss !== undefined) {
+    if (!o.prizeLoss || typeof o.prizeLoss !== 'object' || Array.isArray(o.prizeLoss)) throw new Error('"prizeLoss" must be an object by seat')
+    for (const [seat, n] of Object.entries(o.prizeLoss)) if (!/^\d+$/.test(seat) || !Number.isInteger(n) || n < 0) throw new Error(`"prizeLoss" needs a non-negative whole number for each seat: ${seat}`)
   }
   const s = o.setup; if (!s) return
   if (!count(s.hand) || !count(s.prizes?.n) || !Object.hasOwn(o.zones, s.prizes.zone)) throw new Error('"setup" needs a hand, and a number of prizes with one of the zones')
@@ -194,7 +209,7 @@ export function checkVitals(o: Ours) {
 }
 export interface Vitals { power: string | null; health: string; /** Has less than what is printed on it. */ hurt: boolean; beaten: boolean }
 /** What is left of a card in play after its counters, or null for cards that have no such numbers or do not show them. */
-export function vitalsOf(o: Ours | null | undefined, v: CardView): Vitals | null {
+export function vitalsOf<V extends Pick<CardView, 'front' | 'zone' | 'faceUp' | 'on' | 'counters'>>(o: Ours | null | undefined, v: V): Vitals | null {
   const r = o?.vitals, printed = v.front?.vitals; if (!r || !printed || v.zone !== TABLE || !v.faceUp || v.on) return null
   const by = [0, 0]; for (const [c, n] of Object.entries(v.counters)) (r.changes[c] ?? []).forEach((k, i) => { by[i] += k * n * (o.counters[c]?.worth ?? 1) })
   // "*" and the like stay as they are, with the change behind them: nobody can tell when such a card is beaten.
@@ -240,6 +255,12 @@ const local = (f: Pick<Field, 'seat'>, v: { x: number; z: number }) => toSeat(f.
 export const hosts = (f: Mat) => f.views.filter(v => v.zone === TABLE && v.holder === f.me && !v.on)
 export const places = (s: Slot) => Array.from({ length: s.max }, (_, i) => ({ x: s.at[0] + i * (s.step?.[0] ?? 0), z: s.at[1] + i * (s.step?.[1] ?? 0) }))
 const covers = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.abs(a.x - b.x) < CARD_W * 0.8 && Math.abs(a.z - b.z) < CARD_H * 0.6
+/** Whether the papers of this card stand beside it, to its sides: it lies in a slot that says so, and it is on the reader's side (`own`, the same as not across the table). `seat` is the seat of its player. */
+export function asideOf(o: Ours | null | undefined, seat: Seat, v: Pick<CardView, 'zone' | 'holder' | 'x' | 'z'>, own: boolean): boolean {
+  if (!o?.slots || !own) return false
+  const key = slotOf({ ours: o, me: v.holder, seat }, v)
+  return !!o.slots.find(s => s.key === key)?.papers
+}
 /** The slot a card lies in: the nearest one it covers. */
 export function slotOf(f: Pick<Field, 'ours' | 'me' | 'seat'>, v: Pick<CardView, 'zone' | 'holder' | 'x' | 'z'>): string | null {
   if (v.zone !== TABLE || v.holder !== f.me) return null

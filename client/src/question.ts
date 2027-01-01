@@ -20,7 +20,8 @@ export function questionBox(a: Asked, watching: boolean, energyIcons: boolean, s
       done.onclick = () => send({ do: 'answer', step: q.step, port: q.choices[0].port, ids: [...ids] }); draw(); out.push(el('div', { className: 'pick' }, ...buttons), el('div', { className: 'row' }, done))
     } else out.push(el('div', { className: 'row' }, ...q.choices.map((c, i) => el('button', { className: i ? '' : 'main', onclick: () => send({ do: 'answer', step: q.step, port: c.port, value: c.value }) }, ...energyText(c.label, energyIcons)))))
   }
-  if (!watching) out.push(el('div', { className: 'row' }, el('button', { className: 'more', textContent: a.card ? 'Do the rest by hand' : 'Set up by hand instead', title: 'Ends the questions for everybody. All cards stay where they are', onclick: () => send({ do: 'byhand' }) })))
+  // While the game is set up, this button is in the corner instead.
+  if (!watching && a.card) out.push(el('div', { className: 'row' }, el('button', { className: 'more', textContent: 'Do the rest by hand', title: 'Ends the questions for everybody. All cards stay where they are', onclick: () => send({ do: 'byhand' }) })))
   if (a.waiting.length) out.push(el('p', { textContent: `Waiting for ${a.waiting.join(', ')}${a.card ? `, because of ${a.card}` : ''}` }))
   document.getElementById('asked')!.classList.toggle('wide', !!q?.cards); return out
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
 import { CARD_H, CARD_W } from '../shared/layout.ts'
-import { paper, SCRAP, scrap } from '../client/src/paper.ts'
+import { AFAR, asideNote, asideScrap, paper, SCRAP, scrap, sideOf } from '../client/src/paper.ts'
 
 // Nothing is drawn here: canvases are stubs.
 const brush: unknown = new Proxy(() => {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 1 : brush), apply: () => brush, set: () => true })
@@ -42,4 +42,14 @@ test('scraps are thin, lie flat and come in many shapes, but a counter keeps its
     for (let i = 0; i < index.length; i += 3) volume += v(i).dot(v(i + 1).cross(v(i + 2))) / 6
     assert.ok(volume > 0, 'it faces outwards')
   }
+})
+test('beside your own Active the sheet and the scraps lie apart, outside the card, whichever way it lies', () => {
+  // From above: how far each reaches across the reader's line. All of them stand equally far away.
+  const span = (at: { aside: number }, half: number) => [at.aside - half, at.aside + half]
+  for (const turn of [0, 1, 2, 3]) for (const all of [1, 3, 6]) {
+    const side = sideOf(turn), sheet = span(asideNote(side), CARD_W * 0.3 * AFAR), scraps = Array.from({ length: all }, (_, n) => span(asideScrap(n, all, side), SCRAP * AFAR / 2)), why = `${all}, turned ${turn}`
+    assert.ok(sheet[1] < -side, `the sheet is outside the card on the left, ${why}`); assert.ok(scraps[0][0] > side, `the scraps are outside the card on the right, ${why}`)
+    for (let n = 1; n < all; n++) assert.ok(scraps[n][0] > scraps[n - 1][1], `scraps ${n - 1} and ${n} do not touch, ${why}`)
+  }
+  for (const all of [7, 12]) assert.ok(asideScrap(all - 1, all, sideOf(1)).aside + SCRAP * AFAR / 2 < 2.65 - CARD_W / 2, `${all} scraps end before the deck`)
 })

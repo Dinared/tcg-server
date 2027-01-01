@@ -52,9 +52,9 @@ anywhere; dropped on one of the places, it lines up with it. A click on your dec
 under `piles` in the plugin. All of this is described in
 [plugins/pokemon/plugin.json](plugins/pokemon/plugin.json), which adds to Lackey's plugin without changing it; restart the server after editing it.
 
-A new game of Pokémon ("New game" in the menu) sets itself up with questions: the coin flip and who begins, a new hand when there is no Basic Pokémon,
+A new game of Pokémon begins by itself as soon as every player at the table has loaded a deck, and whenever a deck is loaded after that ("New game" in the menu starts one too). It sets itself up with questions: the coin flip and who begins, a new hand when there is no Basic Pokémon,
 the Active Pokémon and the Bench, the prizes, and extra cards for the hands others had to show. Everybody answers at their own pace, the others only see whom the game
-waits for, and the questions are still there after the server starts again. "Set up by hand instead" ends them for everybody and leaves all cards where they are.
+waits for, and the questions are still there after the server starts again. "Set up by hand instead", in the bottom left corner, ends them for everybody and leaves all cards where they are.
 
 "Next phase" and "Next turn" do what needs no decision and stop where somebody has something to do. In Pokémon a turn draws its card and waits in Play; Checkup adds
 the damage of Poison and Burn, flips the coins for Burned and Asleep, ends Paralyzed after a turn of its own player, and goes on to the next player. In Magic a turn untaps, draws (whoever begins a game of two does not draw first)
@@ -121,8 +121,8 @@ leaves, auras go with it and equipment stays. All of it is in [plugins/magic/plu
 The art of cards in play stands over them as a hologram that turns to whoever looks: creatures and Pokémon keep it, other cards show it for ten seconds when they are
 played. Cards that lie face down or are attached to another one have none, and a stack of equal cards has one. Pointing at a card makes the holograms in front of it faint. Options can switch them off.
 Which kinds keep theirs is `holograms` in each plugin.json; for Pokémon it also says where the art is on the picture of a card, by set and kind. Magic art comes from Scryfall.
-Below the art, on the right, stand the attack and defense of a creature, or the HP a Pokémon has left. They follow the counters on the card: click your creature or your Pokémon and change them at the bottom of its menu. On a card with a figure they are written on a piece of paper instead, in red once it is damaged. Every card has its own piece, with other cuts and creases. It stands on the side of the card that is nearest to you, so you can read those of your opponents too.
-Damage, Poison, Burn and other counters are scraps of paper as well, each with its number or symbol drawn by hand. On the cards of your opponents that have a figure, Poison and Burn stand beside the paper with the HP.
+Below the art, on the right, stand the attack and defense of a creature, or the HP a Pokémon has left. They follow the counters on the card: click your creature or your Pokémon and change them at the bottom of its menu. On a card with a figure they are written on a piece of paper instead, in red once it is damaged. Every card has its own piece, with other cuts and creases. It stands on the side of the card that is nearest to you, so you can read those of your opponents too. On your own Active Pokémon it stands beside the card instead, on your left, so that the figures of your Bench do not hide it.
+Damage, Poison, Burn and other counters are scraps of paper as well, each with its number or symbol drawn by hand. On the cards of your opponents that have a figure, Poison and Burn stand beside the paper with the HP. On your own Active Pokémon they stand in a row beside the card, on your right.
 A Pokémon in play can have a solid figure on its card, blown up from its pictures like a balloon and built of small cubes. It looks the way its player does, also when the card lies turned for a Special Condition, and does not turn to you: you see its back from behind, such as on your own side, its front from the other side, and its edge from beside it. It takes the place of the hologram art. The figure moves, unless you chose "Less movement" in the options. The server downloads animated front and back pictures from [PokéAPI sprites](https://github.com/PokeAPI/sprites) when a Pokémon first needs them, two at a time with all other downloads, and keeps them in `data/sprites/pokemon/`; they belong to Nintendo and are not part of this project. Cards whose pictures are still coming keep their hologram until both are here, and everybody can turn figures off in the options.
 To use pictures of your own instead (GIF, which may be animated, PNG or WebP), put them into `data/sprites/pokemon/` with a `manifest.json`, by the number of the species:
 ```json
@@ -157,9 +157,11 @@ When only the Bench changes, the melody goes on and other instruments take over.
 Until a player's Pokémon have been seen, and before the first turn, a neutral theme plays.
 It is calm at first and gets faster with every Energy and evolution on the field, whoever they belong to. In the Attack phase, and for a moment after an attack, it is played in full. While the Active Pokémon of that player has a third of its HP left or less, one more instrument joins in.
 One theme flows into the next: both are heard for about two bars. Music has its own volume in Options, where 0 turns it off, and gets quieter while somebody else speaks or a message is read aloud.
+Players and spectators in supported Pokémon rooms follow the same musical clock. Later cycles vary the accompaniment, and a returning lead can recall its opening. Music volume, mute and speech ducking affect only your browser.
+To hear the original local arrangement, add `?adaptive=0` to the table URL (or `&adaptive=0` after an existing query) and reload. Remove it to rejoin the room score. Both settings use the same saved game. Older servers without a shared score play the local arrangement automatically.
 These themes were written for this project, in `client/src/themes.ts`.
 
-Magic has music too, but the game does not play it yet. To listen to it, run `npx vite` and open `/mana-music.html` at the address it shows. There is a theme for each color of mana and one for colorless, each calm and for combat, in `client/src/manaThemes.ts`. Fire Lord Azula brings her coiling line wherever she appears in a mix. Choose its instrument while it plays, or pick Azula first to adjust her full ensemble from `client/src/azulaSounds.ts`.
+Magic has music too, but the game does not play it yet. To listen to it, run `npx vite` and open `/mana-music.html` at the address it shows. There is a theme for each color of mana and one for colorless, each calm and for combat, in `client/src/manaThemes.ts`. Choose Sephiroth first to hear the choir lead, or add him anywhere else to hear the two vocal lines follow the lead harmony. Fire Lord Azula brings her coiling line wherever she appears in a mix. Choose its instrument while it plays, or pick Azula first to adjust her full ensemble from `client/src/azulaSounds.ts`.
 Choose several colors to mix them: the first gives the melody, and the others bring their own instruments, drums, accompaniment and a second melody into it.
 
 New visual effects are tried out on a page of their own first: run `npx vite` and open `/effects.html`. It shows several looks for the Burn marker, and a green aura for playable cards of each type, with sliders. Its Battle tab plays the animation of each attack, ability and card, for a hit, a miss and other outcomes; these are in `client/src/battle/`. Its Sprites tab shows figures on two cards from all around. The game does not use the ones for the Burn marker yet. Those and the auras are in `client/src/effects.ts`.
@@ -241,6 +243,11 @@ with `-- preview chair.png` behind it, it only makes a picture. The table is put
 `python3 tools/orchestra.py` records the instruments for the music of Magic again, `client/public/orchestra`, after a change to that script. They come from the SoundFont FluidR3 by Frank Wen, whose MIT license is kept next to them. The [erhu](https://github.com/sfzinstruments/aliexpress-erhu), and the gong and zither from [VCSL](https://github.com/sgossner/VCSL), are CC0: give their folders with `--erhu=` and `--vcsl=`, or the files that are there stay. `--only=tuba,saw` records only some instruments of the SoundFont.
 
 `node tools/compat.ts` loads every plugin on Lackey's public list and writes [docs/compatibility.md](docs/compatibility.md).
+
+`node tools/magicrules.ts 702.2` shows a Magic rule and its subrules. Try `deathtouch` or `"combat damage"` instead of a number to search the glossary and rules.
+Use `--refs 702.2` for entries citing that exact number and add `--json` for scripts.
+The first lookup downloads the TXT linked on [Wizards’ rules page](https://magic.wizards.com/en/rules).
+Later searches work offline from `~/.cache/tcg-server/MagicCompRules.txt` (or under `$XDG_CACHE_HOME`). Run `node tools/magicrules.ts --update` to refresh it.
 
 `node tools/cardrules.ts` reads the text of all Pokémon cards and writes [docs/card-rules.md](docs/card-rules.md): how many are understood and which wordings are missing. Add deck files to check those decks,
 or `--card` with a name or picture code to see what one card is read as. The wordings are in `plugins/pokemon/text.ts`.

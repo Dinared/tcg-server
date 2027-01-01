@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Music listening review</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #171a1d; color: #edece7; }
+    body { margin: 0; }
+    [hidden] { display: none !important; }
+    main { max-width: 680px; margin: 0 auto; padding: 40px 20px 64px; }
+    h1 { font: 600 clamp(2rem, 6vw, 2.65rem)/1.15 Georgia, serif; margin: 0 0 12px; }
+    p { margin: 0; color: #bec5cb; }
+    form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 28px; padding: 20px; background: #20252a; border: 1px solid #414b55; border-radius: 8px; }
+    label { display: grid; gap: 6px; }
+    button, select { min-height: 44px; border: 1px solid #687783; border-radius: 6px; font: inherit; color: inherit; background: #252e36; padding: 8px 12px; }
+    select { width: 100%; min-width: 0; }
+    #shortField { display: flex; align-items: center; }
+    button { cursor: pointer; }
+    button:hover:not(:disabled), button[aria-pressed="true"] { background: #3c4e5d; }
+    button:disabled { cursor: default; opacity: .55; }
+    :focus-visible { outline: 2px solid #a1dbf1; outline-offset: 3px; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .volume { width: max-content; display: flex; min-height: 44px; align-items: center; gap: 12px; }
+    input { accent-color: #a1dbf1; }
+    #status { min-height: 1.5em; color: inherit; }
+    @media (max-width: 520px) {
+      main { padding: 20px 14px; }
+      form { margin-top: 16px; padding: 14px; gap: 10px; }
+      .actions { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; }
+      button { padding: 8px 5px; font-size: .9rem; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Music listening review</h1>
+    <p><a style="color: #a1dbf1" href="/music-devices.html">Compare device traces →</a></p>
+    <p>Play both versions from the same point. Changing the selection stops playback.</p>
+    <form id="review" hidden>
+      <label for="reviewType">Review
+        <select id="reviewType">
+          <option value="handoff">Theme transitions</option>
+          <option value="grass">Pokémon · Grass</option>
+          <option value="water">Pokémon · Water</option>
+          <option value="water-mixed">Pokémon · Water (mixed team)</option>
+          <option value="lightning">Pokémon · Lightning</option>
+          <option value="lightning-mixed">Pokémon · Lightning (mixed team)</option>
+          <option value="psychic">Pokémon · Psychic</option>
+          <option value="psychic-mixed">Pokémon · Psychic (mixed team)</option>
+          <option value="pokemon-colorless">Pokémon · Colorless</option>
+          <option value="pokemon-colorless-mixed">Pokémon · Colorless (mixed team)</option>
+          <option value="fighting">Pokémon · Fighting</option>
+          <option value="fighting-mixed">Pokémon · Fighting (mixed team)</option>
+          <option value="darkness">Pokémon · Darkness</option>
+          <option value="darkness-mixed">Pokémon · Darkness (mixed team)</option>
+          <option value="metal">Pokémon · Metal</option>
+          <option value="metal-mixed">Pokémon · Metal (mixed team)</option>
+          <option value="fairy">Pokémon · Fairy</option>
+          <option value="fairy-mixed">Pokémon · Fairy (mixed team)</option>
+          <option value="dragon">Pokémon · Dragon</option>
+          <option value="dragon-mixed">Pokémon · Dragon (mixed team)</option>
+          <option value="white">Magic · White</option>
+          <option value="green">Magic · Green</option>
+          <option value="green-mixed">Magic · Green (mixed team)</option>
+          <option value="red">Magic · Red</option>
+          <option value="red-mixed">Magic · Red (mixed team)</option>
+          <option value="black">Magic · Black</option>
+          <option value="black-mixed">Magic · Black (mixed team)</option>
+          <option value="mana-colorless">Magic · Colorless</option>
+          <option value="mana-colorless-mixed">Magic · Colorless (mixed team)</option>
+        </select>
+      </label>
+      <label for="scenario">Scenario
+        <select id="scenario"></select>
+      </label>
+      <label id="modeField" hidden>Intensity
+        <select id="mode">
+          <option value="calm">Calm</option>
+          <option value="combat">Combat</option>
+        </select>
+      </label>
+      <label id="shortField" hidden><input type="checkbox" id="short" checked> Skip to the last three bars</label>
+      <p id="detail"></p>
+      <div class="actions">
+        <button type="button" id="baseline" aria-pressed="false">Play baseline</button>
+        <button type="button" id="adaptive" aria-pressed="false">Play adaptive</button>
+        <button type="button" id="stop" disabled>Stop</button>
+      </div>
+      <label class="volume" for="volume">Volume
+        <input type="range" id="volume" min="0.05" max="1" step="0.05" value="0.45">
+      </label>
+      <p id="status" role="status">Ready to play.</p>
+    </form>
+    <noscript>This review requires JavaScript and Web Audio.</noscript>
+  </main>
+  <script type="module" src="/src/musicReview.ts"></script>
+</body>
+</html>

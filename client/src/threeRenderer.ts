@@ -2,7 +2,7 @@ import { PCFShadowMap, type PerspectiveCamera, Plane, Quaternion, Raycaster, Vec
 import type { BattleAction, BattlePlace } from '../../shared/battle.ts'
 import { CARD_H, CARD_T, type Seat, toTable } from '../../shared/layout.ts'
 import type { ActionCue, Arrow, RoomInfo } from '../../shared/messages.ts'
-import { vitalsOf } from '../../shared/ours.ts'
+import { asideOf, vitalsOf } from '../../shared/ours.ts'
 import { WATCHERS } from '../../shared/messages.ts'
 import type { CardView, Gaze, RollResult } from '../../shared/types.ts'
 import { HAND, seatOf, SHARED, TABLE } from '../../shared/zones.ts'
@@ -142,6 +142,7 @@ export class ThreeTableRenderer implements TableRenderer {
       info.ours?.vitals?.unit,
       f => options.sprites && this.sprites.ready(f),
       { home: this.watching ? null : seats[me].yaw, of: holder => seats[holder]?.yaw },
+      (v, own) => asideOf(info.ours, seats[v.holder], v, own),
     )
     this.cardTable.paperOf = id => (this.holograms.noted(id) ? this.holograms.reader : null)
     this.others = new Background(this.room.scene, loadMatches)

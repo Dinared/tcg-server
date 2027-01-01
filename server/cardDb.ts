@@ -80,6 +80,19 @@ export class CardDb {
   printings(plugin: string, name: string): Record<string, string>[] {
     return (this.db.prepare("SELECT fields FROM card WHERE edition=? AND (name=? OR substr(name,1,?)=? COLLATE NOCASE)").all(this.live(plugin)?.id ?? -1, name, name.length + 2, `${name} (`) as { fields: string }[]).map(r => JSON.parse(r.fields) as Record<string, string>)
   }
+  /** Every printing of the named card, oldest first by the order its card files list them. */
+  printingHistory(plugin: string, name: string): { name: string; set: string; order: number; fields: Record<string, string> }[] {
+    const edition = this.live(plugin)?.id ?? -1, base = name.replace(/ \([^()]*\)$/, '')
+    return (this.db.prepare('SELECT name, setname, id, fields FROM card WHERE edition=? AND (name=? OR (name>=? AND name<?)) ORDER BY id').all(edition, base, `${base} (`, `${base} )`) as { name: string; setname: string; id: number; fields: string }[])
+      .map(r => ({ name: r.name, set: r.setname, order: r.id, fields: JSON.parse(r.fields) as Record<string, string> }))
+  }
+  private evolving = new Map<string, { edition: number; names: Set<string> }>()
+  /** The names, in small letters, that the cards of a plugin evolve from, as `read` finds them on each card. Read once for each edition, then kept. */
+  evolvedFrom(plugin: string, read: (fields: Record<string, string>) => string[]): Set<string> {
+    const edition = this.live(plugin)?.id ?? -1, got = this.evolving.get(plugin); if (got?.edition === edition) return got.names
+    const names = new Set((this.db.prepare('SELECT fields FROM card WHERE edition=?').all(edition) as { fields: string }[]).flatMap(r => read(JSON.parse(r.fields) as Record<string, string>)))
+    this.evolving.set(plugin, { edition, names }); return names
+  }
   count(plugin: string) { return Number(this.db.prepare('SELECT count(*) n FROM card WHERE edition=?').get(this.live(plugin)?.id ?? -1)!.n) }
   get(id: number): Card | undefined {
     const r = this.db.prepare('SELECT c.*, e.plugin FROM card c JOIN edition e ON e.id=c.edition WHERE c.id=? AND e.live=1').get(id)

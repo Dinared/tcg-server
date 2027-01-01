@@ -5,7 +5,8 @@ import type { TestContext } from 'node:test'
 import type { CardDb } from '../server/cardDb.ts'
 import type { Print } from '../server/game.ts'
 import { Mentions } from '../server/mentions.ts'
-import { type Room, Rooms, type Services } from '../server/rooms.ts'
+import { cardRooms, type CardRoom, type LegacyCardServices as Services } from '../server/modes/card.ts'
+import type { Rooms } from '../server/rooms.ts'
 import { parsePluginInfo } from '../shared/lackey/plugininfo.ts'
 import type { Ours } from '../shared/ours.ts'
 import { applyState, type StateMessage, type TableView, type ToClient, type ToServer } from '../shared/messages.ts'
@@ -22,21 +23,21 @@ export function setup(t: TestContext) {
   const pictures = { state: () => 'here', wantOnly: () => {} }
   const ours = new Map<string, Ours>(), s = {
     dir, plugins: { installed: new Map([['test', { data: { info: INFO }, pictures }]]), folder: () => dir }, downloads: { keepOnly: () => {} },
-    db: { find: (plugin: string, c: { name: string }): Print | undefined => (c.name.startsWith('No') ? undefined : { plugin, name: c.name, set: 'S', faces: /0end/.test(c.name) ? [c.name, 'other'] : [c.name], fields: { Text: `text ${c.name}`, Type: c.name.startsWith('Tok') ? 'Token' : '', Script: SCRIPTS[c.name] ?? '' } }), get: () => undefined },
-    sounds: { said: () => 'gamechat' }, ours,
+    db: { find: (plugin: string, c: { name: string }): Print | undefined => (c.name.startsWith('No') ? undefined : { plugin, name: c.name, set: 'S', faces: /0end/.test(c.name) ? [c.name, 'other'] : [c.name], fields: { Text: `text ${c.name}`, ...(c.name.startsWith('Chime') ? { Sound: 'chime' } : {}), Type: c.name.startsWith('Tok') ? 'Token' : '', Script: SCRIPTS[c.name] ?? '' } }), get: () => undefined, evolvedFrom: () => new Set<string>() },
+    ours,
     fronts: { front: (p: Print, _: number, inPlay?: boolean) => ({ url: `/img/${p.name}`, name: p.name, text: p.fields.Text, ...(inPlay ? { art: { url: `/art/${p.name}` } } : {}) }), artFile: () => null, back: () => '/img/back', other: () => '/img/other', face: () => null },
   } as unknown as Services
   // Cards are called "Annacard1end" here.
   s.mentions = new Mentions({ find: s.db.find, titled: () => [], named: (_: string, l: string[]) => new Map(l.filter(n => /^\w+end$/i.test(n)).map(n => [n.toLowerCase(), n])) } as unknown as CardDb, { front: s.fronts.front.bind(s.fronts), keywords: () => new Map([['firststrike', { text: 'FirstStrike', front: { url: '', name: 'First strike', text: 'Hits first.' } }]]) })
   // Hooks run in the order they were added, so one hook does it all: closing a room saves it, which needs the folder.
-  const opened: Rooms[] = [], open = (more: Partial<Services> = {}) => { const r = new Rooms({ ...s, ...more }); opened.push(r); return r }
+  const opened: Rooms[] = [], open = (more: Partial<Services> = {}) => { const r = cardRooms({ ...s, ...more }); opened.push(r as unknown as Rooms); return r }
   t.after(() => { for (const r of opened) r.close(); rmSync(dir, { recursive: true, force: true }) })
   return { rooms: open(), again: open, dir, ours }
 }
 export class Viewer {
   got: ToClient[] = []; view: TableView = { zones: {}, table: [] }; key: string | null = null; seat: number | null = null; head: number | null = null; closed = false
-  c: ReturnType<Room['join']>; room: Room
-  constructor(room: Room, name: string | null, key: string | null = null, watch = false) {
+  c: ReturnType<CardRoom['join']>; room: CardRoom
+  constructor(room: CardRoom, name: string | null, key: string | null = null, watch = false) {
     this.room = room
     this.c = room.join({ send: sent => { const m = JSON.parse(JSON.stringify(sent)) as ToClient; this.got.push(m); if (m.t === 'state') this.view = applyState(this.view, m); if (m.t === 'welcome') { this.key = m.key; this.seat = m.you; this.head = m.head } }, close: () => { this.closed = true } }, key, name ? { name, color: '#112233' } : null, watch)
   }

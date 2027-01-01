@@ -4,3 +4,4 @@ data/
 .tcg-headless.json
 .claude/
 __pycache__/
+.commandcode

@@ -36,7 +36,7 @@ const REACH = 0.8
 /** The same for a figure behind a paper: at the back of its card, so that the paper does not cover it, seen from a seat. */
 const BEHIND = -0.75
 /** The opaque art of a sprite fits within this many widths and heights of the card, at full height. */
-const FIT = { w: 1.6, h: 1.1 }
+export const FIT = { w: 1.6, h: 1.1 }
 /** The eye must be this far on the other side of a figure before that side's picture is shown, so that it does not flicker when seen from the edge. */
 const BAND = 0.03
 /** How much is left of a sprite in front of the card you point at. */

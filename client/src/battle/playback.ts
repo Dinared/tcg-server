@@ -41,12 +41,15 @@ interface Current {
 }
 
 const smooth = (t: number) => MathUtils.smoothstep(t, 0, 1)
-/** The places of an action, as the rules named them. */
+/** The places of an action, as the rules named them, in the order of the outcomes. */
 function placesOf(a: BattleAction): BattlePlace[] {
   const out: BattlePlace[] = [a.source]
-  for (const o of a.outcomes) {
-    if (o.what === 'hit' || o.what === 'condition') out.push(o.target)
-    else out.push(o.from, o.to)
+  for (const o of a.outcomes) switch (o.what) {
+    case 'hit': case 'condition': case 'recovery': out.push(o.target); break
+    case 'switch': case 'cards': case 'evolve': out.push(o.from, o.to); if (o.what === 'evolve' && o.pile) out.push(o.pile); break
+    case 'attach': out.push(o.host, ...o.cards); if (o.from) out.push(o.from); break
+    case 'detach': out.push(o.host, ...o.cards); if (o.to) out.push(o.to); break
+    case 'bench': out.push(o.card); if (o.from) out.push(o.from); break
   }
   return out
 }

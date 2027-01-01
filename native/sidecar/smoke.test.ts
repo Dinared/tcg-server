@@ -124,8 +124,8 @@ test('Node SEA sidecar runs without system Node, serves UI/SQLite FTS5/WS/Rapier
 
   const gamesRes = await fetch(`${origin}/api/games`)
   assert.equal(gamesRes.status, 200)
-  const games = await gamesRes.json() as { id: string; cards: number }[]
-  assert.deepEqual(games, [{ id: 'smokegame', cards: 1 }])
+  const games = await gamesRes.json() as { id: string; mode: string; cards: number }[]
+  assert.deepEqual(games, [{ id: 'smokegame', mode: 'card', cards: 1 }])
 
   const searchRes = await fetch(`${origin}/api/cards?plugin=smokegame&q=Spark`)
   assert.equal(searchRes.status, 200)

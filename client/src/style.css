@@ -13,6 +13,8 @@ body { margin: 0; overflow: hidden; background: #2b3140; color: #f2f3f7; user-se
 dialog select { background: #0004; padding: 7px 11px } dialog form > .main { margin-top: 6px }
 .passing { position: fixed; inset: auto; left: 50%; translate: -50%; margin: 0; max-width: 92vw; color: inherit; background: var(--panel); border: 1px solid var(--accent); border-radius: 14px; padding: 10px 14px; box-shadow: 0 8px 30px #0008; transition: opacity .5s; cursor: pointer } .passing.old { opacity: 0 }
 .passing p { margin: 0 0 8px; text-align: center; font-weight: 600 } .passing > div { display: flex; gap: 8px; justify-content: center } .passing figure { margin: 0; width: min(130px, 8.4vw); font-size: 12px } .passing figcaption { margin-top: 3px }
+/* Rarely wanted, so it is out of the way of the questions. */
+#byhand { position: fixed; z-index: 5; left: 12px; bottom: 12px }
 #hint { position: fixed; z-index: 4; top: 110px; left: 50%; translate: -50%; background: var(--accent); color: #23262e; border-radius: 10px; padding: 6px 14px; pointer-events: none }
 #canned { display: none; flex-wrap: wrap; gap: 4px; margin-top: 5px; flex: none; pointer-events: auto; max-height: 24vh; overflow: auto } #chat:focus-within:not(.still) #canned { display: flex } #canned button { padding: 2px 9px; font-size: 13px }
 button, select { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 11px; cursor: pointer }
@@ -42,10 +44,11 @@ body:not(.playing) :is(#table, #chat, #top) { display: none }
 #menu button { display: flex; justify-content: space-between; gap: 18px; width: 100%; border: 0; background: none; border-radius: 6px; text-align: left; padding: 5px 9px }
 #menu button:hover, #menu button:focus-visible { background: #ffffff1f }
 #menu kbd { opacity: .55; font: inherit }
-/* --x and --y are set when it would lie over the card pointed at. */
-#preview { position: fixed; z-index: 2; left: var(--x, 12px); top: var(--y, 104px); width: min(330px, 26vw); pointer-events: none; background: var(--panel); border-radius: 16px; padding: 8px; max-height: calc(100vh - var(--y, 104px) - 12px); overflow: hidden; display: flex; flex-direction: column }
+/* --x, --y, --w and --h are set by the script: where it lies, its width, and the most it may be tall. */
+#preview { position: fixed; z-index: 2; left: var(--x, 12px); top: var(--y, 12px); width: var(--w, min(330px, 26vw)); max-height: var(--h, calc(100vh - 24px)); pointer-events: none; background: var(--panel); border-radius: 16px; padding: 8px; overflow: hidden; display: flex; flex-direction: column }
 canvas.energy { width: 1.2em; height: 1.2em; vertical-align: -0.23em }
-#preview img { width: 100%; border-radius: 12px; min-height: calc(40vh - 40px); object-fit: contain }
+/* The picture has the shape of a card, so that its height is the one the script counts. It gives up some of that to a long text. */
+#preview img { width: 100%; flex: 0 1 auto; min-height: min(40vh - 40px, (var(--w, 26vw) - 16px) * 1.396); aspect-ratio: 0.63 / 0.88; border-radius: 12px; object-fit: contain }
 #preview div { padding: 8px 4px 2px; flex: none } #preview p { margin: 4px 0 0; white-space: pre-line; font-size: 1em } #preview .explained { opacity: .75; font-style: italic } #preview .explained:empty { display: none }
 /* The Action Cam's panel, beside the card it is about. Its place is set by the script; text is set as text. */
 #action { position: fixed; z-index: 4; box-sizing: border-box; overflow: auto; overscroll-behavior: contain; pointer-events: none; background: #151a25f7; color: #fff; border: 1px solid var(--accent); border-radius: 14px; padding: 18px 22px; box-shadow: 0 10px 34px #000b; font-size: clamp(16px, 1.7vw, 30px); line-height: 1.4; transition: opacity .3s } #action.small { font-size: 16px; padding: 12px 14px } #action.long { pointer-events: auto }
