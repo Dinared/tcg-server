@@ -3225,7 +3225,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       const target = s.who === 'opponent' ? opponents(e, t)[0] : as, card = q.ids ? t.pile(target, 'hand').find(c => c.id === q.ids![0]) : undefined
       if (!card) { did(false); break }
       if (s.drop) t.move(target, [card.id], 'discard')
-      const attacks = textOf(t.print(card)).attacks.filter(k => !s.nonGX || !(k.line as { gx?: boolean }).gx)
+      const attacks = lendsAttacks(t.print(card)) ? textOf(t.print(card)).attacks.filter(k => (!s.nonGX || !isGx(k)) && canCopyAttack(e, k, t)) : []
       did(attacks.length > 0)
       if (attacks.length === 1) reuse(e, { c: card, a: attacks[0] }, t, { paid: !!s.paid, quiet: true })
       break
@@ -3602,11 +3602,15 @@ const powers = (t: PlayTable, cards: GameCard[]): Power[] => cards.flatMap(card 
 /** Whether the first thing it does would do nothing, and all the rest only follows from that. */
 const coverable = (e: Effect, s: Step & { do: 'cover' }, t: PlayTable) => targets(e, s.on, t).length ? t.pile(e.seat, 'hand').filter(c => s.take[0].of.some(k => fitsCard(k, c, t))) : []
 /** Steps that only heal or cure, so that trying them does nothing without a target. */
-const healish = (s: Step | undefined): boolean => !!s && (s.do === 'heal' || s.do === 'heal up to' || s.do === 'cure' || s.do === 'cure these')
-function healIdle(e: Effect, steps: Step[], t: PlayTable): boolean {
+const healish = (s: Step | undefined): boolean => !!s && (s.do === 'heal' || s.do === 'heal up to' || s.do === 'cure' || s.do === 'cure these' || s.do === 'each' && s.steps.length > 0 && s.steps.every(healish))
+function healIdle(e: Effect, steps: Step[], t: PlayTable, bound?: GameCard[]): boolean {
   return steps.every(s => {
+    if (s.do === 'each') {
+      const all = targets(e, s.on, t)
+      return !all.length || all.every(c => healIdle(e, s.steps, t, [c]))
+    }
     if (s.do !== 'heal' && s.do !== 'heal up to' && s.do !== 'cure' && s.do !== 'cure these') return false
-    const all = targets(e, s.on, t)
+    const all = 'who' in s.on && s.on.who === 'that' && bound ? bound : targets(e, s.on, t)
     if (s.do === 'heal' || s.do === 'heal up to') return !all.some(c => harm(t, c) > 0)
     if (s.do === 'cure') return !all.some(c => SPECIAL.some(w => (!s.which || s.which === w) && t.has(c, w)))
     return !all.some(c => s.which.some(w => t.has(c, w)))
@@ -3620,17 +3624,19 @@ function paidFromHand(e: Effect, cost: Step[], t: PlayTable): number {
   }, 0)
 }
 const DRAW_REST = (r: Step): boolean => !(r.do === 'if' && ('did' in r.test || 'used' in r.test)) && r.do !== 'shuffle' && r.do !== 'rest'
+const emptyDeck = (e: Effect, who: Who | undefined, t: PlayTable) => { const seat = who === 'opponent' ? opponents(e, t)[0] : e.seat; return seat === undefined || !t.pile(seat, 'deck').length }
 /** Whether a Trainer card that is played would have nothing to do, as far as is certain. */
 function doesNothing(e: Effect, steps: Step[], t: PlayTable, cost: Step[] = []): boolean {
   const [s, ...rest] = steps; if (!s) return false
   if (healish(s) && rest.every(healish)) return healIdle(e, [s, ...rest], t)
   if (s.do === 'flip' && rest.length === 1 && rest[0].do === 'if' && 'coins' in rest[0].test && rest[0].steps.length > 0 && rest[0].steps.every(healish)) return healIdle(e, rest[0].steps, t)
+  if (s.do === 'discard hand' && s.who === 'you' && rest.length === 1 && (rest[0].do === 'draw' || rest[0].do === 'draw up to')) return emptyDeck(e, 'you', t) && trainerEffect(e, t)
   if (rest.some(DRAW_REST)) return false
-  const empty = !t.pile(e.seat, 'deck').length
+  const empty = emptyDeck(e, 'you', t)
   switch (s.do) {
     case 'draw': return empty && (trainerEffect(e, t) || cost.length > 0)
     case 'draw up to': return empty && (trainerEffect(e, t) || cost.length > 0) || t.pile(e.seat, 'hand').length - paidFromHand(e, cost, t) >= number(e, s.n, t)
-    case 'take': return s.from !== 'looked' && s.from.zone === 'deck' && empty && trainerEffect(e, t)
+    case 'take': return s.from !== 'looked' && s.from.zone === 'deck' && emptyDeck(e, s.from.who, t) && trainerEffect(e, t)
     default: return false
   }
 }

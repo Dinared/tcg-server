@@ -36,9 +36,13 @@ const CARDS: Record<string, Record<string, string>> = {
   'Old Switch': item("Switch 1 of your opponent's Benched Pokemon with their Active Pokemon."),
   'New Switch': item("Switch in 1 of your opponent's Benched Pokemon to the Active Spot."),
   DrawOne: item('Draw a card.'),
+  Juniper: supporter('Discard your hand and draw 7 cards.'),
+  Torch: item("Discard a [R] Energy card from your hand. (If you can't discard a [R] Energy card, you can't play this card.) Draw 2 cards."),
   Heal30: item('Heal 30 damage from 1 of your Pokemon.'),
   HealUp: item('Remove up to 3 damage counters from 1 of your Pokemon.'),
   FlipHeal: item('Flip a coin. If heads, heal 30 damage from 1 of your Pokemon.'),
+  'Life Herb': item('Flip a coin. If heads, heal 60 damage and remove all Special Conditions from 1 of your Pokemon.'),
+  'Center Lady': supporter('Heal 60 damage and remove all Special Conditions from 1 of your Pokemon.'),
   CureAll: item('Remove all Special Conditions from 1 of your Pokemon.'),
   'TM Alpha': { Stage: 'Trainer - Technical Machine', Text: "Attach this card to 1 of your Pokemon in play. That Pokemon may use this card's attack instead of its own. | [-] Alpha: 20 damage." },
   'TM Beta': { Stage: 'Trainer - Technical Machine', Text: "Attach this card to 1 of your Pokemon in play. That Pokemon may use this card's attack instead of its own. | [-] Beta: 30 damage." },
@@ -334,6 +338,17 @@ const drawEmptyDeck: Variant = {
     h.play('DrawOne')
     assert.deepEqual(names(h, 'hand'), ['Chosen'], 'the deck card was drawn')
     assert.deepEqual(names(h, 'Discard'), ['DrawOne'], 'DrawOne went to the discard pile')
+
+    // Professor Juniper and Fiery Torch are also refused with an empty deck.
+    for (const [card, extra] of [['Juniper', []], ['Juniper', ['Fire Energy']], ['Torch', ['Fire Energy']]] as const) {
+      const e = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: [card, ...extra], bobsDeck: ['Zed', 'Zed'] })
+      const cid = e.a.hand().find(c => c.front.name === card)!.id
+      assert.ok(!(cid in e.game.playable(0)), `${card} is not offered with an empty deck`)
+      e.a.got = []
+      e.play(card)
+      assert.match(e.lines(e.a).join('\n'), new RegExp(`${card} says by hand: it would do nothing now`), `${card}'s refusal is announced`)
+      assert.deepEqual(names(e, 'Discard'), [], `the refused ${card} is not discarded`)
+    }
   },
 }
 
@@ -341,7 +356,7 @@ const healWithoutTarget: Variant = {
   name: 'rule',
   expected: 'A healing, damage-counter-removing, curing, or flip-gated healing Trainer is not offered and does nothing when no Pokemon has damage or a removable Special Condition, while each works on a damaged or affected Pokemon.',
   run: t => {
-    for (const [card, counters, condition] of [['Heal30', 3, false], ['HealUp', 2, false], ['FlipHeal', 3, false], ['CureAll', 0, true]] as const) {
+    for (const [card, counters, condition] of [['Heal30', 3, false], ['HealUp', 2, false], ['FlipHeal', 3, false], ['Life Herb', 3, false], ['Life Herb', 0, true], ['Center Lady', 3, false], ['Center Lady', 0, true], ['CureAll', 0, true]] as const) {
       const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: [card], coins: [true], bobsDeck: ['Zed', 'Zed'] })
       const id = g.a.hand().find(c => c.front.name === card)!.id
       assert.ok(!(id in g.game.playable(0)), `${card} is not offered without a damaged or affected Pokemon`)
