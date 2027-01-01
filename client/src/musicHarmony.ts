@@ -31,7 +31,8 @@ function soundNotes(track: Track, mode: Mode, [part, at, beats, note, loud]: Ton
   }
   if (!Object.hasOwn(synth, part)) return []
   const voice = synth[part]
-  const warm = voice.pulse && (mode === 'idle' ? (track.calm ?? track).warm : track.warm)
+  const sound = mode === 'idle' ? track.calm ?? track : track
+  const warm = voice.pulse && (part === 'lead' || part === 'lead2' ? track.leadSound ?? sound : sound).warm
   const rise = Math.max(voice.rise ?? 0.004, warm ? 0.014 : 0)
   return [{
     note, at,

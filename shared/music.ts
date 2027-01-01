@@ -37,6 +37,8 @@ export interface TrackTiming {
 export interface TimingStyle<T extends TrackTiming> {
   find(theme: string): T | null
   tuneOf(theme: string): string
+  /** Voice a character's own score without imposing the base theme form. */
+  motif?(track: T, theme: string): T
   /** A new tune can begin its handoff during combat. */
   atOnce?: true
   waiting?: string
@@ -394,7 +396,7 @@ export class MusicTiming<T extends TrackTiming> {
     const cue = this.memory.poll(beat, busy, score?.track.tune ?? null, sectionStart, this.input?.seat)
     if (!cue) return
     if (cue.kind === 'winner') {
-      const track = cue.theme && this.style.find(cue.theme)
+      const track = cue.theme && this.find(cue.theme)
       if (!track || !cue.theme) return
       this.ended = true
       this.playing = cue.theme
@@ -474,11 +476,24 @@ export class MusicTiming<T extends TrackTiming> {
     this.callback = adaptive?.callback
     this.ended = adaptive?.ended ?? false
     const destination = pending && this.destination(pending.theme)
-    this.medley.restore(position.medley, theme => this.style.find(theme))
+    this.medley.restore(position.medley, theme => this.find(theme))
     Object.assign(this, { at, input: input && publicInput(input), playing, pending: destination })
   }
 
-  private destination(theme: string | null) { return { theme, track: theme === null ? null : this.style.find(theme) } }
+  private motifs = new WeakMap<T, T>()
+
+  private find(theme: string) {
+    const track = this.style.find(theme)
+    if (!track || this.seed === undefined || this.style.fixedArrangement || !this.style.motif) return track
+    let voiced = this.motifs.get(track)
+    if (!voiced) {
+      voiced = this.style.motif(track, theme)
+      this.motifs.set(track, voiced)
+    }
+    return voiced
+  }
+
+  private destination(theme: string | null) { return { theme, track: theme === null ? null : this.find(theme) } }
 
   private tell() {
     const { input, playing, medley: { now } } = this

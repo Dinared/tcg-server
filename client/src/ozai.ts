@@ -1,6 +1,10 @@
 import { fireTheme, roots } from './azula.ts'
-import type { Band, Mode, Tone } from './music.ts'
+import type { Band, Mode, Tone, Track } from './music.ts'
+import { inheritHarmony } from './musicHarmony.ts'
 import { KIT, type Drum } from './orchestra.ts'
+
+const fanfare = [52, 59, 60, 59, 64]
+const highFanfare = [52, 59, 64, 65, 64]
 
 // The Fire Nation's bass and calls keep their places. Ozai answers the rising
 // fifth with a climb to the octave, then holds court while the drums fall away.
@@ -39,8 +43,8 @@ export function ozai(mode: Mode) {
       if (bar < 20) return
     } else if (turn === 0) {
       const high = bar >= 24, short = bar === 4
-      const fanfare = high ? [52, 59, 64, 65, 64] : [52, 59, 60, 59, 64]
-      fanfare.forEach((note, i) => {
+      const call = high ? highFanfare : fanfare
+      call.forEach((note, i) => {
         // The last call from the court sustains into the first three beats.
         if (bar === 24 && i < 3 || short && i === 4) return
         const at = [0, 1.75, 2, 3.5, 4][i], beats = [1.45, 0.22, 1.25, 0.42, 1.75][i]
@@ -74,4 +78,29 @@ export function ozai(mode: Mode) {
     }
   })
   return { band, tones: tones.sort((a, b) => a[1] - b[1]) }
+}
+
+/** Expose the horn call and the oath over either accompaniment. */
+export function ozaiMotif(track: Track): Track {
+  if (track.tune !== 'ozai') return track
+
+  const arrange = (tones: Tone[]) => tones.flatMap((tone): Tone[] => {
+    const [part, at, beats, note, loud] = tone
+    const bar = Math.floor(at / 4)
+    // A mixed lineup may supply drums even in the four exposed choir bars.
+    if (bar >= 16 && bar < 20 && ['drum', 'timpani', 'pursuit'].includes(part)) return []
+
+    // Let the horns articulate the dotted opening without low brass or
+    // borrowed percussion masking the short notes. The same balance applies
+    // when the public lead-return cue recalls these two bars.
+    const opening = bar < 2 && ['drum', 'timpani', 'pursuit', 'low', 'pad', 'organ'].includes(part)
+    const oath = bar >= 16 && bar < 20 && ['pad', 'organ', 'bass'].includes(part)
+    const finale = bar === 31 && part === 'voices'
+    if (opening || oath) return [[part, at, beats, note, loud * (opening ? 0.55 : 0.65)]]
+    // The choir carries the last pitch up an octave as the brass falls away.
+    if (finale) return [[part, at, beats, note + 12, loud]]
+    return [tone]
+  })
+
+  return inheritHarmony({ ...track, idle: arrange(track.idle), combat: arrange(track.combat) }, track)
 }

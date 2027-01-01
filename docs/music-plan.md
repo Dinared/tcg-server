@@ -1,6 +1,6 @@
 # Music over a whole match
 
-**Pokémon Dragon and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) are ready for listening review.** Enable each arrangement in development after approval. Dragon completes the base arrangements in phase 5. Phase 6 starts with character and family motifs.
+**Pokémon Dragon and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) are ready for listening review.** Enable each arrangement in development after approval. Dragon completes the base arrangements in phase 5. The first phase 6 motifs are available for listening review with `adaptive=1` in development.
 
 In development, open `/music-review.html` and choose a solo or mixed team. **Three cycles · mid-phrase combat** starts calm and enters combat at beat 16 of the opening. Playback loops until stopped. Use **Theme transitions** to compare a new lead in calm with a change of instruments in combat.
 
@@ -32,9 +32,13 @@ For each lead, keep the opening recognizable. Write a lighter second A, a sparse
 
 ## 6. Develop character and family motifs
 
-Start with one [Pokémon evolution family](../client/src/themes.ts) and one [special Magic theme](../client/src/manaThemes.ts). Decide which phrase identifies the family and which voices distinguish its members. Preserve the structure of themes with their own form.
+The [Caterpie family](../client/src/themes.ts) opens with three rising steps. Caterpie repeats them in a warm voice, Metapod holds the third note and Butterfree climbs an octave higher with a narrow pulse. The lead keeps its voice when teammates or opponents supply the accompaniment. [Ozai](../client/src/ozai.ts) keeps his 128-beat procession. The opening horns have a quieter backing, borrowed drums drop out for the first four bars of the oath and the choir finishes an octave higher.
 
-An evolution within a family should continue the phrase in the new voice. A returning lead can recall its opening after a distinct lead has taken its place. Keep recognition in the game plugin and use only information available to spectators.
+In **Theme transitions** at `/music-review.html`, compare Baseline and Adaptive. Try Caterpie → Metapod and Metapod → Butterfree at beat 12. In combat, listen for the same pulse through Metapod team → Butterfree team at beat 5.5. Compare Ozai → Ozai team in calm for the opening and in combat for the choir at beat 64.
+
+The [Pokémon plugin](../plugins/pokemon/music.ts) recognizes stages from the public lead. A stage change keeps the phrase. After a distinct lead and at least 32 beats away, the returning family can recall two bars of its opening in the current voice. Magic remains in the lab.
+
+**Automated coverage** includes solo and mixed voices, mid-phrase changes, hidden leads, saved callbacks and rematches. **Listening review is pending** for both motifs. Record observations separately with the playback version, mode and beat.
 
 **Ready when** a listener can recognize the family across stages, an evolution never triggers a second entrance, and a genuine return plays its callback once. Verify solo and mixed playback, a mid-phrase lineup change, a saved callback and a rematch.
 
