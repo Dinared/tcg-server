@@ -2153,7 +2153,7 @@ step('shuffle your face-down Prize cards', () => ({ do: 'shuffle prizes', who: '
 say('block', 'reveal {take:picks} you find there, put {x:it} into your hand, and put this card in its place< as a face-down Prize card|>.', s => (s.take.length === 1 && s.take[0].of.length ? [{ do: 'take prizes', who: 'you', n: 1, of: s.take[0].of, reveal: true, replace: true }] : undefined))
 say('after', "(If you don't reveal {take:picks}, put this card in the discard pile.)", () => [])
 const PUT: Count = { count: 'put' }
-step('add the top {n:n} cards of {who:deck} to their Prize cards', s => ({ do: 'add prize', from: { zone: 'deck', who: s.who }, n: s.n }))
+step(['add the top {n:n} cards of {who:deck} to their Prize cards', 'add the top {n:n} cards of {who:deck} to his or her Prize cards'], s => ({ do: 'add prize', from: { zone: 'deck', who: s.who }, n: s.n }))
 step('put the top {n:n} cards of {who:deck} face down as their Prize cards', s => ({ do: 'add prize', from: { zone: 'deck', who: s.who }, n: s.n }))
 step('take that many cards from the top of your deck and put them face down as your Prize cards', () => ({ do: 'add prize', from: { zone: 'deck', who: 'you' }, n: { each: 1, per: PUT } }))
 step('put <up to {u:n}|{n:n}> Prize card<s|> into your hand', s => ({ do: 'take prizes', who: 'you', n: s.u ?? s.n, ...yes(s.u, { upTo: true }) }))
