@@ -52,6 +52,17 @@ test('routed releases fade scheduled bass and pitch without cutting percussion',
   assert.equal(buses.forPart('drum'), percussion)
   assert.deepEqual(percussion.changes, [])
   assert.equal(percussion.destination, out)
+  const held = buses.forPart('lead2'), low = buses.forPart('bass2')
+  buses.release('pitch', 4.6, 4)
+  for (const channel of [held, low]) {
+    assert.deepEqual(channel.changes, [[1, 4], [0, 4.6]])
+    assert.equal(channel.destination, out)
+  }
+  assert.equal(buses.forPart('drum'), percussion)
+  assert.deepEqual(percussion.changes, [])
+  for (const stop of stops.filter(s => s.time === 4.6)) stop.complete()
+  assert.equal(held.destination, undefined)
+  assert.equal(low.destination, undefined)
   buses.clear()
   assert.equal(pitched.destination, undefined)
   assert.equal(nextBass.destination, undefined)

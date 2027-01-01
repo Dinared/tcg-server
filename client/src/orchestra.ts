@@ -92,7 +92,7 @@ export class Orchestra implements Instruments {
   play(m: Mode, [part, , beats, note, v]: Tone, t: number, second: number) {
     for (const p of this.track.band?.[m][part] ?? []) this.sound(m, part, p, note, t + Math.random() * LOOSE, beats * second, v * (0.94 + Math.random() * 0.06))
   }
-  release(group: Release, end: number) { this.output.release(group, end) }
+  release(group: Release, end: number, start?: number) { this.output.release(group, end, start) }
   hush() { for (const s of this.live) s.stop(); this.live.clear(); this.output.clear() }
   /** Nothing more comes from it once what it has begun is over. */
   leave(done?: () => void) { setTimeout(() => { this.hush(); done?.() }, 6000) }

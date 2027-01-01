@@ -2,6 +2,9 @@ import type { TrackTiming } from './music.ts'
 
 export const BAR = 4
 
+export const maxBeatsPerSecond = (track: TrackTiming) =>
+  Math.max(track.bpm, track.calm?.bpm ?? 0, ...(track.pace ?? [])) / 60
+
 /** MIDI pitch, absolute onset and end in beats, then release in seconds. */
 export interface HeldNote { note: number; at: number; end: number; release: number }
 export interface HarmonyBar {
@@ -39,7 +42,7 @@ export function routeHandoff(old: TrackTiming, next: TrackTiming, beat: number, 
 
   // Bound pre-existing releases by the outgoing score’s fastest tempo,
   // matching the arranger’s index of notes ringing across bar lines.
-  const beatsPerSecond = Math.max(old.bpm, old.calm?.bpm ?? 0, ...(old.pace ?? [])) / 60
+  const beatsPerSecond = maxBeatsPerSecond(old)
   const ringing = [...(mix < 1 ? a.idle : []), ...(mix > 0 ? a.combat : [])]
     .filter(n => n.at < beat && n.end + n.release * beatsPerSecond > beat)
   const conflicts = [...new Set(ringing.filter(n => clashes(n.note % 12, b.chord)).map(n => n.note))]

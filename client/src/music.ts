@@ -1,5 +1,6 @@
 import { BAR, MedleyTiming, MusicTiming, ScoreTiming, STEP, handoffGain, isPercussion, modeGain, type MedleyFrame, type Mode, type MusicEvent, type MusicPosition, type Now, type ScoreFrame, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
 import type { MusicCue } from '../../shared/musicMemory.ts'
+import { maxBeatsPerSecond } from '../../shared/harmony.ts'
 import { vary } from './musicVariation.ts'
 import { options } from './options.ts'
 import { pokemonTiming } from '../../plugins/pokemon/music.ts'
@@ -18,7 +19,7 @@ export interface Track extends TrackTiming { /** Rounder sounds, for tracks that
 export interface Player { of: string; /** Steps up or down. */ up?: number; loud: number; /** -1, left, to 1. */ pan?: number; /** How much of it goes into the hall, 0 to 1. */ hall?: number; /** Seconds to swell and to die away. */ rise?: number; fall?: number; /** Part of the length of a note it is held. */ hold?: number; /** Highest frequency that comes through. */ dull?: number; /** Begins so many steps away from the note, and is there after so many seconds or at its end. */ slide?: readonly [steps: number, seconds: number]; /** How far a held note rocks, in hundredths of a step. */ sway?: number }
 export type Band = Record<string, Player[]>
 /** What plays the tones of a track. */
-export interface Instruments { play(m: Mode, tone: Tone, t: number, second: number): void; release(group: Release, end: number): void; hush(): void; leave(done?: () => void): void }
+export interface Instruments { play(m: Mode, tone: Tone, t: number, second: number): void; release(group: Release, end: number, start?: number): void; hush(): void; leave(done?: () => void): void }
 /** The music of a game: its themes, and what they are played with. */
 export interface Style extends TimingStyle<Track> { instruments(c: BaseAudioContext, out: AudioNode, track: Track, routed?: boolean): Instruments; /** Whether everything for a track is loaded. Begins to load it otherwise. */ ready?(c: BaseAudioContext, track: Track): boolean }
 
@@ -143,7 +144,7 @@ export class Synth implements Instruments {
   private run(n: AudioScheduledSourceNode, from: number, to: number) { this.live.add(n); n.onended = () => this.live.delete(n); n.start(from); n.stop(to) }
   /** Nothing more comes from it once what it has begun is over. */
   leave(done?: () => void) { setTimeout(() => { this.hush(); done?.() }, 6000) }
-  release(group: Release, end: number) { this.output.release(group, end) }
+  release(group: Release, end: number, start?: number) { this.output.release(group, end, start) }
   hush() { for (const n of this.live) n.stop(); this.live.clear(); this.output.clear() }
 
   private tone(m: Mode, part: string, t: number, d: number, note: number, { duty, loud, rise = 0.004, fall = 0.03, sag = 1, cut, echo, vibrato, pan = 0 }: Voice) {
@@ -353,8 +354,15 @@ export class Music {
     if (route?.kind === 'stagger' && progress >= 0.5 && !this.bassReleased) {
       outgoing?.release('bass', at)
       this.bassReleased = true
-    } else if (route && route.kind !== 'stagger' && progress === 0) {
-      outgoing?.release('pitch', at)
+    } else if (route && route.kind !== 'stagger' && progress === 0 && outgoing && old && frame.now) {
+      // Only percussion and a compatible shared tone can enter during the bridge.
+      // Let the last chord decay into that space, even if the pickup accelerates.
+      const { track, beat } = frame.now
+      const remaining = (route.resume || track.len) - beat
+      const fastest = Math.max(maxBeatsPerSecond(old.track), maxBeatsPerSecond(track))
+      // Leave a little headroom for the shared clock's deadline corrections.
+      const fade = Math.min(1.5 * second, 0.9 * remaining / fastest)
+      outgoing.release('pitch', at + fade, at)
     }
     for (const { track, mode, tone } of sounds) {
       const offset = tone[1] % STEP
