@@ -1,3 +1,4 @@
+import type { TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { ACTIVE, BENCH, table } from '../course.ts'
 import { driven } from '../driven.ts'
@@ -93,38 +94,44 @@ const SETUP_CARDS: Record<string, Record<string, string>> = {
   Union: { Stage: 'V-UNION', HP: '310', Type: 'Water', Text: FOUR },
 }
 const start = (g: ReturnType<typeof table>) => { g.all[0].do({ do: 'propose', what: 'new-game' }); for (const v of g.all.slice(1)) v.do({ do: 'agree', yes: true }) }
-const notBasicDuringSetup: Variant = {
-  name: 'rule',
-  expected: 'A Pokemon V-UNION cannot be put down as the Active Pokemon or on the Bench while setting up: the setup refuses it with "Only Basic Pokemon can be put down", while a Basic Pokemon in the same hand is placed and the setup completes.',
-  run: t => {
-    let shown = false
-    for (let attempt = 0; attempt < 30 && !shown; attempt++) {
-      const g = table(t, 'pokemon', ['Draw', 'Play'], ['Ann', 'Bob'], {}, SETUP_CARDS)
-      const { all: [a, b], load, last, answer, put, notices } = g
-      load(a, { Basic: 7, Union: 7 })
-      load(b, { Basic: 14 })
-      start(g)
-      for (let n = 0; n < 40 && g.room.game.data.setup && !shown; n++) {
-        for (const v of g.all) {
-          const q = last(v)?.question
-          if (!q) continue
-          const union = v === a ? v.hand().find(c => c.front.name === 'Union') : undefined
-          if (q.title === 'Put down your Pokémon' && union) {
-            shown = true
-            put(v, 'Union', ...BENCH)
-            const dq = last(v)?.question ?? q
-            v.do({ do: 'answer', step: dq.step, port: dq.choices[0].port })
-            assert.match(notices(v).join(' '), /Only Basic Pok.mon can be put down before the game begins/, 'the V-UNION piece is refused as a Pokemon to start with')
-            assert.ok(g.room.game.data.setup, 'the game has not begun while a V-UNION piece is on the table')
-            assert.equal(g.room.game.data.turn.seat, null, 'no turn has started')
-            break
-          }
-          if (q.title === 'Put down your Pokémon') { put(v, 'Basic', ...ACTIVE); answer(v); continue }
-          answer(v)
+/** Deals hands until Ann holds a V-UNION piece, then tries to put it down at `spot`; the refusal is asserted. */
+const refuseAt = (t: TestContext, spot: readonly [number, number], label: string) => {
+  let shown = false
+  for (let attempt = 0; attempt < 30 && !shown; attempt++) {
+    const g = table(t, 'pokemon', ['Draw', 'Play'], ['Ann', 'Bob'], {}, SETUP_CARDS)
+    const { all: [a, b], load, last, answer, put, notices } = g
+    load(a, { Basic: 7, Union: 7 })
+    load(b, { Basic: 14 })
+    start(g)
+    for (let n = 0; n < 40 && g.room.game.data.setup && !shown; n++) {
+      for (const v of g.all) {
+        const q = last(v)?.question
+        if (!q) continue
+        const union = v === a ? v.hand().find(c => c.front.name === 'Union') : undefined
+        if (q.title === 'Put down your Pokémon' && union) {
+          shown = true
+          put(v, 'Union', ...spot)
+          const dq = last(v)?.question ?? q
+          v.do({ do: 'answer', step: dq.step, port: dq.choices[0].port })
+          assert.match(notices(v).join(' '), /Only Basic Pok.mon can be put down before the game begins/, `the V-UNION piece is refused at the ${label} during setup`)
+          assert.ok(g.room.game.data.setup, 'the game has not begun while a V-UNION piece is on the table')
+          assert.equal(g.room.game.data.turn.seat, null, 'no turn has started')
+          break
         }
+        if (q.title === 'Put down your Pokémon') { put(v, 'Basic', ...ACTIVE); answer(v); continue }
+        answer(v)
       }
     }
-    assert.ok(shown, 'found a dealt hand that holds a V-UNION piece')
+  }
+  return shown
+}
+const notBasicDuringSetup: Variant = {
+  name: 'rule',
+  expected: 'A Pokemon V-UNION cannot be put down as the Active Pokemon or on the Bench while setting up: the setup refuses it with "Only Basic Pokemon can be put down", at each of those two spots, while a Basic Pokemon in the same hand is placed and the setup completes.',
+  run: t => {
+    for (const [label, spot] of [['Active Spot', ACTIVE], ['Bench', BENCH]] as const) {
+      assert.ok(refuseAt(t, spot, label), `found a dealt hand that holds a V-UNION piece for the ${label}`)
+    }
 
     // Control: a hand of Basic Pokemon is put down and the setup completes.
     const c = table(t, 'pokemon', ['Draw', 'Play'], ['Ann', 'Bob'], {}, SETUP_CARDS)

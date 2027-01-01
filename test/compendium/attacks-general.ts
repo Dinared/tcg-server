@@ -242,6 +242,60 @@ const resetOncePerTurn: Variant = {
   },
 }
 
+// modern/317/a, devolve: devolving also resets a once-per-turn Ability. The Stage 1 is the Pokemon that
+// uses Gift; the Basic under it is what Dev (Devolution) leaves in play. Nothing else is evolved or moved
+// between the use and the devolve, so only the devolve can reset the limit.
+const devolveResets: Variant = {
+  name: 'devolve',
+  expected: 'A once-per-turn Ability used on a Stage 1 is refused again that turn without a devolve; after Devolution Spray devolves it back to the Basic, the Basic\'s once-per-turn Ability can be used again that turn.',
+  run: t => {
+    const CARDS: Cards = {
+      Plain: mon(), Pad: mon(),
+      Gift: mon('Ability: Gift. Once during your turn, you may draw a card. | [C] Tap: 10 damage.'),
+      GiftEvo: mon('Ability: Gift. Once during your turn, you may draw a card. | [C] Tap: 10 damage.', { Stage: 'Stage 1 - Gift' }),
+      Dev: item("Devolve 1 of your evolved Pokemon and put the highest stage Evolution card on it into your hand. (That Pokemon can't evolve this turn.)"),
+    }
+    // Basic Gift in play, Stage 1 GiftEvo evolves it this turn, and Gift's Ability is used on the Stage 1.
+    const setup = () => {
+      const g = duel(t, CARDS, ['Gift'], ['Plain'], {}, ['GiftEvo', 'Dev'])
+      stock(g, CARDS, 0, g.room.game.rules.deck!, Array(10).fill('Pad'))
+      g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'GiftEvo')!.id, on: g.card('Gift', 0)!.id })
+      assert.equal(g.slot('GiftEvo', 0), 'active', 'the Stage 1 is in play')
+      const before = g.a.hand().length
+      g.a.do({ do: 'ability', id: g.card('GiftEvo', 0)!.id })
+      consent(g)
+      assert.equal(g.a.hand().length, before + 1, 'Gift drew a card on the Stage 1')
+      return g
+    }
+    // Control: without a devolve, the second use on the same Pokemon is refused.
+    {
+      const g = setup()
+      const hand = g.a.hand().length
+      g.a.got = []
+      g.a.do({ do: 'ability', id: g.card('GiftEvo', 0)!.id })
+      assert.equal(g.q(g.a) ?? null, null, 'the second use is refused without a question')
+      assert.match(g.said() ?? '', /has been used this turn/, 'the second use is refused for the once-per-turn limit')
+      assert.equal(g.a.hand().length, hand, 'no card was drawn')
+    }
+    // Devolve the Stage 1 back to the Basic in the same turn: the Basic's Ability can be used again.
+    {
+      const g = setup()
+      g.put(g.a, 'Dev', 1.32, -0.72, true)
+      const q = g.q(g.a)
+      if (q?.cards) pick(g, ['GiftEvo'])
+      assert.equal(g.q(g.a) ?? null, null, 'the devolve finished')
+      assert.ok(g.a.hand().some(c => c.front.name === 'GiftEvo'), 'the Stage 1 is back in hand')
+      assert.equal(g.card('GiftEvo', 0), undefined, 'the Stage 1 has left play')
+      assert.equal(g.slot('Gift', 0), 'active', 'the Basic is in play again')
+      const basic = g.data.table.find(c => g.data.prints[c.print].name === 'Gift' && c.holder === 0 && !(c as any).under)!
+      const hand = g.a.hand().length
+      g.a.do({ do: 'ability', id: basic.id })
+      consent(g)
+      assert.equal(g.a.hand().length, hand + 1, 'the devolved Basic\'s Ability was usable again this turn')
+    }
+  },
+}
+
 // modern/318/a is blocked, see the batch report: copying a GX attack with Metronome does spend the
 // GX attack, but after the GX attack has been used Metronome still offers a GX attack as a choice
 // and then does nothing, where the ruling says a GX attack cannot be chosen.
@@ -405,7 +459,7 @@ const scenarios: Scenario[] = [
   { key: 'modern/313/a', variants: [justPlayed] },
   { key: 'modern/315/a', variants: [benchWeakness] },
   { key: 'modern/316/a', variants: [damageOrder] },
-  { key: 'modern/317/a', variants: [resetOncePerTurn] },
+  { key: 'modern/317/a', variants: [resetOncePerTurn, devolveResets] },
   { key: 'modern/319/a', variants: [mayDeclineAttack] },
   { key: 'modern/320/a', variants: [countersAreNotDamage] },
   { key: 'modern/322/a', variants: [attackIsPokemonType] },

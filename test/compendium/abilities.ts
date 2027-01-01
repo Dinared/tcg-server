@@ -569,7 +569,8 @@ const psychicEmbrace: Variant = {
 // the engine treats Mist Energy's attack-effect prevention as also preventing an Ability effect done to the Attacker.
 
 // --------------------------------------------------------------------------------------------------------------------
-// modern/2343/a: Delphox — Flaring Magic cannot be used when you already have 7 or more cards in hand.
+// modern/2343/a: Delphox — Flaring Magic cannot be used when you already have 8 or more cards in hand: the Energy
+// discard is a cost, so with 8 you would be at 7 after it and draw nothing. Exactly 7 is the separate "sevenCards" variant, blocked in the backlog (issue #230).
 // --------------------------------------------------------------------------------------------------------------------
 const FLARING: Record<string, Record<string, string>> = {
   Delphox: mon('Ability: Flaring Magic. Once during your turn, you may discard a Basic [R] Energy card from your hand in order to use this Ability. Draw cards until you have 7 cards in your hand. | [C] Tap: 10 damage.', { HP: '150', Type: 'Fire' }),
@@ -581,12 +582,14 @@ const flaringMagic: Variant = {
   expected: 'With 8 or more cards in hand, Flaring Magic cannot be used and no Fire Energy is discarded; when it would draw cards (6 cards in hand), it discards the Fire Energy and draws until 7.',
   run: t => {
     const g = duel(t, FLARING, ['Delphox'], ['A'], {}, ['Fire Energy', 'A', 'B', 'C', 'D', 'E', 'F', 'G'])
+    stock(g, 0, g.room.game.rules.deck!, FLARING, ['Pad', 'Pad2'])
     assert.equal(names(g, HAND).length, 8, 'Ann has 8 cards in hand')
     g.a.got = []
     g.a.do({ do: 'ability', id: g.card('Delphox')!.id })
     assert.equal(g.q(g.a) ?? null, null, 'the Ability is refused without a question')
     assert.deepEqual(names(g, g.room.game.rules.discard!), [], 'no Energy was discarded')
     assert.ok(names(g, HAND).includes('Fire Energy'), 'the Fire Energy is still in hand')
+    assert.match(g.said() ?? '', /Flaring Magic of Delphox would do nothing now/, 'the refusal is announced')
 
     const h = duel(t, FLARING, ['Delphox'], ['A'], {}, ['Fire Energy', 'A', 'B', 'C', 'D', 'E'])
     stock(h, 0, h.room.game.rules.deck!, FLARING, ['Pad', 'Pad2'])
@@ -620,6 +623,22 @@ const memoryHelix: Variant = {
     attackWith(g, 0, 'Great Swing')
     if (g.q(g.a)?.cards) pickNames(g, 0, 'Fire Energy')
     assert.equal(g.harm('Dummy', 1), 280, 'Great Swing did 280 damage through Memory Helix')
+
+    // Control, in a fresh game: Slaking ex itself is Active with enough Energy, and the opponent has no Pokemon ex or V,
+    // so Born to Slack stops Slaking ex from attacking. Its Great Swing is not offered and nothing is done.
+    const own = duel(t, MEMORY_HELIX, ['Slaking'], ['Dummy'], { a: ['Fire Energy', 'Fire Energy'] }, [])
+    const energy = own.data.table.filter(c => c.on === own.card('Slaking', 0)!.id).length
+    assert.equal(energy, 2, 'Slaking ex has the 2 Energy that Great Swing needs')
+    assert.equal(own.slot('Slaking', 0), 'active', 'Slaking ex is the Active Pokemon')
+    own.a.do({ do: 'attack' })
+    const q = own.q(own.a)
+    assert.ok(!q?.choices?.some(c => c.port === 'attack' && c.label.startsWith('Great Swing')), 'Great Swing is not offered to Slaking ex')
+    assert.equal(own.harm('Dummy', 1), 0, 'no damage was done to the opponent')
+
+    // With a Pokemon ex on the opponent's side, the same Slaking ex can attack, so only Born to Slack stopped it above.
+    const free = duel(t, MEMORY_HELIX, ['Slaking'], ['Dummy', 'Slaking'], { a: ['Fire Energy', 'Fire Energy'] }, [])
+    free.a.do({ do: 'attack' })
+    assert.ok(free.q(free.a)?.choices?.some(c => c.port === 'attack' && c.label.startsWith('Great Swing')), 'Great Swing is offered once the opponent has a Pokemon ex in play')
   },
 }
 

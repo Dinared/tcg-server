@@ -306,7 +306,7 @@ const evolutionTiming: Variant = {
 // played. The above attacks and powers would NOT be affected by this as those cards are not "played" (from hand).
 const lunarPower: Variant = {
   name: 'rule',
-  expected: 'An attack that searches the deck for an Evolution card and puts it onto a Benched Pokemon just played this turn can do so even on the first turn and with Prehistoric Power in play, while a normal evolution from the hand is refused.',
+  expected: 'An attack that searches the deck for an Evolution card and puts it onto a Benched Pokemon just played this turn can do so even on the first turn and with Prehistoric Power in play, while a normal evolution from the hand is refused with Prehistoric Power in play, on the first turn and on a later turn, and is allowed on that later turn without Prehistoric Power.',
   run: t => {
     const g = driven(CARDS)(t, ['Lunar', 'Aerodactyl'], ['Zed'], { a: ['Fire Energy'], hand: ['Magikarp'], deck: ['Gyarados', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
     g.data.turn.n = 1
@@ -335,9 +335,26 @@ const lunarPower: Variant = {
     const gy = h.a.hand().find(c => c.front.name === 'Gyarados')!
     h.a.got = []
     h.a.do({ do: 'evolve', id: gy.id, on: h.card('Magikarp')!.id })
-    assert.ok((h.notices(h.a).at(-1) ?? '').length > 0, 'the normal evolution is refused')
+    assert.match(h.notices(h.a).at(-1) ?? '', /Aerodactyl keeps you from playing Gyarados/, 'the normal evolution is refused on the first turn')
     assert.ok(h.a.hand().some(c => c.id === gy.id), 'Gyarados stays in hand')
     assert.equal(h.slot('Magikarp'), 'bench', 'Magikarp did not evolve')
+
+    // Later turn, Prehistoric Power in play: Magikarp has been in play since setup, so a normal evolution from hand is refused.
+    const later = driven(CARDS)(t, ['Lunar', 'Aerodactyl', 'Magikarp'], ['Zed'], { hand: ['Gyarados'], deck: Array(8).fill('Zed'), bobsDeck: Array(10).fill('Zed') })
+    const laterGy = later.a.hand().find(c => c.front.name === 'Gyarados')!
+    later.a.got = []
+    later.a.do({ do: 'evolve', id: laterGy.id, on: later.card('Magikarp')!.id })
+    assert.match(later.notices(later.a).at(-1) ?? '', /Aerodactyl keeps you from playing Gyarados/, 'with Prehistoric Power in play a normal evolution from hand is refused')
+    assert.ok(later.a.hand().some(c => c.id === laterGy.id), 'Gyarados stays in hand on a later turn with Prehistoric Power')
+    assert.equal(later.slot('Magikarp'), 'bench', 'Magikarp did not evolve on a later turn')
+
+    // Control: the same later-turn setup without Prehistoric Power lets that normal evolution from hand go through.
+    const free = driven(CARDS)(t, ['Lunar', 'Magikarp'], ['Zed'], { hand: ['Gyarados'], deck: Array(8).fill('Zed'), bobsDeck: Array(10).fill('Zed') })
+    const freeGy = free.a.hand().find(c => c.front.name === 'Gyarados')!
+    free.a.got = []
+    free.a.do({ do: 'evolve', id: freeGy.id, on: free.card('Magikarp')!.id })
+    assert.equal(free.slot('Gyarados'), 'bench', 'without Prehistoric Power the normal evolution from hand is allowed on a later turn')
+    assert.ok(!free.a.hand().some(c => c.id === freeGy.id), 'Gyarados left the hand')
   },
 }
 

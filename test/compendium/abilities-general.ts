@@ -17,7 +17,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Drawer: mon('Ability: Single Draw. Once during your turn, you may draw a card. | [C] Tap: 10 damage.'),
   Many: mon('Ability: Many Draw. As often as you like during your turn, you may draw a card. | [C] Tap: 10 damage.'),
   Limited: mon("Ability: Single Draw. Once during your turn, you may draw a card. You can't use more than 1 Single Draw Ability each turn. | [C] Tap: 10 damage."),
-  Search: { Stage: 'Trainer - Item', Text: 'Search your deck for a Pokemon, reveal it, and put it into your hand. Then, shuffle your deck.' },
+  Seeker: mon('Ability: Seek. Once during your turn, you may search your deck for a Pokemon, reveal it, and put it into your hand. Then, shuffle your deck. | [C] Tap: 10 damage.'),
 }
 
 /** Uses the Ability on Ann's card and answers its optional confirmation. */
@@ -81,29 +81,36 @@ const abilityTiming: Variant = {
 // Modern ruling 3: https://compendium.pokegym.net/ruling/3/
 // Q: Can you use Pokemon Powers [or Ability] that can be used "anytime" while the effect of another power is in progress?
 // A: No.
+// The pending effect is another Pokemon's Ability (Seeker's search), which waits for a card choice.
 const abilityWhilePending: Variant = {
   name: 'rule',
-  expected: 'While a Trainer\'s search effect is waiting for its card choice, another Ability cannot be used; after the choice is answered, the Ability can be used.',
+  expected: 'While another Pokemon\'s Ability search is waiting for its card choice, a second Ability cannot be used; after the choice is answered, the second Ability can be used.',
   run: t => {
-    const g = driven(CARDS)(t, ['Plain', 'Drawer'], ['Zed'], { hand: ['Search'], deck: ['Plain', 'Zed', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+    const g = driven(CARDS)(t, ['Plain', 'Drawer', 'Seeker'], ['Zed'], { deck: ['Plain', 'Zed', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
     const drawer = g.card('Drawer')!
-    g.play('Search')
-    const q = g.q(g.a)
-    assert.ok(q?.cards, 'the search effect asks for a card and is in progress')
+    const seeker = g.card('Seeker')!
     const before = g.a.hand().length
 
+    // Seeker's Ability starts a search that waits for a card choice.
+    activate(g, seeker.id)
+    const q = g.q(g.a)
+    assert.ok(q?.cards, 'the Seeker Ability asks for a card and is in progress')
+    assert.equal(g.a.hand().length, before, 'no card has been put into hand yet')
+
+    // Control: while the search waits, the second Ability is refused with the pending-effect notice.
     g.a.got = []
     activate(g, drawer.id)
-    assert.match(g.notices(g.a).at(-1) ?? '', /Search is not done yet/, 'the Ability is refused while the search is in progress')
-    assert.equal(g.a.hand().length, before, 'the Ability did not draw a card while refused')
+    assert.match(g.notices(g.a).at(-1) ?? '', /Seek is not done yet/, 'the second Ability is refused while the search is in progress')
+    assert.equal(g.a.hand().length, before, 'the second Ability did not draw a card while refused')
 
     // Answer the search question; the effect is now over.
     const pick = q!.cards.find(c => c.ok)!
     g.a.do({ do: 'answer', step: q!.step, port: 'pick', ids: [pick.id] })
     assert.equal(g.q(g.a) ?? null, null, 'the search effect finished')
+    assert.equal(g.a.hand().length, before + 1, 'the search put one card into hand')
     const afterSearch = g.a.hand().length
     activate(g, drawer.id)
-    assert.equal(g.a.hand().length, afterSearch + 1, 'the Ability works once the earlier effect is finished')
+    assert.equal(g.a.hand().length, afterSearch + 1, 'the second Ability works once the earlier effect is finished')
   },
 }
 

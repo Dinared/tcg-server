@@ -65702,7 +65702,8 @@
       "digest": "sha256:0c7c2f78e5609e2760e7aed8e59e6212e556adeb4c57edf0190fe88d525aae89",
       "required": [
         "abilityThenAttack",
-        "attackThenAbility"
+        "attackThenAbility",
+        "otherPokemon"
       ]
     },
     {
@@ -68757,7 +68758,8 @@
       "summary": "Here's some info regarding Pokemon ex: • Older cards that refer to Pokemon-ex should include modern Pokemon ex. Pokemon-ex and Pokemon ex are the same. For example, \"Gardevoir ex\" from EX Sandstorm has the same name as \"Gardevoir ex\" fro...",
       "digest": "sha256:d3304580fccfb78f3484732c809e0ad1927695d8806e37c1acdb8adcbaf5502f",
       "required": [
-        "rule"
+        "rule",
+        "ruleBox"
       ]
     },
     {
@@ -78868,7 +78870,8 @@
       "summary": "Can I use Delphox's \"Flaring Magic\" Ability to discard a {R} energy when I have 8 or more cards in my hand?",
       "digest": "sha256:efae0ae14887dd76fc3fad02ecbfb2a326bae16405073fbb5d770b744a681f53",
       "required": [
-        "rule"
+        "rule",
+        "sevenCards"
       ]
     },
     {
@@ -82726,7 +82729,8 @@
       "summary": "ANY Pokemon attack or Power that can only be used once per turn, is reset if that Pokemon evolves or devolves or leaves play and that power or attack could be used again if that Pokemon came into play again that same turn. The \"can't use...",
       "digest": "sha256:e61fd545a7135bd1ee34c8693845e8354fc7a3c3533dd51e21c9d55e7c567fb4",
       "required": [
-        "rule"
+        "rule",
+        "devolve"
       ]
     },
     {
@@ -90481,7 +90485,8 @@
       "summary": "If a card gives off Energy of any type then that card COUNTS as an Energy card of that type. This means a Buzzap'd Electrode that was chosen to give 2 Grass Energy COUNTS as a Grass Energy Card and can be Energy Transferred by Venusaur's...",
       "digest": "sha256:5bf4adb5ec64428e78b792f8038368e28cbd055c528cb27dc6d62bf1952751a4",
       "required": [
-        "rule"
+        "rule",
+        "chosenType"
       ]
     },
     {
@@ -94297,7 +94302,8 @@
       "digest": "sha256:8a1a298cfee9210fa53a024028bb4fa02d661992e57df39e9a9d67a92861e4ec",
       "required": [
         "retreat",
-        "attack"
+        "attack",
+        "opponent"
       ]
     },
     {

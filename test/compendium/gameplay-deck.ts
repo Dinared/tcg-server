@@ -89,9 +89,9 @@ const unownNameMismatch: Variant = {
 //   the same name as "Gardevoir-EX" from XY-Primal Clash. Case-sensitivity matters.
 // Printings: SS_96, SV1_86, XY5_105.
 // The card-effect name matching below covers Pokemon-ex/Pokemon ex/Pokemon-EX equivalence. The
-// Rule Box bullet is an engine gap recorded in the rollout report: production stores original
-// EX-series Pokemon ex and SV Pokemon ex with the same "(ex)" Stage marker, so a Rule Box check
-// cannot tell them apart.
+// Rule Box bullet is the separate "ruleBox" variant, blocked in the backlog (issue #229): original
+// EX-series Pokemon ex and SV Pokemon ex share the "(ex)" Stage marker, so a Rule Box check treats
+// both as having one.
 const exNames: Variant = {
   name: 'rule',
   expected: 'Wording that refers to Pokemon-ex or Pokemon ex matches both an original EX-series Pokemon-ex and a modern Pokemon ex, and not a Pokemon-EX; wording that refers to Pokemon-EX matches only Pokemon-EX.',
