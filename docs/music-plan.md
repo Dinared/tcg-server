@@ -1,6 +1,6 @@
 # Music over a whole match
 
-**Pokémon Dragon and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) are ready for listening review.** Enable each arrangement in development after approval. Dragon completes the base arrangements in phase 5. The phase 6 motifs passed listening review. Phase 7 adds new backing patterns to later cycles for review.
+**Pokémon Dragon and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) are ready for listening review.** Enable each arrangement in development after approval. Dragon completes the base arrangements in phase 5. The phase 6 motifs passed listening review. Phase 7 backing patterns passed listening review. Phase 8 still needs a physical-device session before rollout.
 
 In development, open `/music-review.html` and choose a solo or mixed team. **Three cycles · mid-phrase combat** starts calm and enters combat at beat 16 of the opening. Playback loops until stopped. Use **Theme transitions** to compare a new lead in calm with a change of instruments in combat.
 
@@ -46,7 +46,7 @@ The [Pokémon plugin](../plugins/pokemon/music.ts) recognizes stages from the pu
 
 The first cycle keeps its familiar sound. In the next two cycles, the opening and bridge take turns emphasizing the offbeats or the two half-bar pulses. The match seed chooses their order in each group of three cycles. The lead melody, chords and note onsets stay in place. Each bridge still leads to a light or sparse return, followed by one of the two alternating endings. Character scores retain their own forms.
 
-In `/music-review.html`, choose a base theme, then **Second cycle · opening and bridge** or **Third cycle · opening and bridge**. Compare Baseline and Adaptive in calm and combat. The opening starts after one bar and the bridge follows 32 beats later. Listen for the bass and percussion accents under the melody. These comparisons still need listening review.
+In `/music-review.html`, choose a base theme, then **Second cycle · opening and bridge** or **Third cycle · opening and bridge**. Compare Baseline and Adaptive in calm and combat. The opening starts after one bar and the bridge follows 32 beats later. Listen for the bass and percussion accents under the melody.
 
 A public lead return waits at least 32 elapsed beats after the previous return, even across a change of tune or seat. The winner’s ending takes priority. A replacement player starts with fresh lead history. [Musical memory](../shared/musicMemory.ts) retains up to four departures per seat and one room-wide beat for return spacing. [The arranger](../client/src/musicVariation.ts) caches sections by track and pattern. Decisions use the music seed independently of shuffles and dice.
 
@@ -56,18 +56,22 @@ A public lead return waits at least 32 elapsed beats after the previous return, 
 
 ## 8. Validate multiplayer playback on physical devices
 
-Start this work alongside arrangement review as soon as devices are available. Complete both reviews before changing production defaults.
+**Listening status** — [Handoffs by ear](https://github.com/Dinared/tcg-server/issues/158) was approved and closed. [Cross-device listening](https://github.com/Dinared/tcg-server/issues/165) is pending. Keep production defaults unchanged until physical playback has been verified.
 
 - [Handoffs by ear · #158](https://github.com/Dinared/tcg-server/issues/158). In **Theme transitions** at `/music-review.html`, compare White → Blue at beats 1, 4 and 7 and Grass → Fire at beat 8. Compare White’s low and high endings at beat 126.25. Include mixed teams, character motifs and combat. Record abrupt cuts, lingering pitches, doubled bass attacks and lost pulse. Use `node tools/musicTransitions.ts > transitions.csv` to investigate a pairing.
 - [Cross-device session · #165](https://github.com/Dinared/tcg-server/issues/165). Run two players and a late spectator on separate devices for at least ten minutes. Open the same development Pokémon table with `?adaptive=1&musicTrace=1`. Include a tempo ramp, an attack ending a turn, a mid-transition join, mute and unmute, a network retry, tab suspension and a room restart.
 
-Before reloading or closing each page, choose **Menu → Download music trace**. Give the files distinct names and compare them locally.
+Before reloading or closing each page, choose **Menu → Download music trace**. Give the files distinct names. On one computer open [the development comparison page](../client/music-devices.html) at `/music-devices.html` or follow **Compare device traces** from the listening review. Choose a file for each role, add the browser and output type and record how long you played, what you tried and what you heard. **Download report** saves a local text summary with your notes. Omit player names and room links.
+
+For a command-line comparison of the same files, run the following.
 
 ```sh
 node tools/compareMusic.ts player1.json player2.json spectator.json
 ```
 
 Check missing and duplicate downbeats inside the overlap, re-entry fades and recovery bars. The [comparison](../tools/compareMusic.ts) separates live room clocks across restarts. Clock estimation bias can hide skew and a beat missed by everyone is invisible. Measure audible skew separately and record browser and output type without player identifiers.
+
+**Automated results** — The [ten-minute simulations](../test/music-sync.test.ts) measured a p95 spread of 25.8 ms across 317 Pokémon downbeats and 25.9 ms across 262 Magic lab downbeats. A [recovery test](../test/music-device-recovery.test.ts) covers reconnection, local mute, a suspended tab, delayed sample readiness and a room restart. A retry inside the scheduling window can record the same downbeat twice when the old audio queue is cancelled. Compare that timestamp with listening notes before concluding a beat sounded twice. Shared deadline spans can include interruptions and exclude time before the spectator joined.
 
 **Ready when** the [ten-minute simulation](../test/music-sync.test.ts) keeps the 95th-percentile spread of scheduled downbeats at or below 50 ms with up to 150 ms round trips and 30 ms jitter. Listeners should rejoin within two bars of a usable snapshot and available audio. Document device results and resolve audible synchronization problems before rollout.
 
