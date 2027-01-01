@@ -62912,7 +62912,8 @@
       "summary": "If my opponent takes a prize and then I use Naganadel GX's \"Injection GX\" attack to add a prize to my opponent's Prize Cards, would my Dubwool V's \"Revenge Blast\" attack do only 120 damage because the number of prizes in my opponent's Pr...",
       "digest": "sha256:29f0a9af44923a913ba137f7e466a8a79ff82f9cf966f029963510852549ec3b",
       "required": [
-        "rule"
+        "after-injection",
+        "taken"
       ]
     },
     {
@@ -65700,7 +65701,8 @@
       "summary": "If I use a VSTAR Ability can I also use a VSTAR Attack in the same game?",
       "digest": "sha256:0c7c2f78e5609e2760e7aed8e59e6212e556adeb4c57edf0190fe88d525aae89",
       "required": [
-        "rule"
+        "abilityThenAttack",
+        "attackThenAbility"
       ]
     },
     {
@@ -77206,7 +77208,8 @@
       "summary": "Can I use Toxtricity's \"Sinister Surge\" Ability to KO one of my own benched Pokemon?",
       "digest": "sha256:abbb41bc670114432ae458f92c9fc5a6b9222577ab07f137cd68da0e169025c8",
       "required": [
-        "rule"
+        "ko",
+        "survives"
       ]
     },
     {
@@ -77482,7 +77485,8 @@
       "summary": "If I use Grimsley's Move, can I put a Stage 1 or Stage 2 {D} Pokemon directly onto my Bench?",
       "digest": "sha256:5a885ecaec1fbf67c1d6469d48e4d1aee1e837e5a9c2f99d6a105d37799253fc",
       "required": [
-        "rule"
+        "stage1",
+        "stage2"
       ]
     },
     {
@@ -93739,7 +93743,8 @@
       "summary": "If Black Market {*} is in play, and an Active Darkness Pokemon with up to 3 Darkness energy and a Wishful Baton is Knocked Out by damage from an attack, can the player move all of the Darkness Energy from that Pokemon to another Pokemon...",
       "digest": "sha256:30f564ca14419c0f12ba8d9a3228fb6cc7a734625a73bdd7223e8b33a3250117",
       "required": [
-        "rule"
+        "all-moved",
+        "none-moved"
       ]
     },
     {
@@ -93964,7 +93969,8 @@
       "summary": "When you Knock Out more than one of your opponent's Pokémon in a turn (i.e. using Selfdestruct or Raichu's Gigashock attack) do you receive a Prize for each Knocked Out enemy Pokémon?",
       "digest": "sha256:d187cc3f72dc72eef41b1c8cdf02ff8fb1faacfee4d2c99353cc93b42c24da19",
       "required": [
-        "rule"
+        "multiple-enemies",
+        "own-and-enemy"
       ]
     },
     {
@@ -94290,7 +94296,8 @@
       "summary": "Can I use Umbreon-GX's \"Dark Call GX\" attack to discard 2 Double Colorless Energy?",
       "digest": "sha256:8a1a298cfee9210fa53a024028bb4fa02d661992e57df39e9a9d67a92861e4ec",
       "required": [
-        "rule"
+        "retreat",
+        "attack"
       ]
     },
     {
@@ -96237,7 +96244,8 @@
       "summary": "Could I use the effect of a Stadium card already in play, then play a Stadium card from my hand to remove the old stadium, and still be able to use my new stadium's effect?",
       "digest": "sha256:837cd35d9ce09a5adb6a31e364713c6e38ae90c24e6e680125c7359703149ac7",
       "required": [
-        "rule"
+        "differentName",
+        "sameName"
       ]
     },
     {
