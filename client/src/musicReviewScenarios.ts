@@ -90,6 +90,13 @@ export const scenarios: Scenario[] = [
     outgoing: themeAgainst(['fire', 'water', 'grass'], ['psychic', 'darkness']),
     incoming: themeAgainst(['water', 'metal'], ['fire', 'lightning']), beat: 8, mode: 'combat' },
   { id: 'pokemon-character', style: 'pokemon', label: 'Caterpie → Metapod', outgoing: 'caterpie', incoming: 'metapod', beat: 8, mode: 'calm' },
+  { id: 'family-combat', style: 'pokemon', label: 'Metapod team → Butterfree team',
+    outgoing: themeAgainst(['metapod', 'grass'], ['water']), incoming: themeAgainst(['butterfree', 'grass'], ['metal']), beat: 5.5, mode: 'combat' },
+  { id: 'family-opening', style: 'pokemon', label: 'Caterpie → Metapod', outgoing: 'caterpie', incoming: 'metapod', beat: 12, mode: 'combat' },
+  { id: 'family-wings', style: 'pokemon', label: 'Metapod → Butterfree', outgoing: 'metapod', incoming: 'butterfree', beat: 12, mode: 'calm' },
+  { id: 'ozai-opening', style: 'mana', label: 'Ozai → Ozai team', outgoing: 'ozai', incoming: 'ozai+red', beat: 12, mode: 'calm' },
+  { id: 'ozai-oath', style: 'mana', label: 'Ozai → Ozai team', outgoing: 'ozai', incoming: 'ozai+red', beat: 60, mode: 'combat',
+    passage: { label: 'Before the choir at beat 64', cycle: 0, seed: 'transition-review' } },
   ...passageChanges,
 ]
 
