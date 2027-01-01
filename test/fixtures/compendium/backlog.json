@@ -4,7 +4,7 @@
     "bw": 1431,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1905,
+    "modern": 1816,
     "wotc": 1800
   },
   "entries": {
@@ -14860,10 +14860,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/1/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/10/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -15352,10 +15348,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/1109/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/111/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -15369,10 +15361,6 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1112/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1113/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -15453,10 +15441,6 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1131/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1132/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -16097,8 +16081,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1520/a#rule": {
-      "reason": "No production deck-construction validator exists; different-name deck limits are not enforced",
-      "nextStep": "Add a deck-legality validator before testing deck construction limits"
+      "reason": "No production deck-construction validator exists; the four-copy limits for the differently named Single Strike and Rapid Strike Urshifu V cards are not enforced. Their VMAX evolution matching is covered only by the generic in-play evolution name rule, not by deck construction.",
+      "nextStep": "Add a deck-legality validator with different-name deck limits and cover the Single Strike/Rapid Strike Urshifu V/VMAX deck and evolution restriction together."
     },
     "modern/1521/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -16388,25 +16372,17 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/1612/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1613/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/1614/a#rule": {
-      "reason": "No production deck-construction validator exists; V-UNION deck limits are not enforced",
-      "nextStep": "Add a deck-legality validator covering V-UNION deck limits"
+      "reason": "No production deck-construction validator exists; V-UNION piece deck composition (fewer than four pieces, multiple copies up to four total of the same name) is not enforced and there is no deck-level V-UNION completeness check.",
+      "nextStep": "Add a deck-legality validator covering V-UNION deck limits and piece composition before testing this ruling."
     },
     "modern/1618/a#rule": {
-      "reason": "Engine gap: stat-based search filters (Heavy Ball) read printed retreat/HP fields on V-UNION pieces instead of assembled stats",
-      "nextStep": "Exclude Stage V-UNION pieces from stat-based search filters"
+      "reason": "Engine gap: Heavy Ball finds a Pokemon V-UNION piece with a printed Retreat Cost of 3, and Level Ball finds a V-UNION piece with 60 HP. Ruling 1618 says neither Heavy Ball nor Level Ball may search any part of a Pokemon V-UNION, even when a part shows a Retreat Cost of 3 or more or 90 HP or less.",
+      "nextStep": "Exclude Stage \"V-UNION\" cards from stat-based search filters (Retreat Cost / HP kinds in fitsNow and the kind rules) so a single V-UNION part is never matched by Heavy Ball or Level Ball. Then register the scenario with the four parts against both balls (none selectable) and a control Pokemon that is selectable."
     },
     "modern/1619/a#rule": {
-      "reason": "Engine gap: a single V-UNION piece can be put onto the Bench by an effect instead of only via the four-piece combine",
-      "nextStep": "Prevent single V-UNION pieces entering play outside the four-part combine"
+      "reason": "Engine gap: Vaporeon VMAX's \"Bubble Pod\" (\"Put a [W] Pokemon from your discard pile onto your Bench...\") offers one or more Water V-UNION pieces lying in the discard pile and puts the single chosen piece onto the Bench. Ruling 1619 says one piece of a Pokemon V-UNION cannot be brought into play alone, so Bubble Pod cannot put it into play.",
+      "nextStep": "Make the \"put a Pokemon from your discard pile onto your Bench\" target/effect refuse a Stage \"V-UNION\" part unless all four parts are being brought in together (the mayEnter/bench placement check for a single card). Then register the scenario with a Water V-UNION piece in the discard pile refused and a regular Water Pokemon accepted as control."
     },
     "modern/162/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -16640,10 +16616,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/1676/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/1677/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -16809,16 +16781,16 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1739/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Deck legality only checks a card's set membership or Legal field against a format's static list; there is no set release-date or reprint-by-name availability model to decide when prerelease or reprinted cards become usable.",
+      "nextStep": "Add a deck-legality validator that consults set release dates and treats reprints of currently legal card names as legal immediately upon official release."
     },
     "modern/174/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1740/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "The card and deck model has no card-size or physical-format property, so a deck of jumbo cards cannot be distinguished or rejected.",
+      "nextStep": "Add a card-size check to deck validation if physical card size is to be modelled; otherwise keep this as floor-rules scope outside the engine."
     },
     "modern/1741/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -16919,10 +16891,6 @@
     "modern/1765/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1766/a#rule": {
-      "reason": "Production text reader leaves the real Thorton wording unparsed (manual)",
-      "nextStep": "Read the Thorton wording first, then write a scenario for switching a damaged Basic Pokemon V from discard"
     },
     "modern/1767/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -17060,10 +17028,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/1798/a#rule": {
-      "reason": "Candidate deferred in this batch: Unown [V] and Unown VSTAR specific evolution legality not attempted",
-      "nextStep": "Write a scenario in a later batch with the card-name/stage wording"
-    },
     "modern/1799/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -17113,8 +17077,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1814/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine classification gap reproduced: the production kind matcher IS.item treats a Stage of 'Trainer - Item - Pokemon Tool' as an Item card, so an Item-card search lists an old-style Tool as a legal choice. Modern 'Trainer - Pokemon Tool' cards are correctly not Items, but the ruling's errata for older Tool cards is not modeled.",
+      "nextStep": "Update the card-kind matcher (IS.item / fits) so any card whose Stage contains 'Pokemon Tool' is a Tool and never an Item regardless of an older 'Item' marker; then test an Item search with both a modern Tool and an old-style Tool and a plain Item control."
     },
     "modern/1815/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -17152,10 +17116,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/1823/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/1824/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -17172,10 +17132,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/1828/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/1829/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -17189,8 +17145,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1832/a#rule": {
-      "reason": "Simultaneous win conditions and Tiebreaker Game are not modeled (server records a single winner)",
-      "nextStep": "Model simultaneous win conditions and tiebreakers if tournament rules are added"
+      "reason": "Engine gap: Aqua Return resolves its damage, shuffles Lumineon V into the deck, and the engine immediately logs 'Ann has no Pokémon left in play, so Bob wins' during the shuffle (victory recorded for Bob) before resolving the Knock Out and Ann's last-Prize win. There is no single post-resolution win-condition check, no win-condition counting (Ann would have 2 vs 1 if Bob also had no Bench), and no Tiebreaker Game when both have one win condition.",
+      "nextStep": "Change win-condition evaluation to after the whole attack/card has resolved, count all win conditions for both players, and implement Tiebreaker Game; then test Aqua Return with Lumineon V as the only Pokemon and with the opponent also having no Bench."
     },
     "modern/1833/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -17311,10 +17267,6 @@
     "modern/1865/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1866/a#rule": {
-      "reason": "Candidate deferred in this batch: specific Cleffa/Clefairy evolution legality not attempted",
-      "nextStep": "Write a scenario in a later batch with the card-name/stage wording"
     },
     "modern/1867/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -17817,8 +17769,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1989/a#rule": {
-      "reason": "No production deck-construction validator exists; different-name deck limits are not enforced",
-      "nextStep": "Add a deck-legality validator before testing deck construction limits"
+      "reason": "No production deck-construction validator exists; the four-copy limits for the differently named Ogerpon ex mask cards are not enforced.",
+      "nextStep": "Add a deck-legality validator whose name key keeps the mask names distinct and test 4 of each mask as legal."
     },
     "modern/199/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -17845,10 +17797,6 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1999/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -18316,10 +18264,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2127/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2129/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -18637,8 +18581,8 @@
       "nextStep": "Write a scenario in a later batch for Mystery Garden refusal"
     },
     "modern/2235/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Production models \"Mega Evolution Pokemon\" as the single trait \"Mega\", which fits both XY \"Mega - ...\" Stages and new Mega Evolution ex Stages containing \"(Mega)\"; the Stage MEGA vs Stage 1/2 distinction is not modelled, so XY cards referring to \"Mega Evolution Pokemon\" still affect Mega Evolution Pokemon ex and vice versa (for example Mega Turbo attaches to Mega Lucario ex and Faded Town puts damage counters on Mega Gardevoir ex).",
+      "nextStep": "Separate the XY \"Mega Evolution Pokemon\" (Stage MEGA / name-prefix Mega) kind from the new Mega Evolution Pokemon ex \"(Mega)\" marker in the text reader/fits, then test Mega Turbo and Faded Town against Mega Lucario ex and Mega Gardevoir ex."
     },
     "modern/2237/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -18797,8 +18741,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/2301/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "The engine does not model the Ascended Heroes 'up to X' minimums. A Trainer search for 'up to 2' reports least 0 in the choice question (should be 1..max for non-attack effects), and the exception requiring at least 1 for a deck/discard search for an unspecified anything is also not modeled. Attack 'up to' currently reports least 0, which matches the ruling.",
+      "nextStep": "Give options/outside/toStrip a context-aware minimum: 0 for attack effects using 'up to X', 1 for Trainer/Ability effects using 'up to X', and 1 for an unspecified deck/discard 'any card' search. Add regression tests for all three cases, then register modern/2301/a#rule."
     },
     "modern/2302/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -19317,8 +19261,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/245/a#rule": {
-      "reason": "Multiple simultaneous win conditions and Tiebreaker Game are not modeled (server records a single winner)",
-      "nextStep": "Model simultaneous win conditions and tiebreakers if tournament rules are added"
+      "reason": "Engine gap: Six Feet Under resolves in the engine (its ability text is read and the 3 damage counters can be placed), but the ruling's outcome depends on simultaneous win conditions being resolved by counting them (e.g. Knock Out of the last Pokemon plus last Prize) and on a Tiebreaker Game when tied. The server records the first victory() event and has no tiebreaker/draw state.",
+      "nextStep": "Model win-condition counting at end of resolution and Tiebreaker Game; then test Six Feet Under Knocking Out the opponent's last Pokemon while the Cofagrigus player is at their last Prize."
     },
     "modern/2452/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -19560,10 +19504,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/3/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/30/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -19624,61 +19564,25 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/313/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/314/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/315/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/316/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/317/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Tournament/table procedure. The attack protocol only offers legal attacks and has no action to declare an illegal attack, ask the opponent's permission to leave the attack step, or return to pre-attack actions.",
+      "nextStep": "Decide whether declared-attack withdrawal and opponent permission belongs in the play protocol; if modeled, test illegal declaration, opponent yes (pre-attack actions available), and opponent no (legal attack or pass). Otherwise keep as a reviewed blocked table procedure."
     },
     "modern/318/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/319/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Partial engine mismatch. Copying a GX attack with Metronome and spending the GX attack works, but after the GX attack has been used Metronome still offers the GX attack in the copied-attack choice list (then does nothing). The ruling says a GX attack cannot be chosen with Metronome once the GX attack has been used.",
+      "nextStep": "Exclude GX attacks from the mimic/copy attack choice list when t.done(seat, 'gx') (and the analogous VSTAR case if applicable), then register a scenario covering both spending the GX attack by copying and refusal to offer a GX attack afterward."
     },
     "modern/32/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/320/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/322/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/323/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/324/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/325/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Historical WotC ruling treats damage an attack does to itself as attack damage affected by Weakness and prevented by Defender. The engine applies the current self-damage rule (confirmed: a Fire-weak Fire attacker takes 10, not 20, from its own attack) and has no legacy rules context to select the old answer.",
+      "nextStep": "Add an era/legacy rules context for self-damage as attack damage with Weakness/Resistance and Defender prevention, then register this WotC ruling under that context. Until then it is blocked as superseded historical behavior."
     },
     "modern/327/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine bug confirmed. Echoer copying 'You may discard 2 Energy from this Pokemon. If you do, this attack does 30 more damage' with only 1 Energy attached discards that 1 Energy and still gets +30 (60 damage where the ruling requires 30 and no bonus if the 2-Energy discard cannot be performed).",
+      "nextStep": "Make a fixed-size optional discard/strip decline (did=false) when fewer than the printed number of cards can be discarded, so a copier unable to discard does not get the additional effect but still gets base effect/damage. Add regression tests for 1 vs 2 Energy, then register modern/327/a#rule."
     },
     "modern/329/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -19976,10 +19880,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/4/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/40/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -20120,10 +20020,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/442/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/443/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -20221,10 +20117,6 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/466/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/467/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -20369,8 +20261,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/5/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Tournament/table communication procedure: the ruling requires a player to announce the Ability to the opponent by some method other than performing its effect. The server has no announcement/declaration channel and only models the explicit ability command resolving its effect, so there is no modeled behavior to test.",
+      "nextStep": "If the server gains an announcement/declaration step distinct from effect resolution, add a scenario testing that an Ability cannot be used without declaring it and that a silent attempt does not resolve."
     },
     "modern/50/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -20917,8 +20809,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/626/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: Symbiont GX's card text is read and its add-prize step can put the top 2 cards of the opponent's deck onto their Prize cards, but there is no Tiebreaker Game mode and no win condition for a player requiring fewer remaining Prize cards than their opponent. The server cannot express 'adding prizes gives you the win' in a tiebreaker.",
+      "nextStep": "Add a Tiebreaker Game context with the Prize-advantage win condition (fewer remaining Prizes than the opponent), then test Nihilego GX's Symbiont GX."
     },
     "modern/627/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -20981,8 +20873,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/640/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: in addition to having no Tiebreaker Game mode or Prize-advantage win condition, Palkia & Dialga LEGEND's Time Control text ('Add the top 2 cards of your opponent\\'s deck to his or her Prize cards') is not read by the production text reader (readPokemon returns a manual line), so the attack cannot be carried out at all.",
+      "nextStep": "Support the 'his or her Prize cards' wording for adding top deck cards to the opponent's Prizes, then add Tiebreaker Game Prize-advantage win condition and register the ruling."
     },
     "modern/641/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21073,32 +20965,12 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/663/a#rule": {
-      "reason": "Tournament/table procedure: card-facing consistency is not modeled",
-      "nextStep": "Keep blocked unless deck presentation checks are added"
-    },
-    "modern/664/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/665/a#rule": {
-      "reason": "Legacy Special Energy identity rules have no observable engine context for provision outside attachment",
-      "nextStep": "Model provision and type identity for legacy Energy card sources"
+      "reason": "Physical table procedure: marking Energy cards in a deck by turning them upside down involves card orientation/facing in a hidden deck, which the engine does not model as an action or state.",
+      "nextStep": "No engine behavior to test unless deck-card orientation becomes a modeled tournament procedure; keep as a reviewed blocked table-procedure entry."
     },
     "modern/666/a#rule": {
-      "reason": "Legacy Energy Burn identity rules have no observable engine context for provision outside attachment",
-      "nextStep": "Model provision and type identity for legacy Energy card sources"
-    },
-    "modern/667/a#rule": {
-      "reason": "Legacy converted-Energy identity rules have no observable engine context for provision outside attachment",
-      "nextStep": "Model provision and type identity for legacy Energy card sources"
-    },
-    "modern/668/a#rule": {
-      "reason": "Legacy Special Energy provision outside play has no observable engine context",
-      "nextStep": "Model provision and type identity for legacy Energy card sources"
-    },
-    "modern/669/a#rule": {
-      "reason": "Legacy printed Energy symbol counting has no observable engine context",
-      "nextStep": "Model provision and type identity for legacy Energy card sources"
+      "reason": "Engine lacks the Energy-card vs Energy-unit distinction after a type change. With Energy Burn turning Double Colorless Energy into Fire Energy, an attack counting '[R] Energy card attached' counts 2 units (probe: 30 damage instead of 20) and a 'flip a coin for each [R] Energy card attached' attack flips 2 coins (probe: 20 damage with heads instead of 1 coin/10). Paying [R][R] with the transformed card and counting plain '[R] Energy' units work. The parser maps 'Energy card attached' counts to count:'energy' units.",
+      "nextStep": "Add card-count semantics for typed 'Energy card attached' wording (count attached energy cards by provided type after energy-type changes), keep unit count for 'Energy attached', and add regression tests using DCE transformed to Fire. Then register modern/666/a#rule."
     },
     "modern/67/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21524,149 +21396,117 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/765/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/766/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "The server has no physical card condition, card-back or sleeve model; \"marked card\" is a tournament floor-rules definition with no observable gameplay or validation behavior.",
+      "nextStep": "Keep as floor-rules scope outside the engine, or add a card-condition/sleeve model before testing marked-card rulings."
     },
     "modern/767/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Editor.legal only checks a card's set membership or Legal field against a format's static list; there is no promo category or local-area release model to decide promo legality.",
+      "nextStep": "Add a deck-legality policy for promo cards/local release dates, then test that a released local promo is accepted and an unreleased one refused."
     },
     "modern/768/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "The server has no card sleeves, multi-card sleeves or tournament disqualification process; having two cards in a sleeve is purely a physical floor-rules infraction.",
+      "nextStep": "Keep as floor-rules scope outside the engine, or add a sleeve/deck-check model with floor penalties."
     },
     "modern/769/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "The server has no card sleeves or card-back visibility model; opaque sleeve is a definition of tournament equipment.",
+      "nextStep": "Keep as floor-rules scope outside the engine; no gameplay behavior to implement."
     },
     "modern/77/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/770/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Card text is read from the fields of the printing a deck names; no lookup replaces an older printing's wording with the newest printing of the same card name.",
+      "nextStep": "Add a name-level text lookup that prefers the newest legal printing wording for older printings, then test an old printing played with the newer text."
     },
     "modern/771/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; the four-copy-per-name deck limit and its basic-Energy exception are not enforced by any server path.",
+      "nextStep": "Add a deck-legality validator that counts copies per card name with an unlimited exception for basic Energy, then test 4 Double Colorless Energy as illegal and more than 4 basic Energy as legal."
     },
     "modern/772/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; the four-copy limit is not enforced, so whether Electabuzz and Electabuzz EX count as different names cannot be exercised.",
+      "nextStep": "Add a deck-legality validator whose name key distinguishes \"Electabuzz\" from \"Electabuzz EX\" and test 4+4 as legal while 5 of one name is illegal."
     },
     "modern/773/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; the combined four-copy limit for Electivire and Electivire LV.X (same name) is not enforced.",
+      "nextStep": "Add a deck-legality validator that treats a Pokemon LV.X as the same name as its base Pokemon and test combined counts over four as illegal."
     },
     "modern/774/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "The server has no tournament deck-check or \"side reference card\" concept, so using a World Championship deck card as a local-language reference has no production behavior to test.",
+      "nextStep": "Add a tournament deck-check/reference-card workflow or keep this as floor-rules scope outside the engine."
     },
     "modern/775/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; the four-copy limit and the treatment of \"Forme\" as part of the card name are not enforced.",
+      "nextStep": "Add a deck-legality validator whose name key includes the Forme and test 4 Deoxys Attack Forme plus 4 Deoxys Speed Forme as legal."
     },
     "modern/776/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "The server has no proxy/reference-card or tournament deck-check model; using an English card outside the deck as a written stand-in has no production behavior to test.",
+      "nextStep": "Add a tournament deck-check/reference-card flow or keep this as floor-rules scope outside the engine."
     },
     "modern/777/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; the four-copy limit and owner-prefixed distinct names (Blaine's Arcanine vs Arcanine) are not enforced.",
+      "nextStep": "Add a deck-legality validator that counts names including owner prefixes and test 4+4 as legal."
     },
     "modern/778/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; the four-copy limit and exact-name grouping for cards named just \"Unown\" (versus \"Unown G\"/\"Unown R\") are not enforced.",
+      "nextStep": "Add a deck-legality validator with exact-name matching and test combined Unown copies limited to 4 while \"Unown G\"/\"Unown R\" are separate names."
     },
     "modern/779/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; the four-copy limit on Special Metal and Darkness Energy is not enforced.",
+      "nextStep": "Add a deck-legality validator that limits all non-basic Energy cards to four copies by name."
     },
     "modern/78/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/780/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists and there is no deck-construction team restriction; the permissive answer (\"mixing Team Magma and Team Aqua is allowed\") is only the absence of a rule, not observable validator behavior.",
+      "nextStep": "Add a deck-legality validator with a team-restriction policy (even permissive) and test that mixing Magma and Aqua cards is accepted."
     },
     "modern/781/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; the four-copy limit and the treatment of \"Shellos East Sea\" and \"Shellos West Sea\" as different names are not enforced. The East/West Sea name handling in card-effect matching does not govern deck construction.",
+      "nextStep": "Add a deck-legality validator that counts East Sea and West Sea forms as separate names and test 4+4 as legal."
     },
     "modern/782/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Deck vertical orientation and turning the discard pile sideways are physical table-layout procedures; the server represents zones by fixed slots and has no orientation/rotation model or legality check.",
+      "nextStep": "If table orientation is to be modelled, add a deck/discard orientation rule to the table layout; otherwise keep this floor-rules decision outside engine tests."
     },
     "modern/783/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; the requirement to include at least one Basic Pokemon in a legal deck is not enforced. Setup only asks for a mulligan when a drawn hand lacks a Basic and does not reject the deck.",
+      "nextStep": "Add a deck-legality validator requiring at least one Basic Pokemon and test that a deck of only Fossils/non-Basic cards is rejected while one with a Basic passes."
     },
     "modern/784/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; the one-Prism-Star-card-per-name deck limit is parsed as the card rule \"prism star\" only for the Lost Zone replacement and is not enforced during deck construction.",
+      "nextStep": "Add a deck-legality validator that enforces the Prism Star rule (one per name, different names allowed, including Limited play), then test it."
     },
     "modern/785/a#rule": {
-      "reason": "No production deck-construction validator exists; the four-copy name limit including BREAK names is not enforced",
-      "nextStep": "Add a deck-legality validator counting names with BREAK as part of the name"
+      "reason": "No production deck-construction validator exists; the four-copy limit, including whether BREAK belongs to the printed name, is not enforced.",
+      "nextStep": "Add a deck-legality validator that counts names with BREAK as part of the name and test 4 Raichu plus 4 Raichu BREAK as legal."
     },
     "modern/786/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/787/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Physical table layout: whether the Deck sits above or below the Discard Pile is not modeled by the engine.",
+      "nextStep": "No engine behavior to test; keep as a reviewed blocked table-layout procedure."
     },
     "modern/788/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/789/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Physical table layout: whether Deck and Discard Pile are on the left or right side of the field is not modeled by the engine.",
+      "nextStep": "No engine behavior to test; keep as a reviewed blocked table-layout procedure."
     },
     "modern/79/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/790/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Physical table procedure: the discard pile being one neatly stacked pile (and whether it may be split into two) is not modeled by the engine.",
+      "nextStep": "No engine behavior to test; keep as a reviewed blocked table-procedure entry."
     },
     "modern/791/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/793/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/794/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/796/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/797/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Tournament procedure and meta-ruling: counting discard/deck is a physical action and 'too often during a timed tournament could be deemed stalling' is not modeled by the engine.",
+      "nextStep": "No engine behavior to test unless tournament procedure/stalling enforcement is modeled; keep as a reviewed blocked entry."
     },
     "modern/798/a#rule": {
-      "reason": "Engine gap: once-per-turn Ability usage is keyed by card id, so a retained Ability can be used again after evolving",
-      "nextStep": "Key once-per-turn usage by ability identity across retained/underlying stages"
-    },
-    "modern/799/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Known engine issue reproduced: once-per-turn Ability usage is keyed to the card id. After using Greninja's single-draw Ability and evolving into Greninja BREAK (which retains the Ability), the retained once-per-turn Ability can be used again and draws another card in the same turn, contrary to the ruling that it remembers the use.",
+      "nextStep": "Carry the once-per-turn Ability usage key across evolution for cards that retain the Ability (BREAK/inherits), then register a scenario using a once-per-turn Ability and a BREAK evolution, asserting the second use is refused."
     },
     "modern/8/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21676,349 +21516,169 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/800/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/801/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/802/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/803/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/804/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: the server has no missed/optional-action procedure in which a player asks the opponent for permission to take back or take an action (e.g. retract an attached Grass Energy and attach a Fire Energy instead); actions are commands to the game with no opponent permission or undo state.",
+      "nextStep": "Block as tournament/table procedure unless an undo or opponent-permission mechanism is added to the game model; revisit if the table gains a reviewed take-back flow."
     },
     "modern/805/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/806/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: mandatory actions (turn draw, Prize for a Knock Out, attack damage/counters) are performed automatically by the server; there is no state or procedure for a player who forgot a mandatory action and completes it later, with or without a judge.",
+      "nextStep": "Block as table/judge procedure; no server behavior exists to test until missed mandatory actions are modelled."
     },
     "modern/807/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: accidental disclosure of a hand and the tournament penalty/judge agreement around it are not modelled; views and logs are deterministic and there is no penalty state.",
+      "nextStep": "Block as tournament procedure; revisit only if hidden-information accidents and judge outcomes become part of the server."
     },
     "modern/809/a#rule": {
-      "reason": "Server takes a multi-Prize Knock Out as the top N cards; there is no one-at-a-time Prize choice mechanic for face-up Prizes",
-      "nextStep": "Model sequential Prize selection when taking more than one Prize"
+      "reason": "Engine gap: a multi-Prize Knock Out transfers the top n cards of the Prize pile in one transfer (server/game.ts knockOut: do 'transfer' pick 'top' n got); no per-Prize selection is offered even when Prize cards are turned face up by Blazer, so 'each prize can be taken one at a time' is not represented.",
+      "nextStep": "Model taking Prize cards one at a time when more than one is taken, allowing a choice among known/face-up Prize cards (and covering the Blazer face-up Prize setup in the same implementation)."
     },
     "modern/81/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/811/a#rule": {
-      "reason": "Vague obsolete WotC chat about damage order; no concrete modern board state or server ordering model to assert",
-      "nextStep": "Keep in backlog unless a concrete modern ordering gap is identified"
+      "reason": "Engine gap: the historical damage-calculation order (existing status effects, then Pokemon Powers, then damage, then new status effects from the attack) is not modelled; the modern engine resolves damage and effects in one pipeline without era-specific ordering phases.",
+      "nextStep": "Block as a historical rules-era ordering decision; implement only if a legacy damage-calculation context is added to the engine."
     },
     "modern/815/a#rule": {
-      "reason": "Engine gap: simultaneous Knock Outs are resolved sequentially, so the current-turn player takes Prizes before the next-turn player",
-      "nextStep": "Batch simultaneous Knock Outs, award Prizes to the next-turn player first and then the other, then promote in the same order"
+      "reason": "Engine gap (known issue #197): when both Active Pokemon are Knocked Out simultaneously, Prizes are awarded in the wrong order. Reproduced: on Ann's turn with Kaboom, the log takes Ann's Prize for Bob's Knock Out before Bob takes his Prize, whereas the player whose turn is next (Bob) must take Prizes first; the engine also promotes Bob's replacement before resolving Ann's Knock Out instead of taking both players' Prizes first and then promoting. Both Prizes are taken before promotions is also not enforced.",
+      "nextStep": "Fix issue #197: process all simultaneous Knock Outs first, award Prizes in next-turn-player-first order, then promote replacements in the same order. Register modern/815/a after the fix lands (use Kaboom-style both-Active Knock Out and assert log order)."
     },
     "modern/816/a#rule": {
-      "reason": "Tournament procedure: missed Prize reminders and warnings are not modeled",
-      "nextStep": "Keep blocked unless tournament procedures are modeled"
+      "reason": "Engine gap: Prizes are awarded automatically at the Knock Out and cannot be forgotten or claimed later; there is no judge or player-responsibility procedure for a missed Prize.",
+      "nextStep": "Block as tournament/judge procedure; no server behavior to test unless missed Prizes become a modelled state."
     },
     "modern/82/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/820/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/821/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/822/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: Heavy Ball (search for a Pokemon with a Retreat Cost of 3 or more) offers a LEGEND half whose printed card carries Retreat Cost 3, and lets the player take it. Ruling 822 says Heavy Ball can never find a LEGEND half because the Retreat Cost is printed on only one half and applies to the LEGEND Pokemon only when both halves are in play.",
+      "nextStep": "Teach the search filter (fitsNow/kind fare) that a Stage \"Legend\" half in the deck is not a Pokemon with a Retreat Cost of its own: exclude Stage \"Legend\" cards from Retreat Cost search filtering unless the two halves are in play together. Then register the scenario with a LEGEND half of Retreat Cost 3 against a Heavy Ball, and a control Pokemon of Retreat Cost 3 that is found."
     },
     "modern/823/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: a LEGEND with two types (Type \"Lightning/Water\") attacking a LEGEND with Weakness \"Lightning/Water x2\" takes the weakness multiplier once (100 damage becomes 200) instead of twice (x4, 400).",
+      "nextStep": "Make the weakness step multiply (or add) once for every weakness that matches one of the attacker's types, so a dual-type attacker against a dual-weakness defender is x4. Then register a scenario where Raikou & Suicune LEGEND (Lightning/Water) hits Suicune & Entei LEGEND (Weakness Lightning/Water x2) for x4 the printed damage."
     },
     "modern/824/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production behavior: the server has no deck-construction validator enforcing the 4-copy rule (server/decks.ts and shared/lackey/files.ts only parse and load a decklist; there is no check for how many cards of the same name a 60-card deck may have). Ruling 824 (at most 4 LEGEND halves of one LEGEND in a deck, not 4 of each half) cannot be exercised through any engine path.",
+      "nextStep": "Add a production deck-legality check for the Pokemon plugin (4 cards of the same name per deck, counting LEGEND halves of one LEGEND together) and test it with a 4+4 LEGEND-half decklist refused and 2+2 accepted. Requires a deck-construction feature this codebase does not yet model."
     },
     "modern/825/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production behavior: same as 824 - there is no deck-construction validator, so \"3 halves of one LEGEND and 1 of the other is legal\" has nothing in the engine to exercise.",
+      "nextStep": "Cover with the same deck-legality feature proposed for 824: a decklist with 3 top halves and 1 bottom half of one LEGEND must be accepted by the production validator."
     },
     "modern/826/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/827/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/828/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: Mew's \"Re-creation\" wording (\"Choose an attack on 1 of your opponent's Pokemon in his or her discard pile. Re-creation copies that attack except for its Energy cost. (You must still do anything else required for that attack.)\") is not recognised by the production text reader (plugins/pokemon/text.ts); the attack resolves as the manual fallback (\"do what Re-creation says by hand\"), so choosing an attack of a LEGEND half from the discard pile cannot be tested, nor can the restriction that attacks of a LEGEND are usable only when both halves are in play.",
+      "nextStep": "Teach the text reader Re-creation (a copy step whose source is a Pokemon in the opponent's discard pile) and make the copy/borrow filter exclude Stage \"Legend\" cards in the discard pile unless both halves are in play; then register the scenario with a LEGEND half carrying an attack in the opponent's discard pile refused, and a regular Pokemon's attack allowed as control."
     },
     "modern/829/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: Primeape's \"Top Drop\" (\"Discard the top card from your opponent's deck. If you discarded a Pokemon, this attack does damage equal to the HP of that Pokemon.\") deals 130 damage when the discarded top card is the LEGEND half with HP 130. Ruling 829 says no damage is done whichever half is revealed, because a LEGEND half is not considered \"a Pokemon\" while in the Discard Pile.",
+      "nextStep": "Make the \"was it a Pokemon\" check for a card discarded from a deck (milled kind / condition on a just-discarded card) treat a Stage \"Legend\" card as not a Pokemon while it is outside play, so Top Drop does no damage. Then register the scenario for both halves (with HP printed and without) and a control real Pokemon."
     },
     "modern/83/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/830/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production behavior: no deck-construction validator exists, so \"LEGEND is part of the name: 4 Lugia and 4 Lugia LEGEND halves are allowed in one deck\" cannot be exercised. The name-matching part (\"Lugia\" and \"Lugia LEGEND\" are different names) is only meaningful in a deck-copy-limit check, which the server does not have.",
+      "nextStep": "Once the deck-legality feature exists, test a decklist with 4 Lugia and 4 Lugia LEGEND halves accepted together. The engine's sameName() comparison already treats \"Lugia LEGEND\" and \"Lugia\" as different names, so only the deck validator is missing."
     },
     "modern/831/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production behavior: this is a tournament judging ruling about how a die may land (anything under a 45-degree angle counts). The server has no physical-dice or randomizer-landing model.",
+      "nextStep": "Keep in the backlog as a tournament-procedure decision; there is no engine behavior to test without adding a dice-placement/judging feature that the server deliberately does not model."
     },
     "modern/832/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/834/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/835/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/836/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/837/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/838/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/839/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production behavior: a tournament conduct ruling (a player may not refuse to let the opponent use their own randomizer). The server's coin flip is not a physical randomizer a player supplies, so there is nothing to permit or refuse.",
+      "nextStep": "Keep in the backlog as tournament procedure. If the server ever models per-player randomizers, revisit; otherwise it has no testable path."
     },
     "modern/84/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/840/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/841/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: with an empty deck the production path still allows a search Trainer to be played and silently resolves it with no prompt at all (the card is discarded and nothing happens). Ruling 840 says you cannot search through an empty deck: the card must not be usable when the deck has zero cards.",
+      "nextStep": "Make the playability/idle check for a \"search your deck\" effect refuse the card when the deck is empty (play.ts idle() currently explicitly excludes from.zone === \"deck\" from the would-do-nothing check). Then register the scenario: Professor Elm's Training Method (or any deck search) refused with the deck empty, and a legal control play with one card in the deck."
     },
     "modern/842/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/843/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/844/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production behavior: this ruling classifies which card plays count as \"a search\" for tournament penalty escalation (Acro Bike drawing and Great Ball looking at top cards are not searches). Penalty escalation is a judging procedure the server does not model.",
+      "nextStep": "Keep in the backlog as tournament procedure. The card-text distinction (draw vs search) exists in the engine, but there is no penalty/escalation system to assert against."
     },
     "modern/845/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production behavior: \"you may not shuffle your deck at random times during a battle\" is a tournament/conduct rule about a physical action. The table offers a manual Shuffle pile action for tabletop play and the server intentionally does not police it; no player-facing refusal exists to assert.",
+      "nextStep": "Keep in the backlog as tournament procedure unless the server gains a mode that restricts physical table actions outside card effects."
     },
     "modern/846/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production behavior: the ruling is about how thoroughly a player shuffles after rearranging their own deck while searching (Oracle). The engine shuffles a deck uniformly on its own and does not model how a physical shuffle is performed.",
+      "nextStep": "Keep in the backlog as tournament procedure; the engine's shuffle is already uniform, so there is no observable difference to test."
     },
     "modern/847/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production behavior: rearranging the deck before shuffling, and the opponent's right to shuffle or cut afterwards, are physical table actions and tournament conduct; the server neither performs nor restricts them.",
+      "nextStep": "Keep in the backlog as tournament procedure."
     },
     "modern/848/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/849/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production behavior: \"illegal to randomly shuffle your deck\" with penalties set by tournament rules is a conduct ruling; the server has no random-player-shuffle action nor penalties.",
+      "nextStep": "Keep in the backlog as tournament procedure."
     },
     "modern/85/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/850/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/851/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/852/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/853/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/854/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/855/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/856/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/857/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/858/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/859/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: the GX attack is marked spent (t.mean(seat, 'gx') in begins/launch in plugins/pokemon/play.ts) before the Confusion check, so a Confused Pokemon that flips tails uses up its GX attack. Reproduced: after a Confused tail flip, data.done contains '0 gx'.",
+      "nextStep": "Move GX/VSTAR spending in launch/begins after the Confusion check and other pre-attack failure checks (or refund it on t.missed with no attack noted), then register the rule variant."
     },
     "modern/86/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/860/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/861/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/862/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/863/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/864/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/865/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/866/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Tournament procedure: tournament time being called, finishing the active player's turn, and ending the game before between-turns Special Conditions is not modeled by the server (no clock/time-called state or tournament end-of-turn rule).",
+      "nextStep": "Add an optional tournament time-called state that resolves end-of-turn effects during the current turn but skips between-turns Special Conditions (Poison/Burn/Asleep) before ending the game; then add a scenario where a Poisoned/Burned Active Pokemon is not affected after time is called."
     },
     "modern/867/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/868/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/869/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: with both Active Pokemon Asleep at the end of a turn, Checkup recovers cards in table order, so Ann (seat 0) flips before Bob (seat 1). The ruling says that if order matters, the player whose turn is next flips first (here Bob). Reproduced with roll seats [0, 1] instead of [1, 0].",
+      "nextStep": "Order the Checkup 'recovers' card list so coins for cards of the player whose turn is next are processed first (or batch simultaneous flips), then register the rule variant."
     },
     "modern/87/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/870/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/871/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/872/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/874/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/875/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: an attack/Ability that ignores effects on the Defending Pokemon (`ignores effects` / ignore: ['effects']) drops all lasting effects on it, including effects that alter Weakness/Resistance. Clear Humming's `no weakness` therefore gets ignored and Zebstrika's 50-damage attack does 100 instead of 50. Reproduced: actual 100, expected 50.",
+      "nextStep": "In prepare/damage (plugins/pokemon/play.ts and attack.ts), preserve weakness/resistance-altering lasting effects (no weakness, weakness is, no resistance, resistance is) when effects are ignored; then register 874 and 876."
     },
     "modern/876/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/877/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap (same root as 874): an attack whose damage isn't affected by any effects on the Defending Pokemon drops Clear Humming's Weakness-altering effect and does 100 instead of 50. The term 'any effects' does not include effects that alter Weakness and Resistance. Reproduced: actual 100, expected 50.",
+      "nextStep": "Fix weakness/resistance-altering effect preservation in prepare/damage (as for modern/874/a), then register the rule variant with the 'any effects' attack wording."
     },
     "modern/878/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: tournament Double/Quad Prize Loss penalties are not modelled. There is no prize-loss penalty state changing the number of Prizes remaining or needed to win, so Stinger GX with a prior penalty cannot be exercised.",
+      "nextStep": "Implement Prize Loss penalties and the resulting win threshold (and tiebreaker), then test Stinger GX with Double and Quad Prize Loss."
     },
     "modern/879/a#rule": {
-      "reason": "Tournament procedure: Double/Quad Prize Loss penalties and slips are not modeled",
-      "nextStep": "Model Prize-loss penalties and win-condition adjustments if tournament rules are added"
+      "reason": "Engine gap: no tournament Prize Loss penalty state and no Tiebreaker Game outcome. The ruling requires both players with penalties to win simultaneously and then play a Tiebreaker game, which the server does not model.",
+      "nextStep": "Model Prize Loss penalties plus simultaneous-win/tiebreaker resolution; register both penalty cases after that exists."
     },
     "modern/88/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/880/a#rule": {
-      "reason": "Tournament procedure: Prize-loss penalty slips and win-condition tracking are not modeled",
-      "nextStep": "Model Prize-loss penalties and win-condition adjustments if tournament rules are added"
+      "reason": "Engine gap: there is no Double/Quad Prize Loss penalty state; the requirement that a player cannot decline a penalty's benefit and must track remaining Prizes to win is tournament procedure only.",
+      "nextStep": "Block until Prize Loss penalties and their mandatory win-threshold tracking are modelled."
     },
     "modern/881/a#rule": {
-      "reason": "Tournament procedure: Prize-loss penalties and immediate win conditions are not modeled",
-      "nextStep": "Model Prize-loss penalties and win-condition adjustments if tournament rules are added"
+      "reason": "Engine gap: no prize-loss penalty tracking and no rule ending the game when Prize penalties meet or exceed remaining Prizes needed to win; the server has no penalty or adjusted-win-threshold state at all.",
+      "nextStep": "Implement Prize Loss penalties and the immediate-win threshold check; test two Double Prize Loss penalties against four remaining Prizes."
     },
     "modern/882/a#rule": {
-      "reason": "Simultaneous win conditions and Tiebreaker Game are not modeled (server records a single winner)",
-      "nextStep": "Model simultaneous win conditions and tiebreakers if tournament rules are added"
-    },
-    "modern/883/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: simultaneous last-Prize wins are decided by whichever victory() call runs first (server/game.ts victory only records the first seat in music.winner), with no win-condition counting (2 win conditions vs 1 when one side can replace its Active and the other cannot) and no Tiebreaker Game outcome when both have equal win conditions.",
+      "nextStep": "Model per-player win-condition counting at end of resolution and a Tiebreaker Game/draw outcome; then test Selfdestruct Magneton with one side having a Bench and with neither side having one."
     },
     "modern/884/a#rule": {
-      "reason": "Simultaneous win conditions and Tiebreaker Game are not modeled (server records a single winner)",
-      "nextStep": "Model simultaneous win conditions and tiebreakers if tournament rules are added"
-    },
-    "modern/885/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/886/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/889/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: no win-condition counting or Tiebreaker Game. Mass Destruction Knocks Out both Active Pokemon; with the Electrode player on their last Prize, no Bench, and the opponent having a Bench, the ruling requires a Tiebreaker Game (and a win for Electrode's player if the opponent has no Bench, by 2 win conditions to 1), neither of which the server can represent; victory() records only the first win event.",
+      "nextStep": "Implement win-condition counting and Tiebreaker Game outcomes, then test both branches of Mass Destruction."
     },
     "modern/89/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -22140,53 +21800,37 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/916/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/917/a#rule": {
-      "reason": "Engine models only modern Pokemon Tools with a one-Tool limit; there is no legacy attached non-Tool Trainer kind for this fixture",
-      "nextStep": "Add legacy attached non-Tool Trainer support or record the ruling as superseded"
-    },
     "modern/92/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/921/a#rule": {
-      "reason": "Engine enforces one Tool per Pokemon; the legacy multi-Technical-Machine mechanic is not represented",
-      "nextStep": "Model legacy TM mechanics and limits if supported, else treat as superseded"
-    },
-    "modern/922/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap reproduced: Technical Machine cards are classified as tool kind and the one-tool-per-Pokemon attachment limit applies, so attaching a second copy of the same Technical Machine is refused ('Plain has a tool already'). The ruling says multiple copies of the same TM can be attached to the same Pokemon.",
+      "nextStep": "Give Technical Machine cards their own attachment kind/limit separate from Pokemon Tools so multiple TMs can be attached to one Pokemon, then test two copies of the same TM attached to one Pokemon."
     },
     "modern/923/a#rule": {
-      "reason": "Engine enforces one Tool per Pokemon; the legacy multiple-Technical-Machine mechanic is not represented",
-      "nextStep": "Model legacy TM mechanics and limits if supported, else treat as superseded"
+      "reason": "Blocked by the same engine gap as 921/928: two Technical Machines cannot be attached to the Active Pokemon because Technical Machine cards are treated as tool kind and limited to one tool per Pokemon. The ruling needs both TMs attached to test that only one attack can be used that turn.",
+      "nextStep": "After Technical Machine attachments are allowed to stack, register a scenario attaching two TMs to the Active Pokemon and asserting that only one attack is offered/used that turn."
     },
     "modern/924/a#rule": {
-      "reason": "Engine gap: a draw Trainer is still playable with an empty deck; idle checks do not treat a draw of 0 cards as doing nothing",
-      "nextStep": "Mark draw-only Trainers idle when the deck is empty in idle/begin"
+      "reason": "Engine gap reproduced: a draw Trainer ('Draw a card.') is still offered as playable and is played and discarded when the deck is empty. The ruling says a Trainer cannot be played when it is known it will have no effect; the production no-effect check (idle/begin) does not cover drawing from an empty deck.",
+      "nextStep": "Make the play validator/no-effect check refuse a Trainer whose draw effect would draw zero cards because the deck is empty, then test refusal/unchanged state with an empty deck and a legal control with one card in the deck."
     },
     "modern/925/a#rule": {
-      "reason": "Engine gap: a heal Trainer with no damage or condition is still playable; heal up to and flip-gated heals bypass idle checks",
-      "nextStep": "Treat heal up to and gated heals as idle when the effect is impossible"
+      "reason": "Engine gap reproduced: a healing Trainer ('Heal 30 damage from 1 of your Pokemon.') is still offered as playable on an undamaged Pokemon. The ruling says a card cannot be played when it is obvious it cannot do what it is supposed to do; the no-effect check does not cover healing with no damage or conditions to remove.",
+      "nextStep": "Extend the no-effect check to healing/curing effects that would change nothing, then test that the Trainer is refused on an undamaged Pokemon and legal on a damaged one."
     },
     "modern/928/a#rule": {
-      "reason": "Engine enforces one Tool per Pokemon; the legacy multiple-identical-Tools mechanic is not represented",
-      "nextStep": "Model legacy TM/Tool mechanics and limits if supported, else treat as superseded"
-    },
-    "modern/929/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap reproduced: two Technical Machine cards cannot be attached to the same Pokemon because Technical Machine is classified as tool kind and the attached tool limit is one per Pokemon.",
+      "nextStep": "Allow multiple Technical Machine cards on one Pokemon (separate from the Pokemon Tool limit), then test attaching two different Technical Machines to the same Pokemon."
     },
     "modern/93/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/930/a#rule": {
-      "reason": "Gambler/Lass empty-hand shuffle requirements are not observable and the legacy condition wording differs",
-      "nextStep": "Model shuffle and no-effect requirements for legacy Trainers if implemented"
+      "reason": "Mixed engine/text gaps reproduced. The old Pokemon Trader ('trade a card in your hand for a card in your deck') and Lass ('shuffle all Trainer cards in your hand back into your deck') wordings are not parsed (readPokemon returns manual), and for 'shuffle your hand into your deck' the engine skips shuffling the deck when the hand is empty, so the ruling's zero-card hand shuffle for Gambler cannot be demonstrated. The engine also has no modeled trade-card restriction.",
+      "nextStep": "Parse the old trade-in-hand-for-deck and filtered Trainer-card shuffle wordings; make 'shuffle your hand into your deck' still shuffle the deck when the hand is empty; then test the zero-hand shuffle, the refused trade with no card to trade, and the no-Trainer-in-hand Lass case."
     },
     "modern/932/a#rule": {
       "reason": "Not yet covered during rollout",
