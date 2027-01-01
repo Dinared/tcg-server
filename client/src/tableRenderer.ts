@@ -23,7 +23,7 @@ export interface RendererCallbacks {
   onFps(text: string): void
   isShotEligible(): boolean
   talkLevel(seat: number): number
-  clockNow(): number
+  clockNow(): number | null
 }
 
 export interface TableRendererInit {

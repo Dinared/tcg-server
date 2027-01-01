@@ -1,52 +1,30 @@
-import { PCFShadowMap, Quaternion, Vector3, WebGLRenderer } from 'three'
 import { action, parseLine, type Context as Lines, type Local } from '../../shared/commands.ts'
-import { CARD_H, CARD_T, CARD_W, HOME, seats as makeSeats, toSeat, toTable, type Seat } from '../../shared/layout.ts'
-import type { BattleAction, BattlePlace } from '../../shared/battle.ts'
-import { type Button, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, PLAIN, pileButtons, press, vitalsOf } from '../../shared/ours.ts'
+import { CARD_H, CARD_W, seats as makeSeats, toSeat, toTable } from '../../shared/layout.ts'
+import { type Button, buttonsFor, homePlaces, tokenPlaces, type Done, type Field, isOn, PLAIN, pileButtons, press } from '../../shared/ours.ts'
 import type { PlayerInfo, Profile, Proposal, RoomInfo, SavedGame, SeenCard, ToClient, ToServer } from '../../shared/messages.ts'
 import { lifeStat, lostLife, unnamed, WATCHERS } from '../../shared/messages.ts'
-import type { CardView, Gaze } from '../../shared/types.ts'
+import type { CardView, Gaze, RollResult } from '../../shared/types.ts'
 import { HAND, seatOf, SHARED, sharedName, TABLE } from '../../shared/zones.ts'
-import { ActionCam, type CardPose } from './actionCam.ts'
-import { animate } from './battle/animations.ts'
-import { RadialMenu } from './radialMenu.ts'
-import { Playback } from './battle/playback.ts'
-import { Stage } from './battle/stage.ts'
-import type { Cast } from './battle/types.ts'
 import { ActionPanel } from './actionPanel.ts'
-import { Background, loadMatches } from './background.ts'
-import { Bumps, bumpSound, readyKiss } from './bumps.ts'
+import { bumpSound, readyKiss } from './bumpSound.ts'
 import { cry } from './cry.ts'
-import { FlyCamera, SeatCamera } from './camera.ts'
-import { CardTable } from './cards.ts'
-import { CardSprites } from './cardSprites.ts'
-import { dayAt, hourNow } from './daytime.ts'
-import { Dice } from './dice.ts'
-import { AURAS, Effects } from './effects.ts'
-import { Figures } from './figures.ts'
 import { type Change, RemoteGame, savedKey } from './game.ts'
-import { rendererName, Resolution } from './resolution.ts'
-import { Holograms } from './holograms.ts'
 import { connect } from './input.ts'
 import { openLibrary, type Page } from './library.ts'
 import { remember } from './lobby.ts'
-import { Marks } from './marks.ts'
-import { detailed, options, setOption, sound, soundsOf } from './options.ts'
-import { mood, Music } from './music.ts'
-import { NEUTRAL, themeAgainst } from './themes.ts'
-import { profileForm, readPicture, sharePicture } from './profile.ts'
-import { loadModels } from './models.ts'
-import { Shy } from './reach.ts'
-import { Room } from './room.ts'
-import { setGrain } from './wood.ts'
-import { loadSurroundings } from './surroundings.ts'
-import { loadPicture, loadTexture, paint } from './textures.ts'
-import { Speech } from './speech.ts'
 import { spoken, suggestions } from './mentions.ts'
+import { mood, Music } from './music.ts'
+import { options, setOption, sound, soundsOf } from './options.ts'
+import { profileForm, readPicture, sharePicture } from './profile.ts'
 import { questionBox } from './question.ts'
+import { RadialMenu } from './radialMenu.ts'
+import { Shy } from './reach.ts'
+import { Speech } from './speech.ts'
+import type { RendererLoader, TableRenderer } from './tableRenderer.ts'
+import { NEUTRAL, themeAgainst } from './themes.ts'
 import { ask, banner, clearLog, dialog, el, log, type MenuItem, picturesLeft, showPreview, toggleHelp, toolbar } from './ui.ts'
-import { canned, deckWindow, optionsWindow, passing, passwordWindow, pileWindow, savesWindow, shownWindow, spawnWindow } from './windows.ts'
 import { Voice } from './voice.ts'
+import { canned, deckWindow, optionsWindow, passing, passwordWindow, pileWindow, savesWindow, shownWindow, spawnWindow } from './windows.ts'
 
 const $ = (id: string) => document.getElementById(id)!
 const GAZE_MS = 100, REACH_MS = 100
@@ -54,12 +32,21 @@ const GAZE_MS = 100, REACH_MS = 100
 /** Sends a picture of yours to the table. When that fails you are told, as nobody else sees it then. */
 const share = (id: string, kind: 'portrait' | 'mat', key = savedKey(id)!) => void sharePicture(id, key, kind).catch((e: Error) => { log(`Your ${kind === 'mat' ? 'playmat' : 'portrait'} was not changed at this table: ${e.message}. Press "Save" under "You" to send it again`); sound('error') })
 
+function defaultRendererLoader(): RendererLoader {
+  let mod: Promise<typeof import('./threeRenderer.ts')> | null = null
+  const load = () => (mod ??= import('./threeRenderer.ts'))
+  return {
+    preload: () => load().then(m => m.preloadThree()),
+    create: init => load().then(m => m.createThreeRenderer(init)),
+  }
+}
+
 /** Opens a table and stays there. With `watch` you fly around it instead of sitting down. */
-export function openTable(id: string, profile: Profile | null, watch = false) {
+export function openTable(id: string, profile: Profile | null, watch = false, loader: RendererLoader = defaultRendererLoader()) {
   document.body.classList.add('playing')
   // Most of a table is made of these, so there is none without them.
-  const models = loadModels(); models.catch(e => { console.error(e); banner('The table could not be loaded. Reload the page to try again.') })
-  let started: ReturnType<typeof start> | null = null, begun = false, seated = !!savedKey(id)
+  const models = loader.preload(); models.catch(e => { console.error(e); banner('The table could not be loaded. Reload the page to try again.') })
+  let started: ReturnType<typeof startTable> | null = null, begun = false, seated = !!savedKey(id)
   const waiting: (() => void)[] = [], later = (f: () => void) => { if (started) f(); else waiting.push(f) }
   const game: RemoteGame = new RemoteGame(id, profile, watch, {
     async welcome(room, you) {
@@ -68,8 +55,17 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
       if (you === null && game.key && readPicture('portrait')) share(id, 'portrait', game.key)
       if (begun) return later(() => started!.again())
       begun = true; soundsOf(room.plugin); remember(id, room.plugin); if (location.search.includes('sit')) history.replaceState(null, '', `/t/${id}`)
-      const back = await loadTexture(room.back).catch(() => paint(315, 440, g => { g.fillStyle = '#5b2333'; g.fillRect(0, 0, 315, 440) })); await models
-      started = start(game, room, back); for (const f of waiting.splice(0)) f()
+      await models
+      const renderer = await loader.create({
+        canvas: $('table') as HTMLCanvasElement,
+        info: room,
+        seats: makeSeats(10),
+        me: game.me,
+        head: game.head,
+        showFps: new URLSearchParams(location.search).has('fps'),
+      })
+      started = startTable(game, room, renderer)
+      for (const f of waiting.splice(0)) f()
     },
     change: c => later(() => started!.change(c)),
     players: () => later(() => started!.players()),
@@ -97,51 +93,21 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
   })
 }
 
-function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof loadTexture>>) {
+export function startTable(game: RemoteGame, info: RoomInfo, renderer: TableRenderer) {
   const canvas = $('table') as HTMLCanvasElement, me = game.me, watching = me < 0
-  const gl = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-  gl.shadowMap.enabled = true; gl.shadowMap.type = PCFShadowMap; 
   // Seats keep their place however many players there are, so the table can grow while playing.
-  const seats = makeSeats(10), fly = watching ? new FlyCamera(Math.max(0, (game.head ?? 0) - WATCHERS)) : null
-  const camera = fly ?? new SeatCamera(seats[me]), room = new Room(info.zones, info.ours?.slots), figures = new Figures(room.scene, seats, me)
-  const cards = new CardTable(room.scene, seats, me, camera.cam, back, 6000, info, s => figures.hold(s))
-  let awake = true
-  const redraw = () => { awake = true }
-  /** The cards with an aura now, and its look. One that stays as it is does not begin anew. */
-  const effects = new Effects(room.scene, cards.cards), lit = new Map<string, string>()
-  function shine() {
-    const now = options.auras ? game.playable : {}
-    for (const id of lit.keys()) if (!(id in now)) { effects.aura(id, null); lit.delete(id) }
-    for (const [id, type] of Object.entries(now)) if (lit.get(id) !== type) { effects.aura(id, (AURAS[type] ?? AURAS.plain).look); lit.set(id, type) }
-    redraw()
-  }
+  const seats = makeSeats(10)
+  const shine = () => { renderer.setAuras(game.playable) }
   /** Quality and motion can be changed while playing. */
-  const resolution = new Resolution()
   const look = () => {
-    resolution.configure(options.quality, devicePixelRatio)
-    gl.setPixelRatio(resolution.ratio)
-    room.shadows = options.quality !== 'low'; document.body.classList.toggle('calm', options.calm); shine()
+    renderer.applyOptions()
+    document.body.classList.toggle('calm', options.calm)
+    shine()
   }
   look()
-  loadTexture(new URL('./wood.jpg', import.meta.url).href, undefined, detailed() ? 0 : 512).then(t => { setGrain(t); redraw() }, e => console.warn('wood', e))
-  // The table can do without the room: until it is here there is a plain floor.
-  loadSurroundings().then(m => { room.surround(m); redraw() }, e => console.warn('surroundings', e))
-  // Outside of the windows it is as late as where you are.
-  const daylight = () => { room.time = dayAt(hourNow()); redraw() }; daylight(); setInterval(daylight, 60_000)
-  // A card with a sprite of its own has no art as a hologram, and its numbers are on a piece of paper.
-  const sprites = new CardSprites(room.scene, redraw), holograms = new Holograms(room.scene, cards.cards, info.ours?.holograms?.stay ?? [], redraw, undefined, v => vitalsOf(info.ours, v), info.ours?.vitals?.unit, f => options.sprites && sprites.ready(f), { home: watching ? null : seats[me].yaw, of: holder => seats[holder]?.yaw })
-  // Off the table, or disconnected, no sprite is kept.
-  let linked = true
-  /** Draws the sprites for the picture that is drawn now. During a shot of an animation only its cards have one; during an ordinary close look none; without a shot all of them. */
-  const drawSprites = () => sprites.update({ cards: linked ? cards.drawn() : [], eye: shot.view.position, reader: options.holograms ? holograms.reader : undefined, only: shot.active && shot.animated ? playback.participants : null, hidden: !linked || !options.sprites || (shot.active && !shot.animated), pointed: cards.dragged.keys().next().value ?? cards.pointed })
-  cards.paperOf = id => holograms.noted(id) ? holograms.reader : null
-  const others = new Background(room.scene, loadMatches)
-  const dice = new Dice(room.scene, (r, seat, text) => {
-    const p = game.player(seat); log(text, { name: p?.name ?? '', color: p?.color })
-    if (r.dice[0].kind === 'coin' && r.dice.length === 1) sound(r.dice[0].value ? 'heads' : 'tails')
-  })
-  const marks = new Marks(room.scene), drawMarks = () => {
-    const at = new Map(game.views().filter(c => c.zone === TABLE).map(c => [c.id, c])); marks.set(game.info.arrows, s => game.player(s)?.color ?? '#ffd36b', id => at.get(id) ?? null)
+  const drawMarks = () => {
+    const at = new Map(game.views().filter(c => c.zone === TABLE).map(c => [c.id, c]))
+    renderer.setMarks(game.info.arrows, s => game.player(s)?.color ?? '#ffd36b', id => at.get(id) ?? null)
   }
 
   /** Those you do not want to hear, until you close the page. A seat can go to somebody else, who is then heard. */
@@ -156,8 +122,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
 
   // Sound comes from the heads, so it follows their necks and yours.
   const voice = new Voice({ send: m => game.quietly(m), notice: text => log(text), name: s => game.person(s)?.name ?? 'someone', quiet: s => quiet.has(whose(s)), changed: () => { if (laid) void players() } })
-
-  const speech = new Speech({ distance: s => (s === me || s < 0 ? 0 : figures.mouth(s, new Vector3()).distanceTo(camera.cam.position)), notice: text => log(text) })
+  const speech = new Speech({ distance: s => (s === me || s < 0 ? 0 : renderer.mouthDistance(s)), notice: text => log(text) })
 
   let heard: { seat: number; theme: string } | null = null
   /** What each player had in front last: in a fight that is still heard after it is beaten, until the next one comes. */
@@ -174,26 +139,23 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   }
 
   // ---- Players: figures, mats and counters follow the list the server sends.
-  const pictures = new Map<string, Promise<ImageBitmap | null>>(), picture = (url: string) => { let p = pictures.get(url); if (!p) pictures.set(url, p = loadPicture(url, undefined, undefined, detailed() ? 0 : 1220).catch(() => null)); return p }
-  let laid = '', round = 0
-  /** Where those who watch are. This is often known before their portrait has come. */
-  const gazes = new Map<number, Gaze>()
+  let laid = false
   async function players() {
-    const mine = ++round, list = game.players, others = list.filter(p => p.seat !== me), heads = game.watchers.filter(w => w.seat !== game.head)
+    const list = game.players, others = list.filter(p => p.seat !== me), heads = game.watchers.filter(w => w.seat !== game.head)
     for (const id of quiet) if (id.startsWith('seat ') && !list.some(p => whose(p.seat) === id)) quiet.delete(id)
     askOut(); drawStats(); drawTools(); drawTurn()
-    const [faces, mats] = await Promise.all([Promise.all([...others, ...heads].map(p => picture(p.portrait ?? '/demo/portrait.png'))), Promise.all(list.map(p => (p.mat ? picture(p.mat) : null)))])
-    if (mine !== round) return
     const names = [...others.map(label), ...heads.map(w => [w.name, 'watching', ...mics(w.seat)].join(' · '))]
-    figures.seat([...others, ...heads].map((p, i) => ({ seat: p.seat, label: names[i], color: p.color, look: p.portrait ?? '', pic: faces[i] })))
-    for (const w of heads) { const g = gazes.get(w.seat); if (g) figures.look(w.seat, g) }
-    for (const p of others) if (!p.online) figures.look(p.seat, null)
-    const want = JSON.stringify(list.map(p => [p.seat, p.color, p.mat]))
-    if (want !== laid) {
-      laid = want; const n = Math.max(2, ...list.map(p => p.seat + 1)), here = seats.slice(0, n)
-      room.lay(here, here.map(s => { const i = list.findIndex(p => p.seat === s.index); return i < 0 ? null : { color: list[i].color, picture: mats[i] } })); if (cards.edge !== room.edge) { cards.edge = room.edge; cards.sync(game.views(), { instant: true }) }
-    }
-    redraw()
+    const figures = [...others, ...heads].map((p, i) => ({
+      seat: p.seat,
+      label: names[i],
+      color: p.color,
+      portraitUrl: p.portrait ?? '/demo/portrait.png',
+      online: 'online' in p ? Boolean(p.online) : true,
+    }))
+    const n = Math.max(2, ...list.map(p => p.seat + 1)), here = seats.slice(0, n)
+    const mats = here.map(s => { const p = list.find(q => q.seat === s.index); return p ? { color: p.color, pictureUrl: p.mat ?? null } : null })
+    laid = true
+    await renderer.setPlayers({ figures, seats: here, mats, views: game.views() })
   }
   /** Counters our plugin adds show up once they are used. */
   const extra = new Set(info.ours?.stats?.map(s => s.label)), versus = info.ours?.versus, tax = info.ours?.tax
@@ -278,7 +240,7 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   // ---- Commands: typed, from scripts and from the plugin's buttons.
   const context = (ids: string[]): Lines => ({ room: info, ids, me, spots: free })
   const local: Record<Local['local'], () => void> = {
-    clear: clearLog, home: () => camera.reset(), beep: () => sound('alert'), spawn: () => spawnWindow(game, free), packs: () => library('packs'), 'hide-log': () => {},
+    clear: clearLog, home: () => renderer.cameraReset(), beep: () => sound('alert'), spawn: () => spawnWindow(game, free), packs: () => library('packs'), 'hide-log': () => {},
     fullscreen: () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}),
   }
   const steps = (what: (ToServer | Local)[] | string) => { if (typeof what === 'string') log(what); else for (const s of what) if ('local' in s) local[s.local](); else game.send(s) }
@@ -298,29 +260,28 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   let around: string | null = null, aroundIn = ''
   const radial = new RadialMenu($('radial'), { back: () => input.deselect(), hide: () => { around = null }, grab: e => { const id = around; around = null; radial.hide(); if (id) input.grab(e, id) }, icons: !!info.ours?.energyIcons })
   // The menu lies over its card, so pointing at it shows the card as well.
-  $('radial').addEventListener('pointerenter', () => { const f = around ? cards.cards.get(around)?.view.front : null; if (f) showPreview(f, '', $('radial').getBoundingClientRect()) }); $('radial').addEventListener('pointerleave', () => showPreview(null))
+  const onRadialEnter = () => { const f = around ? renderer.card(around)?.front : null; if (f) showPreview(f, '', $('radial').getBoundingClientRect()) }
+  const onRadialLeave = () => showPreview(null)
+  $('radial').addEventListener('pointerenter', onRadialEnter); $('radial').addEventListener('pointerleave', onRadialLeave)
   function drawAround() {
-    const zone = around ? cards.cards.get(around)?.view.zone : undefined, menu = around && zone === aroundIn ? input.menuOf(around) : null; if (menu) radial.show(menu); else { around = null; if (radial.open) { radial.hide(); showPreview(null) } }
-    redraw()
+    const zone = around ? renderer.card(around)?.zone : undefined, menu = around && zone === aroundIn ? input.menuOf(around) : null; if (menu) radial.show(menu); else { around = null; if (radial.open) { radial.hide(); showPreview(null) } }
+    renderer.redraw()
   }
   /** Buttons for the pile or the prize that was clicked: those of our plugin. */
   function drawScripts() {
     drawAround()
-    const id = cards.focus, v = id ? cards.cards.get(id)?.view : undefined, own = v && v.zone !== HAND && v.zone !== TABLE ? buttons(id!) : [], box = $('scripts'), rows = [...new Set(own.map(b => b.row ?? 0))].sort()
+    const id = renderer.focus, v = id ? renderer.card(id) : undefined, own = v && v.zone !== HAND && v.zone !== TABLE ? buttons(id!) : [], box = $('scripts'), rows = [...new Set(own.map(b => b.row ?? 0))].sort()
     const button = (b: Button) => el('button', { textContent: b.label, onclick: (e: Event) => { (e.currentTarget as HTMLElement).blur(); pushed(b, id) }, ...(isOn(b, v!) ? { className: 'on', ariaPressed: 'true' } : {}) }), taxed = tax && v?.tax ? [el('span', { textContent: `${tax.label} ${v.tax}` })] : []
     box.hidden = !own.length; box.replaceChildren(...rows.map((r, i) => el('div', {}, ...(i ? [] : taxed), ...own.filter(b => (b.row ?? 0) === r).map(button))))
   }
   /** Keeps the menu over its card, and the buttons at the top edge of theirs, wherever you look. */
   function placeScripts() {
-    const box = $('scripts'), own = radial.open && around ? cards.cards.get(around) : undefined; if (own) { const p = own.now.p.clone().project(camera.cam); radial.place((p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight) }
-    const c = box.hidden ? undefined : cards.cards.get(cards.focus!); if (!c) return
-    const p = c.now.p.clone(), k = seats[me].yaw ? 1 : -1
-    // Over the pile, also while its cards are being shuffled.
-    if (!game.zone(c.view.zone)?.grid) { const at = cards.spot(c.view.holder, c.view.zone); p.x = at.x; p.z = at.z }
-    p.z += k * CARD_H / 2
-    p.project(camera.cam)
+    const box = $('scripts')
+    if (radial.open && around) { const p = renderer.cardScreenPoint(around); if (p) radial.place(p.x, p.y) }
+    const focusId = renderer.focus, c = box.hidden || !focusId ? undefined : renderer.card(focusId); if (!c) return
+    const p = renderer.scriptAnchor(focusId!, !!game.zone(c.zone)?.grid); if (!p) return
     const side = Math.max(120, box.offsetWidth / 2 + 4)
-    box.style.left = `${Math.max(side, Math.min(innerWidth - side, (p.x + 1) / 2 * innerWidth))}px`; box.style.top = `${Math.max(60, Math.min(innerHeight - 20, (1 - p.y) / 2 * innerHeight))}px`; box.style.visibility = p.z < 1 ? '' : 'hidden'
+    box.style.left = `${Math.max(side, Math.min(innerWidth - side, p.x))}px`; box.style.top = `${Math.max(60, Math.min(innerHeight - 20, p.y))}px`; box.style.visibility = p.visible ? '' : 'hidden'
   }
   const say = $('say') as HTMLInputElement
   const whisper = (seat: number) => { say.value = `/w ${seat + 1} `; say.focus() }
@@ -341,28 +302,11 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   // A close look at what just happened. Only for a seated player, and only while nothing else needs the screen.
   let asks = false, votes = false
   const panel = new ActionPanel($('action'), () => !!info.ours?.energyIcons)
-  const shot = new ActionCam({ base: camera.cam, eligible: () => !watching && camera.ready && !options.calm && !document.hidden && !input.busy() && !asks && !votes && !document.querySelector('dialog[open]:not(.passing)') && !!$('menu').hidden, pose: id => { const c = cards.cards.get(id); return c && c.view.faceUp && !!c.view.front && c.view.zone !== HAND ? c.now : null } })
-  // The animations of resolved actions, and the close looks that go with them. Only the camera is let go by a dismissal: the animations go on.
-  const stage = new Stage(room.scene, effects), seatAt = (i: number) => seats[i] ?? seats[0], up = new Vector3(0, 1, 0)
-  /** Where a place is in the world. A pile or a hand is a flat card on it; an unknown zone gives the hand's point. */
-  const poseOf = (place: BattlePlace): CardPose => {
-    if (place.at === 'card') {
-      const seat = seatAt(place.seat), live = cards.cards.get(place.id)
-      return { p: new Vector3(place.x, live?.view.zone === TABLE ? live.y : CARD_T / 2 + 0.004, place.z), q: new Quaternion().setFromAxisAngle(up, seat.yaw - place.turn * Math.PI / 2), s: 1 }
-    }
-    const owner = seatOf(place.zone, place.seat), seat = seatAt(owner === SHARED ? me : place.seat)
-    const at = place.zone !== HAND && cards.hasZone(place.zone) ? cards.spot(owner, place.zone) : toTable(seat, 0, 1.55)
-    return { p: new Vector3(at.x, CARD_T / 2 + 0.004, at.z), q: new Quaternion().setFromAxisAngle(up, seat.yaw), s: 1 }
-  }
-  /** What an action looks like with every place in the world. The positions are frozen by the server, so they are read once. */
-  const castOf = (action: BattleAction): Cast | null => {
-    if (action.source.at === 'card' && !action.source.front.url) return null
-    const known = new Map<string, CardPose>(), at = (place: BattlePlace) => { const k = JSON.stringify(place); let p = known.get(k); if (!p) known.set(k, p = poseOf(place)); return p }
-    return { action, source: at(action.source), at, calm: options.calm }
-  }
-  const playback = new Playback({ stage, camera: shot, cast: castOf, pretend: (id, pose, front) => cards.pretend(id, pose, front), live: id => cards.cards.get(id)?.now ?? null, gone: id => cards.cards.get(id)?.view.zone !== TABLE, animate })
-  // Dismissing with a press or a key lets go of the camera only, and says whether there was a shot to dismiss.
-  const input = connect({ canvas, camera, cards, game, figures, reach: ray => room.reach(ray), seats, marks, redraw, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, personMenu, whisper, selected: open => { around = open ?? null; aroundIn = open ? cards.cards.get(open)?.view.zone ?? '' : ''; drawScripts() }, shot: { get active() { return shot.active }, dismiss: () => { const was = shot.active; playback.release(); return was } } })
+  const input = connect({
+    canvas, renderer, game, seats, browse, put, free, run, steps, field, buttons, press: pushed, tableMenu, personMenu, whisper,
+    selected: open => { around = open ?? null; aroundIn = open ? renderer.card(open)?.zone ?? '' : ''; drawScripts() },
+    shot: { get active() { return renderer.shotActive }, dismiss: () => renderer.dismissShot() },
+  })
 
   // ---- Buttons.
   const help: [string, string][] = [
@@ -398,31 +342,32 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     $('bar').querySelectorAll('button').forEach(b => { if (b.textContent === 'Load a deck' || b.textContent === 'Unmute' || b.textContent === 'Talking') b.classList.add('main') })
   }
   say.hidden = watching
-  const enter = (line: string) => run(line, [...cards.selected])
+  const enter = (line: string) => run(line, [...renderer.selected])
   function drawCanned() { $('canned').replaceChildren(...(watching ? [] : canned(game)).map(l => el('button', { textContent: l, onmousedown: (e: Event) => e.preventDefault(), onclick: () => { enter(l); say.blur() } }))) }
   drawCanned()
   const suggesting = suggestions(say, info.plugin)
   say.onkeydown = e => { if (suggesting(e)) return; if (e.key === 'Enter') { enter(say.value); say.value = ''; say.blur() } else if (e.key === 'Escape') say.blur() }
   // Letting go counts wherever the focus is by then; in another window it would go unnoticed, so leaving counts too.
   let held = false; const release = () => { if (held) { held = false; voice.key(false) } }
-  addEventListener('keyup', e => { if (e.key.toLowerCase() === 'v') release() }); addEventListener('blur', release)
-  say.onfocus = () => { $('log').scrollTop = $('log').scrollHeight }
-  addEventListener('keydown', e => {
+  const onKeyUpV = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'v') release() }
+  const onKeyDownGlobal = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || (e.target as HTMLElement).matches('select, input, textarea')) return
     if (e.key.toLowerCase() === 'l') { e.preventDefault(); library() } else if (e.key.toLowerCase() === 'v') { if (!e.repeat) { held = true; voice.key(true) } } else if (e.key === 'Enter' && !(e.target as HTMLElement).matches('button') && !watching) { e.preventDefault(); say.focus() }
-  })
-
-  if (fly) {
-    addEventListener('keydown', e => {
-      fly.fast = e.shiftKey; if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || (e.target as HTMLElement).matches('select, input, textarea')) return
-      if (fly.key(e.code, true)) { e.preventDefault(); redraw() }
-    })
-    addEventListener('keyup', e => { fly.fast = e.shiftKey; fly.key(e.code, false) }); addEventListener('blur', () => fly.stop())
   }
+  addEventListener('keyup', onKeyUpV); addEventListener('blur', release); addEventListener('keydown', onKeyDownGlobal)
+
+  const onFlyKeyDown = (e: KeyboardEvent) => {
+    renderer.cameraFlyFast(e.shiftKey)
+    if (e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || (e.target as HTMLElement).matches('select, input, textarea')) return
+    if (renderer.cameraFlyKey(e.code, true)) { e.preventDefault(); renderer.redraw() }
+  }
+  const onFlyKeyUp = (e: KeyboardEvent) => { renderer.cameraFlyFast(e.shiftKey); renderer.cameraFlyKey(e.code, false) }
+  const onFlyBlur = () => renderer.cameraFlyStop()
+  if (watching) { addEventListener('keydown', onFlyKeyDown); addEventListener('keyup', onFlyKeyUp); addEventListener('blur', onFlyBlur) }
 
   const QUESTIONS: Record<Proposal, string> = { 'swap-clockwise': 'pass all hands clockwise', 'swap-counterclockwise': 'pass all hands counterclockwise', 'clear-table': 'remove every card from the table for good', 'shuffle-all': 'shuffle all decks', 'new-game': 'start a new game with the same decks', load: 'go back to the saved game' }
   function vote(m: Extract<ToClient, { t: 'vote' }>) {
-    votes = !!m.what && m.ask; if (votes) playback.release()
+    votes = !!m.what && m.ask; if (votes) renderer.stopPlayback()
     const box = $('vote'); box.hidden = !m.what; if (!m.what) return
     const answer = (yes: boolean) => () => game.send({ do: 'agree', yes }), own = !watching && !m.ask && m.by === game.player(me)?.name
     box.replaceChildren(el('p', { textContent: `${own ? 'You want' : `${m.by} wants`} to ${QUESTIONS[m.what]}${m.name ? ` "${m.name}"` : ''}.` }), ...(m.ask ? [el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Agree', onclick: answer(true) }), el('button', { textContent: 'No', onclick: answer(false) }))]
@@ -431,98 +376,106 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
 
   /** What the server asks for a card or while a game is set up, and whom everybody waits for. */
   function asked({ asked: a }: Extract<ToClient, { t: 'asked' }>) {
-    asks = !!a?.question; if (asks) { playback.release(); around = null; drawAround() }
+    asks = !!a?.question; if (asks) { renderer.stopPlayback(); around = null; drawAround() }
     const box = $('asked'); box.hidden = !a; setting = !!a; drawTurn(); if (!a) return
     box.replaceChildren(...questionBox(a, watching, !!info.ours?.energyIcons, m => game.send(m)))
   }
 
   // An animated shot on a narrow window puts its panel along the bottom, so that the points keep the top.
-  const showPanel = () => panel.show(shot.shown, shot.box(innerWidth, innerHeight), shot.animated && innerWidth < innerHeight)
-  const resize = () => { gl.setSize(innerWidth, innerHeight, false); camera.cam.aspect = innerWidth / innerHeight; camera.cam.updateProjectionMatrix(); redraw(); showPanel() }
+  const showPanel = () => { const p = renderer.actionPanelState(innerWidth, innerHeight); panel.show(p.cue, p.box, p.compact) }
+  const resize = () => { renderer.resize(innerWidth, innerHeight); showPanel() }
   addEventListener('resize', resize); resize()
 
   /** Tells the others where you look, if that changed. */
+  let told = '', toldAt = 0
   function tellGaze(t: number) {
-    const g = camera.gaze(), round3 = (n: number) => Math.round(n * 1000) / 1000, now = { eye: g.eye.map(round3), yaw: round3(g.yaw), pitch: round3(g.pitch) }, text = JSON.stringify(now)
+    const g = renderer.gaze(), round3 = (n: number) => Math.round(n * 1000) / 1000, now = { eye: g.eye.map(round3), yaw: round3(g.yaw), pitch: round3(g.pitch) }, text = JSON.stringify(now)
     if (text !== told) { told = text; toldAt = t; game.gaze(now) }
   }
   const shy = new Shy(); let reached = 'null', reachedAt = 0
   /** Moves your own hand to what you drag, and tells the others where it is, as far as they may know. */
   function tellReach(t: number) {
-    const held = input.held(); figures.reachFor(held && held.p)
+    const held = input.held()
+    renderer.setMyReach(held ? [held.p.x, 0, held.p.z] : null)
     const at = shy.at(t, held && { ...held, p: toSeat(seats[me], held.p.x, held.p.z) }), text = JSON.stringify(at)
     if (text !== reached && (!at || t - reachedAt > REACH_MS)) { reached = text; reachedAt = t; game.reach(at) }
   }
   // Nothing is drawn in a hidden tab, so nothing would tell that the hand is back. Whoever still drags when they return, reaches again.
-  if (!watching) document.addEventListener('visibilitychange', () => { if (document.hidden && reached !== 'null') { reached = 'null'; game.reach(null) } })
+  const onVisibility = () => {
+    if (!document.hidden) return
+    if (!watching && reached !== 'null') { reached = 'null'; game.reach(null) }
+    renderer.stopPlayback()
+  }
+  document.addEventListener('visibilitychange', onVisibility)
   // The server tells everybody, you too: so all hear the same, once, and both heads bounce or neither. It has to know first that you are there.
-  const bumps = new Bumps((seat, hard) => { tellGaze(performance.now()); game.bump(seat, hard) }), faced = !watching || game.head !== null
+  const faced = !watching || game.head !== null
   void readyKiss()
 
-  /** Draws only while something changes, so an idle table costs next to nothing. */
-  let last = performance.now(), told = '', toldAt = 0
-  const speed = new URLSearchParams(location.search).has('fps') ? { frames: 0, work: 0, since: last, renderer: rendererName(gl.getContext()) } : null
-  let rendered = false
-  function frame(t: number) {
-    if (options.adaptive && rendered) resolution.sample(t - last)
-    rendered = false
-    const dt = Math.min(0.05, (t - last) / 1000); last = t
+  renderer.start({
+    onBump: (seat, hard) => { tellGaze(performance.now()); game.bump(seat, hard) },
+    onRollDone: (r, seat, text) => {
+      const p = game.player(seat); log(text, { name: p?.name ?? '', color: p?.color })
+      if (r.dice[0].kind === 'coin' && r.dice.length === 1) sound(r.dice[0].value ? 'heads' : 'tails')
+    },
+    onShotChange: active => { document.body.classList.toggle('shot', active); if (active) showPreview(null) },
+    onAfterDraw: () => { showPanel(); placeScripts() },
+    onCameraMoved: () => input.follow(),
+    onFps: text => { $('fps').textContent = text },
+    isShotEligible: () => !watching && !options.calm && !document.hidden && !input.busy() && !asks && !votes && !document.querySelector('dialog[open]:not(.passing)') && !!$('menu').hidden,
+    talkLevel: s => Math.max(voice.level(s), speech.level(s)),
+    clockNow: () => game.clock.now,
+  }, t => {
     if (!watching) tellReach(t)
-    if (figures.talk(s => Math.max(voice.level(s), speech.level(s)))) awake = true
     music.duck(voice.talking || speech.reading)
-    const goal = input.raiseGoal(), lifting = Math.abs(goal - cards.raise) > 0.002
-    // Of the other tables only a few steps are drawn each second. Nothing at ours changed then.
-    const elsewhere = others.update(game.clock.now, shot.view)
-    if (awake || cards.dirty || lifting || speed || shot.active || playback.busy) {
-      rendered = true
-      if (gl.getPixelRatio() !== resolution.ratio) gl.setPixelRatio(resolution.ratio)
-      const before = performance.now()
-      cards.raise = lifting ? cards.raise + (goal - cards.raise) * (1 - Math.exp(-dt * 11)) : goal
-      const flying = camera.update(dt), face = faced ? figures.myFace(camera.gaze()) : null; figures.mineAt = face
-      if (face) bumps.update(t, face, figures.faces(), camera)
-      if (flying) input.follow()
-      const posing = figures.update(dt, s => cards.handSize(s), camera.cam.position, camera.gaze()), moving = cards.update(dt), shining = holograms.update(dt, camera.cam.position, cards.dragged.keys().next().value ?? cards.pointed), rolling = dice.update(dt), glowing = effects.update(dt); shot.update(t)
-      // Playback comes after the cards are placed, and its copies of cards are written over them.
-      const playing = playback.update(t), shooting = shot.update(t); if (cards.dirty) cards.write()
-      // Your hand and the holograms step aside while a close look is on, and are back in the frame it ends.
-      if (cards.closeUp !== shot.active) { cards.closeUp = shot.active; holograms.hidden = shot.active; document.body.classList.toggle('shot', shot.active); if (shot.active) showPreview(null); cards.update(0) }
-      showPanel()
-      drawSprites(); room.draw(gl, shot.view); placeScripts()
-      awake = flying || posing || moving || shining || rolling || glowing || lifting || shooting || playing
-      if (speed) { speed.frames++; speed.work += performance.now() - before }
-    } else if (elsewhere) { drawSprites(); room.draw(gl, shot.view) }
-    const camPos = camera.cam.position, e = camera.cam.matrixWorld.elements, mouth = new Vector3()
-    voice.update({ position: [camPos.x, camPos.y, camPos.z], forward: [-e[8], -e[9], -e[10]], up: [e[4], e[5], e[6]] }, s => { const h = figures.mouth(s, mouth); return [h.x, h.y, h.z] })
+    renderer.step(t, input.raiseGoal())
+    voice.update(renderer.listenerPose(), s => renderer.mouthPosition(s))
     if (t - toldAt > GAZE_MS && faced) tellGaze(t)
-    if (speed && t - speed.since > 1000) { $('fps').textContent = `${Math.round(speed.frames * 1000 / (t - speed.since))} fps · ${(speed.work / speed.frames).toFixed(1)} ms per frame · ${gl.info.render.calls} draws · ${cards.cards.size} cards · ${canvas.width}×${canvas.height} · ${speed.renderer}`; Object.assign(speed, { frames: 0, work: 0, since: t }) }
-    requestAnimationFrame(frame)
-  }
-  requestAnimationFrame(frame)
+  })
   if (watching && game.head !== null) voice.listen()
-  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), gl, game, cards, camera, figures, holograms, room, others, dice, voice, redraw, put, free, run, input, marks, info, shot, playback } })
-  // Hidden tabs and nothing else: the shots stop, and the copies of cards go with them.
-  document.addEventListener('visibilitychange', () => { if (document.hidden) playback.stop() })
+  if (import.meta.env?.DEV) Object.assign(window, { __t: { press: (id: string, n: number) => pushed(buttons(id)[n], id), game, renderer, voice, put, free, run, input, info, ...(renderer.devHandle?.() ?? {}) } })
 
   return {
     players() { hum(); void players() },
-    change(c: Change) { hum(); cards.sync(game.views(), c); if (c.instant) playback.stop(); if (c.actions?.length && !document.hidden) playback.offer(c.actions, performance.now()); if (c.cue && !document.hidden) playback.cue(c.cue, performance.now()); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); if (c.cries) void cry(game.room!.plugin, c.cries); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
-    table() { hum(); drawTurn(); drawStats(); drawMarks(); void players(); redraw() },
+    change(c: Change) {
+      hum()
+      renderer.syncCards(game.views(), { shuffled: c.shuffled, moves: c.moves, instant: c.instant, played: c.played })
+      if (c.instant) renderer.stopPlayback()
+      if (c.actions?.length && !document.hidden) renderer.offerActions(c.actions, performance.now())
+      if (c.cue && !document.hidden) renderer.offerCue(c.cue, performance.now())
+      if (c.cries) void cry(game.room!.plugin, c.cries)
+      input.arrived()
+      if (game.info.arrows.length) drawMarks()
+      drawScripts()
+      renderer.redraw()
+    },
+    table() { hum(); drawTurn(); drawStats(); drawMarks(); void players(); renderer.redraw() },
     vote, asked, playable: () => { shine(); drawAround() },
     saves(l: SavedGame[]) { savesWindow(game, l) },
-    gaze(seat: number, g: Gaze) { if (seat >= WATCHERS) gazes.set(seat, g); figures.look(seat, g); redraw() },
-    reach(seat: number, at: [x: number, z: number] | null) { figures.reach(seat, at); redraw() },
+    gaze(seat: number, g: Gaze) { renderer.setGaze(seat, g) },
+    reach(seat: number, at: [x: number, z: number] | null) { renderer.setReach(seat, at) },
     bump(seats: [number, number], hard: boolean) {
       const own = watching ? game.head : me
       // Heads you do not want to see are not there for you.
       if (options.hideHeads && seats.some(s => s !== own && s >= WATCHERS)) return
-      void bumpSound(hard); if (hard && own !== null && seats.includes(own)) { camera.bounce(); redraw() }
+      void bumpSound(hard); if (hard && own !== null && seats.includes(own)) renderer.cameraBounce()
     },
     voice(m: Parameters<Voice['list']>[0]) { voice.list(m) },
     signal(from: string, data: string) { voice.signal(from, data) },
     speak(seat: number, text: string, lang?: string) { if (!quiet.has(whose(seat))) speech.say(seat, text, lang) },
     /** Connected again. The server forgot where you look and reach, and tells who else does. */
-    again() { told = ''; reached = 'null'; linked = true; figures.letGo(); shine(); voice.again(); playback.stop() }, gone() { linked = false; redraw(); voice.gone(); music.close(); playback.stop() },
-    roll(seat: number, text: string, r: Parameters<Dice['play']>[0]) { dice.play(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie'); redraw() },
+    again() { told = ''; reached = 'null'; renderer.setConnected(true); renderer.resetFigures(); shine(); voice.again(); renderer.stopPlayback() },
+    gone() { renderer.setConnected(false); voice.gone(); music.close(); renderer.stopPlayback() },
+    roll(seat: number, text: string, r: RollResult) { renderer.playRoll(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie') },
     browse(zone: string, list: Parameters<typeof pileWindow>[2], part: boolean) { const z = game.zone(zone)!, name = zone === HAND ? 'your hand' : z.shared ? `the ${sharedName(z)}` : `your ${z.label}`; pileWindow(game, part ? `The top of ${name}` : name.replace(/^./, c => c.toUpperCase()), list, zone, put, part) },
+    dispose() {
+      clearTimeout(asking)
+      removeEventListener('keyup', onKeyUpV); removeEventListener('blur', release); removeEventListener('keydown', onKeyDownGlobal)
+      if (watching) { removeEventListener('keydown', onFlyKeyDown); removeEventListener('keyup', onFlyKeyUp); removeEventListener('blur', onFlyBlur) }
+      removeEventListener('resize', resize)
+      document.removeEventListener('visibilitychange', onVisibility)
+      $('radial').removeEventListener('pointerenter', onRadialEnter); $('radial').removeEventListener('pointerleave', onRadialLeave)
+      input.dispose()
+      renderer.dispose()
+    },
   }
 }
