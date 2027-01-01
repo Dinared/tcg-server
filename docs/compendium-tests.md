@@ -44,3 +44,5 @@ Preserve historical answers under their applicable rules. If two eras disagree, 
 3. Work through shared mechanics first (damage, switching, effects, Knock Outs and Prizes), then card-specific interactions and remaining historical rules. Review each batch against its citations. Run `npm run check` and `npm test` offline and inspect the coverage delta.
 4. At zero backlog, remove the rollout exception. Require every decision and variant to pass in the normal test command. Verify that deleting a case fails the suite.
 5. Refresh explicitly when the Compendium changes. Review additions, edits, removals and possible key matches. Require renewed review of expectations for changed digests, preserve withdrawn decisions with provenance and add tests for new decisions in the same update. Confirm a second import of identical inputs produces no diff.
+
+Engine bugs and missing capabilities surfaced during rollout (`#197–#204`, `#209–#227`, `#229–#231`) are tracked and sequenced in [the Compendium fix plan](compendium-fixes.md).
