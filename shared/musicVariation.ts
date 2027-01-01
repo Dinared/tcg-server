@@ -5,7 +5,7 @@ const ENDINGS = ['ending-rise', 'ending-fall'] as const
 type Return = typeof RETURNS[number]
 type Ending = typeof ENDINGS[number]
 type Arrangement = typeof ORDER[number] | Return | Ending
-type Pilot = 'fire' | 'blue' | 'grass' | 'white' | 'water' | 'green' | 'lightning' | 'red' | 'psychic' | 'black' | 'pokemon-colorless' | 'mana-colorless' | 'fighting' | 'darkness' | 'metal'
+type Pilot = 'fire' | 'blue' | 'grass' | 'white' | 'water' | 'green' | 'lightning' | 'red' | 'psychic' | 'black' | 'pokemon-colorless' | 'mana-colorless' | 'fighting' | 'darkness' | 'metal' | 'fairy'
 
 export interface Variation {
   tune: Pilot
@@ -149,6 +149,14 @@ export const PILOT_SECTIONS: Record<Pilot, Record<Arrangement, Section>> = {
     sparse: section('1', '1', ENDINGS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
     'ending-rise': section('1', '5', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
     'ending-fall': section('1', '5', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+  },
+  fairy: {
+    opening: section('1', '5', ['bridge'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    bridge: section('6', '5', RETURNS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    light: section('1', '5', ENDINGS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    sparse: section('1', '5', ENDINGS, ['lead2', 'pad', 'bass2'], ['lead', 'bass']),
+    'ending-rise': section('2', '5', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+    'ending-fall': section('2', '5', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
   },
 }
 

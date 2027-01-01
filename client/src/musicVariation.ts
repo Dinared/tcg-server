@@ -488,6 +488,44 @@ function metal(tone: Tone, offset: number, choice: Arrangement): Tone | undefine
   if (bass.has(part) && beat === 0) return shaped(tone, note, 0.68, 3.5)
 }
 
+function fairy(tone: Tone, offset: number, choice: Arrangement): Tone | undefined {
+  const [part, , beats, note] = tone
+  const beat = offset % 4
+  const raisedFourth = note % 12 === 11 // B-natural in F Lydian
+  // Let the short upper chimes answer between bass accents in the light return
+  // and bring them back under the rising cadence.
+  if (pulsed.has(part) && (choice === 'light' || choice === 'ending-rise' && offset >= 24)) {
+    return beat === 1 || beat === 3
+      ? shaped(tone, note + 12, 0.52, Math.min(beats, 0.32))
+      : undefined
+  }
+  if (choice === 'light') {
+    if (lead.has(part)) return shaped(tone, note, raisedFourth ? 1.04 : 0.88)
+    if (bass.has(part)) return beat === 0 || beat === 2 ? shaped(tone, note, 0.72, Math.min(beats, 0.65)) : undefined
+    if (drums.has(part)) return part === 'k' && beat === 0 ? shaped(tone, note, 0.5) : undefined
+    if (part === 'pad') return shaped(tone, note, 0.72)
+    if (part === 'extra') return
+    return tone
+  }
+  if (choice === 'sparse') {
+    if (lead.has(part)) return tone
+    if (part === 'pad') return shaped(tone, note, 0.64)
+    if (bass.has(part) && beat === 0) return shaped(tone, note, 0.64, 2.75)
+    return
+  }
+  if (offset < 24) return tone
+  if (choice === 'ending-rise') {
+    // Keep the Lydian figure intact, then take the final G up an octave.
+    if (lead.has(part)) return shaped(tone, offset === 30 ? note + 12 : note, raisedFourth ? 1.06 : 0.94)
+    if (part === 'extra' || drums.has(part)) return shaped(tone, note, 0.62)
+    return tone
+  }
+  if (lead.has(part)) return shaped(tone, offset >= 27 ? note - 12 : note, raisedFourth ? 1.02 : 0.88)
+  if (offset < 28) return pulsed.has(part) || drums.has(part) ? shaped(tone, note, 0.5) : tone
+  if (part === 'pad') return shaped(tone, note, 0.68)
+  if (bass.has(part) && beat === 0) return shaped(tone, note, 0.68, 3.5)
+}
+
 function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variation['tune']): Tone | undefined {
   if (tune === 'grass') return grass(tone, offset, choice)
   if (tune === 'white') return white(tone, offset, choice)
@@ -502,6 +540,7 @@ function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variatio
   if (tune === 'fighting') return fighting(tone, offset, choice)
   if (tune === 'darkness') return darkness(tone, offset, choice)
   if (tune === 'metal') return metal(tone, offset, choice)
+  if (tune === 'fairy') return fairy(tone, offset, choice)
   const [part, , beats, note] = tone
   if (choice === 'light') {
     if (doubled.has(part)) return
