@@ -1,7 +1,8 @@
 import { randomInt } from 'node:crypto'
 import { field } from '../../server/cardDb.ts'
 import type { GameCard } from '../../server/game.ts'
-import type { Carried, CardOption, PlayQuestion, PlayTable } from '../../server/rules/code.ts'
+import type { Carried, CardOption, PlayQuestion } from '../../server/rules/code.ts'
+import type { PokemonTable as PlayTable } from './table.ts'
 import { countUnits, damage, halve, extras, fitsUnit, label, mayMatter, pays, provides, resistanceText, spare, TYPES, weakTo, weaknessText } from './attack.ts'
 import { USED, type Amount, type Attack, BASICS, cardName, linesIn, type Count, type Kind, type Lasting, type Line, type Mon, type Pick, type Place, put, readAttacks, readPokemon, type Special, type Step, type Test, type Who } from './text.ts'
 

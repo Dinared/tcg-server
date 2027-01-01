@@ -54,4 +54,6 @@ test('the server knows no game by itself: words and cards of one belong to its p
     // Only which plugins a new server begins with is written down there.
     const text = readFileSync(`server/${f}`, 'utf8').replace(/'http[^']*updatelist\.txt'/g, ''); assert.deepEqual(text.match(/pok[eé]mon|magic\b|knocked out|supporter|commander/gi) ?? [], [], f)
   }
+  const codeText = readFileSync('server/rules/code.ts', 'utf8')
+  assert.deepEqual(codeText.match(/\b(?:benchMax|discardStadium|tradePrize|swapPrize|shufflePrizes|addPrizes|topToPrizes|prizesToHand|prizesToDeck|stadium)\b/g) ?? [], [], 'server/rules/code.ts must stay free of game-specific adapter helpers')
 })

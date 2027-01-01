@@ -38,8 +38,8 @@ test('only a Supporter with the word in its name lets the power be used', t => {
 
 test('the Prize cards are shuffled also when nothing is taken from them', t => {
   for (const takes of [true, false]) {
-    const g = match(t, ['Plain'], ['Plain'], { hand: ['Old Ball'], prizes: ['Sprite', 'Gem', 'Gem'], deck: ['Gem'] }); let mixed = 0; const { game } = g, desk = (game as unknown as { desk(o: unknown): { shufflePrizes(s: number): void } }).desk.bind(game)
-    ;(game as unknown as { desk(o: unknown): unknown }).desk = o => { const d = desk(o), was = d.shufflePrizes; d.shufflePrizes = s => { mixed++; was(s) }; return d }
+    const g = match(t, ['Plain'], ['Plain'], { hand: ['Old Ball'], prizes: ['Sprite', 'Gem', 'Gem'], deck: ['Gem'] }); let mixed = 0; const { game } = g, desk = (game as unknown as { desk(o: unknown): { shuffleZone(s: number, z: string, text: string): void } }).desk.bind(game)
+    ;(game as unknown as { desk(o: unknown): unknown }).desk = o => { const d = desk(o), was = d.shuffleZone; d.shuffleZone = (s, z, text) => { if (text.includes('Prize')) mixed++; was(s, z, text) }; return d }
     g.play('Old Ball'); g.settle(() => (takes ? undefined : 'no')); assert.equal(mixed, 1); assert.equal(g.pile('hand').includes('Sprite'), takes); assert.equal(g.pile('Discard').includes('Old Ball'), !takes)
   }
 })

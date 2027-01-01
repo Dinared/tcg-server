@@ -1,25 +1,14 @@
-import type { MusicChange, MusicSnapshot, PlayerInfo, TableCard, TableInfo } from '../shared/messages.ts'
+import type { MusicChange, MusicSnapshot } from '../shared/platformMessages.ts'
 import { MusicTiming, STEP, type MusicPosition, type Now, type TimingStyle, type TrackTiming } from '../shared/music.ts'
 import type { MusicCue } from '../shared/musicMemory.ts'
-import type { Field, Ours } from '../shared/ours.ts'
-import { ownCode } from './ownCode.ts'
 
-/** The plugin recognizes cues and owns its saved observation history.
- * Only public inputs and the score cross the room connection. */
-export interface MusicInput {
+/** Generic room-level music observer supplied by a tabletop mode. */
+export interface MusicObserver {
+  readonly game: string
+  readonly style: TimingStyle<TrackTiming>
   save(): unknown
-  update(info: TableInfo, players: readonly Pick<PlayerInfo, 'id' | 'seat'>[], ours: Ours,
-    phases: readonly string[], cards: readonly TableCard[], seats: readonly Field['seat'][]):
-    { input: Now; cues: MusicCue[] }
+  sample(): { input: Now; cues: MusicCue[] }
 }
-
-export interface GameMusic {
-  plugin: string
-  style: TimingStyle<TrackTiming>
-  observe(saved?: unknown): MusicInput
-}
-
-export const scores = await ownCode<GameMusic>('music', 'music')
 
 /** Seconds between a public board change and its first eligible musical step. */
 export const MUSIC_AHEAD = 1.25

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Quaternion } from 'three'
 import { FACES, topFace } from '../shared/dice.ts'
-import { MAT_D, MAT_W, seats, toTable } from '../shared/layout.ts'
+import { aroundBoardLayout, MAT_D, MAT_W, opposingMatsLayout, seats, toSeat, toTable } from '../shared/layout.ts'
 import type { DieKind } from '../shared/types.ts'
 import { draw, MOST_DICE, roll, type Drawn } from '../server/roll.ts'
 
@@ -46,4 +46,31 @@ test('drawn numbers are fair and shown by the right dice', () => {
   }
   for (let i = 0; i < 300; i++) { const { values: [v], dice: [t, d] } = draw(100, 1); assert.equal((t.value + d.value) || 100, v) }
   for (let i = 0; i < 50; i++) { const { values: [v], dice: [d] } = draw(10, 1); assert.equal(d.value || 10, v); assert.equal(draw(7, 1).dice[0].kind, 'any') }
+})
+test('dice roll inside an arbitrary rotated area with generic box obstacles', () => {
+  const area = { x: 1.5, z: -0.5, width: 6, depth: 4, yaw: Math.PI / 2 }
+  const obstacles = [{ x: 1.5, z: -0.5, width: 1.2, depth: 0.8, height: 0.5 }]
+  const r = roll({ dice: [{ kind: 'd20', value: 17, label: '17' }, { kind: 'd6', value: 4, label: '4' }], area, obstacles })
+  const last = r.frames.at(-1)!
+  r.dice.forEach((d, j) => {
+    const [x, , z, ...q] = last.slice(j * 7, j * 7 + 7)
+    const shown = topFace(d.kind, new Quaternion(...(q as [number, number, number, number])).multiply(new Quaternion(...(d.turn as [number, number, number, number]))))
+    assert.equal(shown?.value, d.value)
+    // Rotated by 90 deg: local width runs along world z, local depth along world x.
+    assert.ok(Math.abs(x - area.x) < area.depth / 2 && Math.abs(z - area.z) < area.width / 2, 'stayed inside rotated drop area')
+  })
+})
+test('TableLayout supports both opposing card mats and perimeter shared-board seating', () => {
+  assert.equal(opposingMatsLayout.id, 'opposing-mats')
+  assert.deepEqual(opposingMatsLayout.seats(4), seats(4))
+  const board = aroundBoardLayout(10, 6)
+  assert.equal(board.id, 'around-board')
+  const ring = board.seats(4)
+  assert.equal(ring.length, 4)
+  for (const s of ring) {
+    const world = toTable(s, 0.5, -1.2), back = toSeat(s, world.x, world.z)
+    assert.ok(Math.abs(back.x - 0.5) < 1e-9 && Math.abs(back.z - -1.2) < 1e-9, 'toTable/toSeat round-trip for rotated seats')
+  }
+  const b = board.bounds([0, 1, 2, 3])
+  assert.ok(b.right - b.left > 10 && b.depth > 6)
 })
