@@ -7,7 +7,7 @@ use ureq::Agent;
 use ureq::http::Response;
 use url::Url;
 
-use crate::connection::valid_id;
+use tabletop_client::connection::valid_id;
 use crate::text;
 
 pub fn confirm_creation(room: &str, plugin: Option<&str>) -> Result<bool> {

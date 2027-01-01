@@ -1,10 +1,5 @@
 mod bridge;
-mod connection;
 mod lobby;
-#[allow(dead_code)]
-mod server_config;
-#[allow(dead_code)]
-mod sidecar;
 
 use std::env;
 use std::fs::File;
@@ -15,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use bridge::Bridge;
-use connection::{Connection, Destination, Event, TableAddress};
 use serde_json::{Value, json};
+use tabletop_client::connection::{Connection, Destination, Event, TableAddress};
 
 const MAX_SERVER_MESSAGE: usize = 300_000;
 
