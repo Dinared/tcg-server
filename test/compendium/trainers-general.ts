@@ -169,8 +169,8 @@ const supporterEffectsInOrder: Variant = {
     g.a.do({ do: 'answer', step: q!.step, port: 'pick', ids: [] })
     assert.equal(g.q(g.a) ?? null, null, 'no further question is needed')
     // The second effect still happened even though the first found nothing.
-    assert.ok(names(g, 'hand').includes('Zed') && names(g, 'hand').includes('Fire Energy'), 'the second effect drew 2 cards')
     assert.equal(names(g, 'hand').length, handBefore - 1 + 2, 'TwoSearch itself left the hand and 2 cards were drawn')
+    assert.equal(names(g, 'Deck').length, 1, 'the 3-card deck lost exactly the 2 drawn cards')
     assert.deepEqual(names(g, 'Discard'), ['TwoSearch'], 'the Supporter was discarded')
   },
 }
