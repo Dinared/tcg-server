@@ -80,6 +80,8 @@ const upToMinimums: Variant = {
       Salvage: mon('Ability: Salvage. Once during your turn, you may search your discard pile for up to 2 Pokemon and put them into your hand. | [C] Tap: 10 damage.'),
       DeckAny: item('Search your deck for up to 2 cards and put them into your hand. Then, shuffle your deck.'),
       DiscardAny: item('Search your discard pile for up to 2 cards and put them into your hand.'),
+      AncientCard: { Stage: 'Trainer - Item (Ancient)', Text: 'Draw a card.' },
+      AncientSearch: item('Search your deck for up to 2 Ancient cards, reveal them, and put them into your hand. Then, shuffle your deck.'),
     }
     // Attack effect: 0 is a legal number to choose.
     {
@@ -141,6 +143,16 @@ const upToMinimums: Variant = {
       assert.ok(q?.cards, 'DiscardAny asks which cards to take')
       assert.equal(q.least, 1, 'an unspecified discard search requires at least 1 card')
       assert.equal(q.most, 2, 'DiscardAny allows at most 2 cards')
+    }
+    // A filtered deck search (e.g. Ancient cards) still allows fail-to-find (least 0).
+    {
+      const g = duel(t, CARDS, ['Plain'], ['Target'], {}, ['AncientSearch'])
+      stock(g, CARDS, 0, g.room.game.rules.deck!, ['AncientCard', 'A'])
+      g.put(g.a, 'AncientSearch', 1.32, -0.72, true)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'AncientSearch asks which Ancient cards to take')
+      assert.equal(q.least, 0, 'a filtered deck search for Ancient cards still allows fail-to-find (0)')
+      assert.equal(q.most, 1, 'only the Ancient card matches')
     }
   },
 }

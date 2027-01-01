@@ -401,6 +401,8 @@ function strictChoice(e: Effect, t: PlayTable): boolean {
   const stage = field(t.print(c), 'stage')
   return IS.trainer(stage, '') && !IS.tool(stage, '')
 }
+/** True only for an unspecified "any card" kind with no extra filters. */
+const isAnyCard = (k: Kind) => k.is === 'card' && Object.entries(k).every(([key, value]) => key === 'is' || value === undefined)
 /** Whether it is a Trainer card being carried out, and not an Ability, an attack or a Tool's trigger. */
 function trainerEffect(e: Effect, t: PlayTable): boolean {
   if (e.hit || e.label) return false
@@ -420,9 +422,9 @@ function options(e: Effect, q: Entry, p: Pick, from: Place | 'looked', t: PlayTa
   const dest = stayDest(q.step), ok = all.filter(c => p.of.some(k => fitsCard(k, c, t) && (!k.shownType || shownTypes.some(x => types(c).includes(x))) && (!k.same || !!me && plain(t, me) === plain(t, c)) && (!k.evolvesFrom || !!me && t.from(c).includes(plain(t, me).trim().toLowerCase())) && (!k.evolvesFromOf || targets(e, k.evolvesFromOf, t).some(m => ancestry(t, c).includes(plain(t, m).trim().toLowerCase())))) && likes(c) && halved(c) && !(p.unlikeGround && [...stadium(t), ...all.filter(g => e.thrown?.includes(g.id) && fitsCard({ is: 'stadium' }, g, t))].some(g => plain(t, g) === plain(t, c))) && !('old' in q.step && q.step.old && e.thrown?.includes(c.id)) && !(p.apart && e.apart?.includes(sortOf(t, c))) && (enter === undefined || mayEnter(t, enter, c)) && (!dest || !staysCard(e, c, dest, t)))
   const most = Math.min(ok.length, limit, typeof p.n === 'number' ? p.n : Infinity)
   // Nobody can check whether a certain kind of card is in a deck, so one may always say that there is none.
-  const unsure = (from === 'looked' || from.zone === 'deck') && !p.of.some(k => k.is === 'card' && !k.type && !k.stage)
+  const anyCard = p.of.some(isAnyCard), unsure = (from === 'looked' || from.zone === 'deck') && !anyCard
   // An "any card" search in a deck or discard pile still has to take a card, unless the player does nothing at all.
-  const anyCard = p.of.some(k => k.is === 'card' && !k.type && !k.stage), atLeast = (n = 0) => Math.min(most, Math.max(1, p.atLeast ?? n))
+  const atLeast = (n = 0) => Math.min(most, Math.max(1, p.atLeast ?? n))
   return { all, ok, most, least: p.halves ? most : q.free ? 0
     : anyCard && (p.upTo || p.n === 'any') && from !== 'looked' && (from.zone === 'deck' || from.zone === 'discard') ? most ? atLeast() : 0
     : p.upTo ? strictChoice(e, t) ? unsure ? 0 : most ? atLeast() : 0 : Math.min(most, p.atLeast ?? 0)
@@ -1939,7 +1941,7 @@ const there = (e: Effect, from: Place, of: Kind[], t: PlayTable, milled = false)
 /** The same for what is chosen among them, with how many it takes. */
 function outside(e: Effect, s: Step & { do: 'lose' }, t: PlayTable) {
   const [p] = s.take, ok = there(e, s.from, p.of, t).filter(c => !staysCard(e, c, 'lost', t)), most = Math.min(ok.length, typeof p.n === 'number' ? p.n : Infinity)
-  const anyCard = p.of.some(k => k.is === 'card' && !k.type && !k.stage) && (s.from.zone === 'deck' || s.from.zone === 'discard') && (p.upTo || p.n === 'any')
+  const anyCard = p.of.some(isAnyCard) && (s.from.zone === 'deck' || s.from.zone === 'discard') && (p.upTo || p.n === 'any')
   const least = p.upTo ? strictChoice(e, t) ? most ? Math.min(most, Math.max(1, p.atLeast ?? 0)) : 0 : Math.min(most, p.atLeast ?? 0) : anyCard ? most ? Math.min(most, Math.max(1, p.atLeast ?? 1)) : 0 : p.n === 'any' ? 0 : most
   return { ok, most, least }
 }
