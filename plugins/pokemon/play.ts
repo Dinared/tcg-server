@@ -2280,7 +2280,11 @@ function unpaid(e: Effect, t: PlayTable): boolean {
   if (s.do === 'discard' && !s.random && !s.seen && s.from.zone === 'hand' && s.from.who !== 'opponent') {
     const p = s.take[0]; short = typeof p.n === 'number' && !p.upTo && options(e, q, p, s.from, t).ok.length < p.n
   } else if (s.do === 'strip' && !s.cost && s.take.length === 1) {
-    const p = s.take[0]; if (typeof p.n === 'number' && !p.upTo) { const o = toStrip(e, t, s.from, p, s.into === 'hand' ? 'hand' : 'discard'); short = o.ok.filter(c => !safe(e, t.host(c), t)).length < p.n }
+    const p = s.take[0]; if (typeof p.n === 'number' && !p.upTo) {
+      const o = toStrip(e, t, s.from, p, s.into === 'hand' ? 'hand' : 'discard'), live = o.ok.filter(c => !safe(e, t.host(c), t))
+      const have = p.of.some(k => k.is === 'energy') ? live.reduce((n, c) => n + given(t, c).most.length, 0) : live.length
+      short = have < p.n
+    }
   }
   if (!short) return false
   e.todo.shift(); e.did = false; e.put = 0; t.say(q.as, ': does not have the cards to discard for it'); return true

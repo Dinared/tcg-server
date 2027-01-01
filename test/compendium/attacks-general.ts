@@ -662,13 +662,14 @@ const OPTIONAL_DISCARD: Cards = {
   Echoer: mon("[C] Echo: Flip a coin. If heads, choose 1 of the Defending Pokemon's attacks. Echo copies that attack except for its Energy cost. (You must still do anything else required in order to use that attack.) Echoer performs that attack.", { HP: '200', Type: 'Colorless' }),
   Target: mon('[C] Big Beat: 30+ damage. You may discard 2 Energy from this Pokemon. If you do, this attack does 30 more damage.', { HP: '300', Type: 'Colorless' }),
   'Fire Energy': energy,
+  DCE: { Stage: 'Energy - Special', Text: 'This card provides [C][C] Energy.' },
 }
 const copiedOptionalDiscard: Variant = {
   name: 'rule',
-  expected: 'With only 1 Energy attached, a copier cannot perform the optional discard of 2 Energy: it discards nothing and does only the 30 base damage; with 2 Energy it discards both and does 60.',
+  expected: 'With only 1 Energy attached, a copier cannot perform the optional discard of 2 Energy: it discards nothing and does only the 30 base damage; with 2 Energy (or 1 Double Colorless Energy providing 2 units) it discards and does 60.',
   run: t => {
-    const go = (energies: number) => {
-      const g = duel(t, OPTIONAL_DISCARD, ['Echoer'], ['Target'], { a: Array<string>(energies).fill('Fire Energy') }, [])
+    const go = (energies: string[]) => {
+      const g = duel(t, OPTIONAL_DISCARD, ['Echoer'], ['Target'], { a: energies }, [])
       const coin = g.room.game.coin
       g.room.game.coin = () => true
       t.after(() => { g.room.game.coin = coin })
@@ -680,15 +681,20 @@ const copiedOptionalDiscard: Variant = {
       return g
     }
 
-    const short = go(1)
+    const short = go(['Fire Energy'])
     assert.equal(short.harm('Target', 1), 30, 'with only 1 Energy the optional discard is declined and the attack does its base 30')
     assert.deepEqual(attached(short, 'Echoer'), ['Fire Energy'], 'the lone Energy stays attached')
     assert.deepEqual(pile(short, short.room.game.rules.discard!), [], 'nothing was discarded')
 
-    const enough = go(2)
+    const enough = go(['Fire Energy', 'Fire Energy'])
     assert.equal(enough.harm('Target', 1), 60, 'with 2 Energy the optional discard is paid and the attack does 30 more')
     assert.deepEqual(attached(enough, 'Echoer'), [], 'both Energy cards were discarded')
     assert.deepEqual(pile(enough, enough.room.game.rules.discard!).toSorted(), ['Fire Energy', 'Fire Energy'], 'both went to the discard pile')
+
+    const dce = go(['DCE'])
+    assert.equal(dce.harm('Target', 1), 60, 'one Double Colorless Energy provides 2 Energy units and pays the optional discard')
+    assert.deepEqual(attached(dce, 'Echoer'), [], 'the Double Colorless Energy was discarded')
+    assert.deepEqual(pile(dce, dce.room.game.rules.discard!), ['DCE'], 'the Double Colorless Energy went to the discard pile')
   },
 }
 
