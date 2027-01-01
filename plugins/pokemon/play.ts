@@ -3514,7 +3514,7 @@ function fieldCount(t: PlayTable, of: Kind[], seats?: number[]) {
   return lie.length + put.length
 }
 /** Abilities on a Tool that it lends to the Pokémon it is attached to. Their numbers come after those of the Pokémon. */
-const toolPowers = (t: PlayTable, card: GameCard): Power[] => (card.on || lies(t, card) ? [] : t.attached(card).flatMap((tool, k) => {
+const toolPowers = (t: PlayTable, card: GameCard): Power[] => (card.on || lies(t, card) ? [] : t.attached(card).filter(tool => !converted(t)?.[tool.id] && !turnedSpecial(t, tool)).flatMap((tool, k) => {
   const l = tool.under ? [] : text(t, tool).lines, own = l.flatMap((line, i) => (line.kind === 'ability' && !line.tied && !line.from && usable(line) ? [{ card, line, i: 100 * (k + 1) + i, lent: true as const, text: linesOf(t, tool)[i].replace(/^[^:]*: ?/, '') }] : []))
   const limited = always(tool, t).some(q => q.effect.rule === 'borrows' && q.effect.own); return own.length && (!limited || lasting(blankOf(card), card, t, ['borrows']).some(q => q.card === tool.id && q.effect.rule === 'borrows' && q.effect.own)) ? own : []
 }))

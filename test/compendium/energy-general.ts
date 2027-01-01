@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { test } from 'node:test'
 import { match as duel } from '../duel.ts'
 import type { Scenario, Variant } from './_types.ts'
 
@@ -164,11 +165,17 @@ const buzzapIsGrassCard: Variant = {
     noAttack(g)
 
     // It counts as a Grass Energy card, so Energy Trans can move it to Target.
-    g.a.do({ do: 'ability', id: g.card('Venusaur', 0)!.id })
-    const abilityQ = g.q(g.a)
-    assert.ok(abilityQ?.choices.some(c => c.label.startsWith('Energy Trans')), 'Energy Trans is offered')
-    const choose = abilityQ!.choices.find(c => c.label.startsWith('Energy Trans'))!
-    g.a.do({ do: 'answer', step: abilityQ!.step, port: choose.port, ...(choose.value === undefined ? {} : { value: choose.value }) })
+    const energyTrans = () => {
+      const offered = g.room.game.availability(0).options[g.card('Venusaur', 0)!.id]?.activate ?? []
+      assert.ok(offered.some(o => o.label.startsWith('Energy Trans')), 'Energy Trans is offered')
+      assert.ok(!offered.some(o => /Buzzap/.test(o.label)), 'the attached Electrode lends no Ability')
+      g.a.do({ do: 'ability', id: g.card('Venusaur', 0)!.id })
+      const abilityQ = g.q(g.a)
+      const choose = abilityQ?.choices.find(c => c.port === 'power')!
+      assert.ok(choose, 'the Ability is confirmed')
+      g.a.do({ do: 'answer', step: abilityQ!.step, port: choose.port, ...(choose.value === undefined ? {} : { value: choose.value }) })
+    }
+    energyTrans()
     // Answer any choice of source or destination the engine asks; only Electrode and Target fit.
     for (let i = 0; i < 5 && g.q(g.a)?.cards; i++) {
       const nq = g.q(g.a)!
@@ -220,11 +227,17 @@ export const buzzapChosenType: Variant = {
     noAttack(g)
 
     // It counts as a Grass Energy card, so Energy Trans can move it to Target.
-    g.a.do({ do: 'ability', id: g.card('Venusaur', 0)!.id })
-    const abilityQ = g.q(g.a)
-    assert.ok(abilityQ?.choices.some(c => c.label.startsWith('Energy Trans')), 'Energy Trans is offered')
-    const choose = abilityQ!.choices.find(c => c.label.startsWith('Energy Trans'))!
-    g.a.do({ do: 'answer', step: abilityQ!.step, port: choose.port, ...(choose.value === undefined ? {} : { value: choose.value }) })
+    const energyTrans = () => {
+      const offered = g.room.game.availability(0).options[g.card('Venusaur', 0)!.id]?.activate ?? []
+      assert.ok(offered.some(o => o.label.startsWith('Energy Trans')), 'Energy Trans is offered')
+      assert.ok(!offered.some(o => /Buzzap/.test(o.label)), 'the attached Electrode lends no Ability')
+      g.a.do({ do: 'ability', id: g.card('Venusaur', 0)!.id })
+      const abilityQ = g.q(g.a)
+      const choose = abilityQ?.choices.find(c => c.port === 'power')!
+      assert.ok(choose, 'the Ability is confirmed')
+      g.a.do({ do: 'answer', step: abilityQ!.step, port: choose.port, ...(choose.value === undefined ? {} : { value: choose.value }) })
+    }
+    energyTrans()
     // Answer any choice of source or destination the engine asks; only Electrode and Target fit.
     for (let i = 0; i < 5 && g.q(g.a)?.cards; i++) {
       const nq = g.q(g.a)!
@@ -243,6 +256,48 @@ export const buzzapChosenType: Variant = {
     assert.deepEqual(attached(fire, 'Venusaur'), ['Electrode'], 'the Fire Electrode stays on Venusaur')
   },
 }
+
+// Regression for issue #231, alongside the Buzzap scenarios above: an Electrode that becomes an Energy card
+// attached to another Pokémon lends no Ability to its host, while a genuine Pokémon Tool still lends its Ability.
+test('a Buzzap\'d Electrode attached as Energy lends no Ability to its host; a Tool still lends its Ability', t => {
+  const CARDS: Cards = {
+    Electrode: mon("Ability: Buzzap. Once during your turn (before your attack), you may Knock Out this Pokemon and attach it to one of your [G] Pokemon as a Special Energy card. This card provides 2 [G] Energy only while this card is attached to a Pokemon. | [C] Tap: 10 damage.", { HP: '100', Type: 'Lightning' }),
+    Target: mon('[C] Tap: 10 damage.', { Type: 'Grass' }),
+    Other: mon(),
+    Helper: { Stage: 'Trainer - Pokemon Tool', Text: 'Ability: Help. Once during your turn, you may draw a card.' },
+    Pad: mon(),
+  }
+  const g = duel(t, CARDS, ['Target', 'Electrode'], ['Other'], {}, [])
+  g.a.do({ do: 'ability', id: g.card('Electrode', 0)!.id })
+  consent(g)
+  pick(g, ['Target'])
+  assert.deepEqual(attached(g, 'Target'), ['Electrode'], 'Electrode is attached to Target as Energy')
+  const targetId = g.card('Target', 0)!.id
+  const lent = g.room.game.availability(0).options[targetId]?.activate ?? []
+  assert.ok(!lent.some(o => /Buzzap/.test(o.label)), 'the converted Electrode lends no Buzzap Ability to Target')
+  assert.deepEqual(lent, [], 'Target has no Ability from the attached Energy card')
+  g.a.got = []
+  g.a.do({ do: 'ability', id: targetId })
+  assert.equal(g.q(g.a) ?? null, null, 'attempting to use the host\'s Ability asks nothing')
+  assert.match(g.notices(g.a).at(-1) ?? '', /has no ability that you use/, 'the host has no Ability to use')
+
+  // Control: an actual Pokémon Tool with an Ability still lends it to the Pokémon it is attached to.
+  const h = duel(t, CARDS, ['Target'], ['Other'], { a: ['Helper'] }, [])
+  stock(h, CARDS, 0, h.room.game.rules.deck!, ['Pad'])
+  const host = h.card('Target', 0)!.id
+  assert.ok((h.room.game.availability(0).options[host]?.activate ?? []).some(o => o.label === 'Help'), 'a genuine Tool lends its Ability to its host')
+  h.a.do({ do: 'ability', id: host })
+  let answer = h.q(h.a)
+  assert.ok(answer?.choices?.some(c => c.port === 'power'), 'the lent Ability is confirmed')
+  const confirm = answer!.choices.find(c => c.port === 'power')!
+  h.a.do({ do: 'answer', step: answer!.step, port: confirm.port, value: confirm.value })
+  answer = h.q(h.a)
+  if (answer?.choices?.some(c => c.port === 'yes')) {
+    const yes = answer.choices.find(c => c.port === 'yes')!
+    h.a.do({ do: 'answer', step: answer.step, port: yes.port, value: yes.value })
+  }
+  assert.ok(h.a.hand().some(c => c.front.name === 'Pad'), 'the lent Help Ability drew a card')
+})
 
 // modern/668/a: https://compendium.pokegym.net/ruling/668/
 // Most Special Energy cards that provide a particular energy type do not provide that type when
