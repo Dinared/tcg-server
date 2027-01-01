@@ -56,7 +56,7 @@ test('another color joins without the melody beginning again, and another melody
   const s = new Score(MANA.find('white')!), first = s.step().bpm; assert.equal(first, COLORS.white.pace[0]); s.fighting = true; for (let i = 0; i < 40; i++) s.step(); assert.equal(s.step().bpm, COLORS.white.pace[2])
 })
 test('every instrument and drum that plays has been recorded, and nothing else has', () => {
-  const cast = new Set([...names.map(n => MANA.find(n)!), MANA.find('azula')!, ...tries.map(s => dress(MANA.find('azula')!, s))].flatMap(castOf)); assert.deepEqual([...cast].sort(), Object.keys(index).sort()); for (const n of cast) assert.ok(statSync(join(folder, `${n}.mp3`)).size > 1000, n); assert.deepEqual([...index.drums.names!].sort(), [...KIT].sort())
+  const cast = new Set([...Object.keys(THEMES).map(n => MANA.find(n)!), ...tries.map(s => dress(MANA.find('azula')!, s))].flatMap(castOf)); assert.deepEqual([...cast].sort(), Object.keys(index).sort()); for (const n of cast) assert.ok(statSync(join(folder, `${n}.mp3`)).size > 1000, n); assert.deepEqual([...index.drums.names!].sort(), [...KIT].sort())
 })
 
 test('Azula has a drumless third section and the same horn cues across modes', () => {
@@ -228,7 +228,7 @@ test('every theme has a recorded player in every family and swaps only within fa
         assert.deepEqual(notes(mixed[mode], 'lead', 'leadB'), notes(solo[mode], 'lead', 'leadB'))
         assert.deepEqual(notes(mixed[mode], 'drum'), notes(MANA.find(other)![mode], 'drum'))
         for (const [part, players] of Object.entries(mixed.band![mode])) {
-          const source = part === 'coil' || part === 'shake' ? MANA.find('azula')! : solo
+          const source = ['chant', 'descant', 'seh', 'fee', 'roh'].includes(part) ? MANA.find('sephiroth')! : part === 'coil' || part === 'shake' ? MANA.find('azula')! : solo
           const before = source.band![mode][part] ?? source.band![mode].lead
           assert.deepEqual(players.map(p => family(p.of)), before.map(p => family(p.of)), id + '+' + other + ' ' + part)
         }
@@ -238,4 +238,51 @@ test('every theme has a recorded player in every family and swaps only within fa
   const versus = MANA.find('fire-nation+blue>fire-nation+black')!
   assert.deepEqual(versus.idle, MANA.find('fire-nation+blue')!.idle)
   assert.deepEqual(versus.combat, MANA.find('fire-nation+black')!.combat)
+})
+
+test('Sephiroth calls twice over a live pedal, with an orchestral return after each pair', () => {
+  const track = MANA.find('sephiroth')!
+  for (const mode of modes) {
+    const tones = track[mode]
+    for (const [part, at, beats, note, loud] of tones) {
+      assert.ok(track.band![mode][part]?.length && Number.isInteger(at * 8) && at >= 0 && beats > 0 && at + beats <= track.len && Number.isFinite(note) && loud > 0 && loud <= 1)
+    }
+    const calls = tones.filter(([part]) => ['seh', 'fee', 'roh'].includes(part))
+    assert.deepEqual([...new Set(calls.map(([, at]) => at))], [48, 52, 112, 116].flatMap(at => [at + 0.25, at + 1.25, at + 2]))
+    for (const start of [48, 112]) {
+      const bar = (at: number) => tones.filter(([, t]) => t >= at && t < at + 4)
+      assert.deepEqual(bar(start).map(([p, t, d, n]) => [p, t + 4, d, n]), bar(start + 4).map(([p, t, d, n]) => [p, t, d, n]))
+      assert.deepEqual([...new Set(bar(start).map(([p]) => p))], ['bass', 'pad', 'toll', 'seh', 'fee', 'timpani', 'roh'])
+      for (const at of [start - 4, start + 8]) assert.ok(bar(at).some(([p]) => p === 'lead'))
+    }
+  }
+})
+
+test('Sephiroth brings one softer chorus in any guest slot and only on his side of combat', () => {
+  const solo = MANA.find('sephiroth')!
+  for (const id of ['white+sephiroth', 'azula+blue+sephiroth', 'ozai>ozai+sephiroth', 'red+sephiroth>red+blue', 'sephiroth+azula']) {
+    const track = MANA.find(id)!
+    const [idle, combat = idle] = id.split('>')
+    for (const mode of modes) {
+      const present = (mode === 'idle' ? idle : combat).split('+').includes('sephiroth')
+      const rhythm = (tones: Tone[]) => tones.filter(([p]) => ['chant', 'descant', 'seh', 'fee', 'roh'].includes(p)).map(t => t.slice(0, 3))
+      assert.deepEqual(rhythm(track[mode]), present ? rhythm(solo[mode]) : [], id)
+      if (present && track.tune !== 'sephiroth') assert.ok(track.band![mode].chant[0].loud < solo.band![mode].chant[0].loud)
+    }
+  }
+})
+
+test('each guest call keeps its intervals and lands on the host chord', () => {
+  for (const id of Object.keys(THEMES).filter(id => id !== 'sephiroth')) {
+    const mixed = MANA.find(id + '+sephiroth')!
+    for (const mode of modes) for (const start of [48, 52, 112, 116]) {
+      const bar = mixed[mode].filter(([, t]) => t >= start && t < start + 4)
+      const pitches = (part: string) => bar.filter(([p]) => p === part).map(t => t[3])
+      const landing = pitches('roh')
+      assert.equal(landing.length, 3)
+      assert.deepEqual(pitches('seh'), landing.map(n => n + 2))
+      assert.deepEqual(pitches('fee'), landing.map(n => n + 5))
+      assert.ok(mixed[mode].some(([p, t, d, n]) => ['bass', 'pad', 'organ'].includes(p) && t <= start && t + d > start && n % 12 === landing[0] % 12), id)
+    }
+  }
 })

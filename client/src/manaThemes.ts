@@ -1,3 +1,4 @@
+import { chorus, sephiroth } from './sephiroth.ts'
 import { outgoingTrack } from './musicVariation.ts'
 import { substitute } from './manaInstruments.ts'
 import { ozai, ozaiMotif } from './ozai.ts'
@@ -169,6 +170,7 @@ function write(mode: Mode, all: Theme[]): { tones: Tone[]; band: Band } {
 const AND = '+', VERSUS = '>'
 export const THEMES: Record<string, { name: string; mood: string; pace: [number, number, number] }> = {
   ...COLORS,
+  sephiroth: { name: 'Sephiroth', mood: 'A low chant climbs through the strings. Twice the choir calls over tolling bells.', pace: [76, 94, 136] },
   azula: { name: 'Fire Lord Azula', mood: 'A coiling flute between the horn calls', pace: [72, 90, 128] },
   ozai: { name: 'Fire Lord Ozai', mood: 'A royal procession of horns and low brass gives way to a choral oath', pace: [66, 80, 112] },
   'fire-nation': { name: 'Fire Nation', mood: 'Two ranks of war drums trade calls under the horns', pace: [72, 90, 128] },
@@ -179,22 +181,23 @@ const listOf = (id: string) => {
 }
 const mixOf = (all: string[], k: 0 | 1 | 2) => (THEMES[all[0]].pace[k] + all.reduce((s, id) => s + THEMES[id].pace[k], 0)) / (all.length + 1)
 export const tuneOf = (id: string) => id.split(VERSUS)[0].split(AND)[0]
-const fire = (id: string) => id === 'ozai' || id === 'azula' || id === 'fire-nation'
+const character = (id: string) => !Object.hasOwn(COLORS, id)
 
 function solo(mode: Mode, id: string) {
-  if (!fire(id)) return write(mode, [COLORS[id]])
-  return id === 'ozai' ? ozai(mode) : fireTheme(id, mode)
+  if (id === 'sephiroth') return sephiroth(mode)
+  if (id === 'ozai') return ozai(mode)
+  if (id === 'azula' || id === 'fire-nation') return fireTheme(id, mode)
+  return write(mode, [COLORS[id]])
 }
 
 function arrange(mode: Mode, ids: string[]) {
   const [first, second] = ids
-  if (!second) return solo(mode, first)
   // Colour scores can fit one another's calls and figures to the lead chords.
   // The through-composed scores instead share their actual drum performances.
-  const colorsOnly = ids.every(id => !fire(id))
+  const colorsOnly = ids.every(id => !character(id))
   const score = colorsOnly ? write(mode, ids.map(id => COLORS[id])) : solo(mode, first)
   const { band } = score
-  if (!colorsOnly) {
+  if (second && !colorsOnly) {
     const donor = solo(mode, second)
     band.drum = donor.band.drum
     const keep = score.tones.filter(([part]) => part !== 'drum')
@@ -207,11 +210,13 @@ function arrange(mode: Mode, ids: string[]) {
       keep.push(...fitCoil(line, keep))
     }
     score.tones = keep.concat(donor.tones.filter(([part]) => part === 'drum')).sort((a, b) => a[1] - b[1])
-    if (fire(first)) {
+    if (character(first)) {
       band.leadB = band.lead
       for (const tone of score.tones) if (tone[0] === 'lead' && tone[1] >= 32 && tone[1] < 64) tone[0] = 'leadB'
     }
   }
+  if (ids.includes('sephiroth')) chorus(score, first !== 'sephiroth')
+  if (!second) return score
   const roles: Record<string, Share> = { leadB: 'second', motif: 'second', rally: 'second', figure: 'figure', pursuit: 'figure', answer: 'figure', bass: 'bass', pad: 'pad', organ: 'pad' }
   for (const [part, role] of Object.entries(roles)) {
     const donor = ids[owner(role, ids.length)]
@@ -231,7 +236,7 @@ export function trackNamed(id: string): Track | null {
   if (track.tune === 'colorless') track.variationTune = 'mana-colorless'
   return withHarmony(track, () => {
     const lead = calm[0]
-    if (fire(lead)) {
+    if (character(lead)) {
       // The character scores use open or dissonant voicings. Take the bass
       // and held backing at the downbeat, including Ozai's court chant.
       const chords: number[][] = Array.from({ length: 32 }, () => [])

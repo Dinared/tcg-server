@@ -17,19 +17,19 @@ export function chorus(score: { band: Band; tones: Tone[] }, guest: boolean) {
   const level = guest ? 0.52 : 1
   band.chant = [{ of: 'choir', loud: 0.43 * level, pan: -0.16, rise: 0.025, fall: 0.14, hall: 0.38 }]
   band.descant = [{ of: 'ooh', loud: 0.33 * level, pan: 0.22, rise: 0.14, fall: 0.32, hall: 0.45 }]
-  for (const of of ['seh', 'fee', 'roh']) {
-    band[of] = [{ of, loud: 0.38, fall: 0.11, hall: 0.28 }, { of: 'choir', loud: 0.2, rise: 0.08, hall: 0.42 }]
+  for (const vowel of ['seh', 'fee', 'roh']) {
+    band[vowel] = [{ of: vowel, loud: 0.38, fall: 0.11, hall: 0.28 }, { of: 'choir', loud: 0.2, rise: 0.08, hall: 0.42 }]
   }
   const backing = tones.filter(([part]) => ['bass', 'pad', 'organ'].includes(part))
-  if (guest) for (const tone of tones) {
-    if (callBar(Math.floor(tone[1] / 4)) && !['coil', 'shake'].includes(tone[0])) tone[4] *= 0.38
+  for (const tone of tones) {
+    if (callBar(Math.floor(tone[1] / 4)) && (guest ? !['coil', 'shake'].includes(tone[0]) : tone[0] === 'drum')) tone[4] *= 0.38
   }
   roots.forEach((root, bar) => {
     if (bar < 2 || bar >= 16 && bar < 22 || bar === 31) return
     const start = bar * 4
     // Keep the rhythm and register while following the host's chord.
     const chord = guest ? backing.filter(([, at, beats]) => at <= start && at + beats > start) : []
-    const sing = (part: string, at: number, beats: number, pitch: number, loud: number) => {
+    const fit = (pitch: number) => {
       let note = pitch
       let distance = Infinity
       for (const [, , , n] of chord) {
@@ -39,13 +39,18 @@ export function chorus(score: { band: Band; tones: Tone[] }, guest: boolean) {
           distance = Math.abs(candidate - pitch)
         }
       }
-      tones.push([part, start + at, beats, note, loud])
+      return note
+    }
+    const sing = (part: string, at: number, beats: number, pitch: number, loud: number) => {
+      tones.push([part, start + at, beats, fit(pitch), loud])
     }
     if (callBar(bar)) {
-      for (const octave of [0, 12, 24]) {
-        sing('seh', 0.25, 0.625, 45 + octave, 0.94)
-        sing('fee', 1.25, 0.5, 48 + octave, 0.82)
-        sing('roh', 2, 1.5, 43 + octave, 1)
+      // Land the long syllable on the chord and transpose the pickup with it.
+      const landing = fit(43)
+      for (const note of [landing, landing + 12, landing + 24]) {
+        tones.push(['seh', start + 0.25, 0.625, note + 2, 0.94])
+        tones.push(['fee', start + 1.25, 0.5, note + 5, 0.82])
+        tones.push(['roh', start + 2, 1.5, note, 1])
       }
       return
     }
@@ -63,6 +68,7 @@ export function chorus(score: { band: Band; tones: Tone[] }, guest: boolean) {
       sing('descant', 2, 1.75, base + (bar % 2 ? 15 : 17), 0.95)
     }
   })
+  tones.sort((a, b) => a[1] - b[1])
 }
 
 export function sephiroth(mode: Mode) {
@@ -101,7 +107,7 @@ export function sephiroth(mode: Mode) {
     }
     if (quiet) {
       const arc = [12, 19, 27, 31, 36, 31, 27, 19]
-      arc.forEach((n, i) => play(bar % 2 ? 'harp' : 'keys', i / 2, 0.75, root + n, 0.58))
+      arc.forEach((n, i) => play(bar % 2 ? 'harp' : 'keys', i / 2, i === 7 ? 0.5 : 0.75, root + n, 0.58))
       play('reed', 0, 1.75, root + 27, 0.8)
       play('air', 1.75, 0.75, root + 31, 0.78)
       play('air', 2.5, 1.25, root + 36, 0.68)
@@ -110,7 +116,8 @@ export function sephiroth(mode: Mode) {
     play('keys', 0, 1, root, 0.86)
     if (bar < 2) play('pad', 0, 3, root + 20, 0.65)
     const accents = bar % 2 ? [0, 2, 5] : [0, 3, 6]
-    ;[12, 19, 13, 18, 19, 12, 15, 13].forEach((step, i) => {
+    const ostinato = [12, 19, 13, 18, 19, 12, 15, 13]
+    ostinato.forEach((step, i) => {
       const strong = accents.includes(i)
       if (fight || strong || bar < 8) play('figure', i / 2, 0.375, root + step, strong ? 0.92 : 0.47)
       if (!strong) return
@@ -134,8 +141,5 @@ export function sephiroth(mode: Mode) {
     if ([0, 8, 14, 24, 30].includes(bar)) hit(0, 'crash', 0.77)
     if (fight) hit(1.5, 'timbaleLow', 0.55)
   })
-  const score = { band, tones }
-  chorus(score, false)
-  tones.sort((a, b) => a[1] - b[1])
-  return score
+  return { band, tones }
 }
