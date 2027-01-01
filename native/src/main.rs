@@ -1,6 +1,10 @@
 mod bridge;
 mod connection;
 mod lobby;
+#[allow(dead_code)]
+mod server_config;
+#[allow(dead_code)]
+mod sidecar;
 
 use std::env;
 use std::fs::File;
