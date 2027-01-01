@@ -105,7 +105,38 @@ evaluated per feature.
   or room exit, cancel in-flight fetches and evict/release private GPU textures immediately so a spectator
   never renders or retains card faces after losing access.
 
-### 5. Compatibility and headless CLI
+### 5. Packaging formats and `server.txt` auto-connect
+
+- **Linux (`AppImage`).** Ship a single portable `.AppImage` containing the Rust binary, CEF runtime
+  (`libcef.so`, `*.pak`, `icudtl.dat`, `v8_context_snapshot.bin`, helper binary), and Node 24 server
+  SEA/sidecar inside its SquashFS `AppDir`. Support both FUSE mounting and `--appimage-extract-and-run`
+  on systems without FUSE.
+- **Windows (single portable `.exe`).** Because Windows/CEF requires `libcef.dll`, `chrome_elf.dll`,
+  `.pak`/`.dat` resources, and subprocess binaries on disk, ship a single portable `tabletop.exe` that
+  embeds a zstd-compressed runtime payload (CEF runtime + Node 24 SEA). On first launch or version
+  change, extract the payload into a build-hashed cache folder under
+  `%LOCALAPPDATA%\Tabletop\runtime\<build-hash>\` (pruning old hashes), then load CEF via delay-loaded
+  `libcef.dll` + `SetDllDirectoryW` with `resources_dir_path`, `locales_dir_path`, and
+  `browser_subprocess_path` pointing at the cache. Subsequent launches reuse the cache immediately, and
+  `tabletop.exe` remains the single main process. Code-sign the outer `.exe` and embedded binaries to
+  avoid SmartScreen/Defender warnings.
+- **`server.txt` auto-connect.** On startup (unless overridden by an explicit CLI URL argument), check
+  for a `server.txt` file in the running folder:
+  - *Windows single `.exe`:* directory of `std::env::current_exe()` (next to `tabletop.exe`), falling
+    back to the current working directory.
+  - *Linux `AppImage`:* `dirname($APPIMAGE)` when `$APPIMAGE` is set (since `current_exe()` points
+    inside the temporary mount), falling back to `$OWD` / current working directory.
+  - *Unpacked/dev runs:* current working directory, then executable directory.
+  - Read UTF-8 (stripping any Windows UTF-8 BOM), ignore blank lines and `#` comments, and take the
+    first non-empty line. Allow `http://` and `https://` URLs only (reject other schemes such as
+    `file://` or `javascript:`).
+  - A server origin (e.g. `https://table.example.com`) opens directly into that server's lobby; a
+    table invite URL (e.g. `https://table.example.com/t/<id>`) auto-connects straight to that table.
+    If `server.txt` is missing or empty, open the normal launcher/local-or-remote chooser; if the URL
+    is invalid or unreachable, show a clear error with options to retry, choose another server, or start
+    the local server.
+
+### 6. Compatibility and headless CLI
 
 - Keep [shared/messages.ts](../shared/messages.ts) as the wire contract. Because the desktop app runs the
   real browser client TypeScript and bundles the real TypeScript server, protocol drift between web and
@@ -190,12 +221,15 @@ levels live while verifying frame-time and GPU memory budgets.
 
 - Add desktop launcher/host controls (start/stop local server, localhost vs. LAN binding, shareable invite
   URL, `DATA_DIR` location, server status/log viewer, and clean quit confirmation when players are
-  connected to a hosted table).
-- Produce signed installers/packages for Linux, Windows, and macOS bundling the Rust executable, CEF
-  runtime/helper processes, and Node 24 server SEA/sidecar.
-- Verify install, launch, local hosting, remote joining, TLS, microphone/audio permissions, firewall
-  prompts, upgrade-safe `DATA_DIR` migrations, and opt-in redacted diagnostics on clean machines without
-  Node.js, Cargo, or an external browser.
+  connected to a hosted table), alongside `server.txt` auto-connect from the running folder.
+- Produce single-file portable artifacts: a signed single `.exe` (version-cached bootstrapper) for
+  Windows and a portable `.AppImage` for Linux (plus signed macOS app bundle when targeting macOS), each
+  bundling the Rust executable, CEF runtime/helper processes, and Node 24 server SEA/sidecar.
+- Verify cold and warm launch (including Windows `%LOCALAPPDATA%` runtime cache reuse and old-version
+  pruning, and Linux AppImage both with FUSE and `--appimage-extract-and-run`), `server.txt` auto-connect,
+  local hosting, remote joining, TLS, microphone/audio permissions, firewall prompts, upgrade-safe
+  `DATA_DIR` migrations, and opt-in redacted diagnostics on clean machines without Node.js, Cargo, or an
+  external browser.
 
 Run headless checks from a clean CI checkout alongside desktop/sidecar build verification:
 
@@ -208,9 +242,11 @@ cargo build --locked --manifest-path native/Cargo.toml
 node --test native/smoke.test.ts
 ```
 
-**Acceptance.** Install the packaged build on clean Linux, Windows, and macOS machines; host a table from
-the native app, join it from a remote browser on another machine, talk over voice, save the game, restart
-the app, and resume the match.
+**Acceptance.** Drop the single Windows `.exe` and Linux `.AppImage` onto clean machines and verify:
+(1) without `server.txt`, host a table from the native app, join it from a remote browser on another
+machine, talk over voice, save the game, restart the app, and resume the match; (2) with `server.txt`
+next to the `.exe` or `.AppImage`, the app auto-connects to the configured server origin or invite URL,
+and degrades cleanly with a retry/switch prompt when the address is unreachable.
 
 ## Delivery order and risks
 
@@ -226,8 +262,10 @@ Milestones 1 and 2 can start in parallel; Milestone 3 depends on both.
   and relative asset paths (`plugins/`, static files) under SEA packaging early; if SEA hits any edge
   case with dynamic asset loading or native addons, fall back cleanly to shipping a bundled Node 24
   binary + `rolldown` server bundle with the same Rust supervisor interface.
-- **Distributable size and licensing.** Bundling CEF and Node 24 puts the installer around ~100–160 MB.
-  Track third-party licenses (Chromium/CEF, Node.js, fonts/models), keep optional plugin/card downloads
+- **Distributable size, Windows signing, and licensing.** Bundling CEF and Node 24 puts the single-file
+  artifact around ~100–160 MB compressed (~150–250 MB unpacked in `%LOCALAPPDATA%` on Windows). Code-sign
+  the Windows single `.exe` and embedded binaries to minimize Defender/SmartScreen friction, track
+  third-party licenses (Chromium/CEF, Node.js, fonts/models), keep optional plugin/card downloads
   outside core startup, and share one client build between web and desktop.
 - **Security of embedded hosting.** Default the bundled server to `127.0.0.1`, require explicit user
   opt-in for LAN/external binding, preserve `sameSite` and host-only guards on `/api/admin` and
