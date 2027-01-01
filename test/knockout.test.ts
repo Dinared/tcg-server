@@ -48,3 +48,31 @@ test('the last prize or the last Pokémon ends it', t => {
 test('"by hand" leaves everything where it is', t => {
   const g = match(t, ['Bug', 'Fish', 'Wasp']); g.hurt('Bug', 6); g.a.do({ do: 'byhand' }); assert.equal(g.last(g.b), null); assert.deepEqual(g.gone(), []); g.a.do({ do: 'turnto', by: 1 }); assert.equal(g.data.turn.n, 2)
 })
+test('saving and reloading mid-Knock-Out keeps the batch', t => {
+  const g = match(t, ['Big', 'Fish'], 2), { a, b, data } = g
+  data.seats[0].piles.Prizes[0].up = true
+  g.hurt('Big', 20)
+  const room = g.again(), b2 = new Viewer(room, null, b.key), kq = g.last(b2)!.question!
+  assert.equal(kq.title, 'Big', 'the Knock Out question survives the reload')
+  assert.deepEqual(kq.choices.map(c => c.port), ['out', 'stays'])
+  b2.do({ do: 'answer', step: kq.step, port: 'out' })
+  assert.ok(!room.game.data.table.some(c => c.holder === 1 && c.zone === 'table' && room.game.data.prints[c.print].name === 'Big'), 'the Knock Out continues after the reload')
+  const a2 = new Viewer(room, null, a.key)
+  assert.equal(g.last(a2)?.question?.title, 'Which Prize card?', 'Ann is asked to choose a Prize card after the reloaded Knock Out')
+  assert.equal(room.game.data.seats[0].piles.Prizes.length, 2, 'the Prize cards are not taken until Ann chooses')
+})
+test('saving and reloading mid-Prize choice keeps the batch', t => {
+  const g = match(t, ['Big', 'Fish'], 2), { a, b, data } = g
+  data.seats[0].piles.Prizes[0].up = true
+  g.hurt('Big', 20)
+  g.answer(b)
+  const room = g.again(), a2 = new Viewer(room, null, a.key), pq = g.last(a2)!.question!
+  assert.equal(pq.title, 'Which Prize card?', 'the Prize choice survives the reload')
+  assert.deepEqual(pq.choices.map(c => c.port), ['n', 'n'])
+  const before = room.game.data.seats[0].piles.hand.length
+  a2.do({ do: 'answer', step: pq.step, port: 'n', value: 0 })
+  assert.equal(room.game.data.seats[0].piles.Prizes.length, 0, 'both Prize cards were taken, one at a time')
+  assert.equal(room.game.data.seats[0].piles.hand.length, before + 2, 'both Prize cards went into the hand')
+  assert.equal(room.game.data.table.some(c => c.holder === 1 && c.zone === 'table' && room.game.data.prints[c.print].name === 'Big'), false, 'the Knocked Out Big stays out of play')
+  assert.equal(new Viewer(room, null, a.key).got.findLast(m => m.t === 'asked')?.asked ?? null, null, 'no choice is left after the reloaded batch completes')
+})
