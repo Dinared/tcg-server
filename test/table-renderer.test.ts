@@ -293,7 +293,7 @@ class MockTableRenderer implements TableRenderer {
 
 test('non-3D client modules have zero static imports of three', () => {
   const roots = [
-    'table.ts', 'nativeRenderer.ts', 'modes/card/surface.ts', 'shell/connection.ts', 'input.ts', 'tableRenderer.ts',
+    'table.ts', 'nativeRenderer.ts', 'nativeMath.ts', 'nativeCamera.ts', 'modes/card/surface.ts', 'shell/connection.ts', 'input.ts', 'tableRenderer.ts',
     'lobby.ts', 'library.ts', 'editor.ts', 'ui.ts', 'windows.ts', 'radialMenu.ts', 'question.ts',
     'game.ts', 'voice.ts', 'music.ts', 'musicRollout.ts', 'musicSync.ts', 'musicTrace.ts',
     'speech.ts', 'pictures.ts', 'bumpSound.ts',
@@ -547,8 +547,7 @@ test('nativeRenderer sends structured IPC without acquiring a canvas context', a
 
   assert.equal(contextCalls, 0)
   assert.equal(document.documentElement.classList.contains('native-host'), true)
-  assert.equal(sent[0]?.op, 'sceneMode')
-  assert.equal(sent[0]?.playing, true)
+  assert.equal(sent[0]?.op, 'initRoom')
 
   await renderer.setPlayers({
     figures: [],
@@ -559,26 +558,21 @@ test('nativeRenderer sends structured IPC without acquiring a canvas context', a
   assert.equal(sent.at(-1)?.op, 'setPlayers')
 
   const c1 = makeCard('c1', { x: 0.5, z: -0.25 })
-  renderer.syncCards([c1])
-  assert.equal(sent.at(-1)?.op, 'syncCards')
+  renderer.syncCards([c1], { instant: true })
+  renderer.step(16, 0.5)
+  assert.equal(sent.at(-1)?.op, 'frame')
   assert.equal((sent.at(-1)?.cards as { id: string }[])[0]?.id, 'c1')
 
   renderer.cameraLook(12, -4)
-  assert.equal(sent.at(-1)?.op, 'cameraLook')
   renderer.cameraZoom(100)
-  assert.equal(sent.at(-1)?.op, 'cameraZoom')
   renderer.cameraReset()
-  assert.equal(sent.at(-1)?.op, 'cameraReset')
-  assert.equal(renderer.cameraFlyKey('KeyW', true), true)
-  assert.equal(sent.at(-1)?.op, 'cameraFly')
-  assert.equal(renderer.cameraFlyKey('KeyX', true), false)
+  assert.equal(renderer.cameraFlyKey('KeyW', true), false)
 
   const pose = renderer.listenerPose()
   assert.equal(pose.position.length, 3)
   assert.ok(renderer.mouthDistance(1) > 0)
 
   renderer.dispose()
-  assert.equal(sent.at(-1)?.op, 'sceneMode')
-  assert.equal(sent.at(-1)?.playing, false)
+  assert.equal(sent.at(-1)?.op, 'clearScope')
   assert.equal(contextCalls, 0)
 })

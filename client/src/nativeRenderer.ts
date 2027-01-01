@@ -1,11 +1,24 @@
 import type { BattleAction } from '../../shared/battle.ts'
-import type { Box, Seat } from '../../shared/layout.ts'
-import type { ActionCue, Arrow } from '../../shared/messages.ts'
+import {
+  type Box, CARD_H, CARD_T, CARD_W, handOnScreen, pileAt as layoutPileAt,
+  type Seat, tableTop, toTable,
+} from '../../shared/layout.ts'
+import { type ActionCue, type Arrow, type Point, type RoomInfo, WATCHERS } from '../../shared/messages.ts'
+import { places, type Slot } from '../../shared/ours.ts'
 import type { CardView, Gaze, RollResult } from '../../shared/types.ts'
-import { TABLE } from '../../shared/zones.ts'
+import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
+import { createNativeFlyCamera, createNativeSeatCamera, type NativeCamera } from './nativeCamera.ts'
+import {
+  applyQuat, clamp, intersectPlaneY, ndcToScreen, projectPoint,
+  quatFromAxisAngle, quatInvert, quatMul, quatSlerp, unprojectRay,
+  vec3Add, vec3Dist, vec3Dot, vec3Lerp, vec3Sub,
+  type Quat, type Ray,
+} from './nativeMath.ts'
+import { options } from './options.ts'
 import type {
   ActionPanelState, FigureSpec, ListenerPose, MatSpec, PickedCard, Point2,
-  PointerSurface, RendererCallbacks, ScreenPoint, SyncOptions, TableRenderer, Vec3,
+  PointerSurface, RendererCallbacks, ScreenPoint, SyncOptions, TableRenderer,
+  TableRendererInit, Vec3,
 } from './tableRenderer.ts'
 
 export interface NativeHostBridge {
@@ -14,15 +27,76 @@ export interface NativeHostBridge {
   platform?: string
 }
 
-const FLY_KEYS = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE',
-  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-])
+export interface NativeRendererInit extends Pick<TableRendererInit, 'canvas' | 'seats' | 'me'> {
+  info?: RoomInfo
+  head?: number | null
+}
 
-const BASE_EYE: Vec3 = [0, 4.4, 5.4]
-const DEFAULT_PITCH = -0.68
-const MIN_PITCH = -1.45
-const MAX_PITCH = 0.25
+interface Pose { p: [number, number, number]; q: Quat; s: number }
+type Space = 'world' | 'view'
+
+interface NativeCard {
+  view: CardView
+  now: Pose
+  from: Pose
+  space: Space
+  held: boolean
+  y: number
+  t: number
+  dur: number
+  delay: number
+  lift: number
+  side: number
+  tap: boolean
+}
+
+interface ResolvedMark {
+  from: [number, number]
+  to: [number, number]
+  color: string
+}
+
+const UP: Vec3 = [0, 1, 0]
+const X_AXIS: Vec3 = [1, 0, 0]
+const Z_AXIS: Vec3 = [0, 0, 1]
+const FACE_DOWN: Quat = [0, 0, 1, 0]
+const STAND: Quat = quatFromAxisAngle(X_AXIS, Math.PI / 2)
+const AURA_COLORS: Record<string, string> = {
+  plain: '#35c75a',
+  grass: '#2f9e3c',
+  fire: '#35b83a',
+  water: '#1fb878',
+  lightning: '#58d83a',
+  psychic: '#34c983',
+  fighting: '#3f9f2f',
+  darkness: '#1f7a42',
+  metal: '#1fd67a',
+  fairy: '#4fd67c',
+  dragon: '#249a52',
+  colorless: '#6fce8b',
+}
+const FIGURE_RADIUS = 0.72
+
+const wobble = (n: number) => {
+  const s = Math.sin(n * 127.1) * 43758.5453
+  return (s - Math.floor(s)) * 2 - 1
+}
+const ease = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2)
+const heavy = (t: number) => {
+  const k = t - 1
+  return 1 + 2.1 * k ** 3 + 1.1 * k ** 2
+}
+const yawQ = (a: number): Quat => quatFromAxisAngle(UP, a)
+const makePose = (): Pose => ({ p: [0, 0, 0], q: [0, 0, 0, 1], s: 1 })
+const copyPose = (dst: Pose, src: Pose) => {
+  dst.p[0] = src.p[0]; dst.p[1] = src.p[1]; dst.p[2] = src.p[2]
+  dst.q[0] = src.q[0]; dst.q[1] = src.q[1]; dst.q[2] = src.q[2]; dst.q[3] = src.q[3]
+  dst.s = src.s
+}
+const opponentFan = (n: number) => ({
+  step: Math.min(0.24, 2.2 / Math.max(1, n)),
+  bend: Math.min(0.05, 0.35 / Math.max(1, n)),
+})
 
 /** Returns the native CEF host bridge when injected into the page. */
 export function getNativeHost(): NativeHostBridge | null {
@@ -30,27 +104,12 @@ export function getNativeHost(): NativeHostBridge | null {
   return host && typeof host.send === 'function' ? host : null
 }
 
-function clamp(n: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, n))
-}
-
-function eyeForSeat(seat: Seat | undefined, zoom: number): Vec3 {
-  if (!seat) return [BASE_EYE[0], BASE_EYE[1], BASE_EYE[2]]
-  const cos = Math.cos(seat.yaw), sin = Math.sin(seat.yaw)
-  const dist = clamp(5.4 - zoom * 0.4, 1.2, 11)
-  const height = clamp(4.4 - zoom * 0.22, 1.0, 9.5)
-  return [seat.x + sin * dist, height, seat.z + cos * dist]
-}
-
 /**
- * Spike TableRenderer implementation backed by the Rust wgpu renderer over CEF IPC.
- * Never acquires a WebGL/2D canvas context so `<canvas id="table">` remains transparent.
+ * Full Milestone 3 TableRenderer implementation backed by the Rust wgpu renderer over CEF IPC.
+ * Runs deterministic cameras, stacking, hand layout, raycast picking, and anchor projection
+ * synchronously with zero `three` imports and never acquires a canvas context.
  */
-export function createNativeRenderer(init: {
-  canvas: HTMLCanvasElement
-  seats: Seat[]
-  me: number
-}, host: NativeHostBridge): TableRenderer {
+export function createNativeRenderer(init: NativeRendererInit, host: NativeHostBridge): TableRenderer {
   document.documentElement?.classList?.add('native-host')
 
   const send = (payload: Record<string, unknown>) => {
@@ -59,78 +118,414 @@ export function createNativeRenderer(init: {
 
   let seats: Seat[] = init.seats.slice()
   const me = init.me
-  const cardMap = new Map<string, CardView>()
+  const watching = me < 0
+  const info = init.info
+  const zones = new Map<string, Zone>((info?.zones ?? []).map(z => [z.key, z]))
+  const sharedZones = (info?.zones ?? []).filter(z => z.shared)
+  const slots: Slot[] = info?.ours?.slots ?? []
+  const camera: NativeCamera = watching
+    ? createNativeFlyCamera(Math.max(0, (init.head ?? 0) - WATCHERS))
+    : createNativeSeatCamera(seats[me] ?? { index: 0, x: 0, z: 0, yaw: 0 })
+
+  const cards = new Map<string, NativeCard>()
+  const counts = new Map<string, number>()
+  const heights = new Map<string, number>()
   const selectedSet = new Set<string>()
   const dragged = new Map<string, Vec3>()
+  const auras = new Map<string, string>()
+
   let focusId: string | null = null
+  let hoveredId: string | null = null
+  let pointedId: string | null = null
+  let holding = false
+  let raise = 0.5
+  let edge = tableTop(seats.slice(0, 2).map(s => s.index), sharedZones).mats
+  let marks: ResolvedMark[] = []
+  let sketch: ResolvedMark | null = null
   let callbacks: RendererCallbacks | null = null
   let rafId = 0
   let disposed = false
-  let width = typeof innerWidth === 'number' ? innerWidth : 1280
-  let height = typeof innerHeight === 'number' ? innerHeight : 720
-  let yaw = seats[Math.max(0, me)]?.yaw ?? 0
-  let pitch = DEFAULT_PITCH
-  let zoom = 0
-  let eye: Vec3 = eyeForSeat(seats[Math.max(0, me)], zoom)
+  let linked = true
+  let frameDirty = true
+  let marksDirty = false
+  let lastTime = typeof performance === 'object' ? performance.now() : 0
+  let width = typeof innerWidth === 'number' && innerWidth > 0 ? innerWidth : 1280
+  let height = typeof innerHeight === 'number' && innerHeight > 0 ? innerHeight : 720
+  let lastLaidKey = ''
 
-  send({ op: 'sceneMode', playing: true, me, seats: seats.length })
+  const aspect = () => Math.max(0.1, width / Math.max(1, height))
+  const myYaw = () => seats[me]?.yaw ?? 0
+  const originUrl = () => (typeof location === 'object' && location?.origin ? location.origin : '')
 
-  const emitFrame = (t: number, frameTick: (now: number) => void) => {
-    frameTick(t)
-    callbacks?.onAfterDraw()
+  send({
+    op: 'initRoom',
+    roomId: info?.id ?? '',
+    origin: originUrl(),
+    me,
+    backUrl: info?.back ?? '',
+    zones: info?.zones ?? [],
+    slots,
+  })
+
+  const spot = (holder: number, zoneKey: string): Point2 => {
+    const z = zones.get(zoneKey)
+    if (!z) return { x: 0, z: 0 }
+    if (holder === SHARED) return { x: edge + z.x, z: z.z }
+    const s = seats[holder] ?? seats[0]
+    return toTable(s, z.x, z.z)
   }
 
-  const updateGaze = (nextYaw: number, nextPitch: number, nextEye: Vec3) => {
-    yaw = nextYaw
-    pitch = clamp(nextPitch, MIN_PITCH, MAX_PITCH)
-    eye = nextEye
-    callbacks?.onCameraMoved()
+  const stackTable = (views: CardView[]) => {
+    heights.clear()
+    const below: { x: number; z: number; w: number; h: number; y: number }[] = []
+    for (const v of views) {
+      if (v.zone !== TABLE) continue
+      const w = v.turn % 2 ? CARD_H : CARD_W
+      const h = v.turn % 2 ? CARD_W : CARD_H
+      let y = 0.004 + CARD_T / 2
+      for (const b of below) {
+        if (Math.abs(b.x - v.x) < (b.w + w) / 2 && Math.abs(b.z - v.z) < (b.h + h) / 2) {
+          y = Math.max(y, b.y + CARD_T + 0.0006)
+        }
+      }
+      below.push({ x: v.x, z: v.z, w, h, y })
+      heights.set(v.id, y)
+    }
   }
 
-  const mouthPosition = (seat: number): Vec3 => {
-    const s = seats[seat]
-    return s ? [s.x, 1.4, s.z] : [0, 1.4, -3.5]
+  const handLayout = () => handOnScreen(Math.max(1, counts.get(`${me}/${HAND}`) ?? 0), aspect())
+
+  const toView = (p: Pose) => {
+    const invQ = quatInvert(camera.quaternion)
+    const v = applyQuat(vec3Sub(p.p, camera.position), invQ)
+    p.p = [v[0], v[1], v[2]]
+    p.q = quatMul(invQ, p.q)
+  }
+
+  const toWorld = (p: Pose) => {
+    const v = vec3Add(applyQuat(p.p, camera.quaternion), camera.position)
+    p.p = [v[0], v[1], v[2]]
+    p.q = quatMul(camera.quaternion, p.q)
+  }
+
+  const computeTarget = (c: NativeCard, out: Pose): Space => {
+    const v = c.view
+    const seat = seats[v.holder] ?? seats[0] ?? { index: 0, x: 0, z: 0, yaw: 0 }
+    const float = dragged.get(v.id)
+    out.s = 1
+
+    if (v.holder === SHARED) {
+      const at = spot(SHARED, v.zone)
+      const k = v.index + at.x * 70
+      if (float) out.p = [float[0], float[1], float[2]]
+      else out.p = [at.x + wobble(k) * 0.008, 0.004 + (v.index + 0.5) * (CARD_T + 0.0004), at.z + wobble(k + 0.5) * 0.008]
+      out.q = v.faceUp ? yawQ(myYaw()) : quatMul(yawQ(myYaw()), FACE_DOWN)
+      return 'world'
+    }
+    if (float) {
+      out.p = [float[0], float[1], float[2]]
+      const q = yawQ(seat.yaw - (v.turn * Math.PI) / 2)
+      out.q = v.faceUp ? q : quatMul(q, FACE_DOWN)
+      return 'world'
+    }
+    if (v.zone === TABLE) {
+      out.p = [v.x, c.y + (v.hover ? 0.28 : 0), v.z]
+      const q = yawQ(seat.yaw - (v.turn * Math.PI) / 2)
+      out.q = v.faceUp ? q : quatMul(q, FACE_DOWN)
+      return 'world'
+    }
+    if (v.zone !== HAND) {
+      const z = zones.get(v.zone)
+      const qCell = z ? cell(z, v.index) : { x: 0, z: 0, layer: v.index }
+      const at = z ? toTable(seat, z.x + qCell.x, z.z + qCell.z) : { x: seat.x, z: seat.z }
+      const k = v.index + (z?.x ?? 0) * 700 + (z?.z ?? 0) * 100
+      out.p = [at.x + wobble(k) * 0.008, 0.004 + (v.index + 0.5) * (CARD_T + 0.0004), at.z + wobble(k + 0.5) * 0.008]
+      const q = yawQ(seat.yaw + wobble(k + 0.25) * 0.02)
+      out.q = v.faceUp ? q : quatMul(q, FACE_DOWN)
+      return 'world'
+    }
+
+    const n = counts.get(`${v.holder}/${HAND}`) ?? 1
+    const a = v.index - (n - 1) / 2
+    if (v.holder === me) {
+      const up = (hoveredId ?? focusId) === v.id
+      const { size, step, height: handY, raised } = handLayout()
+      const bend = Math.min(0.04, 0.32 / n)
+      const at = up
+        ? raised(v.index)
+        : {
+            x: a * step,
+            y: handY(raise) - a * a * step * bend * 0.45 + (selectedSet.has(v.id) ? size * 0.12 : 0),
+            size,
+          }
+      const gap = Math.min(0.0022, 0.5 / n)
+      const d = 1.5 - (up ? n * gap + 0.1 : v.index * gap)
+      const h = d * Math.tan((camera.fov * Math.PI) / 360)
+      out.s = (at.size * h) / CARD_H
+      out.p = [at.x * h, at.y * h, -d]
+      out.q = quatMul(quatFromAxisAngle(Z_AXIS, up ? 0 : -a * bend), STAND)
+      return 'view'
+    }
+
+    // Opponent hands sit near their back edge, fanned and rotated away so fronts remain hidden.
+    const { step, bend } = opponentFan(n)
+    const dir = seat.yaw ? -1 : 1
+    const holdPos: Vec3 = [seat.x, 1.0, seat.z + dir * 2.0]
+    const holdQuat = quatMul(yawQ(seat.yaw), quatFromAxisAngle(X_AXIS, -0.35))
+    const localPos = applyQuat([a * step, -a * a * step * bend * 0.5, a * 0.01], holdQuat)
+    const wp = vec3Add(holdPos, localPos)
+    out.p = [wp[0], wp[1], wp[2]]
+    out.q = quatMul(quatMul(holdQuat, quatFromAxisAngle(Z_AXIS, -a * bend)), STAND)
+    return 'world'
+  }
+
+  const startCardAnim = (c: NativeCard, o: { dur: number; delay: number; lift: number; side: number; tap: boolean }) => {
+    const space: Space = c.view.zone === HAND && c.view.holder === me ? 'view' : 'world'
+    copyPose(c.from, c.now)
+    if (space === 'view') toView(c.from)
+    c.space = space
+    c.dur = o.dur
+    c.delay = o.delay
+    c.lift = o.lift
+    c.side = o.side
+    c.tap = o.tap
+    c.t = 0
+    frameDirty = true
+  }
+
+  const surfaceLift = (c: NativeCard) => {
+    const eye = camera.position
+    const denom = eye[1] - c.now.p[1] + c.now.s * CARD_H * 0.62
+    if (denom <= 1e-6) return
+    const k = Math.min(1, (eye[1] - 0.1) / denom)
+    if (k <= 0) return
+    const lifted = vec3Add(eye, [
+      (c.now.p[0] - eye[0]) * k,
+      (c.now.p[1] - eye[1]) * k,
+      (c.now.p[2] - eye[2]) * k,
+    ])
+    c.now.p = [lifted[0], lifted[1], lifted[2]]
+    c.now.s *= k
+    c.lift *= k
+    c.from.p = [c.now.p[0], c.now.p[1], c.now.p[2]]
+    c.from.s = c.now.s
+  }
+
+  const updateCards = (dt: number): boolean => {
+    let moving = false
+    const goal = makePose()
+    for (const c of cards.values()) {
+      const space = computeTarget(c, goal)
+      const float = dragged.has(c.view.id)
+      const inHand = space === 'view'
+      if (c.held && !inHand) surfaceLift(c)
+      c.held = inHand
+      if (c.t < 1) {
+        if (c.delay > 0) c.delay -= dt
+        else c.t = Math.min(1, c.t + dt / Math.max(1e-4, c.dur))
+      }
+      if (float) {
+        const k = options.calm ? 1 : 1 - Math.exp(-dt * 26)
+        const lp = vec3Lerp(c.now.p, goal.p, k)
+        c.now.p = [lp[0], lp[1], lp[2]]
+        c.now.q = quatSlerp(c.now.q, goal.q, k)
+        c.now.s += (goal.s - c.now.s) * k
+        c.t = 1
+        moving = true
+      } else if (c.t < 1) {
+        const e = ease(c.t)
+        const arc = Math.sin(Math.PI * c.t)
+        const lp = vec3Lerp(c.from.p, goal.p, e)
+        c.now.p = [lp[0], lp[1], lp[2]]
+        c.now.q = quatSlerp(c.from.q, goal.q, c.tap ? heavy(c.t) : e)
+        c.now.s = c.from.s + (goal.s - c.from.s) * e
+        if (space === 'view') toWorld(c.now)
+        else c.now.p[1] += arc * c.lift
+        if (c.side) c.now.p[0] += c.side * arc
+        moving = true
+      } else {
+        copyPose(c.now, goal)
+        if (space === 'view') toWorld(c.now)
+      }
+    }
+    return moving
+  }
+
+  const pickByRay = (ray: Ray, skip?: (c: NativeCard) => boolean): NativeCard | null => {
+    let best: NativeCard | null = null
+    let near = Infinity
+    let bestHand = false
+    for (const c of cards.values()) {
+      if (skip?.(c)) continue
+      const invQ = quatInvert(c.now.q)
+      const invS = 1 / Math.max(1e-6, c.now.s)
+      const rel = applyQuat(vec3Sub(ray.origin, c.now.p), invQ)
+      const dir = applyQuat(ray.dir, invQ)
+      const ox = rel[0] * invS, oy = rel[1] * invS, oz = rel[2] * invS
+      const dx = dir[0] * invS, dy = dir[1] * invS, dz = dir[2] * invS
+      if (Math.abs(dy) < 1e-6) continue
+      const t = -oy / dy
+      if (t <= 0) continue
+      if (Math.abs(ox + dx * t) < CARD_W / 2 && Math.abs(oz + dz * t) < CARD_H / 2) {
+        const better = c.held === bestHand ? t < near : c.held
+        if (better) {
+          near = t
+          best = c
+          bestHand = c.held
+        }
+      }
+    }
+    return best
+  }
+
+  const aimRay = (x: number, y: number): Ray =>
+    unprojectRay(x, y, width, height, camera.position, camera.invViewProj(aspect()))
+
+  const handRestValue = (): number => {
+    if (focusId && cards.get(focusId)?.view.zone === HAND) return 1
+    const fwd = camera.forward()
+    return 0.5 * clamp((-0.12 - Math.asin(clamp(fwd[1], -1, 1))) / 0.2, 0, 1)
+  }
+
+  const handAreaValue = (open: boolean) => handLayout().area(open, handRestValue())
+
+  const handBareValue = () => {
+    for (const c of cards.values()) {
+      if (c.view.holder === me && c.view.zone === HAND && !dragged.has(c.view.id)) return false
+    }
+    return true
+  }
+
+  const handAt = (ndcX: number): NativeCard | null => {
+    if ((counts.get(`${me}/${HAND}`) ?? 0) === 0) return null
+    const idx = handLayout().at(ndcX * aspect())
+    for (const c of cards.values()) {
+      if (c.view.holder === me && c.view.zone === HAND && c.view.index === idx) return c
+    }
+    return null
+  }
+
+  const mouthPosition = (seatIndex: number): Vec3 => {
+    const s = seats[seatIndex]
+    if (!s) return [0, 1.55, -3.5]
+    return [s.x, 1.55, s.z + (s.yaw ? -1 : 1) * 2.2]
+  }
+
+  const flushMarks = () => {
+    if (!marksDirty) return
+    marksDirty = false
+    send({ op: 'setMarks', marks, sketch })
+  }
+
+  const flushFrame = () => {
+    flushMarks()
+    if (!frameDirty || disposed) return
+    frameDirty = false
+    const world: NativeCard[] = []
+    const hand: NativeCard[] = []
+    for (const c of cards.values()) {
+      if (c.held) hand.push(c)
+      else world.push(c)
+    }
+    hand.sort((a, b) => {
+      const aUp = (hoveredId ?? focusId) === a.view.id ? 1 : 0
+      const bUp = (hoveredId ?? focusId) === b.view.id ? 1 : 0
+      if (aUp !== bUp) return aUp - bUp
+      return a.view.index - b.view.index
+    })
+    const serialize = (c: NativeCard) => ({
+      id: c.view.id,
+      p: [c.now.p[0], c.now.p[1], c.now.p[2]],
+      q: [c.now.q[0], c.now.q[1], c.now.q[2], c.now.q[3]],
+      s: c.now.s,
+      faceUp: c.view.faceUp,
+      inHand: c.held,
+      selected: selectedSet.has(c.view.id),
+      focused: focusId === c.view.id,
+      hovered: hoveredId === c.view.id,
+      pointed: pointedId === c.view.id,
+      // Strict viewer-projected visibility: null immediately revokes GPU textures in Rust.
+      frontUrl: linked && c.view.front?.url ? c.view.front.url : null,
+      backUrl: c.view.back ?? null,
+      aura: auras.get(c.view.id) ?? null,
+    })
+    send({
+      op: 'frame',
+      camera: {
+        eye: camera.position,
+        quat: camera.quaternion,
+        fov: camera.fov,
+        near: camera.near,
+        far: camera.far,
+      },
+      cards: linked ? [...world.map(serialize), ...hand.map(serialize)] : [],
+    })
+  }
+
+  const nudge = (id: string | null, dur = 0.14) => {
+    const c = id ? cards.get(id) : undefined
+    if (c) startCardAnim(c, { dur, delay: 0, lift: 0, side: 0, tap: false })
   }
 
   const renderer: TableRenderer = {
     card(id: string) {
-      return cardMap.get(id)
+      return cards.get(id)?.view
     },
     *cards() {
-      yield* cardMap.values()
+      for (const c of cards.values()) yield c.view
     },
     cardPosition(id: string): Vec3 | null {
-      const c = cardMap.get(id)
-      return c ? [c.x, c.zone === TABLE ? 0.02 + c.index * 0.004 : 0.02, c.z] : null
+      const c = cards.get(id)
+      return c ? [c.now.p[0], c.now.p[1], c.now.p[2]] : null
     },
     cardScreenBox(id: string): Box | null {
-      const p = renderer.cardScreenPoint(id)
-      if (!p) return null
-      return { left: p.x - 45, top: p.y - 63, right: p.x + 45, bottom: p.y + 63 }
+      const c = cards.get(id)
+      if (!c) return null
+      const to = makePose()
+      if (computeTarget(c, to) === 'view') toWorld(to)
+      const vp = camera.viewProj(aspect())
+      const xs: number[] = []
+      const ys: number[] = []
+      for (const cx of [-1, 1]) {
+        for (const cz of [-1, 1]) {
+          const worldPt = vec3Add(to.p, applyQuat([cx * (CARD_W / 2) * to.s, 0, cz * (CARD_H / 2) * to.s], to.q))
+          const ndc = projectPoint(worldPt, vp)
+          if (ndc.z > 1) return null
+          xs.push(((ndc.x + 1) * 0.5) * width)
+          ys.push(((1 - ndc.y) * 0.5) * height)
+        }
+      }
+      return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) }
     },
     cardScreenPoint(id: string): ScreenPoint | null {
-      const c = cardMap.get(id)
+      const c = cards.get(id)
       if (!c) return null
-      const dx = c.x - eye[0]
-      const dz = c.z - eye[2]
-      const scale = Math.min(width, height) * 0.14
-      const sx = width * 0.5 + dx * scale
-      const sy = height * 0.5 + (dz + 2.5) * scale * 0.55
-      const visible = sx >= -100 && sx <= width + 100 && sy >= -100 && sy <= height + 100
-      return { x: sx, y: sy, visible }
+      const ndc = projectPoint(c.now.p, camera.viewProj(aspect()))
+      return ndcToScreen(ndc, width, height)
     },
-    scriptAnchor(id: string, _isGridZone: boolean): ScreenPoint | null {
-      const p = renderer.cardScreenPoint(id)
-      return p ? { x: p.x, y: p.y - 72, visible: p.visible } : null
+    scriptAnchor(id: string, isGridZone: boolean): ScreenPoint | null {
+      const c = cards.get(id)
+      if (!c) return null
+      let px = c.now.p[0], py = c.now.p[1], pz = c.now.p[2]
+      const k = seats[me]?.yaw ? 1 : -1
+      if (!isGridZone) {
+        const at = spot(c.view.holder, c.view.zone)
+        px = at.x
+        pz = at.z
+      }
+      pz += (k * CARD_H) / 2
+      return ndcToScreen(projectPoint([px, py, pz], camera.viewProj(aspect())), width, height)
     },
     cardsInRect(x0: number, y0: number, x1: number, y1: number, filter: (view: CardView) => boolean): string[] {
-      const minX = Math.min(x0, x1), maxX = Math.max(x0, x1)
-      const minY = Math.min(y0, y1), maxY = Math.max(y0, y1)
+      const loX = Math.min(x0, x1), hiX = Math.max(x0, x1)
+      const loY = Math.min(y0, y1), hiY = Math.max(y0, y1)
+      const vp = camera.viewProj(aspect())
       const hits: string[] = []
-      for (const v of cardMap.values()) {
-        if (!filter(v)) continue
-        const p = renderer.cardScreenPoint(v.id)
-        if (p && p.visible && p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY) hits.push(v.id)
+      for (const c of cards.values()) {
+        if (!filter(c.view)) continue
+        const ndc = projectPoint(c.now.p, vp)
+        const s = ndcToScreen(ndc, width, height)
+        if (s.visible && s.x > loX && s.x < hiX && s.y > loY && s.y < hiY) hits.push(c.view.id)
       }
       return hits
     },
@@ -140,118 +535,324 @@ export function createNativeRenderer(init: {
     setSelected(ids: Iterable<string>) {
       selectedSet.clear()
       for (const id of ids) selectedSet.add(id)
+      frameDirty = true
     },
     addSelected(id: string) {
       selectedSet.add(id)
+      frameDirty = true
     },
     deleteSelected(id: string) {
       selectedSet.delete(id)
+      frameDirty = true
     },
     clearSelected() {
       selectedSet.clear()
+      frameDirty = true
     },
     get focus() {
       return focusId
     },
-    setFocus(id: string | null) {
+    setFocus(id: string | null, doNudge = true) {
+      if (id === focusId) return
+      const old = focusId
       focusId = id
+      if (doNudge) {
+        nudge(old)
+        nudge(id)
+      }
+      frameDirty = true
     },
-    setHovered() {},
-    setPointed() {},
-    setHolding() {},
+    setHovered(id: string | null) {
+      if (id === hoveredId) return
+      const old = hoveredId
+      hoveredId = id
+      nudge(old)
+      nudge(id)
+      frameDirty = true
+    },
+    setPointed(id: string | null) {
+      if (id === pointedId) return
+      pointedId = id
+      frameDirty = true
+    },
+    setHolding(nextHolding: boolean) {
+      holding = nextHolding
+      frameDirty = true
+    },
     setDragged(positions: ReadonlyMap<string, Vec3> | null) {
       dragged.clear()
-      if (positions) for (const [k, v] of positions) dragged.set(k, v)
+      if (positions) {
+        for (const [k, v] of positions) dragged.set(k, [v[0], v[1], v[2]])
+      }
+      frameDirty = true
     },
-    clearDragged() {
+    clearDragged(doNudge = true) {
+      const heldIds = [...dragged.keys()]
       dragged.clear()
+      if (doNudge) {
+        for (const id of heldIds) nudge(id, 0.25)
+      }
+      frameDirty = true
     },
     hasDragged(id?: string) {
       return id === undefined ? dragged.size > 0 : dragged.has(id)
     },
-    syncCards(views: CardView[], _opt?: SyncOptions) {
-      cardMap.clear()
-      for (const v of views) cardMap.set(v.id, v)
-      send({
-        op: 'syncCards',
-        cards: views.map(v => ({
-          id: v.id,
-          holder: v.holder,
-          zone: v.zone,
-          index: v.index,
-          faceUp: v.faceUp,
-          x: v.x,
-          z: v.z,
-          turn: v.turn,
-          on: v.on,
-        })),
-      })
+    syncCards(views: CardView[], opt: SyncOptions = {}) {
+      const instant = Boolean(opt.instant || options.calm)
+      const lost = new Map<string, NativeCard[]>()
+      const key = (v: CardView) => `${v.holder}/${v.zone}`
+      const ids = new Set(views.map(v => v.id))
+      const next = new Map<string, NativeCard>()
+      const used = new Set<NativeCard>()
+      const keep = (id: string, c: NativeCard | undefined) => {
+        if (c && ids.has(id) && !used.has(c) && !next.has(id)) {
+          next.set(id, c)
+          used.add(c)
+        }
+      }
+      for (const [from, to] of opt.moves ?? []) keep(to, cards.get(from))
+      for (const v of views) keep(v.id, cards.get(v.id))
+      for (const c of cards.values()) {
+        if (!used.has(c)) {
+          const k = key(c.view)
+          const arr = lost.get(k)
+          if (arr) arr.push(c)
+          else lost.set(k, [c])
+        }
+      }
+      cards.clear()
+      for (const id of [...selectedSet]) {
+        if (!ids.has(id)) selectedSet.delete(id)
+      }
+      counts.clear()
+      for (const v of views) counts.set(key(v), (counts.get(key(v)) ?? 0) + 1)
+      stackTable(views)
+
+      let order = 0
+      for (const v of views) {
+        let c = next.get(v.id)
+        const fresh = !c
+        c ??= lost.get(key(v))?.shift() ?? {
+          view: v,
+          now: makePose(),
+          from: makePose(),
+          space: v.zone === HAND && v.holder === me ? 'view' : 'world',
+          held: v.zone === HAND && v.holder === me,
+          y: 0,
+          t: 1,
+          dur: 0.4,
+          delay: 0,
+          lift: 0,
+          side: 0,
+          tap: false,
+        }
+        cards.set(v.id, c)
+        const old = c.view
+        const y = heights.get(v.id) ?? 0
+        const changed =
+          old.zone !== v.zone || old.faceUp !== v.faceUp || old.x !== v.x || old.z !== v.z ||
+          old.turn !== v.turn || old.hover !== v.hover || old.holder !== v.holder ||
+          Math.abs(c.y - y) > 1e-4 || (v.zone !== TABLE && old.index !== v.index) ||
+          (!holding && dragged.has(v.id))
+        if (old.zone !== v.zone) selectedSet.delete(v.id)
+        c.view = v
+        c.y = y
+
+        if (instant || (fresh && old === v)) {
+          c.space = computeTarget(c, c.now)
+          c.held = c.space === 'view'
+          if (c.held) toWorld(c.now)
+          c.t = 1
+          if (!instant && v.zone === TABLE) {
+            c.now.s = 0.02
+            c.now.p[1] += 0.25
+            startCardAnim(c, { dur: 0.45, delay: 0, lift: 0, side: 0, tap: false })
+          }
+          continue
+        }
+        const mixing = (opt.shuffled === key(v) || opt.shuffled === `*/${v.zone}`) && v.zone !== HAND
+        if (!changed && !mixing) continue
+        const moved = old.zone !== v.zone
+        const tap = !moved && old.turn !== v.turn && old.x === v.x && old.z === v.z && old.faceUp === v.faceUp
+        startCardAnim(c, {
+          tap,
+          dur: mixing ? 0.75 : tap ? 0.38 : moved ? 0.55 : old.faceUp !== v.faceUp ? 0.5 : 0.28,
+          delay: mixing ? (v.index % 26) * 0.012 : moved ? order++ * 0.08 : 0,
+          lift: mixing ? 0 : moved ? 0.55 : old.faceUp !== v.faceUp ? 0.5 : old.turn !== v.turn ? 0.06 : 0,
+          side: mixing ? (v.index % 2 ? 0.52 : -0.52) * (0.9 + 0.1 * wobble(v.index)) : 0,
+        })
+      }
+      if (!holding) dragged.clear()
+      else {
+        for (const id of [...dragged.keys()]) {
+          if (!ids.has(id)) dragged.delete(id)
+        }
+      }
+      frameDirty = true
     },
-    overHand() { return false },
-    handArea() { return { half: 0.5, top: -0.6 } },
-    handBare() { return true },
-    handRest() { return 0.5 },
-    handDropIndex() { return 'top' },
-    behindHand() { return false },
-    pickCard(): PickedCard | null { return null },
+
+    overHand(x: number, y: number, open: boolean): boolean {
+      const ndcX = (x / Math.max(1, width)) * 2 - 1
+      const ndcY = 1 - (y / Math.max(1, height)) * 2
+      const { half, top } = handAreaValue(open)
+      return Math.abs(ndcX) < half && ndcY < top
+    },
+    handArea(open: boolean) {
+      return handAreaValue(open)
+    },
+    handBare: handBareValue,
+    handRest: handRestValue,
+    handDropIndex(x: number, excludeIds: readonly string[]): number | 'top' {
+      const ndcX = (x / Math.max(1, width)) * 2 - 1
+      const vp = camera.viewProj(aspect())
+      const row = [...cards.values()]
+        .filter(c => c.view.holder === me && c.view.zone === HAND && !excludeIds.includes(c.view.id))
+        .sort((a, b) => a.view.index - b.view.index)
+      const i = row.findIndex(c => projectPoint(c.now.p, vp).x > ndcX)
+      return i < 0 ? 'top' : i
+    },
+    behindHand(at: Point2): boolean {
+      const ndc = projectPoint([at.x, 0, at.z], camera.viewProj(aspect()))
+      const { half, top } = handAreaValue(false)
+      return ndc.z < 1 && !handBareValue() && Math.abs(ndc.x) < half && ndc.y < top
+    },
+    pickCard(x: number, y: number, handOpen: boolean, skipDragged: boolean): PickedCard | null {
+      const ndcX = (x / Math.max(1, width)) * 2 - 1
+      const ray = aimRay(x, y)
+      const c = (handOpen ? handAt(ndcX) : null) ?? pickByRay(ray, skipDragged ? q => dragged.has(q.view.id) : undefined)
+      if (!c) return null
+      return {
+        view: c.view,
+        pos: [c.now.p[0], c.now.p[1], c.now.p[2]],
+        distance: vec3Dist(c.now.p, ray.origin),
+      }
+    },
     groundAt(x: number, y: number, h: number): Vec3 | null {
-      const nx = width > 0 ? (x / width) * 2 - 1 : 0
-      const ny = height > 0 ? (y / height) * 2 - 1 : 0
-      return [nx * 4, h, ny * 3]
+      return intersectPlaneY(aimRay(x, y), h)
     },
     underPointer(x: number, y: number): PointerSurface | null {
-      const p = renderer.groundAt(x, y, 0)
-      return p ? { p, pile: null } : null
+      const ray = aimRay(x, y)
+      const c = pickByRay(ray, q => dragged.has(q.view.id) || (q.view.zone !== TABLE && (q.view.zone === HAND || (q.view.holder !== me && q.view.holder !== SHARED))))
+      const p = intersectPlaneY(ray, c ? c.now.p[1] : 0)
+      return p ? { p, pile: c && c.view.zone !== TABLE ? c.view.zone : null } : null
     },
-    pileAt(_p: Point2) { return null },
-    pickFigure() { return null },
-    pickWatcherHead() { return null },
+    pileAt(p: Point2): string | null {
+      const seat = seats[me]
+      if (!seat) return null
+      const piles = [...zones.values()].filter(z => z.key !== HAND).map(z => {
+        const o = spot(z.shared ? SHARED : me, z.key)
+        const k = seat.yaw && !z.shared ? -1 : 1
+        const count = z.grid ? z.grid.columns * z.grid.rows : 1
+        return {
+          key: z.key,
+          at: Array.from({ length: count }, (_, i) => cell(z, i)).map(c => ({ x: o.x + k * c.x, z: o.z + k * c.z })),
+        }
+      })
+      const slotPlaces = slots.flatMap(s => places(s).map(q => toTable(seat, q.x, q.z)))
+      return layoutPileAt(p, piles, slotPlaces)
+    },
+    pickFigure(x: number, y: number, cardDistance: number): number | null {
+      const ray = aimRay(x, y)
+      let bestSeat: number | null = null
+      let bestDist = cardDistance
+      for (const s of seats) {
+        if (s.index === me) continue
+        const center: Vec3 = [s.x, 1.05, s.z + (s.yaw ? -1 : 1) * 2.15]
+        const oc = vec3Sub(center, ray.origin)
+        const proj = vec3Dot(oc, ray.dir)
+        if (proj <= 0 || proj >= bestDist) continue
+        const perpSq = vec3Dot(oc, oc) - proj * proj
+        if (perpSq <= FIGURE_RADIUS * FIGURE_RADIUS) {
+          bestDist = proj
+          bestSeat = s.index
+        }
+      }
+      return bestSeat
+    },
+    pickWatcherHead() {
+      return null
+    },
+
     cameraLook(dx: number, dy: number) {
-      updateGaze(yaw - dx * 0.005, pitch - dy * 0.004, eye)
-      send({ op: 'cameraLook', dx, dy })
+      camera.look(dx, dy)
+      frameDirty = true
+      callbacks?.onCameraMoved()
     },
     cameraZoom(amount: number) {
-      zoom = clamp(zoom - amount * 0.01, -4, 6)
-      updateGaze(yaw, pitch, eyeForSeat(seats[Math.max(0, me)], zoom))
-      send({ op: 'cameraZoom', amount })
+      camera.zoom(amount)
+      frameDirty = true
     },
     cameraReset() {
-      zoom = 0
-      const s = seats[Math.max(0, me)]
-      updateGaze(s?.yaw ?? 0, DEFAULT_PITCH, eyeForSeat(s, zoom))
-      send({ op: 'cameraReset' })
+      camera.reset()
+      frameDirty = true
     },
     cameraVisit(seat: Seat) {
-      zoom = 0
-      updateGaze(seat.yaw, DEFAULT_PITCH, eyeForSeat(seat, zoom))
-      send({ op: 'cameraVisit', index: seat.index, x: seat.x, z: seat.z, yaw: seat.yaw })
+      camera.visit(seat)
+      frameDirty = true
     },
-    cameraBounce() {},
+    cameraBounce() {
+      camera.bounce()
+      frameDirty = true
+    },
     cameraFlyKey(code: string, down: boolean): boolean {
-      if (!FLY_KEYS.has(code)) return false
-      send({ op: 'cameraFly', code, down })
-      return true
+      const handled = camera.flyKey(code, down)
+      if (handled) frameDirty = true
+      return handled
     },
     cameraFlyFast(fast: boolean) {
-      send({ op: 'cameraFlyFast', fast })
+      camera.flyFast(fast)
     },
     cameraFlyStop() {
-      send({ op: 'cameraFlyStop' })
+      camera.flyStop()
     },
     gaze(): Gaze {
-      return { eye: [...eye], yaw, pitch }
+      return camera.gaze()
     },
-    setMarks(_arrows: Arrow[], _color: (seat: number) => string, _at: (id: string) => Point2 | null) {},
-    sketchMark() {},
+
+    setMarks(arrows: Arrow[], color: (seat: number) => string, at: (id: string) => Point2 | null) {
+      const place = (p: Point) => ('id' in p ? at(p.id) : p)
+      marks = arrows.flatMap(a => {
+        const from = place(a.from)
+        const to = place(a.to)
+        return from && to ? [{ from: [from.x, from.z], to: [to.x, to.z], color: color(a.seat) }] : []
+      })
+      marksDirty = true
+    },
+    sketchMark(line: { from: Point2; to: Point2; color: string } | null) {
+      sketch = line ? { from: [line.from.x, line.from.z], to: [line.to.x, line.to.z], color: line.color } : null
+      marksDirty = true
+    },
     async setPlayers(input: { figures: FigureSpec[]; seats: Seat[]; mats: (MatSpec | null)[]; views: CardView[] }) {
       seats = input.seats.slice()
-      send({
-        op: 'setPlayers',
-        seats: input.seats.map(s => ({ index: s.index, x: s.x, z: s.z, yaw: s.yaw })),
-        mats: input.mats.map(m => (m ? { color: m.color } : null)),
-      })
+      const bounds = tableTop(input.seats.map(s => s.index), sharedZones)
+      const edgeChanged = bounds.mats !== edge
+      edge = bounds.mats
+      const key = JSON.stringify([
+        input.seats.map((s, i) => [s.index, input.mats[i]?.color ?? null, input.mats[i]?.pictureUrl ?? null]),
+        input.figures.map(f => [f.seat, f.color, f.online]),
+      ])
+      if (key !== lastLaidKey || edgeChanged) {
+        lastLaidKey = key
+        send({
+          op: 'setPlayers',
+          edge,
+          seats: input.seats.map(s => ({ index: s.index, x: s.x, z: s.z, yaw: s.yaw })),
+          mats: input.mats.map(m => (m ? { color: m.color, pictureUrl: m.pictureUrl } : null)),
+          figures: input.figures.map(f => ({ seat: f.seat, label: f.label, color: f.color, online: f.online })),
+        })
+        if (edgeChanged) renderer.syncCards(input.views, { instant: true })
+      }
+      frameDirty = true
     },
-    setAuras() {},
+    setAuras(playable: Record<string, string>) {
+      auras.clear()
+      if (options.auras) {
+        for (const [id, type] of Object.entries(playable)) {
+          auras.set(id, AURA_COLORS[type] ?? AURA_COLORS.plain)
+        }
+      }
+      frameDirty = true
+    },
     setGaze() {},
     setReach() {},
     setMyReach() {},
@@ -260,41 +861,67 @@ export function createNativeRenderer(init: {
       callbacks?.onRollDone(result, seat, text)
     },
     shotActive: false,
-    dismissShot() { return false },
+    dismissShot() {
+      return false
+    },
     stopPlayback() {},
     offerActions(_actions: BattleAction[], _now: number) {},
     offerCue(_cue: ActionCue, _now: number) {},
     actionPanelState(): ActionPanelState {
       return { cue: null, box: null, compact: false }
     },
+
     listenerPose(): ListenerPose {
-      const cp = Math.cos(pitch), sp = Math.sin(pitch)
-      const sy = Math.sin(yaw), cy = Math.cos(yaw)
-      return {
-        position: [...eye],
-        forward: [-sy * cp, sp, -cy * cp],
-        up: [sy * sp, cp, cy * sp],
-      }
+      return camera.listenerPose()
     },
     mouthPosition,
-    mouthDistance(seat: number): number {
-      const m = mouthPosition(seat)
-      return Math.hypot(m[0] - eye[0], m[1] - eye[1], m[2] - eye[2])
+    mouthDistance(seatIndex: number): number {
+      return vec3Dist(mouthPosition(seatIndex), camera.position)
     },
-    setConnected() {},
-    applyOptions() {},
+
+    setConnected(nextLinked: boolean) {
+      if (linked === nextLinked) return
+      linked = nextLinked
+      if (!linked) send({ op: 'clearScope' })
+      frameDirty = true
+    },
+    applyOptions() {
+      frameDirty = true
+    },
     resize(nextWidth: number, nextHeight: number) {
       width = Math.max(1, nextWidth)
       height = Math.max(1, nextHeight)
+      frameDirty = true
     },
-    redraw() {},
-    step() {},
+    redraw() {
+      frameDirty = true
+    },
+    step(t: number, raiseGoal: number) {
+      const dt = Math.min(0.05, Math.max(0, (t - lastTime) / 1000))
+      lastTime = t
+      const lifting = Math.abs(raiseGoal - raise) > 0.002
+      if (lifting) {
+        raise = options.calm ? raiseGoal : raise + (raiseGoal - raise) * (1 - Math.exp(-dt * 11))
+        frameDirty = true
+      } else {
+        raise = raiseGoal
+      }
+      const cameraMoving = camera.update(dt, options.calm)
+      if (cameraMoving) {
+        callbacks?.onCameraMoved()
+        frameDirty = true
+      }
+      if (updateCards(dt)) frameDirty = true
+      flushFrame()
+      callbacks?.onAfterDraw()
+    },
     start(nextCallbacks: RendererCallbacks, frameTick: (t: number) => void) {
       callbacks = nextCallbacks
+      lastTime = typeof performance === 'object' ? performance.now() : 0
       if (typeof requestAnimationFrame !== 'function') return
       const loop = (t: number) => {
         if (disposed) return
-        emitFrame(t, frameTick)
+        frameTick(t)
         rafId = requestAnimationFrame(loop)
       }
       rafId = requestAnimationFrame(loop)
@@ -305,7 +932,11 @@ export function createNativeRenderer(init: {
       if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
       rafId = 0
       callbacks = null
-      send({ op: 'sceneMode', playing: false })
+      cards.clear()
+      selectedSet.clear()
+      dragged.clear()
+      auras.clear()
+      send({ op: 'clearScope' })
     },
   }
 
