@@ -4,7 +4,7 @@
     "bw": 1430,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1818,
+    "modern": 1811,
     "wotc": 1800
   },
   "entries": {
@@ -16372,14 +16372,6 @@
       "reason": "No production deck-construction validator exists; V-UNION piece deck composition (fewer than four pieces, multiple copies up to four total of the same name) is not enforced and there is no deck-level V-UNION completeness check.",
       "nextStep": "Add a deck-legality validator covering V-UNION deck limits and piece composition before testing this ruling."
     },
-    "modern/1618/a#rule": {
-      "reason": "Engine gap: Heavy Ball finds a Pokemon V-UNION piece with a printed Retreat Cost of 3, and Level Ball finds a V-UNION piece with 60 HP. Ruling 1618 says neither Heavy Ball nor Level Ball may search any part of a Pokemon V-UNION, even when a part shows a Retreat Cost of 3 or more or 90 HP or less.",
-      "nextStep": "Exclude Stage \"V-UNION\" cards from stat-based search filters (Retreat Cost / HP kinds in fitsNow and the kind rules) so a single V-UNION part is never matched by Heavy Ball or Level Ball. Then register the scenario with the four parts against both balls (none selectable) and a control Pokemon that is selectable."
-    },
-    "modern/1619/a#rule": {
-      "reason": "Engine gap: Vaporeon VMAX's \"Bubble Pod\" (\"Put a [W] Pokemon from your discard pile onto your Bench...\") offers one or more Water V-UNION pieces lying in the discard pile and puts the single chosen piece onto the Bench. Ruling 1619 says one piece of a Pokemon V-UNION cannot be brought into play alone, so Bubble Pod cannot put it into play.",
-      "nextStep": "Make the \"put a Pokemon from your discard pile onto your Bench\" target/effect refuse a Stage \"V-UNION\" part unless all four parts are being brought in together (the mayEnter/bench placement check for a single card). Then register the scenario with a Water V-UNION piece in the discard pile refused and a regular Water Pokemon accepted as control."
-    },
     "modern/162/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -17072,10 +17064,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/1814/a#rule": {
-      "reason": "Engine classification gap reproduced: the production kind matcher IS.item treats a Stage of 'Trainer - Item - Pokemon Tool' as an Item card, so an Item-card search lists an old-style Tool as a legal choice. Modern 'Trainer - Pokemon Tool' cards are correctly not Items, but the ruling's errata for older Tool cards is not modeled.",
-      "nextStep": "Update the card-kind matcher (IS.item / fits) so any card whose Stage contains 'Pokemon Tool' is a Tool and never an Item regardless of an older 'Item' marker; then test an Item search with both a modern Tool and an old-style Tool and a plain Item control."
-    },
     "modern/1815/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -17127,10 +17115,6 @@
     "modern/1827/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1828/a#ruleBox": {
-      "reason": "Engine gap: original EX-series Pokemon ex and SV-era Pokemon ex share the \"(ex)\" Stage marker, so a \"doesn't have a Rule Box\" search refuses an original Pokemon ex. Ruling 1828 says only the SV-era Pokemon ex have a Rule Box.",
-      "nextStep": "Make the Rule Box check tell the two eras apart (SV-era printings have a RegMark, original ones do not), then register a scenario where a no-Rule-Box search finds an original Pokemon ex and refuses an SV-era one."
     },
     "modern/1829/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -18579,10 +18563,6 @@
     "modern/2232/a#rule": {
       "reason": "Candidate deferred in this batch: Mystery Garden Stadium refusal with no Psychic draw target not implemented here",
       "nextStep": "Write a scenario in a later batch for Mystery Garden refusal"
-    },
-    "modern/2235/a#rule": {
-      "reason": "Production models \"Mega Evolution Pokemon\" as the single trait \"Mega\", which fits both XY \"Mega - ...\" Stages and new Mega Evolution ex Stages containing \"(Mega)\"; the Stage MEGA vs Stage 1/2 distinction is not modelled, so XY cards referring to \"Mega Evolution Pokemon\" still affect Mega Evolution Pokemon ex and vice versa (for example Mega Turbo attaches to Mega Lucario ex and Faded Town puts damage counters on Mega Gardevoir ex).",
-      "nextStep": "Separate the XY \"Mega Evolution Pokemon\" (Stage MEGA / name-prefix Mega) kind from the new Mega Evolution Pokemon ex \"(Mega)\" marker in the text reader/fits, then test Mega Turbo and Faded Town against Mega Lucario ex and Mega Gardevoir ex."
     },
     "modern/2237/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21556,10 +21536,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/822/a#rule": {
-      "reason": "Engine gap: Heavy Ball (search for a Pokemon with a Retreat Cost of 3 or more) offers a LEGEND half whose printed card carries Retreat Cost 3, and lets the player take it. Ruling 822 says Heavy Ball can never find a LEGEND half because the Retreat Cost is printed on only one half and applies to the LEGEND Pokemon only when both halves are in play.",
-      "nextStep": "Teach the search filter (fitsNow/kind fare) that a Stage \"Legend\" half in the deck is not a Pokemon with a Retreat Cost of its own: exclude Stage \"Legend\" cards from Retreat Cost search filtering unless the two halves are in play together. Then register the scenario with a LEGEND half of Retreat Cost 3 against a Heavy Ball, and a control Pokemon of Retreat Cost 3 that is found."
-    },
     "modern/823/a#rule": {
       "reason": "Engine gap: a LEGEND with two types (Type \"Lightning/Water\") attacking a LEGEND with Weakness \"Lightning/Water x2\" takes the weakness multiplier once (100 damage becomes 200) instead of twice (x4, 400).",
       "nextStep": "Make the weakness step multiply (or add) once for every weakness that matches one of the attacker's types, so a dual-type attacker against a dual-weakness defender is x4. Then register a scenario where Raikou & Suicune LEGEND (Lightning/Water) hits Suicune & Entei LEGEND (Weakness Lightning/Water x2) for x4 the printed damage."
@@ -21575,10 +21551,6 @@
     "modern/826/a#rule": {
       "reason": "Engine gap: Mew's \"Re-creation\" wording (\"Choose an attack on 1 of your opponent's Pokemon in his or her discard pile. Re-creation copies that attack except for its Energy cost. (You must still do anything else required for that attack.)\") is not recognised by the production text reader (plugins/pokemon/text.ts); the attack resolves as the manual fallback (\"do what Re-creation says by hand\"), so choosing an attack of a LEGEND half from the discard pile cannot be tested, nor can the restriction that attacks of a LEGEND are usable only when both halves are in play.",
       "nextStep": "Teach the text reader Re-creation (a copy step whose source is a Pokemon in the opponent's discard pile) and make the copy/borrow filter exclude Stage \"Legend\" cards in the discard pile unless both halves are in play; then register the scenario with a LEGEND half carrying an attack in the opponent's discard pile refused, and a regular Pokemon's attack allowed as control."
-    },
-    "modern/829/a#rule": {
-      "reason": "Engine gap: Primeape's \"Top Drop\" (\"Discard the top card from your opponent's deck. If you discarded a Pokemon, this attack does damage equal to the HP of that Pokemon.\") deals 130 damage when the discarded top card is the LEGEND half with HP 130. Ruling 829 says no damage is done whichever half is revealed, because a LEGEND half is not considered \"a Pokemon\" while in the Discard Pile.",
-      "nextStep": "Make the \"was it a Pokemon\" check for a card discarded from a deck (milled kind / condition on a just-discarded card) treat a Stage \"Legend\" card as not a Pokemon for that check only (effects that take \"a Pokemon\" from the deck or discard pile can still take a half, ruling 1109), so Top Drop does no damage. Then register the scenario for both halves (with HP printed and without) and a control real Pokemon."
     },
     "modern/83/a#rule": {
       "reason": "Not yet covered during rollout",

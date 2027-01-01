@@ -9,6 +9,7 @@ import type { Scenario, Variant } from './_types.ts'
 // their statistics to the search cards and effects below.
 
 const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
+const item = (Text: string) => ({ Stage: 'Trainer - Item', Text })
 const supporter = (Text: string) => ({ Stage: 'Trainer - Supporter', Text })
 const FOUR = 'Once per game during your turn, combine 4 different Whole LEGEND from your discard pile and put them onto your Bench.'
 
@@ -18,10 +19,22 @@ const CARDS: Record<string, Record<string, string>> = {
   Next2: mon(),
   Zed: mon(),
   BasicLow: mon(undefined, { HP: '60' }),
+  HeavyMon: mon(undefined, { HP: '120', 'Retreat Cost': '4' }),
   Extra: mon(),
   'Fire Energy': { Stage: 'Energy' },
+  'Water Energy': { Stage: 'Energy' },
+  'Water Mon': mon(undefined, { Type: 'Water', HP: '120' }),
   // Each piece of the V-UNION is a Pokemon, and all four are needed to be one in play.
   ...Object.fromEntries([1, 2, 3, 4].map(n => [`Whole LEGEND (W-${n})`, mon(`${FOUR} | [C] Tap: 50 damage.`, { Stage: 'V-UNION', HP: '310', Type: 'Water' })])),
+  'Tiny V-UNION (T-1)': mon(`${FOUR} | [C] Tap: 50 damage.`, { Stage: 'V-UNION', HP: '60', Type: 'Water', 'Retreat Cost': '4' }),
+
+  // modern/1618/a: Heavy Ball and Level Ball, whose stat limits must ignore V-UNION pieces.
+  'Level Ball': item('Search your deck for a Pokemon with 90 HP or less, reveal it, and put it into your hand. Then, shuffle your deck.'),
+  'Heavy Ball': item('Search your deck for a Pokemon with a Retreat Cost of 3 or more, reveal it, and put it into your hand. Shuffle your deck afterward.'),
+
+  // modern/1619/a: Vaporeon VMAX's Bubble Pod, which puts one Water Pokemon from the discard pile
+  // onto the Bench and cannot put a single V-UNION piece into play.
+  Vaporeon: mon('[C] Bubble Pod: Put a [W] Pokemon from your discard pile onto your Bench. If you do, attach up to 3 [W] Energy cards from your discard pile to that Pokemon.', { Stage: 'VMAX (Dynamax) - Vaporeon V', HP: '300', Type: 'Water' }),
 
   // modern/1766/a: Thorton and the two Basic Pokemon it switches.
   'Basic V': mon('[C] Tap: 50 damage.', { Stage: 'Basic (V)', HP: '180', Type: 'Fire' }),
@@ -216,9 +229,66 @@ const thortonSwitch: Variant = {
   },
 }
 
+// modern/1618/a — https://compendium.pokegym.net/ruling/1618/
+// Q: Can I use Heavy Ball or Level Ball to search for a Pokemon V-UNION card?
+// A: No you can't. Even if a Pokemon V-UNION has a Retreat Cost of 3 or more when it's fully
+// assembled, you still can't search for any of the parts with Heavy Ball. And even though some of
+// the parts don't have any HP listed, you still can't search for them with Level Ball.
+const unionNotInStatSearches: Variant = {
+  name: 'rule',
+  expected: 'Level Ball and Heavy Ball cannot search for a Pokemon V-UNION piece even when the piece prints 60 HP or a Retreat Cost of 4, while each can find a normal Pokemon with the matching stat.',
+  run: t => {
+    const found = (search: string) => {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], {
+        hand: [search], deck: ['Tiny V-UNION (T-1)', 'BasicLow', 'HeavyMon'], bobsDeck: Array(8).fill('Zed'),
+      })
+      g.play(search)
+      const q = question(g, 0)
+      assert.ok(q?.cards, `${search} asks which card to take from the deck`)
+      return q.cards.filter(c => c.ok).map(c => c.front.name).toSorted()
+    }
+    assert.deepEqual(found('Level Ball'), ['BasicLow'], 'the 60-HP V-UNION piece is not found by a 90-HP-or-less search')
+    assert.deepEqual(found('Heavy Ball'), ['HeavyMon'], 'the Retreat Cost 4 V-UNION piece is not found by a Retreat Cost 3-or-more search')
+  },
+}
+
+// modern/1619/a — https://compendium.pokegym.net/ruling/1619/
+// Q: Can I choose one or more parts of Greninja V-UNION with Vaporeon VMAX's "Bubble Pod"
+// attack, and play it on my Bench?
+// A: Bubble Pod cannot put Greninja V-UNION into play because Bubble Pod will only get one card
+// of the V-UNION, and one piece of a Pokemon V-UNION cannot be brought into play alone.
+// Printing: SWSH7_30 Vaporeon VMAX ("Bubble Pod").
+const noSingleUnionPiece: Variant = {
+  name: 'rule',
+  expected: 'Bubble Pod cannot put a single Pokemon V-UNION piece from the discard pile onto the Bench, while it can still put a normal Water Pokemon from the discard pile onto the Bench.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Vaporeon'], ['Zed'], {
+      a: ['Water Energy'], discard: ['Whole LEGEND (W-1)'], deck: Array(10).fill('Zed'), bobsDeck: Array(10).fill('Zed'),
+    })
+    g.attack('Bubble Pod')
+    assert.equal(question(g, 0) ?? null, null, 'the V-UNION piece cannot be chosen to come into play alone')
+    assert.ok(pile(g, 'Discard', 0).includes('Whole LEGEND (W-1)'), 'the V-UNION piece stays in the discard pile')
+    assert.ok(!inPlay(g, 0).some(c => g.data.prints[c.print].name === 'Whole LEGEND (W-1)'), 'no V-UNION piece came into play')
+
+    // Control: a normal Water Pokemon in the discard pile is put onto the Bench.
+    const h = driven(CARDS)(t, ['Vaporeon'], ['Zed'], {
+      a: ['Water Energy'], discard: ['Whole LEGEND (W-1)', 'Water Mon', 'Water Energy'], deck: Array(10).fill('Zed'), bobsDeck: Array(10).fill('Zed'),
+    })
+    h.attack('Bubble Pod')
+    const q = question(h, 0)
+    if (q?.cards) h.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [] })
+    assert.equal(question(h, 0) ?? null, null, 'the attack resolves after the optional Energy attachment')
+    assert.ok(inPlay(h, 0).some(c => h.data.prints[c.print].name === 'Water Mon'), 'the normal Water Pokemon came into play')
+    assert.ok(!inPlay(h, 0).some(c => h.data.prints[c.print].name === 'Whole LEGEND (W-1)'), 'the V-UNION piece still did not come into play')
+    assert.ok(pile(h, 'Discard', 0).includes('Whole LEGEND (W-1)'), 'the V-UNION piece stays in the discard pile')
+  },
+}
+
 const scenarios: Scenario[] = [
   { key: 'modern/1612/a', variants: [oneBenchSpace] },
   { key: 'modern/1613/a', variants: [notBasicDuringSetup] },
+  { key: 'modern/1618/a', variants: [unionNotInStatSearches] },
+  { key: 'modern/1619/a', variants: [noSingleUnionPiece] },
   { key: 'modern/1766/a', variants: [thortonSwitch] },
 ]
 

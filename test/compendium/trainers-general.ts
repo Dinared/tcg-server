@@ -26,6 +26,11 @@ const CARDS: Record<string, Record<string, string>> = {
   Ultra: item('Discard 2 cards from your hand. Search your deck for a Pokemon, reveal it, and put it into your hand. Then, shuffle your deck.'),
   Defender: { Stage: 'Trainer - Item', Text: "Attach Defender to 1 of your Pokemon. Discard this card at the end of your opponent's next turn. Any damage done to the Pokemon Defender is attached to by attacks is reduced by 20 (after applying Weakness and Resistance)." },
   Tool: tool(),
+  'Old Tool': { Stage: 'Trainer - Item - Pokemon Tool', Text: 'The Pokemon this card is attached to gets +20 HP.' },
+  'New Tool': tool('The Pokemon this card is attached to gets +30 HP.'),
+  'Item Search': item('Search your deck for an Item card, reveal it, and put it into your hand. Then, shuffle your deck.'),
+  'Tool Search': item('Search your deck for a Pokemon Tool card, reveal it, and put it into your hand. Then, shuffle your deck.'),
+  'Trainer Search': item('Search your deck for a Trainer card, reveal it, and put it into your hand. Then, shuffle your deck.'),
   TwoSearch: supporter('Search your deck for an Item card, reveal it, and put it into your hand. Then, shuffle your deck. Draw 2 cards.'),
   FindMon: item('Search your deck for a Pokemon, reveal it, and put it into your hand. Then, shuffle your deck.'),
   'Old Switch': item("Switch 1 of your opponent's Benched Pokemon with their Active Pokemon."),
@@ -116,10 +121,27 @@ const toolWithOtherTrainer: Variant = {
   },
 }
 
-// ---- modern/1814/a is blocked, see the batch report --------------------------------------------------------------
-// The engine's IS.item matches a Stage of "Trainer - Item - Pokemon Tool", so an old-style printable Tool
-// is still found by an Item-card search even though the ruling says old Tools are no longer Item cards.
-// Reproduced: searching the deck for an Item card lists OldTool (Stage Trainer - Item - Pokemon Tool) as ok.
+// ---- modern/1814/a ------------------------------------------------------------------------------------------------
+// Modern ruling 1814: https://compendium.pokegym.net/ruling/1814/
+// Text: Beginning with the Scarlet & Violet expansion, "Pokemon Tool" will be its own category of Trainer card;
+// Pokemon Tool cards will no longer be printed as Item cards. Pokemon Tool cards from all previous series will
+// receive errata to align with these changes.
+const oldToolNotItem: Variant = {
+  name: 'rule',
+  expected: 'An old-style Tool printed as "Trainer - Item - Pokemon Tool" is not found by an Item-card search, while it is still found by a Pokemon Tool search and a Trainer search.',
+  run: t => {
+    const found = (search: string) => {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: [search], deck: ['Old Tool', 'New Tool', 'FindMon', 'Zed'], bobsDeck: Array(8).fill('Zed') })
+      g.play(search)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, `${search} asks which card to take from the deck`)
+      return q.cards.filter(c => c.ok).map(c => c.front.name).toSorted()
+    }
+    assert.deepEqual(found('Item Search'), ['FindMon'], 'the old-style Tool is not an Item card, nor is the modern Tool')
+    assert.deepEqual(found('Tool Search'), ['New Tool', 'Old Tool'], 'both the old-style and modern Tools are Pokemon Tool cards')
+    assert.deepEqual(found('Trainer Search'), ['FindMon', 'New Tool', 'Old Tool'], 'the old-style Tool is still a Trainer card')
+  },
+}
 
 // ---- modern/1823/a -------------------------------------------------------------------------------------------------
 // Modern ruling 1823: https://compendium.pokegym.net/ruling/1823/
@@ -226,6 +248,7 @@ const emptySearchNoShare: Variant = {
 }
 
 const scenarios: Scenario[] = [
+  { key: 'modern/1814/a', variants: [oldToolNotItem] },
   { key: 'modern/1823/a', variants: [switchWording] },
   { key: 'modern/916/a', variants: [trainerSequence] },
   { key: 'modern/917/a', variants: [toolWithOtherTrainer] },

@@ -32,7 +32,7 @@ const CARDS: Record<string, Record<string, string>> = {
   // 1828: the three Pokemon ex kinds. Original EX-series Pokemon ex have Stage "... (ex)" like
   // modern Pokemon ex; Pokemon-EX have Stage "... (EX)".
   'Old Ex': mon('[P] Tap: 10 damage.', { HP: '150', Type: 'Psychic', Stage: 'Stage 2 (ex) - Kirlia', 'Retreat Cost': '2' }),
-  'New Ex': mon('[C] Tap: 10 damage.', { HP: '220', Type: 'Fire', Stage: 'Basic (ex)' }),
+  'New Ex': mon('[C] Tap: 10 damage.', { HP: '220', Type: 'Fire', Stage: 'Basic (ex)', RegMark: 'G' }),
   'Old EX': mon('[C] Tap: 10 damage.', { HP: '180', Type: 'Water', Stage: 'Basic (EX)' }),
 
   // 1828: an older wording that says "Pokemon-ex", a modern wording that says "Pokemon ex", and
@@ -40,6 +40,16 @@ const CARDS: Record<string, Record<string, string>> = {
   'Old Ex Wording': mon("[C] Call Out: This attack does 50 damage to each of your opponent's Pokemon-ex.", { HP: '200', Type: 'Fire', 'Retreat Cost': '0' }),
   'Modern Ex Wording': mon("[C] Call Out: This attack does 50 damage to each of your opponent's Pokemon ex.", { HP: '200', Type: 'Fire', 'Retreat Cost': '0' }),
   'Dash EX Wording': mon("[C] Call Out: This attack does 50 damage to each of your opponent's Pokemon-EX.", { HP: '200', Type: 'Fire', 'Retreat Cost': '0' }),
+  'Box Search': { Stage: 'Trainer - Item', Text: 'Search your deck for a Pokemon that has a Rule Box, reveal it, and put it into your hand. Then, shuffle your deck.' },
+  'No Box Search': { Stage: 'Trainer - Item', Text: "Search your deck for a Pokemon that doesn't have a Rule Box, reveal it, and put it into your hand. Then, shuffle your deck." },
+
+  // 2235: XY Mega Evolution Pokemon carry a Stage beginning "Mega"; SV Mega Evolution ex are
+  // ordinary Stages with the "(Mega)" trait and the "(ex)" Stage marker.
+  'Mega Old': mon('[P] Tap: 10 damage.', { HP: '210', Type: 'Psychic', Stage: 'Mega - Kirlia-EX', 'Retreat Cost': '1' }),
+  'Mega New': mon('[P] Tap: 10 damage.', { HP: '310', Type: 'Psychic', Stage: 'Basic (ex) (Mega)', RegMark: 'J', 'Retreat Cost': '1' }),
+  'Mega Old Call': mon("[P] Call: This attack does 50 damage to each of your opponent's Mega Evolution Pokemon.", { HP: '200', Type: 'Psychic' }),
+  'Mega New Call': mon("[P] Call: This attack does 50 damage to each of your opponent's Mega Evolution Pokemon ex.", { HP: '200', Type: 'Psychic' }),
+  'Psychic Energy': { Stage: 'Energy' },
 }
 
 // ---- modern/1798/a -----------------------------------------------------------------------------------------------
@@ -89,9 +99,8 @@ const unownNameMismatch: Variant = {
 //   the same name as "Gardevoir-EX" from XY-Primal Clash. Case-sensitivity matters.
 // Printings: SS_96, SV1_86, XY5_105.
 // The card-effect name matching below covers Pokemon-ex/Pokemon ex/Pokemon-EX equivalence. The
-// Rule Box bullet is the separate "ruleBox" variant, blocked in the backlog (issue #229): original
-// EX-series Pokemon ex and SV Pokemon ex share the "(ex)" Stage marker, so a Rule Box check treats
-// both as having one.
+// Rule Box bullet is the separate "ruleBox" variant below: original EX-series Pokemon ex have no
+// Rule Box while SV-era Pokemon ex do.
 const exNames: Variant = {
   name: 'rule',
   expected: 'Wording that refers to Pokemon-ex or Pokemon ex matches both an original EX-series Pokemon-ex and a modern Pokemon ex, and not a Pokemon-EX; wording that refers to Pokemon-EX matches only Pokemon-EX.',
@@ -126,9 +135,57 @@ const exNames: Variant = {
   },
 }
 
+const exRuleBox: Variant = {
+  name: 'ruleBox',
+  expected: 'An original EX-series Pokemon ex has no Rule Box, while an SV-era Pokemon ex and a Pokemon-EX do: a search for a Pokemon without a Rule Box finds the original Pokemon ex, and a search for one with a Rule Box does not.',
+  run: t => {
+    const found = (search: string) => {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: [search], deck: ['Old Ex', 'New Ex', 'Old EX', 'Guard'], bobsDeck: Array(8).fill('Pad') })
+      g.play(search)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, `${search} asks which card to take from the deck`)
+      return q.cards.filter(c => c.ok).map(c => c.front.name).toSorted()
+    }
+    assert.deepEqual(found('No Box Search'), ['Guard', 'Old Ex'], 'an original EX-series Pokemon ex has no Rule Box; an SV Pokemon ex and a Pokemon-EX do')
+    assert.deepEqual(found('Box Search'), ['New Ex', 'Old EX'], 'an SV Pokemon ex and a Pokemon-EX have a Rule Box; original EX-series Pokemon ex do not')
+  },
+}
+
+// ---- modern/2235/a -----------------------------------------------------------------------------------------------
+// Modern ruling 2235: https://compendium.pokegym.net/ruling/2235/
+// Text: Mega Evolution Pokemon ex are not the same as Mega Evolution Pokemon-EX from the XY series, and they do
+// not interact with cards from the XY series that refer to "Mega Evolution Pokemon". Likewise, cards from the
+// Mega Evolution series that refer to "Mega Evolution Pokemon" do not interact with cards from the XY series.
+// All the cards from the XY series are referring to the Stage of the Pokemon (MEGA); since Mega Evolution Pokemon
+// ex from the ME series are Basic, Stage 1, or Stage 2, they don't count.
+const megaErasApart: Variant = {
+  name: 'rule',
+  expected: 'XY wording about a Mega Evolution Pokemon hits only an XY Stage "Mega" Pokemon and not an SV Mega Evolution ex, while wording about a Mega Evolution Pokemon ex hits only an SV Mega Evolution ex and not an XY Mega Evolution Pokemon.',
+  run: t => {
+    const room = (attacker: string) => {
+      const g = driven(CARDS)(t, [attacker], ['Guard', 'Mega Old', 'Mega New'], {
+        a: ['Psychic Energy'], deck: Array(10).fill('Pad'), bobsDeck: Array(10).fill('Pad'),
+      })
+      g.attack('Call')
+      assert.equal(g.q(g.a) ?? null, null, 'the attack resolves without asking a question')
+      return g
+    }
+    const old = room('Mega Old Call')
+    assert.equal(old.harm('Mega Old', 1), 50, 'XY wording hits an XY Mega Evolution Pokemon')
+    assert.equal(old.harm('Mega New', 1), 0, 'XY wording does not hit an SV Mega Evolution ex')
+    assert.equal(old.harm('Guard', 1), 0, 'XY wording does not hit a plain Pokemon')
+
+    const modern = room('Mega New Call')
+    assert.equal(modern.harm('Mega New', 1), 50, 'SV wording hits an SV Mega Evolution ex')
+    assert.equal(modern.harm('Mega Old', 1), 0, 'SV wording does not hit an XY Mega Evolution Pokemon')
+    assert.equal(modern.harm('Guard', 1), 0, 'SV wording does not hit a plain Pokemon')
+  },
+}
+
 const scenarios: Scenario[] = [
   { key: 'modern/1798/a', variants: [unownNameMismatch] },
-  { key: 'modern/1828/a', variants: [exNames] },
+  { key: 'modern/1828/a', variants: [exNames, exRuleBox] },
+  { key: 'modern/2235/a', variants: [megaErasApart] },
 ]
 
 export default scenarios
