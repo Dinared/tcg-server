@@ -4,7 +4,7 @@
     "bw": 1431,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1967,
+    "modern": 1905,
     "wotc": 1800
   },
   "entries": {
@@ -16097,14 +16097,10 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1520/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; different-name deck limits are not enforced",
+      "nextStep": "Add a deck-legality validator before testing deck construction limits"
     },
     "modern/1521/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1522/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -16401,28 +16397,16 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1614/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1615/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1616/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1617/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; V-UNION deck limits are not enforced",
+      "nextStep": "Add a deck-legality validator covering V-UNION deck limits"
     },
     "modern/1618/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: stat-based search filters (Heavy Ball) read printed retreat/HP fields on V-UNION pieces instead of assembled stats",
+      "nextStep": "Exclude Stage V-UNION pieces from stat-based search filters"
     },
     "modern/1619/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: a single V-UNION piece can be put onto the Bench by an effect instead of only via the four-piece combine",
+      "nextStep": "Prevent single V-UNION pieces entering play outside the four-part combine"
     },
     "modern/162/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -16621,14 +16605,6 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1666/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1667/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/1668/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -16945,8 +16921,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1766/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Production text reader leaves the real Thorton wording unparsed (manual)",
+      "nextStep": "Read the Thorton wording first, then write a scenario for switching a damaged Basic Pokemon V from discard"
     },
     "modern/1767/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -17085,8 +17061,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1798/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Candidate deferred in this batch: Unown [V] and Unown VSTAR specific evolution legality not attempted",
+      "nextStep": "Write a scenario in a later batch with the card-name/stage wording"
     },
     "modern/1799/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -17213,8 +17189,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1832/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Simultaneous win conditions and Tiebreaker Game are not modeled (server records a single winner)",
+      "nextStep": "Model simultaneous win conditions and tiebreakers if tournament rules are added"
     },
     "modern/1833/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -17337,8 +17313,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1866/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Candidate deferred in this batch: specific Cleffa/Clefairy evolution legality not attempted",
+      "nextStep": "Write a scenario in a later batch with the card-name/stage wording"
     },
     "modern/1867/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -17841,8 +17817,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/1989/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; different-name deck limits are not enforced",
+      "nextStep": "Add a deck-legality validator before testing deck construction limits"
     },
     "modern/199/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -18376,18 +18352,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2142/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2145/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2146/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2147/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -18397,8 +18361,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/2149/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: Reconstitute still pays its discard cost when the empty deck cannot draw, instead of being refused",
+      "nextStep": "Make hinders/idle treat a draw step as doing nothing when the deck is empty, before costs"
     },
     "modern/215/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -18408,15 +18372,7 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2151/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2152/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2153/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -18484,10 +18440,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2170/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2171/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -18516,15 +18468,7 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2179/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/218/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2180/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -18537,8 +18481,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/2185/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Candidate deferred in this batch: Emergency Rotation and Ignition Energy conditional provider wording not implemented here",
+      "nextStep": "Write a scenario in a later batch covering conditional Energy provision for an Evolution Pokemon"
     },
     "modern/2186/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -18604,15 +18548,7 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2200/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2203/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2204/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -18644,14 +18580,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2216/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2217/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2218/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -18676,15 +18604,7 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2223/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2224/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2225/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -18708,31 +18628,15 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2230/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2231/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/2232/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2233/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2234/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Candidate deferred in this batch: Mystery Garden Stadium refusal with no Psychic draw target not implemented here",
+      "nextStep": "Write a scenario in a later batch for Mystery Garden refusal"
     },
     "modern/2235/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2236/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -18760,23 +18664,7 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2243/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2244/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2245/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2246/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2247/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -18808,10 +18696,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2254/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2255/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -18821,12 +18705,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/2257/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2258/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: moving damage counters with Adrena-Brain still places them on a Battle Cage protected Bench destination",
+      "nextStep": "Apply the no-counters protection to the destination of a move-counters effect, removing counters from the source without placing them"
     },
     "modern/2259/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -18837,14 +18717,6 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/2260/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2261/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2262/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -18948,14 +18820,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2307/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2308/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2309/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -18965,8 +18829,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/2310/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: Mist Energy is read as generic effect prevention, so it blocks an Ability instead of only attack effects",
+      "nextStep": "Distinguish attack-effect prevention in Mist Energy's wording and effect model"
     },
     "modern/2311/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -19029,8 +18893,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/2325/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Candidate deferred in this batch: Fossil cards as Items while Items are blocked needs modern Fossil and Item-block card texts",
+      "nextStep": "Write a scenario in a later batch using the relevant Fossil and Item-block wording"
     },
     "modern/2326/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -19053,8 +18917,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/2333/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Candidate deferred in this batch: Emperor's Stance and Cheer on to Glory interaction not implemented here",
+      "nextStep": "Write a scenario in a later batch for Ability damage modifiers applied to the attacker"
     },
     "modern/2334/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -19077,10 +18941,6 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/2341/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2343/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -19420,15 +19280,7 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2437/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2438/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2439/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -19456,10 +19308,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2447/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/2448/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -19469,24 +19317,16 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/245/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2450/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2451/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Multiple simultaneous win conditions and Tiebreaker Game are not modeled (server records a single winner)",
+      "nextStep": "Model simultaneous win conditions and tiebreakers if tournament rules are added"
     },
     "modern/2452/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/2453/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Candidate deferred in this batch: Quaking Fist with a paired Transformation Tome not implemented here",
+      "nextStep": "Write a scenario in a later batch for grouped Trainer play and coin-discard interactions"
     },
     "modern/2454/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21048,10 +20888,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/619/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/62/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -21236,41 +21072,33 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/661/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/662/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/663/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Tournament/table procedure: card-facing consistency is not modeled",
+      "nextStep": "Keep blocked unless deck presentation checks are added"
     },
     "modern/664/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/665/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Legacy Special Energy identity rules have no observable engine context for provision outside attachment",
+      "nextStep": "Model provision and type identity for legacy Energy card sources"
     },
     "modern/666/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Legacy Energy Burn identity rules have no observable engine context for provision outside attachment",
+      "nextStep": "Model provision and type identity for legacy Energy card sources"
     },
     "modern/667/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Legacy converted-Energy identity rules have no observable engine context for provision outside attachment",
+      "nextStep": "Model provision and type identity for legacy Energy card sources"
     },
     "modern/668/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Legacy Special Energy provision outside play has no observable engine context",
+      "nextStep": "Model provision and type identity for legacy Energy card sources"
     },
     "modern/669/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Legacy printed Energy symbol counting has no observable engine context",
+      "nextStep": "Model provision and type identity for legacy Energy card sources"
     },
     "modern/67/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21785,8 +21613,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/785/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "No production deck-construction validator exists; the four-copy name limit including BREAK names is not enforced",
+      "nextStep": "Add a deck-legality validator counting names with BREAK as part of the name"
     },
     "modern/786/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21816,19 +21644,11 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/792/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/793/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/794/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/795/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -21841,8 +21661,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/798/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: once-per-turn Ability usage is keyed by card id, so a retained Ability can be used again after evolving",
+      "nextStep": "Key once-per-turn usage by ability identity across retained/underlying stages"
     },
     "modern/799/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21888,57 +21708,25 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/808/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/809/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Server takes a multi-Prize Knock Out as the top N cards; there is no one-at-a-time Prize choice mechanic for face-up Prizes",
+      "nextStep": "Model sequential Prize selection when taking more than one Prize"
     },
     "modern/81/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/810/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/811/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/812/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/813/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/814/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Vague obsolete WotC chat about damage order; no concrete modern board state or server ordering model to assert",
+      "nextStep": "Keep in backlog unless a concrete modern ordering gap is identified"
     },
     "modern/815/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: simultaneous Knock Outs are resolved sequentially, so the current-turn player takes Prizes before the next-turn player",
+      "nextStep": "Batch simultaneous Knock Outs, award Prizes to the next-turn player first and then the other, then promote in the same order"
     },
     "modern/816/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/817/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/818/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/819/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Tournament procedure: missed Prize reminders and warnings are not modeled",
+      "nextStep": "Keep blocked unless tournament procedures are modeled"
     },
     "modern/82/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21997,10 +21785,6 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/832/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/833/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -22176,10 +21960,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/873/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/874/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -22201,42 +21981,38 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/879/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Tournament procedure: Double/Quad Prize Loss penalties and slips are not modeled",
+      "nextStep": "Model Prize-loss penalties and win-condition adjustments if tournament rules are added"
     },
     "modern/88/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/880/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Tournament procedure: Prize-loss penalty slips and win-condition tracking are not modeled",
+      "nextStep": "Model Prize-loss penalties and win-condition adjustments if tournament rules are added"
     },
     "modern/881/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Tournament procedure: Prize-loss penalties and immediate win conditions are not modeled",
+      "nextStep": "Model Prize-loss penalties and win-condition adjustments if tournament rules are added"
     },
     "modern/882/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Simultaneous win conditions and Tiebreaker Game are not modeled (server records a single winner)",
+      "nextStep": "Model simultaneous win conditions and tiebreakers if tournament rules are added"
     },
     "modern/883/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/884/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Simultaneous win conditions and Tiebreaker Game are not modeled (server records a single winner)",
+      "nextStep": "Model simultaneous win conditions and tiebreakers if tournament rules are added"
     },
     "modern/885/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/886/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/887/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
@@ -22369,56 +22145,36 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/917/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/918/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/919/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine models only modern Pokemon Tools with a one-Tool limit; there is no legacy attached non-Tool Trainer kind for this fixture",
+      "nextStep": "Add legacy attached non-Tool Trainer support or record the ruling as superseded"
     },
     "modern/92/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/920/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
     "modern/921/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine enforces one Tool per Pokemon; the legacy multi-Technical-Machine mechanic is not represented",
+      "nextStep": "Model legacy TM mechanics and limits if supported, else treat as superseded"
     },
     "modern/922/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/923/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine enforces one Tool per Pokemon; the legacy multiple-Technical-Machine mechanic is not represented",
+      "nextStep": "Model legacy TM mechanics and limits if supported, else treat as superseded"
     },
     "modern/924/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: a draw Trainer is still playable with an empty deck; idle checks do not treat a draw of 0 cards as doing nothing",
+      "nextStep": "Mark draw-only Trainers idle when the deck is empty in idle/begin"
     },
     "modern/925/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/926/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/927/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine gap: a heal Trainer with no damage or condition is still playable; heal up to and flip-gated heals bypass idle checks",
+      "nextStep": "Treat heal up to and gated heals as idle when the effect is impossible"
     },
     "modern/928/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Engine enforces one Tool per Pokemon; the legacy multiple-identical-Tools mechanic is not represented",
+      "nextStep": "Model legacy TM/Tool mechanics and limits if supported, else treat as superseded"
     },
     "modern/929/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -22429,12 +22185,8 @@
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
     "modern/930/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/931/a#rule": {
-      "reason": "Not yet covered during rollout",
-      "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
+      "reason": "Gambler/Lass empty-hand shuffle requirements are not observable and the legacy condition wording differs",
+      "nextStep": "Model shuffle and no-effect requirements for legacy Trainers if implemented"
     },
     "modern/932/a#rule": {
       "reason": "Not yet covered during rollout",
