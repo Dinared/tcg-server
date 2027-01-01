@@ -17,7 +17,8 @@ import type { Fronts } from './fronts.ts'
 import { locate, type Mention, type Mentions } from './mentions.ts'
 import { clean, diff, emptyGame, Game, type GameCard, type GameData, type Outcome, parseCommand, parseSpots, type Print, Refused, type Rules, upgrade, withNames } from './game.ts'
 import { Limit } from './limits.ts'
-import { MUSIC_INTERVAL, RoomMusic, scores, type MusicInput, type SavedMusicTimeline } from './music.ts'
+import { MUSIC_INTERVAL, RoomMusic, type SavedMusicTimeline } from './music.ts'
+import { scores, type MusicInput } from './modes/cardMusic.ts'
 import type { Plugins } from './plugins.ts'
 import { Recorder } from './recorder.ts'
 import { diceFor, draw, type Drawn, MOST_DICE, roll } from './roll.ts'
@@ -147,7 +148,7 @@ export class Room {
     const watcher = seat === null && profile ? { ...profile, n: free(WATCHERS, q => q.watcher?.n), key: old ?? random(24), portrait: null } : null
     const c: Client = { link, seat, watcher, unnamed: seat === null && !profile ? { n: free(1, q => q.unnamed?.n), id: random(9), key: old } : null, seen: null, asked: 'null', playable: null }; this.clients.add(c); this.record?.write('comes', { seat, name: seat === null ? null : this.name(seat) })
     const { zones, deck, discard, loads, stats, globals, phases, actions, cardActions, chat, worth, peek, ours } = this.saved.rules, p = this.s.plugins.installed.get(this.saved.plugin)
-    const room: RoomInfo = { id: this.id, plugin: this.saved.plugin, zones, deck, discard, loads, stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours, back: p ? this.s.fronts.back(p) : '/img/none', address: this.s.address ?? null }
+    const room: RoomInfo = { id: this.id, mode: 'card', plugin: this.saved.plugin, zones, deck, discard, loads, stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours, back: p ? this.s.fronts.back(p) : '/img/none', address: this.s.address ?? null }
     link.send({ t: 'welcome', room, you: seat, head: watcher?.n ?? null, key: seat === null ? watcher?.key ?? null : this.saved.players[seat].key, now: Date.now() })
     link.send({ t: 'log', full: true, lines: this.saved.log.slice(-60).map(this.linked) })
     if (this.record) link.send({ t: 'log', lines: [{ seat: null, name: '', text: 'This table is recorded: everything done or written here, whispers and secret messages too, but not your voices' }] })
