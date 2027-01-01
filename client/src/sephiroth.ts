@@ -8,88 +8,62 @@ const roots = [
   34, 41, 36, 31, 34, 35, 39, 33,
   38, 39, 35, 33, 38, 38, 39, 38,
 ]
-export const callBar = (bar: number) => [12, 13, 28, 29].includes(bar)
+export const choirBar = (bar: number) => [12, 13, 28, 29].includes(bar)
 
-// The chant and the calls share a melody. Octave doublings move with it,
-// while the descant takes its own breaths across the longer rests.
-function connectVoices(band: Band, voices: Tone[]) {
-  for (const parts of [['chant', 'invocation'], ['descant']]) {
-    const glides = new Map<number, number>()
-    for (const part of parts) for (const player of band[part]) {
-      player.glides = glides
-      player.fall = 0.32
-    }
-    let previous: Tone[] = []
-    for (const tone of voices) {
-      if (!parts.includes(tone[0])) continue
-      const last = previous[0]
-      if (last && last[1] === tone[1]) {
-        previous.push(tone)
-        continue
-      }
-      if (last && tone[1] - last[1] - last[2] <= 1) {
-        for (const voice of previous) voice[2] = tone[1] - last[1]
-        glides.set(last[1], tone[3] - last[3])
-      }
-      previous = [tone]
-    }
+type Phrase = [beat: number, length: number, pitch: number, strength: number][]
+
+// Leave the opening to the strings. The low voices climb by a third.
+// The upper voices answer with a longer D–F–E–A phrase over the bells.
+const lower: Phrase = [
+  [16, 2, 50, 0.65], [18, 2, 53, 0.72], [20, 3.5, 54, 0.65], [24, 3, 53, 0.76],
+  [28, 3, 52, 0.54],
+  [32, 3.5, 50, 0.74], [36, 3, 53, 0.82], [40, 3.5, 54, 0.7], [44, 3, 55, 0.8],
+  [48, 3.5, 57, 0.83], [52, 1.75, 50, 0.75], [54, 2, 53, 0.68],
+  [56, 3.25, 51, 0.72], [60, 3, 52, 0.56],
+
+  [88, 3, 51, 0.55], [92, 3.5, 52, 0.68],
+  [96, 3.5, 50, 0.82], [100, 3, 51, 0.74], [104, 3, 54, 0.84], [108, 3.5, 57, 0.9],
+  [112, 2, 53, 0.86], [114, 2, 52, 0.72], [116, 3.5, 50, 0.85], [120, 3.5, 51, 0.7],
+]
+
+const upper: Phrase = [
+  [34, 2, 65, 0.54], [36, 3.5, 68, 0.68], [40, 3, 66, 0.62], [44, 3.5, 63, 0.76],
+  [48, 2, 62, 0.84], [50, 2.5, 65, 0.94], [52.5, 1.5, 64, 0.74], [54, 2, 69, 0.9],
+  [56, 3.5, 70, 0.78], [60, 3, 69, 0.52],
+
+  // A lone high voice returns above the harp before the low voices rejoin.
+  [80.5, 3, 65, 0.47], [84, 3.5, 66, 0.52], [88, 3.5, 63, 0.61], [92, 3, 64, 0.72],
+  [96, 3, 65, 0.77], [100, 3.5, 70, 0.8], [104, 3, 71, 0.86], [108, 3, 69, 0.74],
+  [112, 3, 69, 0.93], [115, 1, 67, 0.8], [116, 2, 65, 0.86], [118, 2, 64, 0.75],
+  [120, 3, 63, 0.72], [124, 3, 62, 0.48],
+]
+
+export function chorus({ band, tones }: { band: Band; tones: Tone[] }, guest: boolean) {
+  const level = guest ? 0.5 : 1
+  band.lowerChoir = [{ of: 'ooh', loud: 0.32 * level, pan: -0.18, rise: 0.14, fall: 0.52, hall: 0.36 }]
+  band.upperChoir = [{ of: 'choir', loud: 0.29 * level, pan: 0.2, rise: 0.18, fall: 0.55, hall: 0.42 }]
+
+  // In a guest appearance, keep each line near its written register,
+  // choosing from the host's sustained chord on each downbeat.
+  const chords = Array.from({ length: roots.length }, () => new Set<number>())
+  if (guest) for (const [part, at, , note] of tones) {
+    if (at % 4 === 0 && ['bass', 'pad', 'organ'].includes(part)) chords[at / 4].add(note)
   }
-}
-
-export function chorus(score: { band: Band; tones: Tone[] }, guest: boolean, legato: boolean) {
-  const { band, tones } = score
-  const level = guest ? 0.52 : 1
-  band.chant = [{ of: 'choir', loud: 0.39 * level, pan: -0.16, rise: 0.045, fall: 0.2, hall: 0.43 }]
-  band.descant = [{ of: 'ooh', loud: 0.24 * level, pan: 0.22, rise: 0.16, fall: 0.32, hall: 0.45 }]
-  band.invocation = [
-    { of: 'choir', loud: 0.56 * level, pan: -0.18, rise: 0.025, fall: 0.16, hall: 0.42 },
-    { of: 'ooh', up: 12, loud: 0.36 * level, pan: 0.18, rise: 0.045, fall: 0.2, hall: 0.46 },
-  ]
-  const backing = tones.filter(([part]) => ['bass', 'pad', 'organ'].includes(part))
-  const voices: Tone[] = []
-  roots.forEach((root, bar) => {
-    if (bar < 2 || bar >= 16 && bar < 22 || bar === 31) return
-    const start = bar * 4
-    // Keep the rhythm and register while following the host's chord.
-    const chord = guest ? backing.filter(([, at, beats]) => at <= start && at + beats > start) : []
-    const fit = (pitch: number) => {
-      let note = pitch
-      let distance = Infinity
-      for (const [, , , n] of chord) {
-        const candidate = into(n, pitch - 6, pitch + 5)
+  function sing(part: string, phrase: Phrase) {
+    for (const [at, beats, pitch, strength] of phrase) {
+      let note = pitch, distance = Infinity
+      for (const tone of chords[Math.floor(at / 4)]) {
+        const candidate = into(tone, pitch - 6, pitch + 5)
         if (Math.abs(candidate - pitch) < distance) {
           note = candidate
           distance = Math.abs(candidate - pitch)
         }
       }
-      return note
+      tones.push([part, at, beats, note, strength])
     }
-    const sing = (part: string, at: number, beats: number, pitch: number, loud: number) => {
-      voices.push([part, start + at, beats, fit(pitch), loud])
-    }
-    if (callBar(bar)) {
-      // Two short pulses resolve to a held note. Move all three together.
-      const landing = fit(50)
-      voices.push(['invocation', start + 0.25, 0.625, landing + 2, 0.94])
-      voices.push(['invocation', start + 1.25, 0.5, landing + 5, 0.82])
-      voices.push(['invocation', start + 2, 1.625, landing, 1])
-      return
-    }
-    const high = bar >= 8 && bar < 16 || bar >= 24
-    const base = root + 12
-    // A clipped rising fourth, then a longer falling answer across the bar.
-    const phrase = bar % 2 ? [[0, 1.25, 3], [1.75, 1.875, 0]] : [[0, 0.75, 0], [1, 0.5, 5], [2.5, 1.125, 3]]
-    for (const [at, beats, step] of phrase) {
-      sing('chant', at, beats, base + step, at ? 0.83 : 1)
-      if (high) sing('chant', at, beats, base + step + 12, 0.64)
-    }
-    if (high) {
-      sing('descant', 0.5, 1.5, base + (bar % 2 ? 19 : 15), 0.82)
-      sing('descant', 2, 1.75, base + (bar % 2 ? 15 : 19), 0.95)
-    }
-  })
-  if (legato) connectVoices(band, voices)
-  tones.push(...voices)
+  }
+  sing('lowerChoir', lower)
+  sing('upperChoir', upper)
   tones.sort((a, b) => a[1] - b[1])
 }
 
@@ -122,8 +96,8 @@ export function sephiroth(mode: Mode) {
     const tutti = bar >= 24 || bar >= 8 && bar < 16
     play('bass', 0, 3.75, root, quiet ? 0.43 : 0.84)
     play('pad', 0, 3.75, root + 19, quiet ? 0.45 : 0.74)
-    if (!(bar % 4) || callBar(bar) || bar === 31) play('toll', 0, 2.75, 62, quiet ? 0.48 : 0.84)
-    if (callBar(bar)) {
+    if (!(bar % 4) || choirBar(bar) || bar === 31) play('toll', 0, 2.75, 62, quiet ? 0.48 : 0.84)
+    if (choirBar(bar)) {
       play('timpani', 2, 1, 38, 0.48)
       return
     }

@@ -234,7 +234,7 @@ test('every theme has a recorded player in every family and swaps only within fa
         }
         assert.deepEqual(mixed[mode].filter(([p]) => p === 'drum'), drums)
         for (const [part, players] of Object.entries(mixed.band![mode])) {
-          const source = ['chant', 'descant', 'invocation'].includes(part) ? MANA.find('sephiroth')! : part === 'coil' || part === 'shake' ? MANA.find('azula')! : solo
+          const source = ['lowerChoir', 'upperChoir'].includes(part) ? MANA.find('sephiroth')! : part === 'coil' || part === 'shake' ? MANA.find('azula')! : solo
           const before = source.band![mode][part] ?? source.band![mode].lead
           assert.deepEqual(players.map(p => family(p.of)), before.map(p => family(p.of)), id + '+' + other + ' ' + part)
         }
@@ -246,24 +246,25 @@ test('every theme has a recorded player in every family and swaps only within fa
   assert.deepEqual(versus.combat, MANA.find('fire-nation+black')!.combat)
 })
 
-test('Sephiroth calls twice over a live pedal, with an orchestral return after each pair', () => {
+test('Sephiroth layers two sustained vocal lines around the instrumental passage', () => {
   const track = MANA.find('sephiroth')!
   assert.deepEqual(track.pace, [76, 94])
   assert.equal(track.bpm, 172)
   for (const mode of modes) {
-    assert.deepEqual(track.band![mode].invocation.map(p => p.of), ['choir', 'ooh'])
     const tones = track[mode]
     for (const [part, at, beats, note, loud] of tones) {
       assert.ok(track.band![mode][part]?.length && Number.isInteger(at * 8) && at >= 0 && beats > 0 && at + beats <= track.len && Number.isFinite(note) && loud > 0 && loud <= 1)
     }
-    const calls = tones.filter(([part]) => part === 'invocation')
-    assert.deepEqual([...new Set(calls.map(([, at]) => at))], [48, 52, 112, 116].flatMap(at => [at + 0.25, at + 1.25, at + 2]))
-    for (const start of [48, 112]) {
-      const bar = (at: number) => tones.filter(([, t]) => t >= at && t < at + 4)
-      assert.deepEqual(bar(start).map(([p, t, , n]) => [p, t + 4, n]), bar(start + 4).map(([p, t, , n]) => [p, t, n]))
-      assert.deepEqual([...new Set(bar(start).map(([p]) => p))], ['bass', 'pad', 'toll', 'invocation', 'timpani'])
-      for (const at of [start - 4, start + 8]) assert.ok(bar(at).some(([p]) => p === 'lead'))
+    for (const part of ['lowerChoir', 'upperChoir']) {
+      const line = tones.filter(([p]) => p === part)
+      assert.ok(line.length > 0)
+      assert.ok(line.every(([, at, beats, pitch], i) =>
+        pitch >= 48 && pitch <= 80 && beats >= 1 && (at < 64 || at >= 80) &&
+        at + beats <= (line[i + 1]?.[1] ?? track.len)))
+      assert.ok(track.band![mode][part].every(player => !player.slide && !player.sway))
     }
+    const melody = tones.filter(([p, at]) => p === 'upperChoir' && at >= 48 && at < 56)
+    assert.deepEqual(melody.map(t => t[3]), [62, 65, 64, 69])
   }
 })
 
@@ -274,55 +275,27 @@ test('Sephiroth brings one softer chorus in any guest slot and only on his side 
     const [idle, combat = idle] = id.split('>')
     for (const mode of modes) {
       const present = (mode === 'idle' ? idle : combat).split('+').includes('sephiroth')
-      const rhythm = (tones: Tone[]) => tones.filter(([p]) => ['chant', 'descant', 'invocation'].includes(p)).map(t => t.slice(0, 2))
+      const rhythm = (tones: Tone[]) => tones.filter(([p]) => ['lowerChoir', 'upperChoir'].includes(p)).map(t => t.slice(0, 2))
       assert.deepEqual(rhythm(track[mode]), present ? rhythm(solo[mode]) : [], id)
-      if (present && track.tune !== 'sephiroth') assert.ok(track.band![mode].chant[0].loud < solo.band![mode].chant[0].loud)
+      if (present && track.tune !== 'sephiroth') assert.ok(track.band![mode].lowerChoir[0].loud < solo.band![mode].lowerChoir[0].loud)
     }
   }
 })
 
-test('each guest call keeps its intervals and lands on the host chord', () => {
+test('visiting voices follow the host chord and leave the backing at full volume', () => {
   for (const id of Object.keys(THEMES).filter(id => id !== 'sephiroth')) {
+    const host = MANA.find(id)!
     const mixed = MANA.find(id + '+sephiroth')!
-    for (const mode of modes) for (const start of [48, 52, 112, 116]) {
-      const bar = mixed[mode].filter(([, t]) => t >= start && t < start + 4)
-      const pitches = bar.filter(([p]) => p === 'invocation').map(t => t[3])
-      const landing = pitches[2]
-      assert.deepEqual(pitches, [landing + 2, landing + 5, landing])
-      assert.ok(mixed[mode].some(([p, t, d, n]) => ['bass', 'pad', 'organ'].includes(p) && t <= start && t + d > start && n % 12 === landing % 12), id)
-    }
-  }
-})
-
-test('combat and mixed choir notes glide into the next pitch, leaving solo calm articulated', () => {
-  const solo = MANA.find('sephiroth')!
-  assert.equal(solo.band!.idle.invocation[0].glides, undefined)
-  assert.equal(solo.idle.find(([p]) => p === 'invocation')![2], 0.625)
-  for (const id of ['sephiroth', 'white+sephiroth', 'sephiroth+blue', 'azula+red+sephiroth']) {
-    const track = MANA.find(id)!
     for (const mode of modes) {
-      if (id === 'sephiroth' && mode === 'idle') continue
-      for (const parts of [['chant', 'invocation'], ['descant']]) {
-        const line = track[mode].filter(([p]) => parts.includes(p))
-        for (const [part, at, beats, pitch] of line) {
-          const next = line.find(([, t]) => t > at)
-          if (!next || next[1] - at > 3) continue
-          assert.equal(at + beats, next[1])
-          for (const player of track.band![mode][part]) {
-            assert.equal((pitch + player.glides!.get(at)!) % 12, next[3] % 12)
-          }
-        }
+      const voices = ['lowerChoir', 'upperChoir']
+      for (const [part, at, , pitch] of mixed[mode]) {
+        if (!voices.includes(part)) continue
+        const downbeat = Math.floor(at / 4) * 4
+        assert.ok(host[mode].some(([p, t, , n]) => ['bass', 'pad', 'organ'].includes(p) && t === downbeat && n % 12 === pitch % 12), id)
       }
+      const backing = (tones: Tone[]) => tones.filter(([p]) => !voices.includes(p) && p !== 'drum')
+        .map(([p, ...note]) => [p === 'leadB' ? 'lead' : p, ...note])
+      assert.deepEqual(backing(mixed[mode]), backing(host[mode]), id)
     }
-  }
-})
-
-test('a visiting choir leaves the host at full volume through both calls', () => {
-  for (const mode of modes) {
-    const host = MANA.find('white')![mode]
-    const mix = MANA.find('white+sephiroth')![mode]
-    const backing = (tones: Tone[]) => tones.filter(([p, at]) =>
-      !['chant', 'descant', 'invocation'].includes(p) && (at >= 48 && at < 56 || at >= 112 && at < 120))
-    assert.deepEqual(backing(mix), backing(host))
   }
 })

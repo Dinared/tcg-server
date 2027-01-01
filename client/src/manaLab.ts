@@ -174,7 +174,7 @@ if (adaptive) {
 }
 for (const [i, p] of PARTS.entries()) { const d = document.createElement('button'); d.setAttribute('aria-label', `Go to: ${p}`); d.append(document.createElement('b')); d.onclick = () => music.seek(i * 32); $('bars').append(d) }
 function tick() {
-  const parts = mine[0] === 'sephiroth' ? ['Low chant', 'First invocation', 'Harp and winds', 'Final invocation'] : mine[0] === 'azula' ? ['Pursuit', 'Horn call', 'Coiling line', 'Return'] : mine[0] === 'ozai' ? ['Procession', 'Fanfare', 'Oath', 'Coronation'] : mine[0] === 'fire-nation' ? ['March', 'Horn call', 'War drums', 'Return'] : PARTS
+  const parts = mine[0] === 'sephiroth' ? ['Low voices', 'Choir and bells', 'Harp and winds', 'Requiem'] : mine[0] === 'azula' ? ['Pursuit', 'Horn call', 'Coiling line', 'Return'] : mine[0] === 'ozai' ? ['Procession', 'Fanfare', 'Oath', 'Coronation'] : mine[0] === 'fire-nation' ? ['March', 'Horn call', 'War drums', 'Return'] : PARTS
   const p = music.place; $('time').textContent = p ? `${parts[Math.floor(p.beat / 32)]}, bar ${Math.floor(p.beat / 4) % 8 + 1} of 8` : ''
   if (adaptive) {
     const arrangement = [p?.variation?.arrangement.replaceAll('-', ' '), p?.cue && `${p.cue} cue`, p?.route && `${p.route} handoff`].filter(Boolean).join(' · ')

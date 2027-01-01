@@ -1,4 +1,4 @@
-import { callBar, chorus, sephiroth } from './sephiroth.ts'
+import { choirBar, chorus, sephiroth } from './sephiroth.ts'
 import { outgoingTrack } from './musicVariation.ts'
 import { substitute } from './manaInstruments.ts'
 import { ozai, ozaiMotif } from './ozai.ts'
@@ -170,7 +170,7 @@ function write(mode: Mode, all: Theme[]): { tones: Tone[]; band: Band } {
 const AND = '+', VERSUS = '>'
 export const THEMES: Record<string, { name: string; mood: string; pace: [number, number, number] }> = {
   ...COLORS,
-  sephiroth: { name: 'Sephiroth', mood: 'A low chant climbs through the strings. Twice the choir calls over tolling bells.', pace: [76, 94, 172] },
+  sephiroth: { name: 'Sephiroth', mood: 'Low voices rise through the strings, answered by a high choir over bells.', pace: [76, 94, 172] },
   azula: { name: 'Fire Lord Azula', mood: 'A coiling flute between the horn calls', pace: [72, 90, 128] },
   ozai: { name: 'Fire Lord Ozai', mood: 'A royal procession of horns and low brass gives way to a choral oath', pace: [66, 80, 112] },
   'fire-nation': { name: 'Fire Nation', mood: 'Two ranks of war drums trade calls under the horns', pace: [72, 90, 128] },
@@ -200,9 +200,9 @@ function arrange(mode: Mode, ids: string[]) {
   if (second && !colorsOnly) {
     const donor = solo(mode, second)
     band.drum = donor.band.drum
-    // The exposed calls belong to the solo score. Keep the host pulse
+    // The quiet choral interludes belong to the solo score. Keep the host pulse
     // where Sephiroth's visiting drum part would leave a two-bar rest.
-    const keep = score.tones.filter(([part, at]) => part !== 'drum' || second === 'sephiroth' && callBar(Math.floor(at / 4)))
+    const keep = score.tones.filter(([part, at]) => part !== 'drum' || second === 'sephiroth' && choirBar(Math.floor(at / 4)))
     // Azula brings her own line even when another theme supplies the drums.
     if (first !== 'azula' && ids.includes('azula')) {
       const azula = second === 'azula' ? donor : solo(mode, 'azula')
@@ -217,7 +217,7 @@ function arrange(mode: Mode, ids: string[]) {
       for (const tone of score.tones) if (tone[0] === 'lead' && tone[1] >= 32 && tone[1] < 64) tone[0] = 'leadB'
     }
   }
-  if (ids.includes('sephiroth')) chorus(score, first !== 'sephiroth', mode === 'combat' || ids.length > 1)
+  if (ids.includes('sephiroth')) chorus(score, first !== 'sephiroth')
   if (!second) return score
   const roles: Record<string, Share> = { leadB: 'second', motif: 'second', rally: 'second', figure: 'figure', pursuit: 'figure', answer: 'figure', bass: 'bass', pad: 'pad', organ: 'pad' }
   for (const [part, role] of Object.entries(roles)) {
