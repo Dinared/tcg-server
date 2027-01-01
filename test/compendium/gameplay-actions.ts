@@ -83,6 +83,11 @@ const CARDS: Record<string, Record<string, string>> = {
   'Nihilego GX': mon("[P][P][P] Symbiont GX: Add the top 2 cards of your opponent's deck to their Prize cards. (You can't use more than 1 GX attack in a game.) | When your Pokemon-GX is Knocked Out, your opponent takes 2 Prize cards.", { Stage: 'Basic (GX)', HP: '210', Type: 'Psychic' }),
   'Palkia & Dialga LEGEND': mon("[M][M][C] Time Control: Discard all [M] Energy attached to Palkia & Dialga LEGEND. Add the top 2 cards of your opponent's deck to his or her Prize cards. | When this Pokemon has been Knocked Out, your opponent takes 2 Prize cards.", { Stage: 'Legend', HP: '150', Type: 'Water' }),
   'Metal Energy': energy,
+
+  // 878 / 879 / 880 / 881: Stinger GX with tournament Prize Loss penalties.
+  'Naganadel GX': mon("[C][C][C] Stinger GX: Both players shuffle their Prize cards into their decks. Then, each player puts the top 3 cards of their deck face down as their Prize cards. (You can't use more than 1 GX attack in a game.) | [C] Claw: 30 damage. | When your Pokemon-GX is Knocked Out, your opponent takes 2 Prize cards.", { Stage: 'Basic (GX)', HP: '210', Type: 'Psychic' }),
+  Mark: mon(undefined, { HP: '30' }),
+  Spare: mon(undefined, { HP: '200' }),
 }
 
 type G = ReturnType<ReturnType<typeof driven>>
@@ -642,6 +647,135 @@ const timeControlTiebreak: Variant = {
   },
 }
 
+/** The hand-built fixture loads its decks after setup, so the first draw step may have recorded a deck-out winner; clear that artifact. */
+const clearWinner = (g: G) => { if (g.data.music) delete g.data.music.winner }
+
+// --------------------------------------------------------------------------------------------------------------------
+// modern/878/a: Attacks / Stinger GX / Gameplay / Knock Outs & Prizes / Win States  [SM6_121, SM6_134, SM6_56, SMA_SV63]
+// https://compendium.pokegym.net/ruling/878/
+// Q: If I attack with Naganadel GX's "Stinger GX" attack, how would it work if my opponent has received a
+//    "Double Prize Loss" or a "Quad Prize Loss" penalty earlier in the game?
+// A: For a "Double Prize Loss" you only need to take one more prize from the remaining three to win the
+//    game. If your opponent received a "Quad Prize Loss" you win the game because you have less than
+//    four prizes remaining. (TPCi Rules Team, 2018-05-03)
+// --------------------------------------------------------------------------------------------------------------------
+const stingerPenalties: Variant = {
+  name: 'rule',
+  expected: 'After Stinger GX resets both players to 3 Prize cards, a Double Prize Loss penalty against Bob means Ann wins by taking 1 more Prize (2 remaining), while a Quad Prize Loss penalty makes Ann win immediately because her 3 remaining Prizes are fewer than 4.',
+  run: t => {
+    const double = driven(CARDS)(t, ['Naganadel GX'], ['Mark', 'Spare'], {
+      a: ['Fire Energy', 'Fire Energy', 'Fire Energy'], deck: Array(10).fill('Plain'), bobsDeck: Array(10).fill('Plain'), prizeLoss: { 1: 2 },
+    })
+    add(double, 0, Array(6).fill('Plain'), 'Prizes')
+    add(double, 1, Array(6).fill('Plain'), 'Prizes')
+    clearWinner(double)
+    double.attack('Stinger GX')
+    assert.equal(pile(double, 'Prizes', 0).length, 3, 'Ann has 3 Prize cards after Stinger GX')
+    assert.equal(pile(double, 'Prizes', 1).length, 3, 'Bob has 3 Prize cards after Stinger GX')
+    assert.equal(pile(double, 'Prizes', 0).length - 2, 1, 'Ann needs only 1 more Prize with the Double Prize Loss penalty')
+    assert.equal(double.data.music?.winner, undefined, 'Ann has not won yet with 3 Prizes remaining against a Double Prize Loss penalty')
+    if (double.data.turn.seat !== 0) double.pass(double.data.turn.seat!)
+    double.attack('Claw')
+    answerOut(double, 1)
+    assert.equal(pile(double, 'Prizes', 0).length, 2, 'Ann took 1 Prize, leaving 2')
+    assert.equal(double.data.music?.winner, 0, 'taking the one more Prize wins the game with the Double Prize Loss penalty')
+
+    const quad = driven(CARDS)(t, ['Naganadel GX'], ['Mark', 'Spare'], {
+      a: ['Fire Energy', 'Fire Energy', 'Fire Energy'], deck: Array(10).fill('Plain'), bobsDeck: Array(10).fill('Plain'), prizeLoss: { 1: 4 },
+    })
+    add(quad, 0, Array(6).fill('Plain'), 'Prizes')
+    add(quad, 1, Array(6).fill('Plain'), 'Prizes')
+    clearWinner(quad)
+    quad.attack('Stinger GX')
+    assert.equal(pile(quad, 'Prizes', 0).length, 3, 'Ann has 3 Prize cards after Stinger GX')
+    assert.equal(quad.data.music?.winner, 0, 'with a Quad Prize Loss penalty Ann wins immediately because she has fewer than 4 Prizes remaining')
+    assert.ok(logs(quad).some(l => /Prize Loss penalties/.test(l)), 'the log says the Prize Loss penalties won the game')
+  },
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// modern/879/a: Attacks / Stinger GX / Gameplay / Knock Outs & Prizes / Win States  [SM6_121, SM6_134, SM6_56, SMA_SV63]
+// https://compendium.pokegym.net/ruling/879/
+// Q: What if both players have received a "Quad Prize Loss" or 2 "Double Prize Loss" penalties and one of
+//    the players uses Naganadel GX's "Stinger GX" attack?
+// A: In that situation both players win at the same time. Play a Tiebreaker game to decide the outcome.
+//    (TPCi Rules Team, 2018-05-03; 2026-03-12)
+// --------------------------------------------------------------------------------------------------------------------
+const stingerBothPenalties: Variant = {
+  name: 'rule',
+  expected: 'When both players have received a Quad Prize Loss penalty (or two Double Prize Loss penalties, 4 Prizes each), Stinger GX resets both to 3 Prizes, both players satisfy the penalty win condition at once, and the game goes to a Tiebreaker Game with no single winner.',
+  run: t => {
+    // A Quad Prize Loss and two Double Prize Loss penalties each reduce the Prizes needed to win by 4.
+    const g = driven(CARDS)(t, ['Naganadel GX'], ['Mark', 'Spare'], {
+      a: ['Fire Energy', 'Fire Energy', 'Fire Energy'], deck: Array(10).fill('Plain'), bobsDeck: Array(10).fill('Plain'), prizeLoss: { 0: 4, 1: 4 },
+    })
+    add(g, 0, Array(6).fill('Plain'), 'Prizes')
+    add(g, 1, Array(6).fill('Plain'), 'Prizes')
+    clearWinner(g)
+    g.attack('Stinger GX')
+    assert.equal(pile(g, 'Prizes', 0).length, 3, 'Ann has 3 Prize cards after Stinger GX')
+    assert.equal(pile(g, 'Prizes', 1).length, 3, 'Bob has 3 Prize cards after Stinger GX')
+    assert.equal(g.data.music?.winner, undefined, 'both players win at the same time, so there is no single winner')
+    assert.ok(tiebreakState(g), 'the simultaneous penalty wins send the game to a Tiebreaker Game')
+    assert.ok(logs(g).some(l => /Tiebreaker Game/.test(l)), 'the log says the game goes to a Tiebreaker Game')
+  },
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// modern/880/a: Gameplay / Knock Outs & Prizes / Win States
+// https://compendium.pokegym.net/ruling/880/
+// Q: Can I decline to take the benefit of a "Double Prize Loss" or a "Quad Prize Loss" penalty given to my opponent?
+// A: No, it simply changes the number of prizes needed to be taken to achieve a win condition. You and your
+//    opponent MUST sign any required Prize Card Penalty Slips, keep track of the new number of remaining
+//    prizes needed to win, and anything else necessary to implement the penalty. (TPCi Rules Team, 2018-04-26)
+// --------------------------------------------------------------------------------------------------------------------
+const prizeLossCannotDecline: Variant = {
+  name: 'rule',
+  expected: "The opponent's Double or Quad Prize Loss penalty benefit is mandatory: Ann is never asked whether to decline it, and taking the reduced number of Prizes needed to win ends the game at once.",
+  run: t => {
+    for (const { prizeLoss, prizes } of [{ prizeLoss: 2, prizes: 3 }, { prizeLoss: 4, prizes: 5 }]) {
+      const g = driven(CARDS)(t, ['Naganadel GX'], ['Mark', 'Spare'], {
+        a: ['Fire Energy'], deck: Array(10).fill('Plain'), bobsDeck: Array(10).fill('Plain'), prizeLoss: { 1: prizeLoss },
+      })
+      add(g, 0, Array(prizes).fill('Plain'), 'Prizes')
+      // With the penalty Ann needs only one more Prize from the Prizes remaining.
+      g.attack('Claw')
+      answerOut(g, 1)
+      assert.equal(g.q(g.a) ?? null, null, 'Ann is not offered a choice to decline the penalty benefit')
+      assert.equal(pile(g, 'Prizes', 0).length, prizes - 1, 'Ann took 1 Prize, reaching the adjusted remaining target')
+      assert.equal(g.data.music?.winner, 0, `the ${prizeLoss === 2 ? 'Double' : 'Quad'} Prize Loss benefit applies automatically and Ann wins`)
+      assert.ok(logs(g).some(l => /Prize Loss penalties/.test(l)), 'the win is logged as coming from the Prize Loss penalties')
+    }
+  },
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// modern/881/a: Gameplay / Knock Outs & Prizes / Win States
+// https://compendium.pokegym.net/ruling/881/
+// Q: If my opponent receives two "Double Prize Loss" penalties and I only have four prizes left in a six
+//    prize game, what happens?
+// A: As soon as the number of prize penalties meets or exceeds the number of remaining prizes needed to
+//    win, the game is over. In this situation you win. (TPCi Rules Team, 2018-04-26)
+// --------------------------------------------------------------------------------------------------------------------
+const prizeLossImmediateWin: Variant = {
+  name: 'rule',
+  expected: 'With two Double Prize Loss penalties against Bob (4 Prizes), as soon as Ann takes a Prize and falls to 4 Prizes left in a six-Prize game the penalty meets the remaining Prizes needed to win and Ann wins immediately.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Naganadel GX'], ['Mark', 'Spare'], {
+      a: ['Fire Energy'], deck: Array(10).fill('Plain'), bobsDeck: Array(10).fill('Plain'), prizeLoss: { 1: 4 },
+    })
+    add(g, 0, Array(5).fill('Plain'), 'Prizes') // one Prize already taken from the six
+    add(g, 1, Array(6).fill('Plain'), 'Prizes')
+    clearWinner(g)
+    assert.equal(g.data.music?.winner, undefined, 'Ann has not yet won with 5 Prizes left')
+    g.attack('Claw')
+    answerOut(g, 1)
+    assert.equal(pile(g, 'Prizes', 0).length, 4, 'Ann now has four Prizes left in a six-Prize game')
+    assert.equal(g.data.music?.winner, 0, 'the 4 Prizes of penalties meet the 4 remaining Prizes needed to win, so Ann wins')
+    assert.ok(logs(g).some(l => /Prize Loss penalties/.test(l)), 'the immediate penalty win is logged')
+  },
+}
+
 const scenarios: Scenario[] = [
   { key: 'modern/442/a', variants: [fightingFangsVmax] },
   { key: 'modern/467/a', variants: [groupSwimLegend] },
@@ -659,6 +793,10 @@ const scenarios: Scenario[] = [
   { key: 'modern/245/a', variants: [sixFeetUnderWin] },
   { key: 'modern/626/a', variants: [symbiontTiebreak] },
   { key: 'modern/640/a', variants: [timeControlTiebreak] },
+  { key: 'modern/878/a', variants: [stingerPenalties] },
+  { key: 'modern/879/a', variants: [stingerBothPenalties] },
+  { key: 'modern/880/a', variants: [prizeLossCannotDecline] },
+  { key: 'modern/881/a', variants: [prizeLossImmediateWin] },
 ]
 
 export default scenarios

@@ -4,7 +4,7 @@
     "bw": 1429,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1760,
+    "modern": 1756,
     "wotc": 1800
   },
   "entries": {
@@ -21452,25 +21452,9 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/878/a#rule": {
-      "reason": "Engine gap: tournament Double/Quad Prize Loss penalties are not modelled. There is no prize-loss penalty state changing the number of Prizes remaining or needed to win, so Stinger GX with a prior penalty cannot be exercised.",
-      "nextStep": "Implement Prize Loss penalties and the resulting win threshold (and tiebreaker), then test Stinger GX with Double and Quad Prize Loss."
-    },
-    "modern/879/a#rule": {
-      "reason": "Engine gap: no tournament Prize Loss penalty state and no Tiebreaker Game outcome. The ruling requires both players with penalties to win simultaneously and then play a Tiebreaker game, which the server does not model.",
-      "nextStep": "Model Prize Loss penalties plus simultaneous-win/tiebreaker resolution; register both penalty cases after that exists."
-    },
     "modern/88/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/880/a#rule": {
-      "reason": "Engine gap: there is no Double/Quad Prize Loss penalty state; the requirement that a player cannot decline a penalty's benefit and must track remaining Prizes to win is tournament procedure only.",
-      "nextStep": "Block until Prize Loss penalties and their mandatory win-threshold tracking are modelled."
-    },
-    "modern/881/a#rule": {
-      "reason": "Engine gap: no prize-loss penalty tracking and no rule ending the game when Prize penalties meet or exceed remaining Prizes needed to win; the server has no penalty or adjusted-win-threshold state at all.",
-      "nextStep": "Implement Prize Loss penalties and the immediate-win threshold check; test two Double Prize Loss penalties against four remaining Prizes."
     },
     "modern/89/a#rule": {
       "reason": "Not yet covered during rollout",

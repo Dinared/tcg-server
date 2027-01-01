@@ -488,6 +488,8 @@ export class Game {
     const seats = this.seats.filter(s => d.seats[s] && !d.seats[s].out), tie = !!f.tiebreak && !f.justTie, acted = !!f.acted
     const left = (seat: number) => { const zone = this.prizeZone; return zone ? (d.seats[seat].piles[zone]?.length ?? 0) : 0 }
     const bare = (seat: number) => acted && !this.mons(seat).length && d.seats[seat].list.length > 0
+    const desk = this.code?.winConditions ? this.desk({ log: [], moved: [] }) : undefined
+    const extra = new Set<number>()
     const scores = new Map<number, number>()
     for (const s of seats) {
       let n = 0
@@ -495,10 +497,12 @@ export class Game {
       if (f.explicit?.includes(s)) n += 100
       const others = seats.filter(q => q !== s); if (others.length === 1 && bare(others[0])) n++
       if (tie && others.length === 1 && left(s) < left(others[0])) n++
+      const more = desk ? this.code!.winConditions!(s, desk) : 0
+      if (more) { n += more; extra.add(s) }
       scores.set(s, n)
     }
     const max = Math.max(0, ...scores.values())
-    const gone = f.none ?? []
+    const gone = f.none ?? [], took = new Set(f.took ?? [])
     delete f.took; delete f.explicit; delete f.acted; delete f.none
     const win = max > 0 && seats.filter(s => scores.get(s) === max).length === 1 ? seats.find(s => scores.get(s) === max)! : undefined
     for (const rec of gone) if (bare(rec.seat)) o.log.push({ seat: rec.seat, text: `${code.words.prize.noneLeft}${win !== undefined && rec.others === 1 && win !== rec.seat ? `, so ${seatName(win)} wins` : ''}` })
@@ -508,6 +512,7 @@ export class Game {
         const winner = leaders[0]
         f.ended = true; this.victory(winner); delete d.halted
         if (tie) o.log.push({ seat: winner, text: 'wins the game' })
+        else if (extra.has(winner) && !took.has(winner)) o.log.push({ seat: winner, text: code.words.prize.penalty ?? 'wins the game' })
       } else if (!f.tiebreak) {
         f.tiebreak = true; f.justTie = true; f.ended = true; delete d.halted
         if (d.music) delete d.music.winner

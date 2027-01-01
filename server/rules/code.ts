@@ -134,6 +134,8 @@ export interface GameCode {
   }
   /** How many rewards others take for a card that is beaten. */
   prizes?(text: string): number
+  /** Extra win conditions this plugin considers met for a seat, such as a tournament penalty win. */
+  winConditions?(seat: number, t: CardTable): number
   words: Words
 }
 
@@ -144,7 +146,7 @@ export interface Words {
   /** For whoever has to choose the next one. */
   next: { title: string; text: string; hint: string; came(name: string): string; pending: string; because: string }
   /** What waits while a card that was beaten by an attack is asked about. */ turn: string
-  prize: { some(n: number): string; last: string; noneLeft: string; which: string; pending: string }
+  prize: { some(n: number): string; last: string; noneLeft: string; which: string; pending: string; /** Said when a plugin's own win condition, such as a Prize Loss penalty, wins the game. */ penalty?: string }
 }
 
 // ---- Setting up.

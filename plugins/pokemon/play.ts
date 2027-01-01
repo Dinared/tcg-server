@@ -13,9 +13,26 @@ import { USED, type Amount, type Attack, BASICS, cardName, linesIn, type Count, 
 export type { Era }
 
 /** The plugin's own room configuration, saved with the table. */
-const configured = (t: PlayTable) => ((t.config?.() ?? {}) as { era?: unknown })
+const configured = (t: PlayTable) => ((t.config?.() ?? {}) as { era?: unknown; prizeLoss?: Record<string | number, number> })
 /** The rules era of this game: `modern` unless the room asks for the WotC era. */
 export const eraOf = (t: PlayTable): Era => ((t.kept('era') ?? configured(t).era) === 'wotc' ? 'wotc' : 'modern')
+/** Tournament Prize Loss penalties by the seat that received them, in Prizes the opponent needs fewer to win. The benefit cannot be declined. */
+export const prizeLosses = (t: PlayTable): Record<number, number> => {
+  const saved = t.kept('prize-loss') as Record<string, number> | undefined, raw = saved ?? configured(t).prizeLoss ?? {}, out: Record<number, number> = {}
+  for (const [seat, n] of Object.entries(raw)) { const s = Number(seat); if (Number.isInteger(s) && s >= 0 && typeof n === 'number' && Number.isFinite(n) && n > 0) out[s] = n }
+  return out
+}
+/** Records (or clears) a Prize Loss penalty for a seat. Its benefit to the opponent always applies. */
+export function setPrizeLoss(t: PlayTable, seat: number, n: number): void {
+  const all = prizeLosses(t); if (n > 0) all[seat] = n; else delete all[seat]
+  const keys = Object.keys(all)
+  t.keep('prize-loss', keys.length ? Object.fromEntries(keys.map(k => [k, all[Number(k)]])) : undefined)
+}
+const lossFor = (t: PlayTable, seat: number): number => { const foes = t.seats().filter(s => s !== seat); return foes.reduce((n, s) => n + (prizeLosses(t)[s] ?? 0), 0) }
+/** How many more Prize cards a seat must take to win, after its opponents' Prize Loss penalties. */
+export const prizesNeeded = (t: PlayTable, seat: number): number => Math.max(0, t.prizes(seat).left - lossFor(t, seat))
+/** Counts the extra win condition a Prize Loss penalty gives a seat: as soon as it meets or exceeds the remaining Prizes needed to win. */
+export const prizeLossWin = (t: PlayTable, seat: number): number => { const left = t.prizes(seat).left, loss = lossFor(t, seat); return left > 0 && loss > 0 && loss >= left ? 1 : 0 }
 
 type Todo = Step | { /** The attack that was chosen, once what comes before it is paid. */ do: 'launch'; name: string; by?: string; /** The first coin of the attack, when its attacker chooses it. */ chosen?: 'heads' | 'tails' } | { do: 'attach'; ids: string[]; to: Mon; /** Where they were. */ not?: string; /** A Tool that is moved, so an attack's protection counts. */ tool?: true } | { do: 'leap'; id: string; early?: true } | { /** The Energy card that was switched, once another came for it. */ do: 'swap out'; id: string; to: 'deck' | 'discard' } | { /** Attacks of the cards revealed on top of a deck. */ do: 'copied'; ids: string[]; of: Kind; from: Place } | { /** Cards of a deck that somebody puts in order. */ do: 'order'; of: number; left: string[]; done: string[]; bottom?: true } | { do: 'drop'; from: string; most: number; n?: number; to: Mon; /** What comes after it, if so many are left. */ then?: Step & { do: 'strew counters' } } | { do: 'power' } | { /** Before a card that was just played from the hand takes effect, what other cards say about it. */ do: 'calls' } | { /** The other player uses the card that was played instead. */ do: 'lend'; seat: number } | { /** Changes which card is saying what follows, after one effect has set off another. */ do: 'source'; card: string; seat: number; power?: true; name: string; attacker?: string; took?: number; lent?: boolean } | { /** For what follows, this player does it, and this one answers for it. */ do: 'who'; seat: number; decides?: number | null } | { do: 'retreat' } | { do: 'use'; line: number } | { do: 'attack' } | { do: 'hit' } | { do: 'by hand' } | { /** A card that this attack discarded goes to the hand, or to where it was. */ do: 'give back'; id: string; on?: string } | { /** The rest of `sift`: the cards lie there and somebody chooses. */ do: 'sifted'; ids: string[]; of: 'you' | 'opponent'; take: Pick[]; to: 'top' | 'discard' | 'bench'; rest?: 'shuffle' | 'top' | 'bottom'; every?: true }
 interface Entry { /** Who does it. */ as: number; step: Todo; /** Pokémon that were chosen for it. */ ids?: string[]; /** It belongs to the one before: "if you do" is about both. */ more?: true; /** It may be done for less, or not at all. */ free?: true; /** What comes before an attack's damage already did its part. */ prepped?: true; /** Comes once the attack is done, and stays when it does nothing. */ after?: true }
