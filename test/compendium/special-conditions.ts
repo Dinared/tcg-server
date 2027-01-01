@@ -436,8 +436,41 @@ const poisonDuration: Variant = {
   },
 }
 
-// modern/857/a is blocked, see the batch report: the engine records the GX attack as spent in `begins` before the
-// Confusion check, so a Confused GX attack that flips tails uses up the GX attack.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/857/a: A failed Confusion check does not use up the one GX attack per game.
+// Q: If my Confused Pokemon tries to use a GX attack and flips Tails, does that use up my "one GX attack per game"?
+// A: No. The attack was not used, so the GX attack is still available.
+// --------------------------------------------------------------------------------------------------------------------
+const GX_CONFUSION = {
+  GXer: mon("[C] Mega GX: 100 damage. (You can't use more than 1 GX attack in a game.)", { Stage: 'Basic (GX)', HP: '200', Type: 'Fire' }),
+  Dummy: mon('[C] Tap: 10 damage.', { HP: '300', Type: 'Fire' }),
+  Pad: pad,
+  'Fire Energy': energy,
+}
+const gxConfusion: Variant = {
+  name: 'rule',
+  expected: 'A Confused GX attacker that flips tails takes Confusion damage without spending its GX attack; when its next attempt flips heads the GX attack is used and spent.',
+  run: t => {
+    const g = auto(GX_CONFUSION)(t, ['GXer'], ['Dummy'], {
+      a: ['Fire Energy'], deck: lots(), bobsDeck: lots(), coins: [false, true],
+    })
+    assert.equal(g.data.turn.seat, 0, 'it is Ann\'s turn')
+    g.card('GXer', 0)!.turn = 2
+    g.attack('Mega GX')
+    assert.equal(g.flips(), 1, 'the Confusion coin was flipped')
+    assert.equal(g.harm('GXer', 0), 30, 'tails put 3 damage counters on the Attacking Pokemon')
+    assert.equal(g.harm('Dummy', 1), 0, 'the GX attack did nothing')
+    assert.ok(!(g.data.done ?? []).includes('0 gx'), 'the failed Confusion check did not spend the GX attack')
+
+    assert.equal(g.data.turn.seat, 1, 'Bob\'s turn follows')
+    g.pass(1)
+    assert.equal(g.data.turn.seat, 0, 'it is Ann\'s turn again')
+    g.attack('Mega GX')
+    assert.equal(g.flips(), 2, 'the second attempt flipped its Confusion coin')
+    assert.equal(g.harm('Dummy', 1), 100, 'heads let the GX attack through')
+    assert.ok((g.data.done ?? []).includes('0 gx'), 'the executed GX attack is now spent')
+  },
+}
 
 // --------------------------------------------------------------------------------------------------------------------
 // modern/858/a: Waking up after the other player's turn lets a Pokemon act normally on its own turn.
@@ -697,14 +730,39 @@ const whoFlips: Variant = {
   },
 }
 
-// modern/867/a is blocked, see the batch report: at the end of a turn with both Active Pokemon Asleep the engine
-// resolves the wake-up coins in table order (Ann before Bob), not with the player whose turn is next flipping first.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/867/a: Gameplay / Special Conditions
+// https://compendium.pokegym.net/ruling/867/
+// Q: When both Active Pokemon are Asleep, who tries to wake up first?
+// A: Usually you do them at the same time. If for some future reason it would matter, then the player whose turn is
+//    next would flip first.
+// --------------------------------------------------------------------------------------------------------------------
+const bothAsleep: Variant = {
+  name: 'rule',
+  expected: 'At the end of a turn in which both Active Pokemon are Asleep, Bob, whose turn is next, flips his wake-up coin before Ann.',
+  run: t => {
+    const g = auto(WHO_FLIPS)(t, ['AnnMon'], ['Dummy'], {
+      coins: [false, false], deck: lots(), bobsDeck: lots(),
+    })
+    g.card('AnnMon', 0)!.turn = 3
+    g.card('Dummy', 1)!.turn = 3
+    g.a.got = []
+    g.pass(0)
+    assert.equal(g.flips(), 2, 'both Active Pokemon flip a wake-up coin')
+    const rolls = g.a.got.filter(m => m.t === 'roll') as { t: 'roll'; seat: number }[]
+    assert.deepEqual(rolls.map(r => r.seat), [1, 0], 'Bob, whose turn is next, flips first and Ann second')
+    assert.equal(g.card('AnnMon', 0)!.turn, 3, 'tails kept AnnMon Asleep')
+    assert.equal(g.card('Dummy', 1)!.turn, 3, 'tails kept Dummy Asleep')
+  },
+}
 
-// modern/874/a is blocked, see the batch report: the engine's `ignores effects` drops every lasting effect on the
-// Defending Pokemon, including effects that alter Weakness (such as Clear Humming), so Zebstrika's attack does 100
-// instead of 50 against Clear Humming Altaria.
-// https://compendium.pokegym.net/ruling/874/ (printings: XY6_074 Altaria, XY9_049 Zebstrika)
-// The ZAP_ZONE cards are still used by modern/875/a below, where Weakness is a game mechanic and does apply.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/874/a: Zap Zone's "any effects" does not ignore Clear Humming's effect that gives Altaria no Weakness.
+// Q: Altaria has Weakness to Lightning but Clear Humming gives it no Weakness. What happens when Zebstrika attacks with
+//    Zap Zone, which makes its attack's damage ignore effects on the opponent's Active Pokemon?
+// A: "Any effects" does not include effects that alter Weakness or Resistance, so Weakness does not apply.
+// Printing: XY6_074 Altaria, XY9_049 Zebstrika.
+// --------------------------------------------------------------------------------------------------------------------
 const ZAP_ZONE = {
   Zebstrika: mon("Ability: Zap Zone. Damage from the attacks of your [L] Pokemon isn't affected by any effects on your opponent's Active Pokemon. | [C][C] Crashing Bolt: 50+ damage. If your opponent's Active Pokemon has [F] Resistance, this attack does 60 more damage.", { HP: '120', Type: 'Lightning' }),
   Altaria: mon("Ability: Clear Humming. Each of your [C] Pokemon has no Weakness. | [C][C] Wing Attack: 30 damage.", { HP: '90', Type: 'Colorless', Weakness: 'Lightning x2' }),
@@ -712,6 +770,24 @@ const ZAP_ZONE = {
   Pad: pad,
   'Fire Energy': energy,
 }
+const zapWeaknessAltered: Variant = {
+  name: 'rule',
+  expected: 'Zap Zone does not ignore Clear Humming, so Zebstrika\'s 50-damage attack does 50 to Altaria with no Weakness; it still does 100 to a Lightning-Weak Pokemon without that effect.',
+  run: t => {
+    const g = auto(ZAP_ZONE)(t, ['Zebstrika'], ['Altaria'], {
+      a: ['Fire Energy', 'Fire Energy'], deck: lots(), bobsDeck: lots(), coins: [],
+    })
+    g.attack('Crashing Bolt')
+    assert.equal(g.harm('Altaria', 1), 50, 'Clear Humming kept Weakness from doubling Crashing Bolt under Zap Zone')
+
+    const h = auto(ZAP_ZONE)(t, ['Zebstrika'], ['PlainColorless'], {
+      a: ['Fire Energy', 'Fire Energy'], deck: lots(), bobsDeck: lots(), coins: [],
+    })
+    h.attack('Crashing Bolt')
+    assert.equal(h.harm('PlainColorless', 1), 100, 'without Clear Humming, Weakness still doubles the 50 damage')
+  },
+}
+
 // --------------------------------------------------------------------------------------------------------------------
 // modern/875/a: Zap Zone does not ignore Weakness.
 // https://compendium.pokegym.net/ruling/875/
@@ -733,10 +809,34 @@ const zapWeakness: Variant = {
   },
 }
 
-// modern/876/a is blocked, see the batch report: the engine's `ignores effects` drops every lasting effect on the
-// Defending Pokemon, including effects that alter Weakness or Resistance, so an attack that ignores "any effects"
-// wrongly ignores Clear Humming and does 100 instead of 50.
-// https://compendium.pokegym.net/ruling/876/
+// --------------------------------------------------------------------------------------------------------------------
+// modern/876/a: An attack that ignores "any effects" still does not ignore Clear Humming's no-Weakness effect.
+// Q: The term "any effects" does not include effects that alter Weakness and Resistance.
+// --------------------------------------------------------------------------------------------------------------------
+const ANY_EFFECTS = {
+  Blaster: mon("[L] Blast: 50 damage. This attack's damage isn't affected by any effects on the Defending Pokemon.", { HP: '120', Type: 'Lightning' }),
+  Altaria: ZAP_ZONE.Altaria,
+  Weak: mon('[C] Tap: 10 damage.', { HP: '200', Type: 'Colorless', Weakness: 'Lightning x2' }),
+  Pad: pad,
+  'Lightning Energy': energy,
+}
+const anyEffectsWeakness: Variant = {
+  name: 'rule',
+  expected: 'An attack whose damage isn\'t affected by any effects still respects Clear Humming\'s no-Weakness effect: it does 50 to Altaria and 100 to a Lightning-Weak Pokemon without it.',
+  run: t => {
+    const g = auto(ANY_EFFECTS)(t, ['Blaster'], ['Altaria'], {
+      a: ['Lightning Energy'], deck: lots(), bobsDeck: lots(), coins: [],
+    })
+    g.attack('Blast')
+    assert.equal(g.harm('Altaria', 1), 50, 'Clear Humming kept Weakness from doubling the 50 damage')
+
+    const h = auto(ANY_EFFECTS)(t, ['Blaster'], ['Weak'], {
+      a: ['Lightning Energy'], deck: lots(), bobsDeck: lots(), coins: [],
+    })
+    h.attack('Blast')
+    assert.equal(h.harm('Weak', 1), 100, 'without Clear Humming, Weakness still doubles the 50 damage')
+  },
+}
 
 // --------------------------------------------------------------------------------------------------------------------
 // modern/877/a: Each type of a dual-type Pokemon still counts for Weakness and Resistance.
@@ -782,7 +882,59 @@ const dualType: Variant = {
   },
 }
 
+// --------------------------------------------------------------------------------------------------------------------
+// modern/823/a: A dual-type attacker multiplies once for each matching Weakness entry.
+// Q: If "Raikou & Suicune LEGEND" (Lightning/Water) attacks "Suicune & Entei LEGEND" (Weakness Lightning/Water x2),
+//    how is weakness calculated?
+// A: Since the defender is Weak to both of the attacker's types, the damage is multiplied x4.
+// --------------------------------------------------------------------------------------------------------------------
+const DUAL_WEAKNESS = {
+  Dual: mon('[C] Bolt: 100 damage.', { HP: '160', Type: 'Lightning/Water' }),
+  Single: mon('[C] Bolt: 100 damage.', { HP: '160', Type: 'Lightning' }),
+  Both: mon('[C] Tap: 10 damage.', { HP: '160', Type: 'Water/Fire', Weakness: 'Lightning/Water x2' }),
+  Additive: mon('[C] Tap: 10 damage.', { HP: '300', Type: 'Colorless', Weakness: 'Lightning/Water +20' }),
+  FireWater: mon('[C] Bolt: 100 damage.', { HP: '160', Type: 'Fire/Water' }),
+  Resisted: mon('[C] Tap: 10 damage.', { HP: '300', Type: 'Colorless', Resistance: 'Fire/Water -30' }),
+  Pad: pad,
+  'Fire Energy': energy,
+}
+const dualWeakness: Variant = {
+  name: 'rule',
+  expected: 'A Lightning/Water attacker hitting a Weakness Lightning/Water x2 defender does four times its damage; a single-type attacker does twice, additive dual Weakness adds once per matching type, and dual Resistance reduces once per matching type.',
+  run: t => {
+    const g = auto(DUAL_WEAKNESS)(t, ['Dual'], ['Both'], {
+      a: ['Fire Energy'], deck: lots(), bobsDeck: lots(), coins: [],
+    })
+    g.attack('Bolt')
+    assert.equal(g.harm('Both', 1), 400, 'both Lightning and Water Weakness applied, so 100 became x4')
+
+    const h = auto(DUAL_WEAKNESS)(t, ['Single'], ['Both'], {
+      a: ['Fire Energy'], deck: lots(), bobsDeck: lots(), coins: [],
+    })
+    h.attack('Bolt')
+    assert.equal(h.harm('Both', 1), 200, 'a Lightning-only attacker applies the Lightning Weakness only once')
+
+    const i = auto(DUAL_WEAKNESS)(t, ['Dual'], ['Additive'], {
+      a: ['Fire Energy'], deck: lots(), bobsDeck: lots(), coins: [],
+    })
+    i.attack('Bolt')
+    assert.equal(i.harm('Additive', 1), 140, 'the +20 Weakness applied for both matching types')
+    const j = auto(DUAL_WEAKNESS)(t, ['Single'], ['Additive'], {
+      a: ['Fire Energy'], deck: lots(), bobsDeck: lots(), coins: [],
+    })
+    j.attack('Bolt')
+    assert.equal(j.harm('Additive', 1), 120, 'a Lightning-only attacker adds the +20 once')
+
+    const k = auto(DUAL_WEAKNESS)(t, ['FireWater'], ['Resisted'], {
+      a: ['Fire Energy'], deck: lots(), bobsDeck: lots(), coins: [],
+    })
+    k.attack('Bolt')
+    assert.equal(k.harm('Resisted', 1), 40, 'both Fire and Water Resistance applied, reducing 100 by 30 twice')
+  },
+}
+
 const scenarios: Scenario[] = [
+  { key: 'modern/823/a', variants: [dualWeakness] },
   { key: 'modern/849/a', variants: [watchAndLearn] },
   { key: 'modern/850/a', variants: [poisonReplaced] },
   { key: 'modern/851/a', variants: [confusionFirst] },
@@ -791,6 +943,7 @@ const scenarios: Scenario[] = [
   { key: 'modern/854/a', variants: [waking] },
   { key: 'modern/855/a', variants: [benchingResets] },
   { key: 'modern/856/a', variants: [poisonDuration] },
+  { key: 'modern/857/a', variants: [gxConfusion] },
   { key: 'modern/858/a', variants: [wakeOrder] },
   { key: 'modern/859/a', variants: [poisonStingFlip] },
   { key: 'modern/860/a', variants: [alreadyAsleepFlip] },
@@ -799,7 +952,10 @@ const scenarios: Scenario[] = [
   { key: 'modern/864/a', variants: [evolution] },
   { key: 'modern/865/a', variants: [poisonTick] },
   { key: 'modern/866/a', variants: [whoFlips] },
+  { key: 'modern/867/a', variants: [bothAsleep] },
+  { key: 'modern/874/a', variants: [zapWeaknessAltered] },
   { key: 'modern/875/a', variants: [zapWeakness] },
+  { key: 'modern/876/a', variants: [anyEffectsWeakness] },
   { key: 'modern/877/a', variants: [dualType] },
 ]
 

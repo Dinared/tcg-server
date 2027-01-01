@@ -26,10 +26,31 @@ const CARDS: Record<string, Record<string, string>> = {
   Ultra: item('Discard 2 cards from your hand. Search your deck for a Pokemon, reveal it, and put it into your hand. Then, shuffle your deck.'),
   Defender: { Stage: 'Trainer - Item', Text: "Attach Defender to 1 of your Pokemon. Discard this card at the end of your opponent's next turn. Any damage done to the Pokemon Defender is attached to by attacks is reduced by 20 (after applying Weakness and Resistance)." },
   Tool: tool(),
+  'Old Tool': { Stage: 'Trainer - Item - Pokemon Tool', Text: 'The Pokemon this card is attached to gets +20 HP.' },
+  'New Tool': tool('The Pokemon this card is attached to gets +30 HP.'),
+  'Item Search': item('Search your deck for an Item card, reveal it, and put it into your hand. Then, shuffle your deck.'),
+  'Tool Search': item('Search your deck for a Pokemon Tool card, reveal it, and put it into your hand. Then, shuffle your deck.'),
+  'Trainer Search': item('Search your deck for a Trainer card, reveal it, and put it into your hand. Then, shuffle your deck.'),
   TwoSearch: supporter('Search your deck for an Item card, reveal it, and put it into your hand. Then, shuffle your deck. Draw 2 cards.'),
   FindMon: item('Search your deck for a Pokemon, reveal it, and put it into your hand. Then, shuffle your deck.'),
   'Old Switch': item("Switch 1 of your opponent's Benched Pokemon with their Active Pokemon."),
   'New Switch': item("Switch in 1 of your opponent's Benched Pokemon to the Active Spot."),
+  DrawOne: item('Draw a card.'),
+  Juniper: supporter('Discard your hand and draw 7 cards.'),
+  Torch: item("Discard a [R] Energy card from your hand. (If you can't discard a [R] Energy card, you can't play this card.) Draw 2 cards."),
+  Heal30: item('Heal 30 damage from 1 of your Pokemon.'),
+  HealUp: item('Remove up to 3 damage counters from 1 of your Pokemon.'),
+  FlipHeal: item('Flip a coin. If heads, heal 30 damage from 1 of your Pokemon.'),
+  'Life Herb': item('Flip a coin. If heads, heal 60 damage and remove all Special Conditions from 1 of your Pokemon.'),
+  'Center Lady': supporter('Heal 60 damage and remove all Special Conditions from 1 of your Pokemon.'),
+  CureAll: item('Remove all Special Conditions from 1 of your Pokemon.'),
+  'TM Alpha': { Stage: 'Trainer - Technical Machine', Text: "Attach this card to 1 of your Pokemon in play. That Pokemon may use this card's attack instead of its own. | [-] Alpha: 20 damage." },
+  'TM Beta': { Stage: 'Trainer - Technical Machine', Text: "Attach this card to 1 of your Pokemon in play. That Pokemon may use this card's attack instead of its own. | [-] Beta: 30 damage." },
+  'Technical Machine: Boost': { Stage: 'Trainer - Pokemon Tool', Text: 'The Pokemon this card is attached to gets +20 HP.' },
+  Twice: mon('[-] Tap: 50 damage. | This Pokemon may attack twice each turn. (If the first attack Knocks Out your opponent\'s Active Pokemon, you may attack again after your opponent chooses a new Active Pokemon.)'),
+  Gambler: item('Shuffle your hand into your deck. Flip a coin. If heads, draw 8 cards. If tails, draw 1 card.'),
+  Trader: item('Trade a card in your hand for a card in your deck. Show both cards to your opponent. Shuffle your deck afterward.'),
+  Lass: item('You and your opponent show each other your hands, then shuffle all Trainer cards in your hand back into your deck.'),
 }
 
 const names = (g: G, zone: string, seat = 0) => g.pile(zone, seat)
@@ -116,10 +137,27 @@ const toolWithOtherTrainer: Variant = {
   },
 }
 
-// ---- modern/1814/a is blocked, see the batch report --------------------------------------------------------------
-// The engine's IS.item matches a Stage of "Trainer - Item - Pokemon Tool", so an old-style printable Tool
-// is still found by an Item-card search even though the ruling says old Tools are no longer Item cards.
-// Reproduced: searching the deck for an Item card lists OldTool (Stage Trainer - Item - Pokemon Tool) as ok.
+// ---- modern/1814/a ------------------------------------------------------------------------------------------------
+// Modern ruling 1814: https://compendium.pokegym.net/ruling/1814/
+// Text: Beginning with the Scarlet & Violet expansion, "Pokemon Tool" will be its own category of Trainer card;
+// Pokemon Tool cards will no longer be printed as Item cards. Pokemon Tool cards from all previous series will
+// receive errata to align with these changes.
+const oldToolNotItem: Variant = {
+  name: 'rule',
+  expected: 'An old-style Tool printed as "Trainer - Item - Pokemon Tool" is not found by an Item-card search, while it is still found by a Pokemon Tool search and a Trainer search.',
+  run: t => {
+    const found = (search: string) => {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: [search], deck: ['Old Tool', 'New Tool', 'FindMon', 'Zed'], bobsDeck: Array(8).fill('Zed') })
+      g.play(search)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, `${search} asks which card to take from the deck`)
+      return q.cards.filter(c => c.ok).map(c => c.front.name).toSorted()
+    }
+    assert.deepEqual(found('Item Search'), ['FindMon'], 'the old-style Tool is not an Item card, nor is the modern Tool')
+    assert.deepEqual(found('Tool Search'), ['New Tool', 'Old Tool'], 'both the old-style and modern Tools are Pokemon Tool cards')
+    assert.deepEqual(found('Trainer Search'), ['FindMon', 'New Tool', 'Old Tool'], 'the old-style Tool is still a Trainer card')
+  },
+}
 
 // ---- modern/1823/a -------------------------------------------------------------------------------------------------
 // Modern ruling 1823: https://compendium.pokegym.net/ruling/1823/
@@ -148,11 +186,76 @@ const switchWording: Variant = {
   },
 }
 
-// ---- modern/921/a, modern/923/a and modern/928/a are blocked, see the batch report -------------------------------
-// Technical Machine cards are classified as tool kind and the engine allows only one tool kind on a Pokemon,
-// so attaching two Technical Machines (or two copies of the same one) to one Pokemon is refused. Reproduced:
-// attaching TM1 then TM2 to Plain says "Plain has a tool already". 923 also needs both TMs attached to test
-// that only one attack can then be used that turn.
+// ---- modern/840/a -------------------------------------------------------------------------------------------------
+// Modern ruling 840: https://compendium.pokegym.net/ruling/840/
+// Q: Can I use Professor Elm's Training Method if there are zero cards left in my deck?
+// A: No, you cannot search through your deck if there's nothing there to search. If there are cards in the deck you can
+// fail to find a Pokemon because you don't know what may be in a deck, but since you do know whether there are ANY
+// cards or not you cannot search through an empty deck.
+const searchEmptyDeck: Variant = {
+  name: 'rule',
+  expected: 'A Trainer that searches the deck cannot be played while the deck has no cards; with a card in the deck it is played, finds that card and goes to the discard pile.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['FindMon'], bobsDeck: ['Zed', 'Zed'] })
+    const id = g.a.hand().find(c => c.front.name === 'FindMon')!.id
+    assert.ok(!(id in g.game.playable(0)), 'FindMon is not offered with an empty deck')
+    assert.equal(g.game.availability(0).options[id], undefined, 'there is no play action for it')
+    g.a.got = []
+    g.play('FindMon')
+    assert.match(g.lines(g.a).join('\n'), /FindMon says by hand: it would do nothing now/, 'the refusal is announced')
+    assert.deepEqual(names(g, 'Discard'), [], 'the refused Trainer is not discarded')
+    assert.deepEqual(names(g, 'hand'), [], 'the deck stays empty and nothing was taken')
+
+    const h = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['FindMon'], deck: ['Chosen'], bobsDeck: ['Zed', 'Zed'] })
+    h.play('FindMon')
+    const q = h.q(h.a)
+    assert.ok(q?.cards?.some(c => c.ok && c.front.name === 'Chosen'), 'Chosen can be searched')
+    const chosen = q!.cards!.find(c => c.ok && c.front.name === 'Chosen')!
+    h.a.do({ do: 'answer', step: q!.step, port: 'pick', ids: [chosen.id] })
+    assert.ok(names(h, 'hand').includes('Chosen'), 'Chosen is in hand')
+    assert.deepEqual(names(h, 'Discard'), ['FindMon'], 'FindMon went to the discard pile')
+  },
+}
+
+// ---- modern/921/a and modern/928/a ------------------------------------------------------------------------------
+// Modern ruling 921: https://compendium.pokegym.net/ruling/921/
+// Q: Can you attach multiple copies of the same TM to the same Pokemon? A: Yes.
+// Modern ruling 928: https://compendium.pokegym.net/ruling/928/
+// Q: Can you attach 2 Technical Machines to the same Pokemon at the same time? A: Yes.
+const tmCopiesStack: Variant = {
+  name: 'rule',
+  expected: 'Two copies of the same legacy Technical Machine can both be attached to one Pokemon, while a modern Pokemon Tool Technical Machine still follows the one-Tool-per-Pokemon limit.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['TM Alpha', 'TM Alpha', 'Technical Machine: Boost', 'Technical Machine: Boost'], bobsDeck: ['Zed'] })
+    const active = g.card('Plain')!.id, of = (n: string) => g.a.hand().filter(c => c.front.name === n)
+    const [a1, a2] = of('TM Alpha')
+    g.a.got = []; g.a.do({ do: 'attach', ids: [a1.id], to: active }); assert.deepEqual(g.notices(g.a), [], 'the first TM attaches')
+    g.a.got = []; g.a.do({ do: 'attach', ids: [a2.id], to: active }); assert.deepEqual(g.notices(g.a), [], 'a second copy of the same TM attaches')
+    assert.deepEqual(g.on('Plain'), ['TM Alpha', 'TM Alpha'], 'both copies of the same TM are attached to Plain')
+
+    const [m1, m2] = of('Technical Machine: Boost')
+    g.a.got = []; g.a.do({ do: 'attach', ids: [m1.id], to: active }); assert.deepEqual(g.notices(g.a), [], 'a modern Tool TM attaches')
+    g.a.got = []; g.a.do({ do: 'attach', ids: [m2.id], to: active })
+    assert.match(g.notices(g.a).at(-1) ?? '', /Plain has a tool already/, 'a second modern Pokemon Tool TM is refused')
+    assert.ok(g.a.hand().some(c => c.id === m2.id), 'the refused modern TM stays in hand')
+  },
+}
+
+const tmDifferentStack: Variant = {
+  name: 'rule',
+  expected: 'Two different legacy Technical Machines can both be attached to the same Pokemon.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['TM Alpha', 'TM Beta'], bobsDeck: ['Zed'] })
+    const active = g.card('Plain')!.id
+    for (const name of ['TM Alpha', 'TM Beta']) {
+      const card = g.a.hand().find(c => c.front.name === name)!
+      g.a.got = []
+      g.a.do({ do: 'attach', ids: [card.id], to: active })
+      assert.deepEqual(g.notices(g.a), [], `${name} attaches`)
+    }
+    assert.deepEqual(g.on('Plain').toSorted(), ['TM Alpha', 'TM Beta'], 'both different TMs are attached to Plain')
+  },
+}
 
 // ---- modern/922/a -------------------------------------------------------------------------------------------------
 // Modern ruling 922: https://compendium.pokegym.net/ruling/922/
@@ -182,14 +285,193 @@ const supporterEffectsInOrder: Variant = {
   },
 }
 
-// ---- modern/924/a, modern/925/a and modern/930/a are blocked, see the batch report ---------------------------------
-// 924: a draw Trainer is still playable and is discarded even when the deck is empty; the no-effect check
-//      (idle/begin) does not cover drawing with no cards in the deck.
-// 925: a healing Trainer is still playable on a Pokemon with no damage; the no-effect check does not cover
-//      healing that would do nothing.
-// 930: the text reader does not understand the old Pokemon Trader and Lass wordings (readPokemon returns manual),
-//      and the engine skips shuffling a deck when "shuffle your hand into your deck" resolves with an empty hand,
-//      so the zero-hand Gambler case cannot be demonstrated as the ruling requires.
+// ---- modern/923/a -------------------------------------------------------------------------------------------------
+// Modern ruling 923: https://compendium.pokegym.net/ruling/923/
+// Q: Can you play 2 TM's together on your active Pokemon? A: Yup. One attack per turn, doesn't matter if you have two
+// copies of it. You can only use one cube to attack. You don't have two attacks.
+const tmOneAttack: Variant = {
+  name: 'rule',
+  expected: 'With two Technical Machines attached to one Pokemon that may attack twice, both TM attacks are offered at first, but after one TM attack is used no further Technical Machine attack is offered that turn.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Twice'], ['Zed'], { hand: ['TM Alpha', 'TM Beta'], bobsDeck: ['Zed'] })
+    const active = g.card('Twice')!.id
+    for (const name of ['TM Alpha', 'TM Beta']) g.a.do({ do: 'attach', ids: [g.a.hand().find(c => c.front.name === name)!.id], to: active })
+    g.a.do({ do: 'attack' })
+    let q = g.q(g.a)
+    assert.ok(q?.choices?.some(c => c.port === 'attack' && c.label.startsWith('Alpha')), 'Alpha is offered')
+    assert.ok(q?.choices?.some(c => c.port === 'attack' && c.label.startsWith('Beta')), 'Beta is offered')
+    const alpha = q!.choices.find(c => c.port === 'attack' && c.label.startsWith('Alpha'))!
+    g.a.do({ do: 'answer', step: q!.step, port: alpha.port, value: alpha.value })
+    assert.equal(g.harm('Zed', 1), 20, 'Alpha did 20 damage')
+
+    g.a.got = []
+    g.a.do({ do: 'attack' })
+    q = g.q(g.a)
+    assert.ok(q, 'the second attack choice is asked because Twice may attack twice')
+    assert.ok(!q!.choices.some(c => c.port === 'attack' && /^(Alpha|Beta)/.test(c.label)), 'no Technical Machine attack is offered again this turn')
+    assert.ok(q!.choices.some(c => c.port === 'attack' && c.label.startsWith('Tap')), 'the printed attack is still offered')
+  },
+}
+
+// ---- modern/924/a and modern/925/a ------------------------------------------------------------------------------
+// Modern ruling 924: https://compendium.pokegym.net/ruling/924/
+// Q: Can you play Professor Juniper or Fiery Torch, or any draw Trainer, with no cards in your deck?
+// A: No, you cannot play a Trainer when it is known that it will have no effect.
+// Modern ruling 925: https://compendium.pokegym.net/ruling/925/
+// Q: Could I play a trainer if it's obvious that it will have no effect (i.e. Life Herb on a Pokemon without any damage
+// and with no Special Conditions on it)? A: No, you cannot play a card if it is obvious that you cannot do what the
+// card is supposed to do at that moment.
+const drawEmptyDeck: Variant = {
+  name: 'rule',
+  expected: 'A draw Trainer is not offered and does nothing with an empty deck; with a card in the deck it draws it and goes to the discard pile.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['DrawOne'], bobsDeck: ['Zed', 'Zed'] })
+    const id = g.a.hand().find(c => c.front.name === 'DrawOne')!.id
+    assert.ok(!(id in g.game.playable(0)), 'DrawOne is not offered with an empty deck')
+    g.a.got = []
+    g.play('DrawOne')
+    assert.match(g.lines(g.a).join('\n'), /DrawOne says by hand: it would do nothing now/, 'the refusal is announced')
+    assert.deepEqual(names(g, 'Discard'), [], 'the refused draw Trainer is not discarded')
+    assert.deepEqual(names(g, 'hand'), [], 'no card was drawn')
+
+    const h = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['DrawOne'], deck: ['Chosen'], bobsDeck: ['Zed', 'Zed'] })
+    h.play('DrawOne')
+    assert.deepEqual(names(h, 'hand'), ['Chosen'], 'the deck card was drawn')
+    assert.deepEqual(names(h, 'Discard'), ['DrawOne'], 'DrawOne went to the discard pile')
+
+    // Professor Juniper and Fiery Torch are also refused with an empty deck.
+    for (const [card, extra] of [['Juniper', []], ['Juniper', ['Fire Energy']], ['Torch', ['Fire Energy']]] as const) {
+      const e = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: [card, ...extra], bobsDeck: ['Zed', 'Zed'] })
+      const cid = e.a.hand().find(c => c.front.name === card)!.id
+      assert.ok(!(cid in e.game.playable(0)), `${card} is not offered with an empty deck`)
+      e.a.got = []
+      e.play(card)
+      assert.match(e.lines(e.a).join('\n'), new RegExp(`${card} says by hand: it would do nothing now`), `${card}'s refusal is announced`)
+      assert.deepEqual(names(e, 'Discard'), [], `the refused ${card} is not discarded`)
+    }
+  },
+}
+
+const healWithoutTarget: Variant = {
+  name: 'rule',
+  expected: 'A healing, damage-counter-removing, curing, or flip-gated healing Trainer is not offered and does nothing when no Pokemon has damage or a removable Special Condition, while each works on a damaged or affected Pokemon.',
+  run: t => {
+    for (const [card, counters, condition] of [['Heal30', 3, false], ['HealUp', 2, false], ['FlipHeal', 3, false], ['Life Herb', 3, false], ['Life Herb', 0, true], ['Center Lady', 3, false], ['Center Lady', 0, true], ['CureAll', 0, true]] as const) {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: [card], coins: [true], bobsDeck: ['Zed', 'Zed'] })
+      const id = g.a.hand().find(c => c.front.name === card)!.id
+      assert.ok(!(id in g.game.playable(0)), `${card} is not offered without a damaged or affected Pokemon`)
+      g.a.got = []
+      g.play(card)
+      assert.match(g.lines(g.a).join('\n'), new RegExp(`${card} says by hand: it would do nothing now`), `${card}'s refusal is announced`)
+      assert.deepEqual(names(g, 'Discard'), [], `the refused ${card} is not discarded`)
+
+      const h = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: [card], coins: [true], bobsDeck: ['Zed', 'Zed'] })
+      if (condition) h.card('Plain')!.turn = 3
+      else h.card('Plain')!.counters.white = counters
+      const hid = h.a.hand().find(c => c.front.name === card)!.id
+      assert.ok(hid in h.game.playable(0), `${card} is offered with a damaged or affected Pokemon`)
+      h.play(card)
+      if (card === 'HealUp') {
+        const q = h.q(h.a)
+        const c = q?.choices?.find(c => c.port === 'n' && c.value === counters) ?? q?.choices?.[0]
+        assert.ok(q && c, 'HealUp asks how many damage counters to remove')
+        h.a.do({ do: 'answer', step: q!.step, port: c!.port, value: c!.value })
+      } else if (h.q(h.a)) h.settle()
+      assert.deepEqual(names(h, 'Discard'), [card], `${card} was played and discarded`)
+      if (condition) assert.equal(h.card('Plain')!.turn ?? 0, 0, `${card} removed the Special Condition`)
+      else assert.equal(h.harm('Plain', 0), 0, `${card} healed the damage`)
+    }
+  },
+}
+
+// ---- modern/930/a -------------------------------------------------------------------------------------------------
+// Modern ruling 930: https://compendium.pokegym.net/ruling/930/
+// Q: Last week you said that many cards (Lass, etc.) don't require shuffling their deck if they don't have any cards
+// in their hand (Nov 30, 2000, Q4 & Q15). But, a previous ruling for Gambler said that you DO have to shuffle (May 11,
+// 2000, Q131). Please clarify & confirm. Thanks.
+// A: Read every card... on Gambler it specifically states 'shuffle your hand into your deck'. Since your 'hand' can be
+// a 'hand' of zero cards you could shuffle if you had no cards in your hand in this case. However, cards that say
+// trade a card in your hand for one in your deck, and you don't have one to trade; you can't shuffle in that case.
+// Lass says 'shuffle all Trainer cards in your hand back into your deck. If you have no trainers, you can't shuffle your deck.'
+const legacyTrainerShuffles: Variant = {
+  name: 'rule',
+  expected: 'Gambler still shuffles the deck with an empty hand; Pokemon Trader cannot be played or shuffle when no card is in hand to trade, and trades a hand card for a deck card when one is there; Lass shuffles Trainer cards from the hand into the deck but does not shuffle when no Trainer card is in hand.',
+  run: t => {
+    const watchShuffles = (g: G) => {
+      let shuffles = 0
+      const original = g.game.shuffle
+      g.game.shuffle = (cards: any[]) => { shuffles++; return original(cards) }
+      t.after(() => { g.game.shuffle = original })
+      return () => shuffles
+    }
+    // Gambler: a hand of zero cards still shuffles the deck.
+    {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['Gambler'], deck: ['Chosen', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'], coins: [true] })
+      const shuffles = watchShuffles(g)
+      g.play('Gambler')
+      g.settle()
+      assert.equal(shuffles(), 1, 'Gambler shuffles the deck even when its player had no cards in hand')
+      assert.deepEqual(names(g, 'Discard'), ['Gambler'], 'Gambler resolved and went to the discard pile')
+    }
+
+    // Pokemon Trader: with no card in hand to trade it cannot be played, and the deck is not shuffled.
+    {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['Trader'], deck: ['Chosen', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+      const shuffles = watchShuffles(g)
+      const id = g.a.hand().find(c => c.front.name === 'Trader')!.id
+      assert.ok(!(id in g.game.playable(0)), 'Trader is not offered with no card in hand to trade')
+      g.play('Trader')
+      assert.equal(shuffles(), 0, 'Trader does not shuffle when there is no card to trade')
+      assert.deepEqual(names(g, 'Discard'), [], 'Trader did not resolve into its trade and the discard pile')
+      assert.deepEqual(names(g, 'Deck').toSorted(), ['Chosen', 'Zed', 'Zed'], 'the deck was not changed by a trade')
+    }
+
+    // Control: with a card in hand, Trader trades it for a card from the deck and shuffles.
+    {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['Trader', 'Pad1'], deck: ['Chosen', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+      const shuffles = watchShuffles(g)
+      g.play('Trader')
+      for (let i = 0; i < 6; i++) {
+        const q = g.q(g.a)
+        if (!q) break
+        if (q.cards) {
+          const wanted = q.cards.find(c => c.ok && c.front.name === 'Chosen') ?? q.cards.find(c => c.ok && c.front.name === 'Pad1') ?? q.cards.find(c => c.ok)
+          assert.ok(wanted, `a trade card can be chosen among ${q.cards.filter(c => c.ok).map(c => c.front.name).join(', ')}`)
+          g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [wanted.id] })
+        } else {
+          const c = q.choices.find(c => c.port === 'yes') ?? q.choices[0]
+          g.a.do({ do: 'answer', step: q.step, port: c.port, ...(c.value === undefined ? {} : { value: c.value }) })
+        }
+      }
+      assert.ok(names(g, 'hand').includes('Chosen'), 'the traded card from the deck is in hand')
+      assert.ok(!names(g, 'hand').includes('Pad1'), 'the card traded from hand left the hand')
+      assert.ok(names(g, 'Deck').includes('Pad1'), 'the traded hand card went into the deck')
+      assert.equal(shuffles(), 1, 'Trader shuffled the deck after the trade')
+      assert.deepEqual(names(g, 'Discard'), ['Trader'], 'Trader went to the discard pile after resolving')
+    }
+
+    // Lass: a Trainer card in hand is shuffled back into the deck; no Trainer in hand means no shuffle.
+    {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['Lass', 'DrawOne'], deck: ['Chosen', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+      const shuffles = watchShuffles(g)
+      g.play('Lass')
+      g.settle()
+      assert.ok(!names(g, 'hand').includes('DrawOne'), 'the Trainer card left the hand')
+      assert.ok(names(g, 'Deck').includes('DrawOne'), 'the Trainer card was shuffled back into the deck')
+      assert.ok(shuffles() >= 1, 'Lass shuffled the deck when a Trainer card was in hand')
+      assert.deepEqual(names(g, 'Discard'), ['Lass'], 'Lass went to the discard pile after resolving')
+    }
+    {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['Lass', 'Pad1'], deck: ['Chosen', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+      const shuffles = watchShuffles(g)
+      g.play('Lass')
+      g.settle()
+      assert.ok(names(g, 'hand').includes('Pad1'), 'the non-Trainer card stayed in hand')
+      assert.equal(shuffles(), 0, 'Lass does not shuffle when no Trainer card is in hand')
+      assert.deepEqual(names(g, 'Discard'), ['Lass'], 'Lass still went to the discard pile after resolving')
+    }
+  },
+}
 
 // ---- modern/929/a -------------------------------------------------------------------------------------------------
 // Modern ruling 929: https://compendium.pokegym.net/ruling/929/
@@ -226,11 +508,19 @@ const emptySearchNoShare: Variant = {
 }
 
 const scenarios: Scenario[] = [
+  { key: 'modern/1814/a', variants: [oldToolNotItem] },
   { key: 'modern/1823/a', variants: [switchWording] },
+  { key: 'modern/840/a', variants: [searchEmptyDeck] },
   { key: 'modern/916/a', variants: [trainerSequence] },
   { key: 'modern/917/a', variants: [toolWithOtherTrainer] },
+  { key: 'modern/921/a', variants: [tmCopiesStack] },
   { key: 'modern/922/a', variants: [supporterEffectsInOrder] },
+  { key: 'modern/923/a', variants: [tmOneAttack] },
+  { key: 'modern/924/a', variants: [drawEmptyDeck] },
+  { key: 'modern/925/a', variants: [healWithoutTarget] },
+  { key: 'modern/928/a', variants: [tmDifferentStack] },
   { key: 'modern/929/a', variants: [emptySearchNoShare] },
+  { key: 'modern/930/a', variants: [legacyTrainerShuffles] },
 ]
 
 export default scenarios

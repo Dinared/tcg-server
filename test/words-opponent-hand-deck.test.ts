@@ -178,7 +178,7 @@ test('a chosen Basic or Evolution card of the revealed hand goes under the deck,
 
 test('any revealed card can be chosen for the bottom of the opponent deck', t => {
   for (const choose of ['Cheer', 'Next']) { const g = match(t, ['Brain'], ['Plain'], { on: { a: ['Psychic Energy'] }, theirs: ['Weak'] }); g.add(['Cheer', 'Next'], 1, HAND); g.go('Brain'); g.pick([choose]); assert.deepEqual(g.pile('Deck', 1), [choose]); assert.deepEqual(g.hand(1), ['Weak'].concat(['Cheer', 'Next'].filter(n => n !== choose)).toSorted()) }
-  const h = match(t, ['Fetch'], ['Plain'], { theirs: ['Weak'] }); h.add(['Cheer', 'Next'], 1, HAND); h.go('Fetch'); assert.ok(!h.q()?.cards); assert.deepEqual(h.hand(1), ['Cheer', 'Next', 'Weak']); const i = match(t, ['Fetch'], ['Plain'], { theirs: ['Weak'] }); i.add(['Gadget', 'A Red Ball', 'Cheer'], 1, HAND); i.go('Fetch'); i.pick(['Gadget']); assert.deepEqual(i.pile('Deck', 1), ['Gadget']); assert.deepEqual(i.hand(1), ['A Red Ball', 'Cheer', 'Weak'])
+  const h = match(t, ['Fetch'], ['Plain'], { theirs: ['Weak'] }); h.add(['Cheer', 'Next'], 1, HAND); h.go('Fetch'); assert.ok(!h.q()?.cards); assert.deepEqual(h.hand(1), ['Cheer', 'Next', 'Weak']); const i = match(t, ['Fetch'], ['Plain'], { theirs: ['Weak'] }); i.add(['Gadget', 'A Red Ball', 'A Blue Ball', 'Cheer'], 1, HAND); i.go('Fetch'); assert.deepEqual(i.q()?.cards?.filter(c => c.ok).map(c => c.front.name).toSorted(), ['A Blue Ball', 'A Red Ball'], 'the old-style Tool is not an Item card for Fetch'); i.pick(['A Red Ball']); assert.deepEqual(i.pile('Deck', 1), ['A Red Ball']); assert.deepEqual(i.hand(1), ['A Blue Ball', 'Cheer', 'Gadget', 'Weak'])
 })
 
 test('for each heads one card of the revealed hand goes under the deck, but no coin means no choice', t => {

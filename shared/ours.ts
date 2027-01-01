@@ -86,6 +86,10 @@ export interface Ours {
   extends: string
   /** Render Pokémon energy symbols in card text and attack choices. */
   energyIcons?: true
+  /** Rules era for games that keep historical rules. Defaults to "modern" when absent. */
+  era?: 'modern' | 'wotc'
+  /** Tournament Prize Loss penalties by the seat that received them, in Prizes the opponent needs fewer to win. */
+  prizeLoss?: Record<number, number>
   /** How much of each attached card shows. */
   peek: number
   zones: Record<string, { at: [number, number]; grid?: Grid; /** Everybody may see these cards, whatever Lackey's plugin says. */ open?: true }>
@@ -177,6 +181,11 @@ export function checkCourse(o: Ours) {
     for (const e of l.each) { if (!e.what || !count(e.n)) throw new Error('"each" of "limits" needs "what" and a whole number from 1'); for (const p of [...Object.values(e.when), e.beginner ?? '']) new RegExp(p) }
     for (const [k, n] of Object.entries(l.attached ?? {})) if (!count(n) || !o.kinds.some(q => q.key === k)) throw new Error(`"attached" of "limits" needs one of the kinds and a whole number from 1: ${k}`)
     if (l.inPlay !== undefined && (!count(l.inPlay.n) || !l.inPlay.why)) throw new Error('"inPlay" of "limits" needs a whole number from 1 and "why"'); if (l.evolve) new RegExp(l.evolve.early)
+  }
+  if (o.era !== undefined && o.era !== 'modern' && o.era !== 'wotc') throw new Error('"era" must be "modern" or "wotc"')
+  if (o.prizeLoss !== undefined) {
+    if (!o.prizeLoss || typeof o.prizeLoss !== 'object' || Array.isArray(o.prizeLoss)) throw new Error('"prizeLoss" must be an object by seat')
+    for (const [seat, n] of Object.entries(o.prizeLoss)) if (!/^\d+$/.test(seat) || !Number.isInteger(n) || n < 0) throw new Error(`"prizeLoss" needs a non-negative whole number for each seat: ${seat}`)
   }
   const s = o.setup; if (!s) return
   if (!count(s.hand) || !count(s.prizes?.n) || !Object.hasOwn(o.zones, s.prizes.zone)) throw new Error('"setup" needs a hand, and a number of prizes with one of the zones')

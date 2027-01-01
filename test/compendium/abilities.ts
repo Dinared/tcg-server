@@ -119,8 +119,38 @@ const darkest: Variant = {
   },
 }
 
-// modern/2149/a (Team Rocket's Porygon-Z — Reconstitute) is blocked, see the batch report:
-// the engine offers the Ability with an empty deck and lets its discard cost be paid for no draw.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/2149/a: Team Rocket's Porygon-Z — Reconstitute.
+// Q: Can I use Team Rocket's Porygon-Z's "Reconstitute" Ability to discard two cards from my hand if I have no cards in
+// my deck? A: No, because the discard is a cost to use its Ability. If you aren't able to draw a card, then you can't
+// just pay the cost of the Ability.
+// --------------------------------------------------------------------------------------------------------------------
+const RECONSTITUTE: Record<string, Record<string, string>> = {
+  'Porygon-Z': mon('Ability: Reconstitute. Once during your turn, you may discard 2 cards from your hand in order to draw a card. | [C] Tap: 10 damage.', { Stage: 'Stage 2 - Porygon2', HP: '150' }),
+  A: mon(), B: mon(), Pad: mon(),
+}
+const reconstitute: Variant = {
+  name: 'rule',
+  expected: 'With an empty deck Reconstitute is refused before its discard cost is paid; with a card in the deck it discards 2 cards from the hand and draws 1.',
+  run: t => {
+    const g = duel(t, RECONSTITUTE, ['Porygon-Z'], ['A'], {}, ['A', 'B'])
+    assert.equal(names(g, HAND).length, 2, 'Ann has two cards in hand')
+    g.a.got = []
+    g.a.do({ do: 'ability', id: g.card('Porygon-Z')!.id })
+    assert.equal(g.q(g.a) ?? null, null, 'the Ability is refused without a question')
+    assert.deepEqual(names(g, g.room.game.rules.discard!), [], 'no card was discarded for the cost')
+    assert.equal(names(g, HAND).length, 2, 'both cards remain in hand')
+    assert.match(g.said() ?? '', /Reconstitute of Porygon-Z would do nothing now/, 'the refusal is announced')
+
+    const h = duel(t, RECONSTITUTE, ['Porygon-Z'], ['A'], {}, ['A', 'B'])
+    stock(h, 0, h.room.game.rules.deck!, RECONSTITUTE, ['Pad'])
+    h.a.do({ do: 'ability', id: h.card('Porygon-Z')!.id })
+    if (h.q(h.a)?.choices?.some(c => c.port === 'power')) choose(h, 0, undefined, 'power')
+    settle(h, (_seat, q) => (q.cards ? 'A' : undefined))
+    assert.deepEqual(names(h, h.room.game.rules.discard!).toSorted(), ['A', 'B'], 'both cards were discarded for the cost')
+    assert.deepEqual(names(h, HAND), ['Pad'], 'one card was drawn from the deck')
+  },
+}
 
 // --------------------------------------------------------------------------------------------------------------------
 // modern/2151/a: Team Rocket's Orbeetle — Rocket Brain.
@@ -537,8 +567,74 @@ const livelyFlower: Variant = {
   },
 }
 
-// modern/2257/a (Battle Cage and Adrena-Brain) is blocked, see the batch report:
-// the engine applies the moved damage counters to the protected Benched Pokemon instead of removing them.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/2257/a: Battle Cage stops moved damage counters from being placed on a protected Benched Pokemon.
+// Q: If Battle Cage is in play and I use Munkidori's "Adrena-Brain" Ability to try and move 3 damage counters from
+//    one of my Pokemon to one of my opponent's Benched Pokemon, what happens?
+// A: The three damage counters are removed from your Pokemon, but since they cannot be placed onto Benched Pokemon
+//    they just vanish from play.
+// --------------------------------------------------------------------------------------------------------------------
+const BATTLE_CAGE: Record<string, Record<string, string>> = {
+  Munkidori: mon("Ability: Adrena-Brain. Once during your turn, you may move 3 damage counters from 1 of your Pokemon to 1 of your opponent's Pokemon. | [C] Tap: 10 damage.", { HP: '120', Type: 'Psychic' }),
+  Guard: mon('[C] Tap: 10 damage.', { HP: '200', Type: 'Fire' }),
+  Target: mon('[C] Tap: 10 damage.', { HP: '100', Type: 'Water' }),
+  'Fire Energy': energy,
+  'Battle Cage': stadium("Prevent all damage counters from being placed on Benched Pokemon (both yours and your opponent's) by effects of attacks and Abilities from the opponent's Pokemon. (Damage from attacks is still taken.)"),
+}
+const movedCountersProtected: Variant = {
+  name: 'rule',
+  expected: 'With Battle Cage in play, Adrena-Brain removes the 3 damage counters from Ann\'s Pokemon but places none on the protected Benched Pokemon; without Battle Cage they go onto the Bench.',
+  run: t => {
+    const move = (cage: boolean) => {
+      const g = duel(t, BATTLE_CAGE, ['Munkidori'], ['Guard', 'Target'], {}, cage ? ['Battle Cage'] : [])
+      if (cage) g.lay('Battle Cage')
+      g.card('Munkidori', 0)!.counters.white = 3
+      g.a.do({ do: 'ability', id: g.card('Munkidori', 0)!.id })
+      if (g.q(g.a)?.choices?.some(c => c.port === 'power')) choose(g, 0, undefined, 'power')
+      settle(g, (_seat, q) => {
+        if (q.cards) return q.cards.some(c => c.ok && c.front?.name === 'Target') ? 'Target' : undefined
+        return q.choices?.some(c => c.label === '3') ? '3' : undefined
+      })
+      return g
+    }
+    const g = move(true)
+    assert.equal(g.harm('Munkidori', 0), 0, 'the 3 damage counters were removed from the source Pokemon')
+    assert.equal(g.harm('Target', 1), 0, 'the protected Benched Pokemon got no damage counters')
+    assert.equal(g.harm('Guard', 1), 0, 'the other Pokemon got no damage counters either')
+
+    const control = move(false)
+    assert.equal(control.harm('Munkidori', 0), 0, 'the 3 damage counters were removed from the source Pokemon')
+    assert.equal(control.harm('Target', 1), 30, 'without Battle Cage the 3 damage counters go onto the Benched Pokemon')
+  },
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// modern/2310/a: Mist Energy prevents attack effects only, so Shell Spikes may still discard an Energy from its attacker.
+// Q: If I have a Turtonator with "Shell Spikes" Ability active, what happens if it gets damaged by an opponent's attack
+//    by a Pokemon that has a Mist Energy attached to it?
+// A: Mist Energy only prevents effects of attacks and Shell Spikes is an Ability, so you will get to discard your
+//    choice of an energy card from the attacking Pokemon.
+// --------------------------------------------------------------------------------------------------------------------
+const SHELL_SPIKES: Record<string, Record<string, string>> = {
+  Turtonator: mon("Ability: Shell Spikes. If this Pokemon is in the Active Spot and is damaged by an attack from your opponent's Pokemon (even if this Pokemon is Knocked Out), discard an Energy from the Attacking Pokemon. | [R][R][C] Heat Breath: 80+ damage. Flip a coin. If heads, this attack does 80 more damage.", { HP: '120', Type: 'Fire' }),
+  Attacker: mon('[C] Tap: 50 damage.', { HP: '200' }),
+  'Mist Energy': { Stage: 'Energy - Special', Text: "As long as this card is attached to a Pokemon, it provides [C] Energy. Prevent all effects of attacks used by your opponent's Pokemon done to the Pokemon this card is attached to. (Existing effects are not removed. Damage is not an effect.)" },
+  'Fire Energy': energy,
+}
+const shellSpikesMist: Variant = {
+  name: 'rule',
+  expected: 'Shell Spikes is an Ability, so Mist Energy does not prevent it: Ann chooses and discards the Mist Energy attached to her Attacking Pokemon.',
+  run: t => {
+    const g = duel(t, SHELL_SPIKES, ['Attacker'], ['Turtonator'], { a: ['Mist Energy', 'Fire Energy'] }, [])
+    attackWith(g, 0, 'Tap')
+    assert.equal(g.harm('Turtonator', 1), 50, 'Tap did 50 damage to Turtonator')
+    settle(g, (_seat, q) => (q.cards ? 'Mist Energy' : undefined))
+    const attached = g.data.table.filter(c => c.on === g.card('Attacker', 0)!.id).map(c => g.data.prints[c.print].name)
+    assert.deepEqual(attached, ['Fire Energy'], 'Mist Energy was discarded by Shell Spikes and the Fire Energy stayed attached')
+    const discard = g.room.game.rules.discard!
+    assert.deepEqual(names(g, discard, 0), ['Mist Energy'], 'Mist Energy is in Ann\'s discard pile')
+  },
+}
 
 // --------------------------------------------------------------------------------------------------------------------
 // modern/2261/a: Battle Cage does not stop Psychic Embrace from putting damage counters on your own Benched Pokemon.
@@ -565,12 +661,12 @@ const psychicEmbrace: Variant = {
   },
 }
 
-// modern/2310/a (Shell Spikes with Mist Energy) is blocked, see the batch report:
-// the engine treats Mist Energy's attack-effect prevention as also preventing an Ability effect done to the Attacker.
+// modern/2310/a is covered by SHELL_SPIKES above: Mist Energy prevents attack effects only, not Abilities.
 
 // --------------------------------------------------------------------------------------------------------------------
 // modern/2343/a: Delphox — Flaring Magic cannot be used when you already have 8 or more cards in hand: the Energy
-// discard is a cost, so with 8 you would be at 7 after it and draw nothing. Exactly 7 is the separate "sevenCards" variant, blocked in the backlog (issue #230).
+// discard is a cost, so with 8 you would be at 7 after it and draw nothing. With exactly 7 cards in hand, including a
+// Basic Fire Energy, the cost leaves 6 and the Ability draws 1 card.
 // --------------------------------------------------------------------------------------------------------------------
 const FLARING: Record<string, Record<string, string>> = {
   Delphox: mon('Ability: Flaring Magic. Once during your turn, you may discard a Basic [R] Energy card from your hand in order to use this Ability. Draw cards until you have 7 cards in your hand. | [C] Tap: 10 damage.', { HP: '150', Type: 'Fire' }),
@@ -600,6 +696,23 @@ const flaringMagic: Variant = {
     assert.deepEqual(names(h, h.room.game.rules.discard!), ['Fire Energy'], 'the Basic Fire Energy was discarded')
     assert.equal(names(h, HAND).length, 7, 'Ann drew until she had 7 cards')
     assert.ok(names(h, HAND).includes('Pad') && names(h, HAND).includes('Pad2'), 'both deck cards were drawn')
+  },
+}
+
+// Exactly 7 cards in hand including a Basic Fire Energy: the discard cost leaves 6, so Flaring Magic draws 1.
+const flaringMagicSeven: Variant = {
+  name: 'sevenCards',
+  expected: 'With exactly 7 cards in hand including a Basic Fire Energy, Flaring Magic discards that Energy as its cost and draws 1 card to reach 7.',
+  run: t => {
+    const g = duel(t, FLARING, ['Delphox'], ['A'], {}, ['Fire Energy', 'A', 'B', 'C', 'D', 'E', 'F'])
+    stock(g, 0, g.room.game.rules.deck!, FLARING, ['Pad'])
+    assert.equal(names(g, HAND).length, 7, 'Ann has exactly 7 cards in hand')
+    g.a.do({ do: 'ability', id: g.card('Delphox')!.id })
+    if (g.q(g.a)?.choices?.some(c => c.port === 'power')) choose(g, 0, undefined, 'power')
+    settle(g, (_seat, q) => (q.cards ? 'Fire Energy' : undefined))
+    assert.deepEqual(names(g, g.room.game.rules.discard!), ['Fire Energy'], 'the Basic Fire Energy was discarded for the cost')
+    assert.equal(names(g, HAND).length, 7, 'Ann ended with 7 cards in hand again')
+    assert.ok(names(g, HAND).includes('Pad'), 'the top card of the deck was drawn')
   },
 }
 
@@ -805,6 +918,7 @@ const scenarios: Scenario[] = [
   { key: 'modern/2142/a', variants: [surfer] },
   { key: 'modern/2145/a', variants: [darkest] },
   { key: 'modern/2146/a', variants: [sneakyBite] },
+  { key: 'modern/2149/a', variants: [reconstitute] },
   { key: 'modern/2151/a', variants: [rocketBrain] },
   { key: 'modern/2170/a', variants: [adrenaPower] },
   { key: 'modern/2179/a', variants: [craftsmanshipLuminous] },
@@ -819,8 +933,10 @@ const scenarios: Scenario[] = [
   { key: 'modern/2236/a', variants: [wildGrowth] },
   { key: 'modern/2247/a', variants: [swirlingProse] },
   { key: 'modern/2254/a', variants: [livelyFlower] },
+  { key: 'modern/2257/a', variants: [movedCountersProtected] },
   { key: 'modern/2261/a', variants: [psychicEmbrace] },
-  { key: 'modern/2343/a', variants: [flaringMagic] },
+  { key: 'modern/2310/a', variants: [shellSpikesMist] },
+  { key: 'modern/2343/a', variants: [flaringMagic, flaringMagicSeven] },
   { key: 'modern/2437/a', variants: [memoryHelix] },
   { key: 'modern/2439/a', variants: [scaleUp] },
   { key: 'modern/2450/a', variants: [mysteriousSignal] },

@@ -24,17 +24,32 @@ const CARDS: Record<string, Record<string, string>> = {
   // Search cards that name "a Pokemon", a Basic Pokemon, or (for the backlog) a Retreat Cost or HP.
   'Poke Ball': item('Search your deck for a Pokemon, reveal it, and put it into your hand. Then, shuffle your deck.'),
   Collector: supporter('Search your deck for up to 3 Basic Pokemon, show them to your opponent, and put them into your hand. Shuffle your deck afterward.'),
+  'Heavy Ball': item('Search your deck for a Pokemon with a Retreat Cost of 3 or more, reveal it, and put it into your hand. Shuffle your deck afterward.'),
 
   // An attack that hits each of the opponent's Pokemon, to Knock a LEGEND Out while it is one Pokemon.
   Spread: mon("[C] Spread: This attack does 140 damage to each of your opponent's Pokemon."),
+
+  // Pt. 829: Primeape's Top Drop, which discards the top card of the opponent's deck.
+  'Top Dropper': mon("[C][C] Top Drop: Discard the top card from your opponent's deck. If you discarded a Pokemon, this attack does damage equal to the HP of that Pokemon.", { Stage: 'Stage 1 - Mankey', HP: '100', 'Retreat Cost': '1' }),
 
   // Pt. 827: a LEGEND with no Prize rule of its own.
   'Pair LEGEND (XYZ-1)': mon(`${TWO('Pair LEGEND')} | [C] Tap: 50 damage.`, { Stage: 'Legend', HP: '140', Type: 'Fire' }),
   'Pair LEGEND (XYZ-2)': mon(`${TWO('Pair LEGEND')} | [C] Tap: 50 damage.`, { Stage: 'Legend', HP: '140', Type: 'Fire' }),
 
+  // Pt. 822: a LEGEND whose Retreat Cost is printed on the halves.
+  'Cost LEGEND (COST-1)': mon(`${TWO('Cost LEGEND')} | [C] Tap: 50 damage.`, { Stage: 'Legend', HP: '140', Type: 'Fire', 'Retreat Cost': '3' }),
+  'Cost LEGEND (COST-2)': mon(`${TWO('Cost LEGEND')} | [C] Tap: 50 damage.`, { Stage: 'Legend', HP: '140', Type: 'Fire', 'Retreat Cost': '3' }),
+  HeavyMon: mon(undefined, { HP: '120', 'Retreat Cost': '3' }),
+
   // Pt. 828: a LEGEND whose two Pokemon give 2 Prize cards when Knocked Out.
   'Two LEGEND (TWO-1)': mon(`${TWO('Two LEGEND')} | [C] Tap: 50 damage. | ${TWO_PRIZES}`, { Stage: 'Legend', HP: '140', Type: 'Fire' }),
   'Two LEGEND (TWO-2)': mon(`${TWO('Two LEGEND')} | [C] Tap: 50 damage. | ${TWO_PRIZES}`, { Stage: 'Legend', HP: '140', Type: 'Fire' }),
+
+  // Pt. 826: Mew's Re-creation copies an attack from a Pokemon in the opponent's discard pile.
+  Mew: mon("[C] Re-creation: Choose an attack on 1 of your opponent's Pokemon in his or her discard pile. Re-creation copies that attack except for its Energy cost. (You must still do anything else required for that attack.) Mew performs that attack.", { HP: '60', Type: 'Psychic' }),
+  'Lugia LEGEND (LUG-1)': mon('[C] Elemental Blast: 200 damage.', { Stage: 'Legend', HP: '140', Type: 'Colorless' }),
+  'Attack Mon': mon('[C] Best: 70 damage.', { HP: '100', Type: 'Colorless' }),
+  'Spent GX': mon("[C] Tap: 10 damage. | [C] Huge GX: 120 damage. (You can't use more than 1 GX attack in a game.)", { Stage: 'Basic (GX)', HP: '200', Type: 'Colorless' }),
 }
 
 type G = ReturnType<ReturnType<typeof driven>>
@@ -196,9 +211,99 @@ const collectorNotBasic: Variant = {
   },
 }
 
+// modern/822/a — https://compendium.pokegym.net/ruling/822/
+// Q: Can I use Heavy Ball to look for a LEGEND Pokemon half?
+// A: No, you cannot. The Retreat Cost is only printed on one half of the LEGEND Pokemon. If it is
+// printed on both cards, then it is a common attribute for both pieces; but since it is printed on
+// only one half it only applies to the LEGEND Pokemon when both pieces are in play.
+const noLegendInHeavyBall: Variant = {
+  name: 'rule',
+  expected: 'Heavy Ball cannot search for either half of a Pokemon LEGEND, even when its Retreat Cost is printed on the halves, while it can still find a normal Pokemon with a Retreat Cost of 3.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Plain'], ['Zed'], {
+      hand: ['Heavy Ball'], deck: ['Cost LEGEND (COST-1)', 'Cost LEGEND (COST-2)', 'HeavyMon'], bobsDeck: Array(8).fill('Zed'),
+    })
+    g.play('Heavy Ball')
+    const q = question(g, 0)
+    assert.ok(q?.cards, 'the search asks which cards to take')
+    assert.deepEqual(q.cards.filter(c => c.ok).map(c => c.front.name), ['HeavyMon'], 'only the normal Pokemon with Retreat Cost 3 can be chosen')
+    assert.deepEqual(q.cards.filter(c => !c.ok).map(c => c.front.name).toSorted(), ['Cost LEGEND (COST-1)', 'Cost LEGEND (COST-2)'], 'both LEGEND halves are shown, but cannot be chosen')
+  },
+}
+
+// modern/829/a — https://compendium.pokegym.net/ruling/829/
+// Q: If Primeape's "Top Drop" attack reveals a LEGEND Pokemon card with no HP printed on it, how
+// much damage does it do (if any)?
+// A: No damage is done regardless of which LEGEND half is revealed by Top Drop, because even the
+// half with HP written on it is not considered "a Pokemon" while in the Discard Pile.
+// Printing: PL3_39 Primeape.
+const noLegendForTopDrop: Variant = {
+  name: 'rule',
+  expected: 'Primeape\'s Top Drop discards the top card of the opponent\'s deck and does no damage when that card is a LEGEND half with HP printed on it, while it does damage equal to the HP of a normal Pokemon discarded that way.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Top Dropper'], ['Zed'], {
+      a: ['Fire Energy', 'Fire Energy'], deck: Array(8).fill('Zed'), bobsDeck: ['Zed', 'Zed', 'Pair LEGEND (XYZ-1)'],
+    })
+    g.attack('Top Drop')
+    assert.equal(g.q(g.a) ?? null, null, 'Top Drop resolves without asking a question')
+    assert.ok(pile(g, 'Discard', 1).includes('Pair LEGEND (XYZ-1)'), 'the top card of Bob\'s deck was discarded')
+    assert.equal(g.harm('Zed', 1), 0, 'a discarded LEGEND half is not a Pokemon for Top Drop, so no damage is done')
+
+    // Control: a normal Pokemon with 60 HP is discarded and Top Drop does 60 damage.
+    const h = driven(CARDS)(t, ['Top Dropper'], ['Zed'], {
+      a: ['Fire Energy', 'Fire Energy'], deck: Array(8).fill('Zed'), bobsDeck: ['Zed', 'Zed', 'BasicLow'],
+    })
+    h.attack('Top Drop')
+    assert.equal(h.q(h.a) ?? null, null, 'Top Drop resolves without asking a question')
+    assert.ok(pile(h, 'Discard', 1).includes('BasicLow'), 'the top card of Bob\'s deck was discarded')
+    assert.equal(h.harm('Zed', 1), 60, 'Top Drop does damage equal to the HP of the discarded Pokemon')
+  },
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// modern/826/a: Re-creation cannot copy an attack from a Pokemon LEGEND half in the opponent's discard pile.
+// https://compendium.pokegym.net/ruling/826/
+// Q: Can I use Mew's "Re-creation" attack to choose a Lugia LEGEND card with the attack "Elemental Blast" written on
+//    it from my opponent's discard pile, and use that attack?
+// A: No, you can't use any attacks from a Pokemon LEGEND unless both pieces are in play.
+// --------------------------------------------------------------------------------------------------------------------
+const recreateLegend: Variant = {
+  name: 'rule',
+  expected: 'Mew\'s Re-creation refuses an attack printed on a LEGEND half in the opponent\'s discard pile, while it copies an ordinary Pokemon\'s attack from that discard pile.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Mew'], ['Zed'], { a: ['Fire Energy'], deck: ['Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+    cardsIn(g, 1, ['Lugia LEGEND (LUG-1)'], zoneKey(g, 'Discard'))
+    g.attack('Re-creation')
+    assert.equal(g.q(g.a) ?? null, null, 'no attack is offered from a LEGEND half')
+    assert.equal(g.harm('Zed', 1), 0, 'Elemental Blast was not copied')
+
+    const h = driven(CARDS)(t, ['Mew'], ['Zed'], { a: ['Fire Energy'], deck: ['Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+    cardsIn(h, 1, ['Lugia LEGEND (LUG-1)', 'Attack Mon'], zoneKey(h, 'Discard'))
+    h.attack('Re-creation')
+    assert.equal(h.q(h.a) ?? null, null, 'only the ordinary Pokemon\'s attack is available')
+    assert.equal(h.harm('Zed', 1), 70, 'Re-creation copied the ordinary Pokemon\'s attack')
+
+    const control = driven(CARDS)(t, ['Mew'], ['Zed'], { a: ['Fire Energy'], deck: ['Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+    cardsIn(control, 1, ['Attack Mon'], zoneKey(control, 'Discard'))
+    control.attack('Re-creation')
+    assert.equal(control.harm('Zed', 1), 70, 'Re-creation copies an ordinary Pokemon\'s attack without a LEGEND half present')
+
+    // Once a GX attack has been spent, Re-creation excludes GX attacks in the discard pile too.
+    const spent = driven(CARDS)(t, ['Mew'], ['Zed'], { a: ['Fire Energy'], deck: ['Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+    spent.data.done = ['0 gx']
+    cardsIn(spent, 1, ['Spent GX'], zoneKey(spent, 'Discard'))
+    spent.attack('Re-creation')
+    assert.equal(spent.q(spent.a) ?? null, null, 'only the non-GX attack remains after the GX attack is spent')
+    assert.equal(spent.harm('Zed', 1), 10, 'Re-creation copied Tap instead of offering Huge GX')
+  },
+}
+
 const scenarios: Scenario[] = [
+  { key: 'modern/822/a', variants: [noLegendInHeavyBall] },
+  { key: 'modern/826/a', variants: [recreateLegend] },
   { key: 'modern/827/a', variants: [onePokemonOnePrize] },
   { key: 'modern/828/a', variants: [twoPokemonOnOneCard] },
+  { key: 'modern/829/a', variants: [noLegendForTopDrop] },
   { key: 'modern/1109/a', variants: [oneHalfNotBoth] },
   { key: 'modern/1113/a', variants: [collectorNotBasic] },
 ]

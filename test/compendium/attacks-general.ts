@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { driven } from '../driven.ts'
 import { match as duel } from '../duel.ts'
 import type { Scenario, Variant } from './_types.ts'
 
@@ -60,9 +61,101 @@ const attached = (g: G, host: string, seat = 0) => {
   return card ? g.data.table.filter(c => c.on === card.id).map(c => g.data.prints[c.print].name) : []
 }
 
-// modern/2301/a is blocked, see the batch report: the engine reports least 0 for a Trainer's
-// "up to 2" search and has no distinction between the 0..max minimum for attacks and the 1..max
-// minimum for other effects.
+// ---- modern/2301/a ------------------------------------------------------------------------------------------------
+// Modern ruling 2301: https://compendium.pokegym.net/ruling/2301/
+// With the release of the Ascended Heroes rulebook: For effects of attacks, if a card uses the phrase "up to X" you can
+// choose any number between 0 and the maximum. For other effects (such as the effects of Trainer cards and Abilities),
+// you can choose any number between 1 and the maximum. However, there is one exception: for any effect that allows you
+// to search your deck or discard pile for any card you want and doesn't specify what kind, you must choose at least 1.
+// If a card uses the phrase "any amount" or "any number" you can choose 0.
+const upToMinimums: Variant = {
+  name: 'rule',
+  expected: 'An attack that picks up to 2 cards allows 0, while Trainer and Ability searches that pick up to 2 allow only 1..2 and an unspecified deck or discard search for up to 2 cards also requires at least 1.',
+  run: t => {
+    const CARDS: Cards = {
+      Attacker: mon('[C] Reap: Search your discard pile for up to 2 Pokemon and put them into your hand.'),
+      Target: mon(), Plain: mon(), A: mon(), B: mon(), Small: mon(undefined, { HP: '80' }),
+      'Fire Energy': energy,
+      Crate: item('Put up to 2 Pokemon, each with 90 HP or less, from your discard pile into your hand.'),
+      Salvage: mon('Ability: Salvage. Once during your turn, you may search your discard pile for up to 2 Pokemon and put them into your hand. | [C] Tap: 10 damage.'),
+      DeckAny: item('Search your deck for up to 2 cards and put them into your hand. Then, shuffle your deck.'),
+      DiscardAny: item('Search your discard pile for up to 2 cards and put them into your hand.'),
+      AncientCard: { Stage: 'Trainer - Item (Ancient)', Text: 'Draw a card.' },
+      AncientSearch: item('Search your deck for up to 2 Ancient cards, reveal them, and put them into your hand. Then, shuffle your deck.'),
+    }
+    // Attack effect: 0 is a legal number to choose.
+    {
+      const g = duel(t, CARDS, ['Attacker'], ['Target'], { a: ['Fire Energy'] }, [])
+      stock(g, CARDS, 0, g.room.game.rules.discard!, ['A', 'B'])
+      attack(g, 'Reap')
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'the attack asks which cards to take')
+      assert.equal(q.least, 0, 'an attack using up to 2 allows 0 cards')
+      assert.equal(q.most, 2, 'an attack using up to 2 allows at most 2 cards')
+      g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [] })
+      assert.equal(pile(g, g.room.game.rules.discard!).length, 2, 'taking none leaves both cards in the discard pile')
+      assert.equal(g.a.hand().length, 0, 'nothing was taken into the hand')
+    }
+    // Trainer effect: at least one eligible card must be chosen.
+    {
+      const g = duel(t, CARDS, ['Plain'], ['Target'], {}, ['Crate'])
+      stock(g, CARDS, 0, g.room.game.rules.discard!, ['Small', 'Small'])
+      g.put(g.a, 'Crate', 1.32, -0.72, true)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'Crate asks which Pokemon to take')
+      assert.equal(q.least, 1, 'a Trainer using up to 2 requires at least 1 card')
+      assert.equal(q.most, 2, 'a Trainer using up to 2 allows at most 2 cards')
+      const one = q.cards!.find(c => c.ok)!
+      g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [one.id] })
+      assert.equal(g.a.hand().length, 1, 'the chosen card went into the hand')
+    }
+    // Ability effect: at least one eligible card must be chosen.
+    {
+      const g = duel(t, CARDS, ['Salvage'], ['Target'], {}, [])
+      stock(g, CARDS, 0, g.room.game.rules.discard!, ['A', 'B'])
+      g.a.do({ do: 'ability', id: g.card('Salvage')!.id })
+      const confirm = g.q(g.a)
+      if (confirm?.choices?.some(c => c.port === 'power')) {
+        const c = confirm.choices.find(c => c.port === 'power')!
+        g.a.do({ do: 'answer', step: confirm.step, port: c.port, value: c.value })
+      }
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'Salvage asks which Pokemon to take')
+      assert.equal(q.least, 1, 'an Ability using up to 2 requires at least 1 card')
+      assert.equal(q.most, 2, 'an Ability using up to 2 allows at most 2 cards')
+    }
+    // Unspecified deck search for "any card" requires at least one card.
+    {
+      const g = duel(t, CARDS, ['Plain'], ['Target'], {}, ['DeckAny'])
+      stock(g, CARDS, 0, g.room.game.rules.deck!, ['A', 'B'])
+      g.put(g.a, 'DeckAny', 1.32, -0.72, true)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'DeckAny asks which cards to take')
+      assert.equal(q.least, 1, 'an unspecified deck search requires at least 1 card')
+      assert.equal(q.most, 2, 'DeckAny allows at most 2 cards')
+    }
+    // Unspecified discard-pile search for "any card" requires at least one card.
+    {
+      const g = duel(t, CARDS, ['Plain'], ['Target'], {}, ['DiscardAny'])
+      stock(g, CARDS, 0, g.room.game.rules.discard!, ['A', 'B'])
+      g.put(g.a, 'DiscardAny', 1.32, -0.72, true)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'DiscardAny asks which cards to take')
+      assert.equal(q.least, 1, 'an unspecified discard search requires at least 1 card')
+      assert.equal(q.most, 2, 'DiscardAny allows at most 2 cards')
+    }
+    // A filtered deck search (e.g. Ancient cards) still allows fail-to-find (least 0).
+    {
+      const g = duel(t, CARDS, ['Plain'], ['Target'], {}, ['AncientSearch'])
+      stock(g, CARDS, 0, g.room.game.rules.deck!, ['AncientCard', 'A'])
+      g.put(g.a, 'AncientSearch', 1.32, -0.72, true)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'AncientSearch asks which Ancient cards to take')
+      assert.equal(q.least, 0, 'a filtered deck search for Ancient cards still allows fail-to-find (0)')
+      assert.equal(q.most, 1, 'only the Ancient card matches')
+    }
+  },
+}
 
 // modern/313/a: https://compendium.pokegym.net/ruling/313/
 // Q: Can I attack with a Pokémon if I just played it?
@@ -296,9 +389,43 @@ const devolveResets: Variant = {
   },
 }
 
-// modern/318/a is blocked, see the batch report: copying a GX attack with Metronome does spend the
-// GX attack, but after the GX attack has been used Metronome still offers a GX attack as a choice
-// and then does nothing, where the ruling says a GX attack cannot be chosen.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/318/a: Metronome may copy a GX attack while the GX attack is unused, which spends it; afterwards a GX attack
+// cannot be chosen with Metronome.
+// Q: Can I have Clefairy's "Metronome" copy a GX attack, and if so does it use up my "one GX attack per game"?
+// A: Yes to both; once the GX attack has been used it cannot be chosen with Metronome.
+// --------------------------------------------------------------------------------------------------------------------
+const METRONOME_GX: Cards = {
+  Clefairy: mon("[C] Metronome: Flip a coin. If heads, choose an attack on 1 of your opponent's Pokemon. Clefairy copies that attack except for its Energy cost. (You must still do anything else required in order to use that attack.) Clefairy performs that attack.", { HP: '200', Type: 'Colorless' }),
+  Foe: mon("[C] Tap: 10 damage. | [C] Grand GX: 120 damage. (You can't use more than 1 GX attack in a game.)", { HP: '300', Type: 'Colorless' }),
+  'Fire Energy': energy,
+}
+const metronomeGx: Variant = {
+  name: 'rule',
+  expected: 'Metronome copies Grand GX while the GX attack is unused and spends it; on the next turn Metronome no longer offers Grand GX and copies only the other attack.',
+  run: t => {
+    const g = duel(t, METRONOME_GX, ['Clefairy'], ['Foe'], { a: ['Fire Energy'] }, [])
+    const coin = g.room.game.coin
+    g.room.game.coin = () => true
+    t.after(() => { g.room.game.coin = coin })
+
+    attack(g, 'Metronome')
+    let q = g.q(g.a)
+    assert.ok(q?.choices?.some(c => c.port === 'move' && c.label.includes('Grand GX')), 'Grand GX is offered to Metronome before it is used')
+    const gx = q!.choices.find(c => c.port === 'move' && c.label.includes('Grand GX'))!
+    g.a.do({ do: 'answer', step: q!.step, port: gx.port, value: gx.value })
+    assert.equal(g.harm('Foe', 1), 120, 'Metronome copied and performed Grand GX')
+    assert.ok((g.data.done ?? []).includes('0 gx'), 'copying a GX attack spends the GX attack')
+
+    assert.equal(g.data.turn.seat, 1, 'Bob\'s turn follows')
+    g.b.do({ do: 'turnto', by: 1 })
+    assert.equal(g.data.turn.seat, 0, 'it is Ann\'s turn again')
+    attack(g, 'Metronome')
+    q = g.q(g.a)
+    assert.equal(q ?? null, null, 'no attack choice is asked: only the non-GX attack remains')
+    assert.equal(g.harm('Foe', 1), 130, 'Metronome copied Tap for 10 more damage instead of offering Grand GX')
+  },
+}
 
 // modern/319/a: https://compendium.pokegym.net/ruling/319/
 // Q: Do you have to attack if you have enough Energy cards attached to your Pokémon?
@@ -429,10 +556,96 @@ const defendingIsActive: Variant = {
   },
 }
 
-// modern/324/a is blocked, see the batch report: the WotC-era ruling treats damage an attack does
-// to itself as attack damage affected by Weakness and prevented by Defender, while the engine
-// follows the current rule that self-damage is not changed by Weakness and there is no legacy
-// rules context to select the old answer.
+// modern/324/a: https://compendium.pokegym.net/ruling/324/
+// Q: When a card's attack "does damage to itself", is this damage considered to be an ATTACK against
+//    the Defending Pokemon? ... You Thunderpunched with Electabuzz and flipped tails. Would Electabuzz
+//    receive 10 or 20 damage? Furthermore, would Defender prevent this damage?
+// A: 1) 20, it is considered an attack. 2) assuming it was an attack that did damage to itself,
+//    Defender would help with that damage. (WotC Chat, 2000-08-03)
+// The modern rules card context is different: self-damage is not changed by Weakness or Resistance.
+const wotcSelfDamage: Variant = {
+  name: 'rule',
+  expected: 'In the WotC era, 10 self-damage from a Lightning attack used by a Lightning-weak Pokemon is doubled to 20 by Weakness, and a Defender-style Tool reduces the 20 back to 0; under the default modern era the same attack does 10 to itself.',
+  run: t => {
+    const CARDS: Cards = {
+      Electabuzz: mon('[L] Thunderpunch: 40 damage. Flip a coin. If tails, this Pokemon does 10 damage to itself.', { HP: '80', Type: 'Lightning', Weakness: 'Lightning x2' }),
+      Harder: mon('[L] Thunderpunch: 40 damage. Flip a coin. If tails, this Pokemon does 20 damage to itself.', { HP: '80', Type: 'Lightning', Weakness: 'Lightning x2' }),
+      Target: mon(undefined, { HP: '200' }),
+      Guard: { Stage: 'Trainer - Pokemon Tool', Text: 'Any damage done to the Pokemon this card is attached to by attacks is reduced by 20 (after applying Weakness and Resistance).' },
+      'Lightning Energy': energy,
+    }
+    const tails = (g: ReturnType<typeof duel>) => { const coin = g.room.game.coin; g.room.game.coin = () => false; t.after(() => { g.room.game.coin = coin }) }
+
+    const weak = duel(t, CARDS, ['Electabuzz'], ['Target'], { a: ['Lightning Energy'] }, [], { era: 'wotc' })
+    tails(weak)
+    attack(weak, 'Thunderpunch')
+    assert.equal(weak.harm('Electabuzz', 0), 20, 'Weakness doubles the 10 damage the attack does to itself when it is an attack under the WotC era')
+
+    const guard = duel(t, CARDS, ['Electabuzz'], ['Target'], { a: ['Lightning Energy', 'Guard'] }, [], { era: 'wotc' })
+    tails(guard)
+    attack(guard, 'Thunderpunch')
+    assert.equal(guard.harm('Electabuzz', 0), 0, 'Defender-style reduction applies to the self-damage as attack damage')
+
+    const order = duel(t, CARDS, ['Harder'], ['Target'], { a: ['Lightning Energy', 'Guard'] }, [], { era: 'wotc' })
+    tails(order)
+    attack(order, 'Thunderpunch')
+    assert.equal(order.harm('Harder', 0), 20, 'Weakness doubles 20 self-damage to 40 before Defender reduces it by 20 to 20')
+
+    const modern = duel(t, CARDS, ['Electabuzz'], ['Target'], { a: ['Lightning Energy'] }, [])
+    tails(modern)
+    attack(modern, 'Thunderpunch')
+    assert.equal(modern.harm('Electabuzz', 0), 10, 'the default modern era keeps self-damage unaffected by Weakness')
+  },
+}
+
+// modern/811/a: https://compendium.pokegym.net/ruling/811/
+// Q: Do you apply Pokemon Powers before status effects?
+// A: Existing status effects are applied first, then Pokemon powers, then damage is assigned, then
+//    lastly new status effects from the attack are applied (basically). (WotC Chat, 2000-09-07)
+const wotcDamageOrder: Variant = {
+  name: 'rule',
+  expected: 'In the WotC era, an existing halving status effect applies before a Poke-Body that reduces damage by 20 (60 becomes 10), and the attack Confuses the defender only after the damage; a defender already affected by a Special Condition has its Poke-Body stopped (30 damage), while the default modern order gives 20.',
+  run: t => {
+    const CARDS: Cards = {
+      Striker: mon('[C] Strike: 60 damage. The Defending Pokemon is now Confused.', { HP: '200', Type: 'Fire' }),
+      Dim: mon("Poke-Body: Dense. Any damage done to this Pokemon by attacks is reduced by 20 (after applying Weakness and Resistance). This power stops working while this Pokemon is affected by a Special Condition. | [C] Guard: 10 damage. Whenever an attack does damage to this Pokemon (after applying Weakness and Resistance) during your opponent's next turn, that attack only does half the damage to this Pokemon (rounded down to the nearest 10).", { HP: '200', Type: 'Colorless', 'Retreat Cost': '0' }),
+      'Fire Energy': energy,
+      'Water Energy': energy,
+      Plain: mon(),
+    }
+    const go = (era: 'modern' | 'wotc' | undefined, affected: boolean) => {
+      const g = driven(CARDS)(t, ['Striker'], ['Dim'], { a: ['Fire Energy'], b: ['Water Energy'], deck: Array(10).fill('Plain'), bobsDeck: Array(10).fill('Plain'), ...(era ? { era } : {}) })
+      g.pass(0)
+      assert.equal(g.data.turn.seat, 1, 'Bob takes a turn to leave the halving status effect on Dim')
+      g.attack('Guard', 1)
+      assert.equal(g.data.turn.seat, 0, "Ann's next turn begins")
+      if (affected) g.card('Dim', 1)!.turn = 2
+      g.attack('Strike')
+      return g
+    }
+
+    const wotc = go('wotc', false)
+    assert.equal(wotc.harm('Dim', 1), 10, 'existing status effect halves 60 to 30 before the Poke-Body reduces it by 20')
+    assert.equal(wotc.card('Dim', 1)?.turn, 2, "the attack's new Confused Special Condition is applied after damage")
+
+    const already = go('wotc', true)
+    assert.equal(already.harm('Dim', 1), 30, 'a Special Condition already affecting Dim stops its Poke-Body, leaving only the halving status effect')
+
+    const modern = go(undefined, false)
+    assert.equal(modern.harm('Dim', 1), 20, 'the default modern order applies the Poke-Body reduction before halving')
+    assert.equal(modern.card('Dim', 1)?.turn, 2, 'the attack still applies its new Special Condition after damage')
+
+    // Weakness applies before Pokemon Powers such as Invisible Wall (20 x2 = 40 >= 30 -> prevented).
+    const WALL: Cards = {
+      Psy: mon('[P] Psyshock: 20 damage.', { HP: '100', Type: 'Psychic' }),
+      'Mr. Mime': mon('Pokemon Power: Invisible Wall. Whenever an attack (including your own) does 30 or more damage to Mr. Mime (after applying Weakness and Resistance), prevent that damage. (Any other effects of attacks still happen.) | [C] Tap: 10 damage.', { HP: '100', Type: 'Psychic', Weakness: 'Psychic x2' }),
+      'Psychic Energy': energy,
+    }
+    const wall = duel(t, WALL, ['Psy'], ['Mr. Mime'], { a: ['Psychic Energy'] }, [], { era: 'wotc' })
+    attack(wall, 'Psyshock')
+    assert.equal(wall.harm('Mr. Mime', 1), 0, 'Weakness doubles 20 to 40 before Invisible Wall prevents 30 or more damage')
+  },
+}
 
 // modern/325/a: https://compendium.pokegym.net/ruling/325/
 // Q: When I attack, do I discard the Energy card(s) I used to power the attack?
@@ -451,19 +664,66 @@ const energyStays: Variant = {
   },
 }
 
-// modern/327/a is blocked, see the batch report: when a copied attack has an optional discard of 2
-// Energy, a copier with only 1 Energy still discards that 1 and gets the additional effect, where
-// the ruling requires being able to perform the optional discard to get it.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/327/a: A copied attack's optional fixed-count discard must be performed in full to get its bonus.
+// Q: If an attack has an optional effect triggered by a discard, must a Pokémon copying that attack be able to do
+//    the whole discard to get the additional effect?
+// A: Yes. If the copier cannot perform the optional discard it still gets the base effect, and discards nothing.
+// --------------------------------------------------------------------------------------------------------------------
+const OPTIONAL_DISCARD: Cards = {
+  Echoer: mon("[C] Echo: Flip a coin. If heads, choose 1 of the Defending Pokemon's attacks. Echo copies that attack except for its Energy cost. (You must still do anything else required in order to use that attack.) Echoer performs that attack.", { HP: '200', Type: 'Colorless' }),
+  Target: mon('[C] Big Beat: 30+ damage. You may discard 2 Energy from this Pokemon. If you do, this attack does 30 more damage.', { HP: '300', Type: 'Colorless' }),
+  'Fire Energy': energy,
+  DCE: { Stage: 'Energy - Special', Text: 'This card provides [C][C] Energy.' },
+}
+const copiedOptionalDiscard: Variant = {
+  name: 'rule',
+  expected: 'With only 1 Energy attached, a copier cannot perform the optional discard of 2 Energy: it discards nothing and does only the 30 base damage; with 2 Energy (or 1 Double Colorless Energy providing 2 units) it discards and does 60.',
+  run: t => {
+    const go = (energies: string[]) => {
+      const g = duel(t, OPTIONAL_DISCARD, ['Echoer'], ['Target'], { a: energies }, [])
+      const coin = g.room.game.coin
+      g.room.game.coin = () => true
+      t.after(() => { g.room.game.coin = coin })
+      attack(g, 'Echo')
+      const q = g.q(g.a)
+      assert.ok(q?.choices?.some(c => c.port === 'yes'), 'the optional discard asks whether to do it')
+      const yes = q!.choices.find(c => c.port === 'yes')!
+      g.a.do({ do: 'answer', step: q!.step, port: yes.port, value: yes.value })
+      return g
+    }
+
+    const short = go(['Fire Energy'])
+    assert.equal(short.harm('Target', 1), 30, 'with only 1 Energy the optional discard is declined and the attack does its base 30')
+    assert.deepEqual(attached(short, 'Echoer'), ['Fire Energy'], 'the lone Energy stays attached')
+    assert.deepEqual(pile(short, short.room.game.rules.discard!), [], 'nothing was discarded')
+
+    const enough = go(['Fire Energy', 'Fire Energy'])
+    assert.equal(enough.harm('Target', 1), 60, 'with 2 Energy the optional discard is paid and the attack does 30 more')
+    assert.deepEqual(attached(enough, 'Echoer'), [], 'both Energy cards were discarded')
+    assert.deepEqual(pile(enough, enough.room.game.rules.discard!).toSorted(), ['Fire Energy', 'Fire Energy'], 'both went to the discard pile')
+
+    const dce = go(['DCE'])
+    assert.equal(dce.harm('Target', 1), 60, 'one Double Colorless Energy provides 2 Energy units and pays the optional discard')
+    assert.deepEqual(attached(dce, 'Echoer'), [], 'the Double Colorless Energy was discarded')
+    assert.deepEqual(pile(dce, dce.room.game.rules.discard!), ['DCE'], 'the Double Colorless Energy went to the discard pile')
+  },
+}
 
 const scenarios: Scenario[] = [
+  { key: 'modern/2301/a', variants: [upToMinimums] },
   { key: 'modern/313/a', variants: [justPlayed] },
   { key: 'modern/315/a', variants: [benchWeakness] },
   { key: 'modern/316/a', variants: [damageOrder] },
   { key: 'modern/317/a', variants: [resetOncePerTurn, devolveResets] },
+  { key: 'modern/318/a', variants: [metronomeGx] },
   { key: 'modern/319/a', variants: [mayDeclineAttack] },
   { key: 'modern/320/a', variants: [countersAreNotDamage] },
   { key: 'modern/322/a', variants: [attackIsPokemonType] },
   { key: 'modern/323/a', variants: [defendingIsActive] },
+  { key: 'modern/324/a', variants: [wotcSelfDamage] },
   { key: 'modern/325/a', variants: [energyStays] },
+  { key: 'modern/811/a', variants: [wotcDamageOrder] },
+  { key: 'modern/327/a', variants: [copiedOptionalDiscard] },
 ]
 export default scenarios

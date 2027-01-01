@@ -68,6 +68,7 @@ const discardIsOpen: Variant = {
   run: t => {
     const CARDS: Cards = { Plain: mon(), Other: mon(), Marker: item('Draw a card.'), 'Fire Energy': energy }
     const g = duel(t, CARDS, ['Plain'], ['Other'], {}, ['Marker'])
+    stock(g, CARDS, 0, g.room.game.rules.deck!, ['Fire Energy'])
     g.put(g.a, 'Marker', 1.32, -0.72, true)
     const own = g.a.pile('Discard', 0) as { front: { name: string } }[]
     const viewed = g.b.pile('Discard', 0) as { front: { name: string } }[]

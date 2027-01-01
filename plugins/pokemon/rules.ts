@@ -1,7 +1,9 @@
 import { field } from '../../server/cardDb.ts'
 import type { CardTable, GameCode } from '../../server/rules/code.ts'
-import { supporterInstead, ability, abilityAt, abilityOptions, allowance, answer, arrives, asks, attack, attackAt, attackers, attackOptions, accent, bars, callBefore, begin, beforeCoin, benchLimit, capacity, checkup, departs, heirsBy, ending, type Effect, evolves, extraHost, countsAs, faceDownMon, beforeEvolve, falls, foiled, heeds, holds, keeps, mate, type Playable, playable, playGroup, recover, run, retreat, returns, shuffles, prizeTo, spoils, prizesIn, starts, tidy, together, twice } from './play.ts'
+import { supporterInstead, ability, abilityAt, abilityOptions, allowance, answer, arrives, asks, attack, attackAt, attackers, attackOptions, accent, bars, callBefore, begin, beforeCoin, benchLimit, capacity, checkup, departs, heirsBy, ending, type Effect, evolves, extraHost, countsAs, faceDownMon, beforeEvolve, falls, foiled, heeds, holds, keeps, mate, type Playable, playable, playGroup, recover, run, retreat, returns, shuffles, prizeLossWin, prizesNeeded, prizeTo, spoils, prizesIn, starts, tidy, together, twice } from './play.ts'
 import { POKEMON_SETUP } from './setup.ts'
+import { canonicalText as resolveText } from './canonical.ts'
+import { validatePokemonDeck } from './deck.ts'
 import { adaptPokemonTable } from './table.ts'
 import { readPokemon } from './text.ts'
 
@@ -10,6 +12,8 @@ const pt = (t: CardTable) => adaptPokemonTable(t, { benchLimit, faceDownMon })
 /** Everything the server has to know about Pokémon beyond plugin.json. */
 export const code: GameCode = {
   plugin: 'pokemon', setup: POKEMON_SETUP, beforeCoin,
+  deckProblems: cards => validatePokemonDeck(cards).issues.map(issue => issue.message),
+  canonicalText: (card, catalog) => resolveText(card, catalog),
   cards: {
     read: c => playable(readPokemon({ name: c.name, text: field(c, 'text'), hp: field(c, 'hp') })),
     begin: (c, play, first, t) => begin(c, play as Playable, first, pt(t)),
@@ -61,6 +65,8 @@ export const code: GameCode = {
     accent,
   },
   prizes: prizesIn,
+  winConditions: (seat, t) => prizeLossWin(pt(t), seat),
+  prizesNeeded: (seat, t) => prizesNeeded(pt(t), seat),
   words: {
     turn: 'The next phase',
     setup: { poor: 'is too small or has no Basic Pokémon', noPrizes: 'there is no place for the prizes', notBasic: 'Only Basic Pokémon can be put down before the game begins. Take the other cards back', wrong: 'That card cannot be put there before the game begins. Take it back', many: 'Only one Pokémon can be Active. Put the others on your Bench', none: 'Put a Basic Pokémon in your Active place first' },
@@ -69,6 +75,6 @@ export const code: GameCode = {
       waits: (what, names) => `${what} waits, because ${names.join(' and ')} ${names.length > 1 ? 'have' : 'has'} no HP left`,
     },
     next: { title: 'Your Active Pokémon was Knocked Out', text: 'Another one takes its place.', hint: 'Choose the new Active Pokémon.', came: n => `${n} is now Active`, pending: 'A new Active Pokémon has to be chosen first', because: 'a Pokémon that was Knocked Out' },
-    prize: { some: n => (n === 1 ? 'a Prize card' : `${n} Prize cards`), last: 'has taken the last Prize card and wins', noneLeft: 'has no Pokémon left in play' },
+    prize: { some: n => (n === 1 ? 'a Prize card' : `${n} Prize cards`), last: 'has taken the last Prize card and wins', noneLeft: 'has no Pokémon left in play', which: 'Which Prize card?', pending: 'A Prize card has to be chosen first', penalty: 'wins the game because of Prize Loss penalties' },
   },
 }

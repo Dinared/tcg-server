@@ -7,6 +7,17 @@ import type { Choice, Gate, GateState } from './gate.ts'
 /** One thing a card can do now by the rules of its plugin. `id` is the card, `key` tells the options of one card apart. */
 export interface CardOption { id: string; key: string; label: string; cost?: string; damage?: string; text?: string; /** Used instead of an attack. */ instead?: true }
 
+/** One printing of a card as a catalogue knows it. `order` or `releaseDate` says which printing is newer. */
+export interface CardPrinting {
+  name: string
+  set: string
+  order?: number
+  releaseDate?: string
+  fields: Record<string, string>
+}
+/** Every printing of a card name that a catalogue knows. */
+export interface PrintingCatalog { printings(name: string): readonly CardPrinting[] }
+
 /**
  * What the server asks the code of one game, which lies beside its plugin.json as rules.ts. The server itself knows no game: neither its words nor its cards.
  */
@@ -17,6 +28,10 @@ export interface GameCode {
   setup?: Gate<SetupSubject>
   /** What a card of the opening hand may do before the coin for who begins, and how many of it; null if its text does not say so. */
   beforeCoin?(card: { name: string; fields: Record<string, string> }): { only: number } | null
+  /** Why a deck's cards do not follow this game's building rules, as messages for players; none when there are none. */
+  deckProblems?(cards: readonly { name: string; fields: Record<string, string> }[]): readonly string[]
+  /** The wording a printing is played with, when newer printings of the same card say something else. */
+  canonicalText?(card: { name: string; set: string; fields: Record<string, string> }, catalog: PrintingCatalog): string
   /** Carries out what cards say. */
   cards?: {
     /** What a card does once it is played, or null if the players have to do it. */
@@ -119,6 +134,10 @@ export interface GameCode {
   }
   /** How many rewards others take for a card that is beaten. */
   prizes?(text: string): number
+  /** Extra win conditions this plugin considers met for a seat, such as a tournament penalty win. */
+  winConditions?(seat: number, t: CardTable): number
+  /** Remaining reward cards a seat still needs to take to win (for Tiebreaker Prize advantage), accounting for penalties. */
+  prizesNeeded?(seat: number, t: CardTable): number
   words: Words
 }
 
@@ -129,7 +148,7 @@ export interface Words {
   /** For whoever has to choose the next one. */
   next: { title: string; text: string; hint: string; came(name: string): string; pending: string; because: string }
   /** What waits while a card that was beaten by an attack is asked about. */ turn: string
-  prize: { some(n: number): string; last: string; noneLeft: string }
+  prize: { some(n: number): string; last: string; noneLeft: string; which: string; pending: string; /** Said when a plugin's own win condition, such as a Prize Loss penalty, wins the game. */ penalty?: string }
 }
 
 // ---- Setting up.
@@ -302,9 +321,11 @@ export interface CardTable {
   turnUp(seat: number, label: string, ids?: string[]): GameCard[]
   laid(c: GameCard): boolean
   say(seat: number, text: string): void
-  win(seat: number, text?: string): void
+  win(seat: number, text?: string, prize?: boolean): void
   kept(key: string): unknown
   keep(key: string, value: unknown): void
+  /** The config of the game's plugin for this table, as plain data from its `ours` block. */
+  config?(): Readonly<Record<string, unknown>> | undefined
 }
 
 /** Backward-compatible alias for `CardTable`. */
