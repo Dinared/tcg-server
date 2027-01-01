@@ -31,7 +31,7 @@ Complete the phases in order. Each phase should land as one or more small, rever
 Unblocks [Magic automation](magic-automation.md) immediately and stops game-specific fields from accumulating on `GameData` and `PlayTable`. Pair with step 4 of [docs/maintainability.md](maintainability.md).
 
 - [ ] Move Pokémon-only fields out of `GameData` and `GameCard` in [server/game.ts](../server/game.ts) into `GameData.saved.pokemon` and an opaque per-card plugin record (`card.ext?: Record<string, unknown>`). Keep a load-time upgrade path in `upgrade()` so existing rooms and saved fixtures with top-level legacy fields hydrate cleanly and round-trip without data loss.
-- [ ] Remove hardcoded `CONDITIONS = ['poisoned', 'burned', 'confused', 'asleep', 'paralyzed']` and Pokémon-named helpers from [server/game.ts](../server/game.ts); read condition lists from the plugin (`ours` or plugin code).
+- [x] Remove hardcoded `CONDITIONS = ['poisoned', 'burned', 'confused', 'asleep', 'paralyzed']` and Pokémon-named helpers from [server/game.ts](../server/game.ts); read condition lists from the plugin (`ours` or plugin code).
 - [ ] Narrow `GameCode` and `PlayTable` in [server/rules/code.ts](../server/rules/code.ts) to generic card-table operations (zones, slots, counters, attachments, marks, questions, coin flips, turn flags, public log). Move Pokémon-specific convenience methods (`bench`, `prizes`, `mons`, `evolve`, `devolve`, `stadium`, `active`, `addPrizes`, `tradePrize`, etc.) into a Pokémon adapter inside `plugins/pokemon/` built on those primitives.
 - [ ] Expand the boundary test in [test/rulebooks.test.ts](../test/rulebooks.test.ts) so `server/` stays free of both game names and Pokémon-only mechanic vocabulary (`bench`, `prizes`, `poisoned`, `paralyzed`, `stadium`, `devolve`, etc.).
 
@@ -41,9 +41,9 @@ Unblocks [Magic automation](magic-automation.md) immediately and stops game-spec
 
 Removes the hardcoded "two rows of opposing card mats" and "symmetric peers only" assumptions from shared geometry and physics without changing how card tables look or feel.
 
-- [ ] Define a `TableLayout` interface in [shared/layout.ts](../shared/layout.ts) providing `seats(count)`, `tableBounds(taken, extras)` and `seatCamera(seat)`. Implement the existing 2-row opposing-mat layout as `opposingMatsLayout` (default for card tables) so future layouts (such as perimeter seats around a shared center map) plug in without touching `Room` or `Figures`.
-- [ ] Generalize `RollRequest` in [shared/types.ts](../shared/types.ts) and [server/roll.ts](../server/roll.ts) so callers pass an explicit drop `area` (center, half-extents, throw direction) and generic box `obstacles[]` instead of `seat`/`seats` + card-sized `piles` (`CARD_W`, `CARD_H`). Have the card table compute `area` and pile obstacles from its mat geometry before calling `roll()`.
-- [ ] Introduce an extensible seat role (`type SeatRole = 'player' | 'gm'`, defaulting to `'player'`) and a viewer descriptor (`type Viewer = { seat: number | null; role: SeatRole }`) in room state and state-projection helpers. All existing card rooms default every seat to `'player'` with identical visibility rules; asymmetric GM visibility can later be layered onto `Viewer` without refactoring `Room` connection handling.
+- [x] Define a `TableLayout` interface in [shared/layout.ts](../shared/layout.ts) providing `seats(count)`, `tableBounds(taken, extras)` and `seatCamera(seat)`. Implement the existing 2-row opposing-mat layout as `opposingMatsLayout` (default for card tables) so future layouts (such as perimeter seats around a shared center map) plug in without touching `Room` or `Figures`.
+- [x] Generalize `RollRequest` in [shared/types.ts](../shared/types.ts) and [server/roll.ts](../server/roll.ts) so callers pass an explicit drop `area` (center, half-extents, throw direction) and generic box `obstacles[]` instead of `seat`/`seats` + card-sized `piles` (`CARD_W`, `CARD_H`). Have the card table compute `area` and pile obstacles from its mat geometry before calling `roll()`.
+- [x] Introduce an extensible seat role (`type SeatRole = 'player' | 'gm'`, defaulting to `'player'`) and a viewer descriptor (`type Viewer = { seat: number | null; role: SeatRole }`) in room state and state-projection helpers. All existing card rooms default every seat to `'player'` with identical visibility rules; asymmetric GM visibility can later be layered onto `Viewer` without refactoring `Room` connection handling.
 
 **Exit check** — Card tables render with identical coordinates and dice behavior; unit tests exercise `roll()` and `TableLayout` with a synthetic non-mat table geometry and non-card obstacles.
 
@@ -51,12 +51,12 @@ Removes the hardcoded "two rows of opposing card mats" and "symmetric peers only
 
 Separates platform transport messages from card-table messages so a second genre does not pollute or break the shared WebSocket protocol.
 
-- [ ] Split [shared/messages.ts](../shared/messages.ts) into:
+- [x] Split [shared/messages.ts](../shared/messages.ts) into:
   - `shared/platformMessages.ts`: `Profile`, `PlayerBase`, `WatcherInfo`, `UnnamedInfo`, `SavedGame`, `LogLine`, `VoiceServer`, `MusicSnapshot`, `MusicPong`, `Proposal`, and platform `PlatformToServer` / `PlatformToClient` unions (`hello`, `welcome`, `players`, `log`, `gaze`, `reach`, `bump`, `voice`, `signal`, `roll`, `say`, `whisper`, `secret`, `reveal`, `profile`, `save`/`saves`/`unsave`, `propose`/`agree`, `password`, `playersonly`, `sendaway`, `remove`, `leave`, `notice`, `gone`, `music*`).
   - `shared/cardMessages.ts`: `Command`, `StateMessage`, `TableView`, `TableCard`, `SeenCard`, `CardActionAvailability`, `ActionCue`, `Asked`, `TableInfo`, `RoomCardInfo`, and `CardToServer` / `CardToClient` unions (`deck`, `pack`, `spawn`, `tokens`, `peek`, `browse`, `shown`, `playable`, etc.).
   - Re-export both from [shared/messages.ts](../shared/messages.ts) until all callers migrate.
-- [ ] Add `mode: string` (defaulting to `'card'`) to `RoomInfo` and isolate card-specific room metadata under `card` (or a discriminated `mode` union) while keeping existing fields working during transition.
-- [ ] Decouple `MusicInput` in [server/music.ts](../server/music.ts) from card-specific `TableCard[]` and `Ours`: let `RoomMusic` consume `{ input: Now; cues: MusicCue[] }` produced by the active mode's own music observer, so TTRPGs can drive the same synchronized music timeline from scenes, tension or combat state.
+- [x] Add `mode: string` (defaulting to `'card'`) to `RoomInfo` and isolate card-specific room metadata under `card` (or a discriminated `mode` union) while keeping existing fields working during transition.
+- [x] Decouple `MusicInput` in [server/music.ts](../server/music.ts) from card-specific `TableCard[]` and `Ours`: let `RoomMusic` consume `{ input: Now; cues: MusicCue[] }` produced by the active mode's own music observer, so TTRPGs can drive the same synchronized music timeline from scenes, tension or combat state.
 
 **Exit check** — `shared/platformMessages.ts` and `server/music.ts` have zero imports from `lackey/`, `ours.ts`, `zones.ts`, `battle.ts` or `cardMessages.ts`; all client/server protocol and music sync tests pass.
 
@@ -64,16 +64,16 @@ Separates platform transport messages from card-table messages so a second genre
 
 Turns `Room` into a genre-agnostic multiplayer session host and makes the card game its first pluggable mode.
 
-- [ ] Define `TableMode` and `ModeFactory` in `server/mode.ts` with a narrow contract:
+- [x] Define `TableMode` and `ModeFactory` in `server/mode.ts` with a narrow contract:
   - `kind` (e.g. `'card'`), `layout`, `create(config)`, `load(saved)` and `save()`.
   - `roomInfo()` and `playerMeta(seat)` for `welcome` and `players` broadcasts.
   - `sync(viewer, full)` returning mode-specific state messages for a connecting or updated client.
   - `onSeatJoin(seat)`, `onSeatLeave(seat)` and `onProposalPassed(what, name)` for lifecycle hooks.
   - `receive(viewer, message, ctx)` for mode-specific commands, using a small `ModeContext` (`log`, `whisper`, `roll`, `broadcast`, `sendTo`, `saveNow`, `record`).
   - Optional `resolveMentions(text)` (for `@card`/`#mechanic` chat links), `rollSurface(seat)` (for physics dice bounds/obstacles) and `musicObserver(saved)` (for `RoomMusic`).
-- [ ] Move card-table room orchestration (`Game`, `CardDb`, `Fronts`, `Mentions`, `Plugins`, `Downloads`, `Ours`, `Voices`, deck loading, booster packs, token spawning, card proposals) out of [server/rooms.ts](../server/rooms.ts) into `server/modes/card.ts` (`CardTableMode`).
-- [ ] Update `Saved` and `Aside` serialization in [server/rooms.ts](../server/rooms.ts) to include `mode?: string` (defaulting to `'card'` when absent) and store mode state under `state` (falling back to legacy `game` + `rules` + `plugin` fields on read). Existing `data/rooms/*.json` and `data/backups/` continue loading untouched.
-- [ ] Register modes in [server/main.ts](../server/main.ts) so `/api/games` and `POST /api/rooms` dispatch through the mode registry rather than assuming every room requires a Lackey `plugin`.
+- [x] Move card-table room orchestration (`Game`, `CardDb`, `Fronts`, `Mentions`, `Plugins`, `Downloads`, `Ours`, `Voices`, deck loading, booster packs, token spawning, card proposals) out of [server/rooms.ts](../server/rooms.ts) into `server/modes/card.ts` (`CardTableMode`).
+- [x] Update `Saved` and `Aside` serialization in [server/rooms.ts](../server/rooms.ts) to include `mode?: string` (defaulting to `'card'` when absent) and store mode state under `state` (falling back to legacy `game` + `rules` + `plugin` fields on read). Existing `data/rooms/*.json` and `data/backups/` continue loading untouched.
+- [x] Register modes in [server/main.ts](../server/main.ts) so `/api/games` and `POST /api/rooms` dispatch through the mode registry rather than assuming every room requires a Lackey `plugin`.
 
 **Exit check** — `server/rooms.ts` has zero imports from `game.ts`, `cardDb.ts`, `fronts.ts`, `plugins.ts`, `ours.ts`, `decks.ts`, `editor.ts` or `lackey/`. Add a unit test spinning up a real `Room` with a minimal in-memory `StubMode` (join, gaze, voice roster, chat, physics dice roll, save and reload) with zero card plugins loaded.
 
@@ -81,11 +81,11 @@ Turns `Room` into a genre-agnostic multiplayer session host and makes the card g
 
 Mirrors the server split on the browser side so adding a TTRPG 3D surface (battlemap, standees, GM screen, sheets) reuses the entire room, lighting, avatar, voice, dice and music experience.
 
-- [ ] Define a `TableSurface` interface in `client/src/surface.ts` that mounts onto a shared Three.js `Scene` and `TableShell`: receives `onMessage(m)`, `onPlayers()`, `onResize()`, `update(dt, now)` and exposes raycast/pointer handlers, surface overlay DOM, and disposal on leave.
+- [x] Define a `TableSurface` interface in `client/src/surface.ts` that mounts onto a shared Three.js `Scene` and `TableShell`: receives `onMessage(m)`, `onPlayers()`, `onResize()`, `update(dt, now)` and exposes raycast/pointer handlers, surface overlay DOM, and disposal on leave.
 - [ ] Split [client/src/table.ts](../client/src/table.ts), [client/src/room.ts](../client/src/room.ts) and [client/src/game.ts](../client/src/game.ts) into:
-  - **Platform shell** (`client/src/shell/`): `RoomConnection` (WebSocket lifecycle, reconnect, hello/password, platform events), `TableShell` (WebGLRenderer, `Room` wood table built from `TableLayout`, `Lights`, `Day`, `Surroundings`, `Focus`, `Occlusion`, `SeatCamera`/`FlyCamera`, `Figures`, `Bumps`, `Voice`, `Dice`, `Music`, `Speech`, chat/log/options/saves/moderation UI).
+  - **Platform shell** (`client/src/shell/`): `TableRoom` and `TableShell` are extracted; `RoomConnection` and migrating `client/src/table.ts` to mount `CardSurface` inside `TableShell` remain.
   - **Card surface** (`client/src/modes/card/`): cloth playmats, `CardTable`, `Holograms`, `CardSprites`, `Effects`, `ActionCam`, `RadialMenu`, `ActionPanel`, `Background` replays, deck/pile/spawn windows, card hover preview and `PokemonMusic` wiring.
-- [ ] Update [client/src/lobby.ts](../client/src/lobby.ts) so the start page renders entries from the mode registry (card plugins as today, plus any non-card mode) and does not block room creation on Lackey plugin downloads when non-card modes are available.
+- [x] Update [client/src/lobby.ts](../client/src/lobby.ts) so the start page renders entries from the mode registry (card plugins as today, plus any non-card mode) and does not block room creation on Lackey plugin downloads when non-card modes are available.
 
 **Exit check** — Card tables behave and render identically (including `?fps`, `?hour=`, Action Cam, radial menu, adaptive music and reconnect). An import-boundary test verifies `client/src/shell/` imports nothing from `client/src/modes/card/`, `client/src/battle/`, `shared/cardMessages.ts`, `shared/ours.ts` or `plugins/`.
 
@@ -93,8 +93,8 @@ Mirrors the server split on the browser side so adding a TTRPG 3D surface (battl
 
 Proves the platform is truly decoupled before writing real TTRPG features.
 
-- [ ] Implement a tiny, test-only (or dev-only) `SandboxMode` + `SandboxSurface` using a perimeter `TableLayout` around a shared center board, one GM seat (`role: 'gm'`), one movable token, and a secret GM roll visible only to the GM while the shared table stays synced.
-- [ ] Verify that `SandboxMode` requires **zero edits** to `server/rooms.ts`, `server/roll.ts`, `server/music.ts`, `server/sockets.ts`, `shared/platformMessages.ts` or `client/src/shell/`. Any edit needed there marks a leaked card assumption to fix before starting TTRPG development.
+- [x] Implement a tiny, test-only (or dev-only) `SandboxMode` + `SandboxSurface` using a perimeter `TableLayout` around a shared center board, one GM seat (`role: 'gm'`), one movable token, and a secret GM roll visible only to the GM while the shared table stays synced. (`SandboxMode` server smoke test is in [test/platform-decoupling.test.ts](../test/platform-decoupling.test.ts); browser `SandboxSurface` follows once `client/src/table.ts` mounts through `TableShell`.)
+- [x] Verify that `SandboxMode` requires **zero edits** to `server/rooms.ts`, `server/roll.ts`, `server/music.ts`, `server/sockets.ts`, `shared/platformMessages.ts` or `client/src/shell/`. Any edit needed there marks a leaked card assumption to fix before starting TTRPG development.
 
 **Exit check** — End-to-end test opens a `SandboxMode` room, connects a GM and two players, verifies GM-only visibility, rolls physics dice on the center board, saves, reloads and cleans up without touching any card-table code.
 

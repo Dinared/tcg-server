@@ -94,7 +94,7 @@ test('a replaced picture gets a new address, and the same one stays while it is 
 })
 test('a sprite is only for Pokémon that lie face up in play, and never for hidden cards', t => {
   const dir = made(t), g = table(t, 'pokemon', undefined, undefined, undefined, { Caterpie: { Stage: 'Basic', HP: '50', Type: 'Grass', Text: '' }, Potion: { Stage: 'Trainer - Item', Text: 'Dance.' } })
-  const { room, all: [a, b], put } = g; Object.assign((room as unknown as { s: object }).s, { fronts: fronts(dir, 'test') }); g.load(a, { Caterpie: 2, Potion: 1 }); a.do({ do: 'draw', n: 5 })
+  const { room, all: [a, b], put } = g; Object.assign((room.mode as unknown as { s: object }).s, { fronts: fronts(dir, 'test') }); g.load(a, { Caterpie: 2, Potion: 1 }); a.do({ do: 'draw', n: 5 })
   const sprite = (v: typeof a) => v.view.table.map(c => (c.front as { sprite?: { species: number } } | null)?.sprite?.species)
   put(a, 'Caterpie', ...ACTIVE, true); assert.deepEqual(sprite(b), [10], 'face up in play is seen by the others'); assert.deepEqual(sprite(a), [10])
   put(a, 'Caterpie', -1.32, 0.58, false); assert.deepEqual(sprite(b), [10, undefined], 'face down is seen by no one')
