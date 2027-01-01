@@ -69,6 +69,6 @@ export const code: GameCode = {
       waits: (what, names) => `${what} waits, because ${names.join(' and ')} ${names.length > 1 ? 'have' : 'has'} no HP left`,
     },
     next: { title: 'Your Active Pokémon was Knocked Out', text: 'Another one takes its place.', hint: 'Choose the new Active Pokémon.', came: n => `${n} is now Active`, pending: 'A new Active Pokémon has to be chosen first', because: 'a Pokémon that was Knocked Out' },
-    prize: { some: n => (n === 1 ? 'a Prize card' : `${n} Prize cards`), last: 'has taken the last Prize card and wins', noneLeft: 'has no Pokémon left in play' },
+    prize: { some: n => (n === 1 ? 'a Prize card' : `${n} Prize cards`), last: 'has taken the last Prize card and wins', noneLeft: 'has no Pokémon left in play', which: 'Which Prize card?', pending: 'A Prize card has to be chosen first' },
   },
 }

@@ -129,7 +129,7 @@ export interface Words {
   /** For whoever has to choose the next one. */
   next: { title: string; text: string; hint: string; came(name: string): string; pending: string; because: string }
   /** What waits while a card that was beaten by an attack is asked about. */ turn: string
-  prize: { some(n: number): string; last: string; noneLeft: string }
+  prize: { some(n: number): string; last: string; noneLeft: string; which: string; pending: string }
 }
 
 // ---- Setting up.
