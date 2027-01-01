@@ -4,7 +4,7 @@
     "bw": 1430,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1801,
+    "modern": 1796,
     "wotc": 1800
   },
   "entries": {
@@ -18624,10 +18624,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2257/a#rule": {
-      "reason": "Engine gap: moving damage counters with Adrena-Brain still places them on a Battle Cage protected Bench destination",
-      "nextStep": "Apply the no-counters protection to the destination of a move-counters effect, removing counters from the source without placing them"
-    },
     "modern/2259/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -18743,10 +18739,6 @@
     "modern/231/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2310/a#rule": {
-      "reason": "Engine gap: Mist Energy is read as generic effect prevention, so it blocks an Ability instead of only attack effects",
-      "nextStep": "Distinguish attack-effect prevention in Mist Energy's wording and effect model"
     },
     "modern/2311/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21520,10 +21512,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/823/a#rule": {
-      "reason": "Engine gap: a LEGEND with two types (Type \"Lightning/Water\") attacking a LEGEND with Weakness \"Lightning/Water x2\" takes the weakness multiplier once (100 damage becomes 200) instead of twice (x4, 400).",
-      "nextStep": "Make the weakness step multiply (or add) once for every weakness that matches one of the attacker's types, so a dual-type attacker against a dual-weakness defender is x4. Then register a scenario where Raikou & Suicune LEGEND (Lightning/Water) hits Suicune & Entei LEGEND (Weakness Lightning/Water x2) for x4 the printed damage."
-    },
     "modern/824/a#rule": {
       "reason": "No production behavior: the server has no deck-construction validator enforcing the 4-copy rule (server/decks.ts and shared/lackey/files.ts only parse and load a decklist; there is no check for how many cards of the same name a 60-card deck may have). Ruling 824 (at most 4 LEGEND halves of one LEGEND in a deck, not 4 of each half) cannot be exercised through any engine path.",
       "nextStep": "Add a production deck-legality check for the Pokemon plugin (4 cards of the same name per deck, counting LEGEND halves of one LEGEND together) and test it with a 4+4 LEGEND-half decklist refused and 2+2 accepted. Requires a deck-construction feature this codebase does not yet model."
@@ -21599,14 +21587,6 @@
     "modern/87/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/874/a#rule": {
-      "reason": "Engine gap: an attack/Ability that ignores effects on the Defending Pokemon (`ignores effects` / ignore: ['effects']) drops all lasting effects on it, including effects that alter Weakness/Resistance. Clear Humming's `no weakness` therefore gets ignored and Zebstrika's 50-damage attack does 100 instead of 50. Reproduced: actual 100, expected 50.",
-      "nextStep": "In prepare/damage (plugins/pokemon/play.ts and attack.ts), preserve weakness/resistance-altering lasting effects (no weakness, weakness is, no resistance, resistance is) when effects are ignored; then register 874 and 876."
-    },
-    "modern/876/a#rule": {
-      "reason": "Engine gap (same root as 874): an attack whose damage isn't affected by any effects on the Defending Pokemon drops Clear Humming's Weakness-altering effect and does 100 instead of 50. The term 'any effects' does not include effects that alter Weakness and Resistance. Reproduced: actual 100, expected 50.",
-      "nextStep": "Fix weakness/resistance-altering effect preservation in prepare/damage (as for modern/874/a), then register the rule variant with the 'any effects' attack wording."
     },
     "modern/878/a#rule": {
       "reason": "Engine gap: tournament Double/Quad Prize Loss penalties are not modelled. There is no prize-loss penalty state changing the number of Prizes remaining or needed to win, so Stinger GX with a prior penalty cannot be exercised.",

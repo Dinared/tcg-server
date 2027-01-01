@@ -567,8 +567,74 @@ const livelyFlower: Variant = {
   },
 }
 
-// modern/2257/a (Battle Cage and Adrena-Brain) is blocked, see the batch report:
-// the engine applies the moved damage counters to the protected Benched Pokemon instead of removing them.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/2257/a: Battle Cage stops moved damage counters from being placed on a protected Benched Pokemon.
+// Q: If Battle Cage is in play and I use Munkidori's "Adrena-Brain" Ability to try and move 3 damage counters from
+//    one of my Pokemon to one of my opponent's Benched Pokemon, what happens?
+// A: The three damage counters are removed from your Pokemon, but since they cannot be placed onto Benched Pokemon
+//    they just vanish from play.
+// --------------------------------------------------------------------------------------------------------------------
+const BATTLE_CAGE: Record<string, Record<string, string>> = {
+  Munkidori: mon("Ability: Adrena-Brain. Once during your turn, you may move 3 damage counters from 1 of your Pokemon to 1 of your opponent's Pokemon. | [C] Tap: 10 damage.", { HP: '120', Type: 'Psychic' }),
+  Guard: mon('[C] Tap: 10 damage.', { HP: '200', Type: 'Fire' }),
+  Target: mon('[C] Tap: 10 damage.', { HP: '100', Type: 'Water' }),
+  'Fire Energy': energy,
+  'Battle Cage': stadium("Prevent all damage counters from being placed on Benched Pokemon (both yours and your opponent's) by effects of attacks and Abilities from the opponent's Pokemon. (Damage from attacks is still taken.)"),
+}
+const movedCountersProtected: Variant = {
+  name: 'rule',
+  expected: 'With Battle Cage in play, Adrena-Brain removes the 3 damage counters from Ann\'s Pokemon but places none on the protected Benched Pokemon; without Battle Cage they go onto the Bench.',
+  run: t => {
+    const move = (cage: boolean) => {
+      const g = duel(t, BATTLE_CAGE, ['Munkidori'], ['Guard', 'Target'], {}, cage ? ['Battle Cage'] : [])
+      if (cage) g.lay('Battle Cage')
+      g.card('Munkidori', 0)!.counters.white = 3
+      g.a.do({ do: 'ability', id: g.card('Munkidori', 0)!.id })
+      if (g.q(g.a)?.choices?.some(c => c.port === 'power')) choose(g, 0, undefined, 'power')
+      settle(g, (_seat, q) => {
+        if (q.cards) return q.cards.some(c => c.ok && c.front?.name === 'Target') ? 'Target' : undefined
+        return q.choices?.some(c => c.label === '3') ? '3' : undefined
+      })
+      return g
+    }
+    const g = move(true)
+    assert.equal(g.harm('Munkidori', 0), 0, 'the 3 damage counters were removed from the source Pokemon')
+    assert.equal(g.harm('Target', 1), 0, 'the protected Benched Pokemon got no damage counters')
+    assert.equal(g.harm('Guard', 1), 0, 'the other Pokemon got no damage counters either')
+
+    const control = move(false)
+    assert.equal(control.harm('Munkidori', 0), 0, 'the 3 damage counters were removed from the source Pokemon')
+    assert.equal(control.harm('Target', 1), 30, 'without Battle Cage the 3 damage counters go onto the Benched Pokemon')
+  },
+}
+
+// --------------------------------------------------------------------------------------------------------------------
+// modern/2310/a: Mist Energy prevents attack effects only, so Shell Spikes may still discard an Energy from its attacker.
+// Q: If I have a Turtonator with "Shell Spikes" Ability active, what happens if it gets damaged by an opponent's attack
+//    by a Pokemon that has a Mist Energy attached to it?
+// A: Mist Energy only prevents effects of attacks and Shell Spikes is an Ability, so you will get to discard your
+//    choice of an energy card from the attacking Pokemon.
+// --------------------------------------------------------------------------------------------------------------------
+const SHELL_SPIKES: Record<string, Record<string, string>> = {
+  Turtonator: mon("Ability: Shell Spikes. If this Pokemon is in the Active Spot and is damaged by an attack from your opponent's Pokemon (even if this Pokemon is Knocked Out), discard an Energy from the Attacking Pokemon. | [R][R][C] Heat Breath: 80+ damage. Flip a coin. If heads, this attack does 80 more damage.", { HP: '120', Type: 'Fire' }),
+  Attacker: mon('[C] Tap: 50 damage.', { HP: '200' }),
+  'Mist Energy': { Stage: 'Energy - Special', Text: "As long as this card is attached to a Pokemon, it provides [C] Energy. Prevent all effects of attacks used by your opponent's Pokemon done to the Pokemon this card is attached to. (Existing effects are not removed. Damage is not an effect.)" },
+  'Fire Energy': energy,
+}
+const shellSpikesMist: Variant = {
+  name: 'rule',
+  expected: 'Shell Spikes is an Ability, so Mist Energy does not prevent it: Ann chooses and discards the Mist Energy attached to her Attacking Pokemon.',
+  run: t => {
+    const g = duel(t, SHELL_SPIKES, ['Attacker'], ['Turtonator'], { a: ['Mist Energy', 'Fire Energy'] }, [])
+    attackWith(g, 0, 'Tap')
+    assert.equal(g.harm('Turtonator', 1), 50, 'Tap did 50 damage to Turtonator')
+    settle(g, (_seat, q) => (q.cards ? 'Mist Energy' : undefined))
+    const attached = g.data.table.filter(c => c.on === g.card('Attacker', 0)!.id).map(c => g.data.prints[c.print].name)
+    assert.deepEqual(attached, ['Fire Energy'], 'Mist Energy was discarded by Shell Spikes and the Fire Energy stayed attached')
+    const discard = g.room.game.rules.discard!
+    assert.deepEqual(names(g, discard, 0), ['Mist Energy'], 'Mist Energy is in Ann\'s discard pile')
+  },
+}
 
 // --------------------------------------------------------------------------------------------------------------------
 // modern/2261/a: Battle Cage does not stop Psychic Embrace from putting damage counters on your own Benched Pokemon.
@@ -595,8 +661,7 @@ const psychicEmbrace: Variant = {
   },
 }
 
-// modern/2310/a (Shell Spikes with Mist Energy) is blocked, see the batch report:
-// the engine treats Mist Energy's attack-effect prevention as also preventing an Ability effect done to the Attacker.
+// modern/2310/a is covered by SHELL_SPIKES above: Mist Energy prevents attack effects only, not Abilities.
 
 // --------------------------------------------------------------------------------------------------------------------
 // modern/2343/a: Delphox — Flaring Magic cannot be used when you already have 8 or more cards in hand: the Energy
@@ -868,7 +933,9 @@ const scenarios: Scenario[] = [
   { key: 'modern/2236/a', variants: [wildGrowth] },
   { key: 'modern/2247/a', variants: [swirlingProse] },
   { key: 'modern/2254/a', variants: [livelyFlower] },
+  { key: 'modern/2257/a', variants: [movedCountersProtected] },
   { key: 'modern/2261/a', variants: [psychicEmbrace] },
+  { key: 'modern/2310/a', variants: [shellSpikesMist] },
   { key: 'modern/2343/a', variants: [flaringMagic, flaringMagicSeven] },
   { key: 'modern/2437/a', variants: [memoryHelix] },
   { key: 'modern/2439/a', variants: [scaleUp] },

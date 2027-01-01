@@ -1655,7 +1655,7 @@ const ignores = (e: Effect, c: GameCard, t: PlayTable) => { const by = t.all().f
 const shieldKey = (c: GameCard, q: Lasts) => `${c.id}|${q.card ?? q.host ?? ''}|${q.why}`
 const shield = (e: Effect, q: Lasts, c: GameCard, seat: number, t: PlayTable): boolean => { const key = shieldKey(c, q); e.shields ??= {}; if (!(key in e.shields)) e.shields[key] = toss(t, seat, 1, q.why, undefined, e).heads > 0; return e.shields[key] }
 /** Whether effects of this attack, other than damage, do nothing to a card. */
-const safe = (e: Effect, c: GameCard, t: PlayTable) => { if (e.protect?.includes(c.id)) return true; if (stadiumSpares(e, c, t)) return true; if (!e.hit) return c.holder !== e.seat && (e.power ? untouched(c, t) : ignores(e, c, t)); const [by] = targets(e, { who: 'this' }, t); return !!by && by.id !== c.id && lasting(e, c, t).some(q => { const f = q.effect; if (!applies(e, q, by, c, t)) return false; if (f.rule === 'prevent' && f.what !== 'damage') return true; if (f.rule !== 'prevent on heads' || (f.what ?? 'damage') === 'damage') return false; if (e.shields?.[`seen|${c.id}`]) return !!e.shields[shieldKey(c, q)]; return shield(e, q, c, c.holder, t) }) }
+const safe = (e: Effect, c: GameCard, t: PlayTable) => { if (e.protect?.includes(c.id)) return true; if (stadiumSpares(e, c, t)) return true; const attack = !!e.hit && !e.power; if (!attack) return c.holder !== e.seat && (e.power ? untouched(c, t) : ignores(e, c, t)); const [by] = targets(e, { who: 'this' }, t); return !!by && by.id !== c.id && lasting(e, c, t).some(q => { const f = q.effect; if (!applies(e, q, by, c, t)) return false; if (f.rule === 'prevent' && f.what !== 'damage') return true; if (f.rule !== 'prevent on heads' || (f.what ?? 'damage') === 'damage') return false; if (e.shields?.[`seen|${c.id}`]) return !!e.shields[shieldKey(c, q)]; return shield(e, q, c, c.holder, t) }) }
 /** Whether a step moves Pokemon Tool cards. */
 const moveTool = (s: Step): boolean => s.do === 'move energy' && s.take.length === 1 && s.take[0].of.some(k => k.is === 'tool')
 /** Whether a Tool says it goes to its owner's discard pile when it leaves its Pokemon. */
@@ -1668,6 +1668,12 @@ function tools(e: Effect, t: PlayTable, step: Step): ReturnType<typeof toStrip> 
 /** Whether a lasting effect keeps damage counters from being put on this card by that one. */
 const noCountersFrom = (t: PlayTable, c: GameCard, by: GameCard | undefined, attack: boolean) => lasting(blankOf(c), c, t, ['no counters']).some(({ effect: f }) => f.rule === 'no counters' && (!f.attack || attack) && (!f.from || (!!by && f.from.some(k => fitsNow(k, by, t)))))
 const blocksCounters = (e: Effect, c: GameCard, t: PlayTable) => c.holder !== e.seat && (e.hit || e.power) && noCountersFrom(t, c, e.by ? t.all().find(q => q.id === e.by) : undefined, !!e.hit)
+/** Takes damage counters off a Pokémon without healing it or placing them anywhere. */
+const shedCounters = (t: PlayTable, c: GameCard, n: number) => {
+  const had = c.counters.white ?? 0, k = Math.min(had, Math.round(n / 10)); if (!k) return 0
+  if (k === had) delete c.counters.white; else c.counters.white = had - k
+  t.say(c.holder, `: ${k * 10} damage is removed from ${plain(t, c)} and not placed anywhere`); return k * 10
+}
 const immune = (e: Effect, c: GameCard, w: Special, t: PlayTable) => lasting(e, c, t).some(q => q.effect.rule === 'no conditions' && (!q.effect.which || q.effect.which.includes(w)))
 /** Abilities that wait for a Pokémon to be Knocked Out by an attack. */
 function beatenAbilities(to: GameCard, by: GameCard, active: boolean, t: PlayTable, had: number) {
@@ -1696,7 +1702,9 @@ function prepare(e: Effect, to: GameCard, n: number, t: PlayTable, by: GameCard,
   const safe = !active && !!e.hit && by.id !== to.id && /As long as this Pokemon is on your Bench, prevent all damage done to this Pokemon by attacks/i.test(field(t.print(to), 'text'))
   const l = (c: GameCard) => lasting(e, c, t).filter(q => applies(e, q, by, to, t)), [mine, theirs] = [l(by), l(to)]
   const ignore = [...through ? ['weakness', 'resistance'] : [], ...e.hit?.ignore ?? [], ...e.ignores ?? [], ...e.todo.flatMap(q => (q.step.do === 'ignore' ? q.step.what : [])), ...(active && mine.some(q => q.effect.rule === 'ignores effects') ? ['effects'] : [])]
-  return { by, n, safe, front: active || apply && to.holder !== by.holder, ignore, mine, theirs }
+  // "Any effects" does not include effects that change Weakness or Resistance.
+  const affectsWeakness = (rule: Lasting['rule']) => rule === 'no weakness' || rule === 'weakness is' || rule === 'no resistance' || rule === 'resistance is' || rule === 'weak times' || rule === 'resistance counts'
+  return { by, n, safe, front: active || apply && to.holder !== by.holder, ignore, mine, theirs: ignore.includes('effects') ? theirs.filter(q => affectsWeakness(q.effect.rule)) : theirs }
 }
 /** The damage that a redirect could still move off this card: what is due after what is already moved off it, before any coin. */
 const pendingDamage = (e: Effect, by: GameCard | undefined, to: GameCard, t: PlayTable, n = e.hit?.n ?? 0, apply = false, through = false): number => {
@@ -2897,14 +2905,18 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
     }
     case 'move counters': {
       if (fromAll(s)) {
-        const [to] = on(s.to), all = to ? hurting(e, s.from, t).filter(c => c.id !== to.id && !safe(e, c, t)) : [], kept = !!to && safe(e, to, t); did(all.length > 0 && !kept)
-        if (kept) t.say(to.holder, `: ${plain(t, to)} is not affected`); else for (const c of all) t.carry(c, to, typeof s.n === 'number' ? Math.min(harm(t, c), s.n * 10) : harm(t, c))
+        const [to] = on(s.to), all = to ? hurting(e, s.from, t).filter(c => c.id !== to.id && !safe(e, c, t)) : [], kept = !!to && safe(e, to, t), barred = !!to && !kept && blocksCounters(e, to, t); did(all.length > 0 && !kept)
+        if (kept) t.say(to.holder, `: ${plain(t, to)} is not affected`)
+        else if (to) {
+          if (barred) t.say(to.holder, `: ${plain(t, to)} is not affected`)
+          for (const c of all) { const amount = typeof s.n === 'number' ? Math.min(harm(t, c), s.n * 10) : harm(t, c); if (barred) shedCounters(t, c, amount); else t.carry(c, to, amount) }
+        }
         break
       }
       const [c] = hurting(e, s.from, t).filter(c => !q.ids || q.ids.includes(c.id)); if (!c || !goals(e, s.to, c.id, t).length || safe(e, c, t)) { did(false); break }
       const has = Math.floor(harm(t, c) / 10), most = typeof s.n === 'number' ? Math.min(has, s.n) : has, fixed = !s.upTo && s.n !== 'any'; did(most > 0); if (most) e.todo.unshift({ as, step: { do: 'drop', from: c.id, most, to: s.to, ...(fixed || most === 1 ? { n: most } : {}) } }); break
     }
-    case 'drop': { const from = t.mons(e.seat).concat(...opponents(e, t).map(t.mons)).find(m => m.card.id === s.from)?.card, to = goals(e, s.to, s.from, t).find(c => !q.ids || q.ids.includes(c.id)); did(!!from && !!to); if (from && to) if (safe(e, to, t)) t.say(to.holder, `: ${plain(t, to)} is not affected`); else t.carry(from, to, (s.n ?? s.most) * 10); if (from && s.then) { const { n } = s.then, left = n === 'any' ? n : n - (s.n ?? s.most); if (left) e.todo.unshift({ as, step: { ...s.then, n: left } }) } break }
+    case 'drop': { const from = t.mons(e.seat).concat(...opponents(e, t).map(t.mons)).find(m => m.card.id === s.from)?.card, to = goals(e, s.to, s.from, t).find(c => !q.ids || q.ids.includes(c.id)), amount = (s.n ?? s.most) * 10; did(!!from && !!to); if (from && to) if (safe(e, to, t)) t.say(to.holder, `: ${plain(t, to)} is not affected`); else if (blocksCounters(e, to, t)) { t.say(to.holder, `: ${plain(t, to)} is not affected`); shedCounters(t, from, amount) } else t.carry(from, to, amount); if (from && s.then) { const { n } = s.then, left = n === 'any' ? n : n - (s.n ?? s.most); if (left) e.todo.unshift({ as, step: { ...s.then, n: left } }) } break }
     case 'knock out': { const l = on(s.on); did(l.some(c => !safe(e, c, t))); for (const c of l) if (safe(e, c, t)) t.say(c.holder, `: ${plain(t, c)} is not affected`); else t.beat(c, s.stays ? { stays: true } : s.plain ? { plain: true } : undefined); break }
     case 'become stadium': {
       const c = targets(e, s.on, t)[0] ?? (('who' in s.on && s.on.who === 'this') ? cardById(t, e.by ?? '') : undefined); did(false); if (!c) break
