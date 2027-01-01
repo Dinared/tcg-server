@@ -17,14 +17,27 @@ const newer = (a: CardPrinting, aAt: number, b: CardPrinting, bAt: number): bool
   return aAt > bAt
 }
 
+/** Only Trainers and Special Energy inherit errata text across printings; Pokemon of the same name are distinct cards. */
+const textCategory = (fields: Record<string, string> | undefined): 'trainer' | 'special-energy' | null => {
+  const stage = (fieldOf(fields, 'stage') ?? '').trim()
+  if (!stage) return fieldOf(fields, 'hp')?.trim() ? null : 'trainer'
+  if (/^(Trainer|Supporter|Item|Stadium)/i.test(stage)) return 'trainer'
+  if (/^Energy\s*-\s*Special/i.test(stage)) return 'special-energy'
+  return null
+}
+
 /**
  * The newest printing of the same card that a catalog knows, by release date or set order.
+ * Pokemon cards never inherit another printing's text because distinct Pokemon share a name,
+ * and Special Energy printings match only Special Energy printings (never Basic Energy).
  * Cards the catalog does not know (invented cards in offline tests) have none.
  */
 export function newestPrinting(card: TextCard, catalog?: PrintingCatalog): CardPrinting | undefined {
   if (!catalog) return undefined
+  const category = textCategory(card.fields)
+  if (!category) return undefined
   const title = cardTitle(card.name)
-  const printings = catalog.printings(title).filter(printing => cardTitle(printing.name) === title && !isPreview(printing))
+  const printings = catalog.printings(title).filter(printing => cardTitle(printing.name) === title && textCategory(printing.fields) === category && !isPreview(printing))
   if (!printings.length) return undefined
   let best = printings[0]!, bestAt = 0
   for (let at = 1; at < printings.length; at++) {

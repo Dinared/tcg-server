@@ -68,3 +68,32 @@ test('a non-Pokemon plugin loads cards with their own wording and no canonical l
   a.do({ do: 'deck', name: 'Magic', text: '1 Invented Trainer' })
   assert.equal(room.game.data.seats[0].piles[room.game.rules.deck].length, 1)
 })
+
+test('Pokemon printings keep their own text and Special Energy is not overwritten by Basic Energy', t => {
+  const OLD_MON = { Stage: 'Stage 1 - Voltorb', HP: '80', Type: 'Lightning', Text: 'Pokemon Power: Buzzap. | [L][L][L] Electric Shock: 50 damage.' }
+  const NEW_MON = { Stage: 'Stage 1 - Voltorb', HP: '90', Type: 'Lightning', Text: '[L] Speed Attack: 40 damage.' }
+  const SPEC_OLD = { Stage: 'Energy - Special', Text: 'Damage done to the Pokemon Metal Energy is attached to is reduced by 10.' }
+  const SPEC_NEW = { Stage: 'Energy - Special', Text: 'Damage done by attacks to the Pokemon Metal Energy is attached to is reduced by 10.' }
+  const BASIC_ENERGY = { Stage: 'Energy', Text: '' }
+  const mixFields: Record<string, Record<string, string>> = {
+    'Electrode (BS)': OLD_MON,
+    'Metal Energy (N1)': SPEC_OLD,
+  }
+  const mixDb = {
+    find: (plugin: string, c: { name: string }): Print | undefined => mixFields[c.name] ? { plugin, name: c.name, set: 'OLD', faces: [c.name], fields: mixFields[c.name] } : undefined,
+    printingHistory: (_plugin: string, name: string) => name === 'Electrode'
+      ? [{ name: 'Electrode (BS)', set: 'BS', order: 1, fields: OLD_MON }, { name: 'Electrode (MFB)', set: 'MFB', order: 2, fields: NEW_MON }]
+      : name === 'Metal Energy'
+        ? [{ name: 'Metal Energy (N1)', set: 'N1', order: 1, fields: SPEC_OLD }, { name: 'Metal Energy (EX)', set: 'EX', order: 2, fields: SPEC_NEW }, { name: 'Metal Energy (MC)', set: 'MC', order: 3, fields: BASIC_ENERGY }]
+        : [],
+    evolvedFrom: () => new Set<string>(),
+  } as unknown as CardDb
+  const s = setup(t)
+  s.ours.set('test', { ...plugins.get('pokemon')!, zones: { Deck: { at: [2, 0] as [number, number] }, Prizes: { at: [-2, 0] as [number, number] } }, ...NO_AUTO } as Ours)
+  const room = s.again({ db: mixDb }).create('test'), a = new Viewer(room, 'Ann')
+  a.do({ do: 'deck', name: 'Mixed', text: '1 Electrode (BS)\n1 Metal Energy (N1)' })
+  const electrode = room.game.data.prints.find(p => p.name === 'Electrode (BS)')!
+  assert.equal(electrode.fields.Text, OLD_MON.Text, 'an older Pokemon keeps its own printed text')
+  const metal = room.game.data.prints.find(p => p.name === 'Metal Energy (N1)')!
+  assert.equal(metal.fields.Text, SPEC_NEW.Text, 'Special Metal Energy resolves to the newest Special Metal Energy printing, not Basic Metal Energy')
+})
