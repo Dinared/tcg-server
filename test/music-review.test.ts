@@ -54,14 +54,14 @@ test('passage handoffs replay seeded returns and alternate endings at matched sc
 })
 
 test('preview handoffs preserve the same tune or enter a new tune on its pickup', () => {
-  for (const theme of ['water', 'green', 'lightning', 'red', 'psychic', 'black', 'pokemon-colorless', 'mana-colorless']) {
+  for (const theme of ['water', 'green', 'lightning', 'red', 'psychic', 'black', 'pokemon-colorless', 'mana-colorless', 'fighting']) {
     for (const mode of ['calm', 'combat']) {
       for (const [name, arrangement, section] of [
         ['sparse', 'sparse', 2], ['ending-fall', 'ending-fall', 3], ['ending-rise', 'ending-rise', 7], ['boundary', 'ending-fall', 3],
       ] as const) {
         const scenario = scenarios.find(item => item.id === `${theme}-${mode}-${name}`)
         assert.ok(scenario)
-        const { frame, style, event, position, to } = prepareReview(scenario, 'adaptive')
+        const { frame, style, event, position, from, to } = prepareReview(scenario, 'adaptive')
         const baseline = prepareReview(scenario, 'baseline')
         assert.equal(frame.old?.variation?.tune, theme)
         assert.equal(frame.old?.variation?.arrangement, arrangement)
@@ -72,6 +72,7 @@ test('preview handoffs preserve the same tune or enter a new tune on its pickup'
           assert.equal(frame.same, true)
           assert.equal(frame.now?.beat, frame.old?.beat)
           assert.deepEqual(frame.now?.variation, frame.old?.variation)
+          assert.notDeepEqual(to.combat, from.combat)
         } else {
           assert.equal(frame.same, false)
           assert.ok(frame.route)

@@ -1,6 +1,6 @@
 import { BAR, MESH, MusicTiming, STEP, type MusicEvent } from '../../shared/music.ts'
 import type { Style } from './music.ts'
-import { blackTeam, greenTeam, lightningTeam, manaColorlessTeam, pokemonColorlessTeam, psychicTeam, redTeam, reviewStyles, waterTeam, type ReviewVersion } from './musicReviewScenarios.ts'
+import { blackTeam, fightingTeam, greenTeam, lightningTeam, manaColorlessTeam, pokemonColorlessTeam, psychicTeam, redTeam, reviewStyles, waterTeam, type ReviewVersion } from './musicReviewScenarios.ts'
 
 const labels = {
   light: 'Light return',
@@ -27,6 +27,8 @@ const themes = [
   ['mana', 'black-mixed', blackTeam],
   ['pokemon', 'pokemon-colorless', 'colorless'],
   ['pokemon', 'pokemon-colorless-mixed', pokemonColorlessTeam],
+  ['pokemon', 'fighting', 'fighting'],
+  ['pokemon', 'fighting-mixed', fightingTeam],
   ['mana', 'mana-colorless', 'colorless'],
   ['mana', 'mana-colorless-mixed', manaColorlessTeam],
 ] as const

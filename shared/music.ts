@@ -171,6 +171,9 @@ export function handoffGain(frame: Pick<MedleyFrame<TrackTiming>, 'progress' | '
   }
 }
 
+const REVIEW_ONLY = new Set<string>(['pokemon-colorless', 'mana-colorless', 'fighting'])
+const variationTune = (track: TrackTiming) => track.variationTune ?? track.tune ?? ''
+
 export class ScoreTiming<T extends TrackTiming> {
   fighting = false
   heat = 0
@@ -185,7 +188,6 @@ export class ScoreTiming<T extends TrackTiming> {
   private seed?: string
   private readonly fixedArrangement: boolean
   private form?: FormPosition
-  private get variationTune() { return this.track.variationTune ?? this.track.tune ?? '' }
   get variation() { return this.form?.choice }
 
   constructor(track: T, beat = 0, seed?: string, fixedArrangement = false) {
@@ -206,7 +208,7 @@ export class ScoreTiming<T extends TrackTiming> {
     const { beat, fighting, heat, low, mix, tail, pace, fear } = position
     if (position.form && !this.fixedArrangement) {
       this.form = { ...position.form }
-      if (this.form.choice && (this.form.choice.tune !== this.variationTune || !hasVariations(this.form.choice.tune))) {
+      if (this.form.choice && (this.form.choice.tune !== variationTune(this.track) || !hasVariations(this.form.choice.tune))) {
         this.form.choice = undefined
         this.form.section = undefined
       }
@@ -239,7 +241,7 @@ export class ScoreTiming<T extends TrackTiming> {
       const index = form.cycle * FORM.length + section
       if (index >= 0 && index !== form.section) {
         form.section = index
-        form.choice = variation(this.seed!, this.variationTune, index, form.choice, form.active >= SECTION)
+        form.choice = variation(this.seed!, variationTune(this.track), index, form.choice, form.active >= SECTION)
       }
       form.active = !over || this.heat >= 0.5 ? Math.min(SECTION, form.active + STEP) : 0
       if (this.beat === 0) form.cycle++
@@ -354,7 +356,7 @@ export class MusicTiming<T extends TrackTiming> {
   private callback?: Callback & { start: number }
   private ended = false
   readonly medley = new MedleyTiming<T>((track, beat) => {
-    const preview = track.variationTune === 'pokemon-colorless' || track.variationTune === 'mana-colorless'
+    const preview = REVIEW_ONLY.has(variationTune(track))
     return new ScoreTiming(track, beat, this.seed, this.style.fixedArrangement || (preview && !this.style.previewVariations))
   })
 

@@ -372,6 +372,45 @@ function manaColorless(tone: Tone, offset: number, choice: Arrangement): Tone | 
   if (part === 'bass' && beat === 0) return shaped(tone, note, 0.62, 3.5)
 }
 
+function fighting(tone: Tone, offset: number, choice: Arrangement): Tone | undefined {
+  const [part, , beats, note] = tone
+  const beat = offset % 4
+  if (choice === 'light') {
+    // Short replies answer the opening jab over a clipped kick and backbeat.
+    if (part === 'extra') return
+    if (pulsed.has(part)) {
+      const reply = beat <= 2 && beat % 1 === 0 || beat === 2.75
+      return reply ? shaped(tone, note, 0.7, Math.min(beats, 0.25)) : undefined
+    }
+    if (bass.has(part)) return beat === 0 || beat === 2 ? shaped(tone, note, 0.75, 0.35) : undefined
+    if (drums.has(part)) {
+      const hit = part === 'k' && (beat === 0 || beat === 1.5) || (part === 's' || part === 'r') && beat === 3
+      return hit ? shaped(tone, note, 0.62) : undefined
+    }
+    return tone
+  }
+  if (choice === 'sparse') {
+    if (lead.has(part)) return tone
+    if (part === 'pad') return shaped(tone, note, 0.66)
+    if (bass.has(part) && beat === 0) return shaped(tone, note, 0.65, 1.25)
+    if (part === 'k' && offset % 8 === 4) return shaped(tone, note, 0.4)
+    return
+  }
+  if (offset < 24) return tone
+  if (choice === 'ending-rise') {
+    // The last two notes jump high as the tom roll gathers underneath.
+    if (lead.has(part) && offset >= 30) return shaped(tone, note + 12, 0.92)
+    if (part === 'extra' && offset >= 30) return shaped(tone, note, 0.65)
+    if (part === 't') return shaped(tone, note, 1.08)
+    return tone
+  }
+  if (offset < 28) return pulsed.has(part) || drums.has(part) ? shaped(tone, note, 0.55) : tone
+  // Let the last answer drop into a held dominant with the drums out.
+  if (lead.has(part)) return shaped(tone, offset >= 29.5 ? note - 12 : note, 0.92)
+  if (part === 'pad') return shaped(tone, note, 0.68)
+  if (bass.has(part) && beat === 0) return shaped(tone, note, 0.66, 3)
+}
+
 function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variation['tune']): Tone | undefined {
   if (tune === 'grass') return grass(tone, offset, choice)
   if (tune === 'white') return white(tone, offset, choice)
@@ -383,6 +422,7 @@ function arrange(tone: Tone, offset: number, choice: Arrangement, tune: Variatio
   if (tune === 'black') return black(tone, offset, choice)
   if (tune === 'pokemon-colorless') return pokemonColorless(tone, offset, choice)
   if (tune === 'mana-colorless') return manaColorless(tone, offset, choice)
+  if (tune === 'fighting') return fighting(tone, offset, choice)
   const [part, , beats, note] = tone
   if (choice === 'light') {
     if (doubled.has(part)) return
