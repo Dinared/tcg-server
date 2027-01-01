@@ -18,6 +18,7 @@ export const manaColorlessTeam = manaTeam(['colorless', 'white', 'blue'], ['gree
 export const fightingTeam = themeAgainst(['fighting', 'water', 'lightning'], ['metal', 'grass'])
 export const darknessTeam = themeAgainst(['darkness', 'water', 'lightning'], ['metal', 'grass'])
 export const metalTeam = themeAgainst(['metal', 'water', 'lightning'], ['fighting', 'grass'])
+export const fairyTeam = themeAgainst(['fairy', 'water', 'lightning'], ['metal', 'grass'])
 type ReviewStyle = keyof typeof reviewStyles
 type ReviewMode = 'calm' | 'combat'
 export type ReviewVersion = 'baseline' | 'adaptive'
@@ -63,6 +64,8 @@ const passageChanges: Scenario[] = ([
   { id: 'darkness-combat', style: 'pokemon', label: 'Darkness → Darkness team', outgoing: 'darkness', incoming: darknessTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
   { id: 'metal-calm', style: 'pokemon', label: 'Metal → Water', outgoing: 'metal', incoming: 'water', mode: 'calm', seed: 'transition-review-0', boundary: true },
   { id: 'metal-combat', style: 'pokemon', label: 'Metal → Metal team', outgoing: 'metal', incoming: metalTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
+  { id: 'fairy-calm', style: 'pokemon', label: 'Fairy → Water', outgoing: 'fairy', incoming: 'water', mode: 'calm', seed: 'transition-review-0', boundary: true },
+  { id: 'fairy-combat', style: 'pokemon', label: 'Fairy → Fairy team', outgoing: 'fairy', incoming: fairyTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
 ] as const).flatMap(({ seed, boundary, ...change }) => [
   { id: 'sparse', label: 'Sparse return', beat: change.outgoing === 'grass' ? 69 : 70.25, cycle: 0 },
   { id: 'ending-fall', label: 'Low ending', beat: 126.25, cycle: 0 },

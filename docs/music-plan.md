@@ -1,12 +1,12 @@
 # Music over a whole match
 
-**Pokémon Metal and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) are ready for listening review.** Enable each arrangement in development after approval. Fairy is the next Pokémon lead.
+**Pokémon Fairy and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) are ready for listening review.** Enable each arrangement in development after approval. Dragon is the next Pokémon lead.
 
 In development, open `/music-review.html` and choose a solo or mixed team. **Three cycles · mid-phrase combat** starts calm and enters combat at beat 16 of the opening. Playback loops until stopped. Use **Theme transitions** to compare a new lead in calm with a change of instruments in combat.
 
-For Metal, listen for the 3+3+2 rhythm in the light return and the high reply every two bars in the sparse return. Compare the high ending’s return to that rhythm with the low ending’s sustained bass. In **Theme transitions**, try Metal → Water in calm and Metal → Metal team in combat.
+For Fairy, listen for high replies on beats two and four in the light return. The sparse return leaves one bass note per bar. The high ending brings back the replies and lifts the final G, while the low ending drops into a sustained C bass. In **Theme transitions**, try Fairy → Water in calm and Fairy → Fairy team in combat.
 
-Phases 1–4 established a [shared score](../shared/music.ts), seeded variation, musical memory, harmonic transitions and [room synchronization](../server/music.ts). In development, `adaptive=1` enables Fire, Grass, Water, Lightning, Psychic, Fighting and Darkness at Pokémon tables and Blue, White, Green, Red and Black in the [Magic lab](../client/mana-music.html). Production keeps the original arrangements. Magic at a live table is a separate milestone in phase 10.
+Phases 1–4 established a [shared score](../shared/music.ts), seeded variation, musical memory, harmonic transitions and [room synchronization](../server/music.ts). In development, `adaptive=1` enables Fire, Grass, Water, Lightning, Psychic, Fighting, Darkness and Metal at Pokémon tables and Blue, White, Green, Red and Black in the [Magic lab](../client/mana-music.html). Production keeps the original arrangements. Magic at a live table is a separate milestone in phase 10.
 
 ## 5. Expand the base arrangements
 
