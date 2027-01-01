@@ -108,7 +108,7 @@ Object.assign(globalThis, {
   document: {
     hidden: false,
     body: makeElement('body'),
-    documentElement: { requestFullscreen: () => Promise.resolve() },
+    documentElement: { classList: makeElement('html').classList, requestFullscreen: () => Promise.resolve() },
     fullscreenElement: null,
     getElementById: (id: string) => getEl(id),
     createElement: (tag: string) => makeElement(tag),
@@ -123,6 +123,7 @@ Object.assign(globalThis, {
 
 const { connect } = await import('../client/src/input.ts')
 const { startCardTable } = await import('../client/src/modes/card/surface.ts')
+const { createNativeRenderer } = await import('../client/src/nativeRenderer.ts')
 
 const ZONES: Zone[] = [
   { key: HAND, label: 'Hand', owner: true, others: false, shared: false, x: 0, z: 0 },
@@ -292,7 +293,7 @@ class MockTableRenderer implements TableRenderer {
 
 test('non-3D client modules have zero static imports of three', () => {
   const roots = [
-    'table.ts', 'modes/card/surface.ts', 'shell/connection.ts', 'input.ts', 'tableRenderer.ts',
+    'table.ts', 'nativeRenderer.ts', 'modes/card/surface.ts', 'shell/connection.ts', 'input.ts', 'tableRenderer.ts',
     'lobby.ts', 'library.ts', 'editor.ts', 'ui.ts', 'windows.ts', 'radialMenu.ts', 'question.ts',
     'game.ts', 'voice.ts', 'music.ts', 'musicRollout.ts', 'musicSync.ts', 'musicTrace.ts',
     'speech.ts', 'pictures.ts', 'bumpSound.ts',
@@ -532,4 +533,52 @@ test('modes/card/surface.ts startCardTable syncs state, anchors overlays, and qu
   assert.ok(renderer.calls.some(c => c.op === 'resetFigures'))
   assert.ok(renderer.calls.some(c => c.op === 'setConnected' && c.args[0] === true))
   assert.ok(renderer.calls.some(c => c.op === 'setConnected' && c.args[0] === false))
+})
+
+test('nativeRenderer sends structured IPC without acquiring a canvas context', async () => {
+  const sent: Record<string, unknown>[] = []
+  let contextCalls = 0
+  const canvas = { getContext: () => { contextCalls++; return null } } as unknown as HTMLCanvasElement
+  const layoutSeats = seats(2)
+  const renderer = createNativeRenderer(
+    { canvas, seats: layoutSeats, me: 0 },
+    { send: json => { sent.push(JSON.parse(json) as Record<string, unknown>) } },
+  )
+
+  assert.equal(contextCalls, 0)
+  assert.equal(document.documentElement.classList.contains('native-host'), true)
+  assert.equal(sent[0]?.op, 'sceneMode')
+  assert.equal(sent[0]?.playing, true)
+
+  await renderer.setPlayers({
+    figures: [],
+    seats: layoutSeats,
+    mats: [{ color: '#4875de', pictureUrl: null }, { color: '#dc3b2b', pictureUrl: null }],
+    views: [],
+  })
+  assert.equal(sent.at(-1)?.op, 'setPlayers')
+
+  const c1 = makeCard('c1', { x: 0.5, z: -0.25 })
+  renderer.syncCards([c1])
+  assert.equal(sent.at(-1)?.op, 'syncCards')
+  assert.equal((sent.at(-1)?.cards as { id: string }[])[0]?.id, 'c1')
+
+  renderer.cameraLook(12, -4)
+  assert.equal(sent.at(-1)?.op, 'cameraLook')
+  renderer.cameraZoom(100)
+  assert.equal(sent.at(-1)?.op, 'cameraZoom')
+  renderer.cameraReset()
+  assert.equal(sent.at(-1)?.op, 'cameraReset')
+  assert.equal(renderer.cameraFlyKey('KeyW', true), true)
+  assert.equal(sent.at(-1)?.op, 'cameraFly')
+  assert.equal(renderer.cameraFlyKey('KeyX', true), false)
+
+  const pose = renderer.listenerPose()
+  assert.equal(pose.position.length, 3)
+  assert.ok(renderer.mouthDistance(1) > 0)
+
+  renderer.dispose()
+  assert.equal(sent.at(-1)?.op, 'sceneMode')
+  assert.equal(sent.at(-1)?.playing, false)
+  assert.equal(contextCalls, 0)
 })

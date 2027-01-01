@@ -1,7 +1,10 @@
 import { savedKey } from './game.ts'
 import { askToJoin, lobby } from './lobby.ts'
+import { getNativeHost } from './nativeRenderer.ts'
 import { readProfile } from './profile.ts'
 import { openTable } from './table.ts'
+
+if (getNativeHost()) document.documentElement.classList.add('native-host')
 
 const id = /^\/t\/([\w-]+)$/.exec(location.pathname)?.[1]
 if (!id) void lobby()

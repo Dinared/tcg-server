@@ -7,6 +7,7 @@ import { startCardTable } from './modes/card/surface.ts'
 import { tableMusicOptions } from './musicRollout.ts'
 import { MusicTrace } from './musicTrace.ts'
 import { sound, soundsOf } from './options.ts'
+import { createNativeRenderer, getNativeHost } from './nativeRenderer.ts'
 import { readPicture, sharePicture } from './profile.ts'
 import type { RendererLoader } from './tableRenderer.ts'
 import { ask, banner, clearLog, el, log, picturesLeft, showPreview } from './ui.ts'
@@ -18,6 +19,13 @@ const $ = (id: string) => document.getElementById(id)!
 const share = (id: string, kind: 'portrait' | 'mat', key = savedKey(id)!) => void sharePicture(id, key, kind).catch((e: Error) => { log(`Your ${kind === 'mat' ? 'playmat' : 'portrait'} was not changed at this table: ${e.message}. Press "Save" under "You" to send it again`); sound('error') })
 
 function defaultRendererLoader(): RendererLoader {
+  const native = getNativeHost()
+  if (native) {
+    return {
+      preload: () => Promise.resolve(),
+      create: init => Promise.resolve(createNativeRenderer(init, native)),
+    }
+  }
   let mod: Promise<typeof import('./threeRenderer.ts')> | null = null
   const load = () => (mod ??= import('./threeRenderer.ts'))
   return {
@@ -28,6 +36,7 @@ function defaultRendererLoader(): RendererLoader {
 
 /** Opens a table and stays there. With `watch` you fly around it instead of sitting down. */
 export function openTable(id: string, profile: Profile | null, watch = false, loader: RendererLoader = defaultRendererLoader()) {
+  if (getNativeHost()) document.documentElement?.classList?.add('native-host')
   document.body.classList.add('playing')
   // Most of a table is made of these, so there is none without them.
   const models = loader.preload(); models.catch(e => { console.error(e); banner('The table could not be loaded. Reload the page to try again.') })
