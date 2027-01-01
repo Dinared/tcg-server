@@ -98,7 +98,8 @@ export function damage(h: Hit): { n: number; how: string[] } {
     for (const s of strong) change(-s.n, 'Resistance')
   }
   if (h.era === 'wotc') {
-    // Existing status effects first, then Pokemon Powers, then damage is assigned.
+    // WotC order: Weakness & Resistance, then existing status/Trainer effects, then Pokemon Powers, then damage is assigned.
+    weakRes()
     const apply = (from: typeof h.mine, to: typeof h.theirs) => {
       for (const { effect: e, why } of from) if (e.rule === 'deals more') change(sure(e.n), why); else if (e.rule === 'deals less') change(-sure(e.n), why)
       for (const { effect: e, why } of to) if (e.rule === 'takes less' && (n || sure(e.n) > 0) && inRange(e)) reduces(e, why)
@@ -108,7 +109,6 @@ export function damage(h: Hit): { n: number; how: string[] } {
     }
     apply(h.mine.filter(q => !q.power), hit.filter(q => !q.power))
     apply(h.mine.filter(q => q.power), hit.filter(q => q.power))
-    weakRes()
     return { n, how }
   }
   // Some of what makes it less comes first, and is multiplied with the rest then.

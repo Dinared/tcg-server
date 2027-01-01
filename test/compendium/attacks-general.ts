@@ -557,6 +557,7 @@ const wotcSelfDamage: Variant = {
   run: t => {
     const CARDS: Cards = {
       Electabuzz: mon('[L] Thunderpunch: 40 damage. Flip a coin. If tails, this Pokemon does 10 damage to itself.', { HP: '80', Type: 'Lightning', Weakness: 'Lightning x2' }),
+      Harder: mon('[L] Thunderpunch: 40 damage. Flip a coin. If tails, this Pokemon does 20 damage to itself.', { HP: '80', Type: 'Lightning', Weakness: 'Lightning x2' }),
       Target: mon(undefined, { HP: '200' }),
       Guard: { Stage: 'Trainer - Pokemon Tool', Text: 'Any damage done to the Pokemon this card is attached to by attacks is reduced by 20 (after applying Weakness and Resistance).' },
       'Lightning Energy': energy,
@@ -572,6 +573,11 @@ const wotcSelfDamage: Variant = {
     tails(guard)
     attack(guard, 'Thunderpunch')
     assert.equal(guard.harm('Electabuzz', 0), 0, 'Defender-style reduction applies to the self-damage as attack damage')
+
+    const order = duel(t, CARDS, ['Harder'], ['Target'], { a: ['Lightning Energy', 'Guard'] }, [], { era: 'wotc' })
+    tails(order)
+    attack(order, 'Thunderpunch')
+    assert.equal(order.harm('Harder', 0), 20, 'Weakness doubles 20 self-damage to 40 before Defender reduces it by 20 to 20')
 
     const modern = duel(t, CARDS, ['Electabuzz'], ['Target'], { a: ['Lightning Energy'] }, [])
     tails(modern)
@@ -616,6 +622,16 @@ const wotcDamageOrder: Variant = {
     const modern = go(undefined, false)
     assert.equal(modern.harm('Dim', 1), 20, 'the default modern order applies the Poke-Body reduction before halving')
     assert.equal(modern.card('Dim', 1)?.turn, 2, 'the attack still applies its new Special Condition after damage')
+
+    // Weakness applies before Pokemon Powers such as Invisible Wall (20 x2 = 40 >= 30 -> prevented).
+    const WALL: Cards = {
+      Psy: mon('[P] Psyshock: 20 damage.', { HP: '100', Type: 'Psychic' }),
+      'Mr. Mime': mon('Pokemon Power: Invisible Wall. Whenever an attack (including your own) does 30 or more damage to Mr. Mime (after applying Weakness and Resistance), prevent that damage. (Any other effects of attacks still happen.) | [C] Tap: 10 damage.', { HP: '100', Type: 'Psychic', Weakness: 'Psychic x2' }),
+      'Psychic Energy': energy,
+    }
+    const wall = duel(t, WALL, ['Psy'], ['Mr. Mime'], { a: ['Psychic Energy'] }, [], { era: 'wotc' })
+    attack(wall, 'Psyshock')
+    assert.equal(wall.harm('Mr. Mime', 1), 0, 'Weakness doubles 20 to 40 before Invisible Wall prevents 30 or more damage')
   },
 }
 
