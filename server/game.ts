@@ -107,8 +107,9 @@ const seatName = (n: number) => `\u0001${n}\u0001`
 /** Whether two origins of an outcome are the same pile or card. */
 const samePlace = (a: PileSnap | CardSnap | undefined, b: PileSnap | CardSnap | undefined) =>
   !a || !b ? !a && !b : 'id' in a && 'id' in b ? a.id === b.id : !('id' in a) && !('id' in b) && a.seat === b.seat && a.zone === b.zone
-/** The conditions of a game, in a fixed order. */
-const CONDITIONS: readonly Condition[] = ['poisoned', 'burned', 'confused', 'asleep', 'paralyzed']
+/** Condition keys declared in a plugin's `texts` block (excluding slot and damage keys). */
+const conditionKeys = (x: Record<string, string | number>): Condition[] =>
+  Object.keys(x).filter(k => k !== 'slot' && k !== 'active' && k !== 'bench' && k !== 'damage') as Condition[]
 export { clean, Refused, withNames }
 /** What a question to a player looks like in here, with the cards themselves. */
 /** A way to play a card from the hand: the button that says it, or the command for the card with the id it is given. A place the button of the plugin finds itself. */
@@ -682,8 +683,9 @@ export class Game {
       discardStadium: () => { for (const [, z, l] of this.piles()) if (this.inPlay(z) && l.length) { const [c] = l; also(this.data.seats[c.owner] ? c.owner : this.seats[0], { do: 'pile', ids: l.map(q => q.id), zone: key.discard, at: 'top' }) } },
       heal: (c, n) => { const worth = this.rules.worth[x.damage] ?? 1, old = c.counters[x.damage] ?? 0, now = n === 'all' ? 0 : Math.max(0, old - Math.round(n / worth)); if (now < old) { c.healed = d.turn.n; this.record(d.effect, { what: 'recovery', target: snapOf(c), healed: (old - now) * worth, cured: [] }) } if (now) c.counters[x.damage] = now; else delete c.counters[x.damage]; say(c.holder, `: ${this.names([c])} is healed of ${(old - now) * worth} damage and has ${now * worth} left`) },
       cure: (c, w, by) => {
+        const conditions = conditionKeys(x as unknown as Record<string, string | number>)
         const present = (key: Condition) => { const tags = x[key]; return typeof tags === 'number' ? c.turn === tags : !!c.counters[tags] }
-        const before = CONDITIONS.filter(present), removed = (w && CONDITIONS.includes(w as Condition) && present(w as Condition) ? [w as Condition] : []) as Condition[]
+        const before = conditions.filter(present), removed = (w && conditions.includes(w as Condition) && present(w as Condition) ? [w as Condition] : []) as Condition[]
         if (w) {
           const tag = x[w as keyof typeof x]; if (typeof tag === 'number') c.turn = 0; else delete c.counters[tag]
           say(c.holder, `: ${this.names([c])} is not ${w[0].toUpperCase()}${w.slice(1)} any more`)
