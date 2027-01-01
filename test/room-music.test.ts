@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
 import { MUSIC_AHEAD, RoomMusic } from '../server/music.ts'
 import type { MusicSnapshot } from '../shared/messages.ts'
 import { MusicTiming, STEP, type Now, type TimingStyle, type TrackTiming } from '../shared/music.ts'
-import { table } from './course.ts'
-import { Viewer } from './room.ts'
+import { plugins, table } from './course.ts'
+import { setup, Viewer } from './room.ts'
 
 const tracks = { green: { len: 128, bpm: 160, tune: 'green' }, blue: { len: 128, bpm: 130, tune: 'blue' } }
 const style: TimingStyle<TrackTiming> = {
@@ -72,11 +74,22 @@ const last = (v: Viewer): MusicSnapshot => {
   return snapshot
 }
 
-test('players and anonymous listeners share music and recover it after the room closes', t => {
+function production(t: TestContext) {
+  const previous = process.env.NODE_ENV
+  process.env.NODE_ENV = 'production'
+  t.after(() => {
+    if (previous === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = previous
+  })
+}
+
+test('production players and anonymous listeners share music across reconnect, load and rematch', t => {
+  production(t)
   let now = 100_000
   t.mock.method(performance, 'now', () => now)
   const game = table(t, 'pokemon', undefined, ['Ann'])
   const { room, all: [ann] } = game
+  assert.equal(room.saved.game.music?.seed, last(ann).game)
   const viewer = new Viewer(room, null)
   assert.deepEqual(last(viewer), last(ann))
   assert.equal(last(viewer).serverTime, now / 1000)
@@ -112,28 +125,79 @@ test('players and anonymous listeners share music and recover it after the room 
   assert.notEqual(last(host).game, after.game)
   assert.deepEqual(last(host), last(late))
   const loaded = last(host)
+  // The host's connection has sent no music requests or acknowledgements.
   host.do({ do: 'propose', what: 'new-game' })
   assert.notEqual(last(host).game, loaded.game)
   assert.notEqual(last(host).traceId, loaded.traceId)
   assert.equal(last(host).seq, 1)
 })
 
-test('production keeps the timeline off even when reopening a room with a development music seed', t => {
-  const game = table(t, 'pokemon', undefined, ['Ann'])
-  const seed = game.room.game.info().music?.seed
-  assert.ok(seed)
-  const previous = process.env.NODE_ENV
-  try {
-    process.env.NODE_ENV = 'production'
-    const reopened = game.again()
-    const listener = new Viewer(reopened, null)
-    listener.do({ do: 'musicPing', localSent: 3 })
-    listener.do({ do: 'musicSnapshot' })
-    reopened.tickMusic()
-    assert.equal(reopened.game.info().music?.seed, seed)
-    assert.ok(!listener.got.some(m => m.t === 'music' || m.t === 'musicPong'))
-  } finally {
-    if (previous === undefined) delete process.env.NODE_ENV
-    else process.env.NODE_ENV = previous
-  }
+test('production opens an older room and loads an older named save without music metadata', t => {
+  production(t)
+  const { rooms, again, dir, ours } = setup(t)
+  ours.set('test', plugins.get('pokemon')!)
+  const room = rooms.create('test')
+  const host = new Viewer(room, 'Ann')
+  host.do({ do: 'save', name: 'old board' })
+  rooms.close()
+
+  const roomFile = join(dir, `${room.id}.json`)
+  const saved = JSON.parse(readFileSync(roomFile, 'utf8'))
+  delete saved.game.music
+  delete saved.music
+  writeFileSync(roomFile, JSON.stringify(saved))
+
+  const asideFile = join(dir, `${room.id}.saves.json`)
+  const asides = JSON.parse(readFileSync(asideFile, 'utf8'))
+  delete asides[0].game.music
+  writeFileSync(asideFile, JSON.stringify(asides))
+
+  const reopened = again().get(room.id)!
+  const returning = new Viewer(reopened, null, host.key)
+  const migrated = last(returning)
+  assert.equal(migrated.seq, 1)
+  assert.equal(reopened.game.info().music?.seed, migrated.game)
+  returning.do({ do: 'propose', what: 'load', name: 'old board' })
+  const loaded = last(returning)
+  assert.notEqual(loaded.game, migrated.game)
+  assert.equal(loaded.seq, 1)
+  assert.equal(reopened.game.info().music?.seed, loaded.game)
+  reopened.save()
+  assert.equal(JSON.parse(readFileSync(roomFile, 'utf8')).music.timeline.game, loaded.game)
+  assert.deepEqual(JSON.parse(readFileSync(asideFile, 'utf8')), asides)
+})
+
+test('production rooms without a live score run without a music timeline', t => {
+  production(t)
+  const { room, all: [player] } = table(t, 'magic', undefined, ['Ann'])
+  assert.equal(room.game.info().music, undefined)
+  player.do({ do: 'musicPing', localSent: 3 })
+  player.do({ do: 'musicSnapshot' })
+  room.tickMusic()
+  assert.ok(!player.got.some(m => m.t === 'music' || m.t === 'musicPong'))
+})
+
+test('a score failure leaves the move and room save intact and a new game can restart music', t => {
+  production(t)
+  const { rooms, dir, ours } = setup(t)
+  ours.set('test', plugins.get('pokemon')!)
+  const room = rooms.create('test')
+  const host = new Viewer(room, 'Ann')
+  const watcher = new Viewer(room, null)
+  const before = last(watcher)
+  const error = t.mock.method(console, 'error', () => {})
+  const update = t.mock.method(RoomMusic.prototype, 'update', () => { throw new Error('score unavailable') }, { times: 1 })
+
+  host.do({ do: 'spawn', name: 'Marker', at: [{ x: 1, z: 1 }] })
+  assert.equal(update.mock.callCount(), 1)
+  assert.equal(error.mock.callCount(), 1)
+  assert.equal(watcher.view.table.some(c => c.front?.name === 'Marker'), true)
+  assert.deepEqual(last(watcher), before)
+  room.save()
+  const saved = JSON.parse(readFileSync(join(dir, `${room.id}.json`), 'utf8'))
+  assert.equal(saved.game.table.length, 1)
+  assert.equal(saved.music, undefined)
+
+  host.do({ do: 'propose', what: 'new-game' })
+  assert.notEqual(last(watcher).game, before.game)
 })

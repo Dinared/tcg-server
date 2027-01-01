@@ -157,6 +157,8 @@ When only the Bench changes, the melody goes on and other instruments take over.
 Until a player's Pokémon have been seen, and before the first turn, a neutral theme plays.
 It is calm at first and gets faster with every Energy and evolution on the field, whoever they belong to. In the Attack phase, and for a moment after an attack, it is played in full. While the Active Pokémon of that player has a third of its HP left or less, one more instrument joins in.
 One theme flows into the next: both are heard for about two bars. Music has its own volume in Options, where 0 turns it off, and gets quieter while somebody else speaks or a message is read aloud.
+Players and spectators in supported Pokémon rooms follow the same musical clock. Later cycles vary the accompaniment, and a returning lead can recall its opening. Music volume, mute and speech ducking affect only your browser.
+To hear the original local arrangement, add `?adaptive=0` to the table URL (or `&adaptive=0` after an existing query) and reload. Remove it to rejoin the room score. Both settings use the same saved game. Older servers without a shared score play the local arrangement automatically.
 These themes were written for this project, in `client/src/themes.ts`.
 
 Magic has music too, but the game does not play it yet. To listen to it, run `npx vite` and open `/mana-music.html` at the address it shows. There is a theme for each color of mana and one for colorless, each calm and for combat, in `client/src/manaThemes.ts`. Fire Lord Azula brings her coiling line wherever she appears in a mix. Choose its instrument while it plays, or pick Azula first to adjust her full ensemble from `client/src/azulaSounds.ts`.
