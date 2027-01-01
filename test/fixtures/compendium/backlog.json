@@ -4,7 +4,7 @@
     "bw": 1429,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1789,
+    "modern": 1781,
     "wotc": 1800
   },
   "entries": {
@@ -17124,10 +17124,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/1832/a#rule": {
-      "reason": "Engine gap: Aqua Return resolves its damage, shuffles Lumineon V into the deck, and the engine immediately logs 'Ann has no Pokémon left in play, so Bob wins' during the shuffle (victory recorded for Bob) before resolving the Knock Out and Ann's last-Prize win. There is no single post-resolution win-condition check, no win-condition counting (Ann would have 2 vs 1 if Bob also had no Bench), and no Tiebreaker Game when both have one win condition.",
-      "nextStep": "Change win-condition evaluation to after the whole attack/card has resolved, count all win conditions for both players, and implement Tiebreaker Game; then test Aqua Return with Lumineon V as the only Pokemon and with the opponent also having no Bench."
-    },
     "modern/1833/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -19220,10 +19216,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/245/a#rule": {
-      "reason": "Engine gap: Six Feet Under resolves in the engine (its ability text is read and the 3 damage counters can be placed), but the ruling's outcome depends on simultaneous win conditions being resolved by counting them (e.g. Knock Out of the last Pokemon plus last Prize) and on a Tiebreaker Game when tied. The server records the first victory() event and has no tiebreaker/draw state.",
-      "nextStep": "Model win-condition counting at end of resolution and Tiebreaker Game; then test Six Feet Under Knocking Out the opponent's last Pokemon while the Cofagrigus player is at their last Prize."
-    },
     "modern/2452/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -20760,10 +20752,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/626/a#rule": {
-      "reason": "Engine gap: Symbiont GX's card text is read and its add-prize step can put the top 2 cards of the opponent's deck onto their Prize cards, but there is no Tiebreaker Game mode and no win condition for a player requiring fewer remaining Prize cards than their opponent. The server cannot express 'adding prizes gives you the win' in a tiebreaker.",
-      "nextStep": "Add a Tiebreaker Game context with the Prize-advantage win condition (fewer remaining Prizes than the opponent), then test Nihilego GX's Symbiont GX."
-    },
     "modern/627/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -20823,10 +20811,6 @@
     "modern/64/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/640/a#rule": {
-      "reason": "Engine gap: in addition to having no Tiebreaker Game mode or Prize-advantage win condition, Palkia & Dialga LEGEND's Time Control text ('Add the top 2 cards of your opponent\\'s deck to his or her Prize cards') is not read by the production text reader (readPokemon returns a manual line), so the attack cannot be carried out at all.",
-      "nextStep": "Support the 'his or her Prize cards' wording for adding top deck cards to the opponent's Prizes, then add Tiebreaker Game Prize-advantage win condition and register the ruling."
     },
     "modern/641/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21472,10 +21456,6 @@
       "reason": "Engine gap: accidental disclosure of a hand and the tournament penalty/judge agreement around it are not modelled; views and logs are deterministic and there is no penalty state.",
       "nextStep": "Block as tournament procedure; revisit only if hidden-information accidents and judge outcomes become part of the server."
     },
-    "modern/809/a#rule": {
-      "reason": "Engine gap: a multi-Prize Knock Out transfers the top n cards of the Prize pile in one transfer (server/game.ts knockOut: do 'transfer' pick 'top' n got); no per-Prize selection is offered even when Prize cards are turned face up by Blazer, so 'each prize can be taken one at a time' is not represented.",
-      "nextStep": "Model taking Prize cards one at a time when more than one is taken, allowing a choice among known/face-up Prize cards (and covering the Blazer face-up Prize setup in the same implementation)."
-    },
     "modern/81/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -21483,10 +21463,6 @@
     "modern/811/a#rule": {
       "reason": "Engine gap: the historical damage-calculation order (existing status effects, then Pokemon Powers, then damage, then new status effects from the attack) is not modelled; the modern engine resolves damage and effects in one pipeline without era-specific ordering phases.",
       "nextStep": "Block as a historical rules-era ordering decision; implement only if a legacy damage-calculation context is added to the engine."
-    },
-    "modern/815/a#rule": {
-      "reason": "Engine gap (known issue #197): when both Active Pokemon are Knocked Out simultaneously, Prizes are awarded in the wrong order. Reproduced: on Ann's turn with Kaboom, the log takes Ann's Prize for Bob's Knock Out before Bob takes his Prize, whereas the player whose turn is next (Bob) must take Prizes first; the engine also promotes Bob's replacement before resolving Ann's Knock Out instead of taking both players' Prizes first and then promoting. Both Prizes are taken before promotions is also not enforced.",
-      "nextStep": "Fix issue #197: process all simultaneous Knock Outs first, award Prizes in next-turn-player-first order, then promote replacements in the same order. Register modern/815/a after the fix lands (use Kaboom-style both-Active Knock Out and assert log order)."
     },
     "modern/816/a#rule": {
       "reason": "Engine gap: Prizes are awarded automatically at the Knock Out and cannot be forgotten or claimed later; there is no judge or player-responsibility procedure for a missed Prize.",
@@ -21579,14 +21555,6 @@
     "modern/881/a#rule": {
       "reason": "Engine gap: no prize-loss penalty tracking and no rule ending the game when Prize penalties meet or exceed remaining Prizes needed to win; the server has no penalty or adjusted-win-threshold state at all.",
       "nextStep": "Implement Prize Loss penalties and the immediate-win threshold check; test two Double Prize Loss penalties against four remaining Prizes."
-    },
-    "modern/882/a#rule": {
-      "reason": "Engine gap: simultaneous last-Prize wins are decided by whichever victory() call runs first (server/game.ts victory only records the first seat in music.winner), with no win-condition counting (2 win conditions vs 1 when one side can replace its Active and the other cannot) and no Tiebreaker Game outcome when both have equal win conditions.",
-      "nextStep": "Model per-player win-condition counting at end of resolution and a Tiebreaker Game/draw outcome; then test Selfdestruct Magneton with one side having a Bench and with neither side having one."
-    },
-    "modern/884/a#rule": {
-      "reason": "Engine gap: no win-condition counting or Tiebreaker Game. Mass Destruction Knocks Out both Active Pokemon; with the Electrode player on their last Prize, no Bench, and the opponent having a Bench, the ruling requires a Tiebreaker Game (and a win for Electrode's player if the opponent has no Bench, by 2 win conditions to 1), neither of which the server can represent; victory() records only the first win event.",
-      "nextStep": "Implement win-condition counting and Tiebreaker Game outcomes, then test both branches of Mass Destruction."
     },
     "modern/89/a#rule": {
       "reason": "Not yet covered during rollout",
