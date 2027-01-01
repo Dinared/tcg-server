@@ -119,8 +119,38 @@ const darkest: Variant = {
   },
 }
 
-// modern/2149/a (Team Rocket's Porygon-Z — Reconstitute) is blocked, see the batch report:
-// the engine offers the Ability with an empty deck and lets its discard cost be paid for no draw.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/2149/a: Team Rocket's Porygon-Z — Reconstitute.
+// Q: Can I use Team Rocket's Porygon-Z's "Reconstitute" Ability to discard two cards from my hand if I have no cards in
+// my deck? A: No, because the discard is a cost to use its Ability. If you aren't able to draw a card, then you can't
+// just pay the cost of the Ability.
+// --------------------------------------------------------------------------------------------------------------------
+const RECONSTITUTE: Record<string, Record<string, string>> = {
+  'Porygon-Z': mon('Ability: Reconstitute. Once during your turn, you may discard 2 cards from your hand in order to draw a card. | [C] Tap: 10 damage.', { Stage: 'Stage 2 - Porygon2', HP: '150' }),
+  A: mon(), B: mon(), Pad: mon(),
+}
+const reconstitute: Variant = {
+  name: 'rule',
+  expected: 'With an empty deck Reconstitute is refused before its discard cost is paid; with a card in the deck it discards 2 cards from the hand and draws 1.',
+  run: t => {
+    const g = duel(t, RECONSTITUTE, ['Porygon-Z'], ['A'], {}, ['A', 'B'])
+    assert.equal(names(g, HAND).length, 2, 'Ann has two cards in hand')
+    g.a.got = []
+    g.a.do({ do: 'ability', id: g.card('Porygon-Z')!.id })
+    assert.equal(g.q(g.a) ?? null, null, 'the Ability is refused without a question')
+    assert.deepEqual(names(g, g.room.game.rules.discard!), [], 'no card was discarded for the cost')
+    assert.equal(names(g, HAND).length, 2, 'both cards remain in hand')
+    assert.match(g.said() ?? '', /Reconstitute of Porygon-Z would do nothing now/, 'the refusal is announced')
+
+    const h = duel(t, RECONSTITUTE, ['Porygon-Z'], ['A'], {}, ['A', 'B'])
+    stock(h, 0, h.room.game.rules.deck!, RECONSTITUTE, ['Pad'])
+    h.a.do({ do: 'ability', id: h.card('Porygon-Z')!.id })
+    if (h.q(h.a)?.choices?.some(c => c.port === 'power')) choose(h, 0, undefined, 'power')
+    settle(h, (_seat, q) => (q.cards ? 'A' : undefined))
+    assert.deepEqual(names(h, h.room.game.rules.discard!).toSorted(), ['A', 'B'], 'both cards were discarded for the cost')
+    assert.deepEqual(names(h, HAND), ['Pad'], 'one card was drawn from the deck')
+  },
+}
 
 // --------------------------------------------------------------------------------------------------------------------
 // modern/2151/a: Team Rocket's Orbeetle — Rocket Brain.
@@ -570,7 +600,8 @@ const psychicEmbrace: Variant = {
 
 // --------------------------------------------------------------------------------------------------------------------
 // modern/2343/a: Delphox — Flaring Magic cannot be used when you already have 8 or more cards in hand: the Energy
-// discard is a cost, so with 8 you would be at 7 after it and draw nothing. Exactly 7 is the separate "sevenCards" variant, blocked in the backlog (issue #230).
+// discard is a cost, so with 8 you would be at 7 after it and draw nothing. With exactly 7 cards in hand, including a
+// Basic Fire Energy, the cost leaves 6 and the Ability draws 1 card.
 // --------------------------------------------------------------------------------------------------------------------
 const FLARING: Record<string, Record<string, string>> = {
   Delphox: mon('Ability: Flaring Magic. Once during your turn, you may discard a Basic [R] Energy card from your hand in order to use this Ability. Draw cards until you have 7 cards in your hand. | [C] Tap: 10 damage.', { HP: '150', Type: 'Fire' }),
@@ -600,6 +631,23 @@ const flaringMagic: Variant = {
     assert.deepEqual(names(h, h.room.game.rules.discard!), ['Fire Energy'], 'the Basic Fire Energy was discarded')
     assert.equal(names(h, HAND).length, 7, 'Ann drew until she had 7 cards')
     assert.ok(names(h, HAND).includes('Pad') && names(h, HAND).includes('Pad2'), 'both deck cards were drawn')
+  },
+}
+
+// Exactly 7 cards in hand including a Basic Fire Energy: the discard cost leaves 6, so Flaring Magic draws 1.
+const flaringMagicSeven: Variant = {
+  name: 'sevenCards',
+  expected: 'With exactly 7 cards in hand including a Basic Fire Energy, Flaring Magic discards that Energy as its cost and draws 1 card to reach 7.',
+  run: t => {
+    const g = duel(t, FLARING, ['Delphox'], ['A'], {}, ['Fire Energy', 'A', 'B', 'C', 'D', 'E', 'F'])
+    stock(g, 0, g.room.game.rules.deck!, FLARING, ['Pad'])
+    assert.equal(names(g, HAND).length, 7, 'Ann has exactly 7 cards in hand')
+    g.a.do({ do: 'ability', id: g.card('Delphox')!.id })
+    if (g.q(g.a)?.choices?.some(c => c.port === 'power')) choose(g, 0, undefined, 'power')
+    settle(g, (_seat, q) => (q.cards ? 'Fire Energy' : undefined))
+    assert.deepEqual(names(g, g.room.game.rules.discard!), ['Fire Energy'], 'the Basic Fire Energy was discarded for the cost')
+    assert.equal(names(g, HAND).length, 7, 'Ann ended with 7 cards in hand again')
+    assert.ok(names(g, HAND).includes('Pad'), 'the top card of the deck was drawn')
   },
 }
 
@@ -805,6 +853,7 @@ const scenarios: Scenario[] = [
   { key: 'modern/2142/a', variants: [surfer] },
   { key: 'modern/2145/a', variants: [darkest] },
   { key: 'modern/2146/a', variants: [sneakyBite] },
+  { key: 'modern/2149/a', variants: [reconstitute] },
   { key: 'modern/2151/a', variants: [rocketBrain] },
   { key: 'modern/2170/a', variants: [adrenaPower] },
   { key: 'modern/2179/a', variants: [craftsmanshipLuminous] },
@@ -820,7 +869,7 @@ const scenarios: Scenario[] = [
   { key: 'modern/2247/a', variants: [swirlingProse] },
   { key: 'modern/2254/a', variants: [livelyFlower] },
   { key: 'modern/2261/a', variants: [psychicEmbrace] },
-  { key: 'modern/2343/a', variants: [flaringMagic] },
+  { key: 'modern/2343/a', variants: [flaringMagic, flaringMagicSeven] },
   { key: 'modern/2437/a', variants: [memoryHelix] },
   { key: 'modern/2439/a', variants: [scaleUp] },
   { key: 'modern/2450/a', variants: [mysteriousSignal] },

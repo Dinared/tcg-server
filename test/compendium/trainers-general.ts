@@ -35,6 +35,11 @@ const CARDS: Record<string, Record<string, string>> = {
   FindMon: item('Search your deck for a Pokemon, reveal it, and put it into your hand. Then, shuffle your deck.'),
   'Old Switch': item("Switch 1 of your opponent's Benched Pokemon with their Active Pokemon."),
   'New Switch': item("Switch in 1 of your opponent's Benched Pokemon to the Active Spot."),
+  DrawOne: item('Draw a card.'),
+  Heal30: item('Heal 30 damage from 1 of your Pokemon.'),
+  HealUp: item('Remove up to 3 damage counters from 1 of your Pokemon.'),
+  FlipHeal: item('Flip a coin. If heads, heal 30 damage from 1 of your Pokemon.'),
+  CureAll: item('Remove all Special Conditions from 1 of your Pokemon.'),
 }
 
 const names = (g: G, zone: string, seat = 0) => g.pile(zone, seat)
@@ -170,11 +175,36 @@ const switchWording: Variant = {
   },
 }
 
-// ---- modern/921/a, modern/923/a and modern/928/a are blocked, see the batch report -------------------------------
-// Technical Machine cards are classified as tool kind and the engine allows only one tool kind on a Pokemon,
-// so attaching two Technical Machines (or two copies of the same one) to one Pokemon is refused. Reproduced:
-// attaching TM1 then TM2 to Plain says "Plain has a tool already". 923 also needs both TMs attached to test
-// that only one attack can then be used that turn.
+// ---- modern/840/a -------------------------------------------------------------------------------------------------
+// Modern ruling 840: https://compendium.pokegym.net/ruling/840/
+// Q: Can I use Professor Elm's Training Method if there are zero cards left in my deck?
+// A: No, you cannot search through your deck if there's nothing there to search. If there are cards in the deck you can
+// fail to find a Pokemon because you don't know what may be in a deck, but since you do know whether there are ANY
+// cards or not you cannot search through an empty deck.
+const searchEmptyDeck: Variant = {
+  name: 'rule',
+  expected: 'A Trainer that searches the deck cannot be played while the deck has no cards; with a card in the deck it is played, finds that card and goes to the discard pile.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['FindMon'], bobsDeck: ['Zed', 'Zed'] })
+    const id = g.a.hand().find(c => c.front.name === 'FindMon')!.id
+    assert.ok(!(id in g.game.playable(0)), 'FindMon is not offered with an empty deck')
+    assert.equal(g.game.availability(0).options[id], undefined, 'there is no play action for it')
+    g.a.got = []
+    g.play('FindMon')
+    assert.match(g.lines(g.a).join('\n'), /FindMon says by hand: it would do nothing now/, 'the refusal is announced')
+    assert.deepEqual(names(g, 'Discard'), [], 'the refused Trainer is not discarded')
+    assert.deepEqual(names(g, 'hand'), [], 'the deck stays empty and nothing was taken')
+
+    const h = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['FindMon'], deck: ['Chosen'], bobsDeck: ['Zed', 'Zed'] })
+    h.play('FindMon')
+    const q = h.q(h.a)
+    assert.ok(q?.cards?.some(c => c.ok && c.front.name === 'Chosen'), 'Chosen can be searched')
+    const chosen = q!.cards!.find(c => c.ok && c.front.name === 'Chosen')!
+    h.a.do({ do: 'answer', step: q!.step, port: 'pick', ids: [chosen.id] })
+    assert.ok(names(h, 'hand').includes('Chosen'), 'Chosen is in hand')
+    assert.deepEqual(names(h, 'Discard'), ['FindMon'], 'FindMon went to the discard pile')
+  },
+}
 
 // ---- modern/922/a -------------------------------------------------------------------------------------------------
 // Modern ruling 922: https://compendium.pokegym.net/ruling/922/
@@ -204,11 +234,67 @@ const supporterEffectsInOrder: Variant = {
   },
 }
 
-// ---- modern/924/a, modern/925/a and modern/930/a are blocked, see the batch report ---------------------------------
-// 924: a draw Trainer is still playable and is discarded even when the deck is empty; the no-effect check
-//      (idle/begin) does not cover drawing with no cards in the deck.
-// 925: a healing Trainer is still playable on a Pokemon with no damage; the no-effect check does not cover
-//      healing that would do nothing.
+// ---- modern/924/a and modern/925/a ------------------------------------------------------------------------------
+// Modern ruling 924: https://compendium.pokegym.net/ruling/924/
+// Q: Can you play Professor Juniper or Fiery Torch, or any draw Trainer, with no cards in your deck?
+// A: No, you cannot play a Trainer when it is known that it will have no effect.
+// Modern ruling 925: https://compendium.pokegym.net/ruling/925/
+// Q: Could I play a trainer if it's obvious that it will have no effect (i.e. Life Herb on a Pokemon without any damage
+// and with no Special Conditions on it)? A: No, you cannot play a card if it is obvious that you cannot do what the
+// card is supposed to do at that moment.
+const drawEmptyDeck: Variant = {
+  name: 'rule',
+  expected: 'A draw Trainer is not offered and does nothing with an empty deck; with a card in the deck it draws it and goes to the discard pile.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['DrawOne'], bobsDeck: ['Zed', 'Zed'] })
+    const id = g.a.hand().find(c => c.front.name === 'DrawOne')!.id
+    assert.ok(!(id in g.game.playable(0)), 'DrawOne is not offered with an empty deck')
+    g.a.got = []
+    g.play('DrawOne')
+    assert.match(g.lines(g.a).join('\n'), /DrawOne says by hand: it would do nothing now/, 'the refusal is announced')
+    assert.deepEqual(names(g, 'Discard'), [], 'the refused draw Trainer is not discarded')
+    assert.deepEqual(names(g, 'hand'), [], 'no card was drawn')
+
+    const h = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['DrawOne'], deck: ['Chosen'], bobsDeck: ['Zed', 'Zed'] })
+    h.play('DrawOne')
+    assert.deepEqual(names(h, 'hand'), ['Chosen'], 'the deck card was drawn')
+    assert.deepEqual(names(h, 'Discard'), ['DrawOne'], 'DrawOne went to the discard pile')
+  },
+}
+
+const healWithoutTarget: Variant = {
+  name: 'rule',
+  expected: 'A healing, damage-counter-removing, curing, or flip-gated healing Trainer is not offered and does nothing when no Pokemon has damage or a removable Special Condition, while each works on a damaged or affected Pokemon.',
+  run: t => {
+    for (const [card, counters, condition] of [['Heal30', 3, false], ['HealUp', 2, false], ['FlipHeal', 3, false], ['CureAll', 0, true]] as const) {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: [card], coins: [true], bobsDeck: ['Zed', 'Zed'] })
+      const id = g.a.hand().find(c => c.front.name === card)!.id
+      assert.ok(!(id in g.game.playable(0)), `${card} is not offered without a damaged or affected Pokemon`)
+      g.a.got = []
+      g.play(card)
+      assert.match(g.lines(g.a).join('\n'), new RegExp(`${card} says by hand: it would do nothing now`), `${card}'s refusal is announced`)
+      assert.deepEqual(names(g, 'Discard'), [], `the refused ${card} is not discarded`)
+
+      const h = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: [card], coins: [true], bobsDeck: ['Zed', 'Zed'] })
+      if (condition) h.card('Plain')!.turn = 3
+      else h.card('Plain')!.counters.white = counters
+      const hid = h.a.hand().find(c => c.front.name === card)!.id
+      assert.ok(hid in h.game.playable(0), `${card} is offered with a damaged or affected Pokemon`)
+      h.play(card)
+      if (card === 'HealUp') {
+        const q = h.q(h.a)
+        const c = q?.choices?.find(c => c.port === 'n' && c.value === counters) ?? q?.choices?.[0]
+        assert.ok(q && c, 'HealUp asks how many damage counters to remove')
+        h.a.do({ do: 'answer', step: q!.step, port: c!.port, value: c!.value })
+      } else if (h.q(h.a)) h.settle()
+      assert.deepEqual(names(h, 'Discard'), [card], `${card} was played and discarded`)
+      if (condition) assert.equal(h.card('Plain')!.turn ?? 0, 0, `${card} removed the Special Condition`)
+      else assert.equal(h.harm('Plain', 0), 0, `${card} healed the damage`)
+    }
+  },
+}
+
+// ---- modern/930/a is blocked, see the batch report ---------------------------------------------------------------
 // 930: the text reader does not understand the old Pokemon Trader and Lass wordings (readPokemon returns manual),
 //      and the engine skips shuffling a deck when "shuffle your hand into your deck" resolves with an empty hand,
 //      so the zero-hand Gambler case cannot be demonstrated as the ruling requires.
@@ -250,9 +336,12 @@ const emptySearchNoShare: Variant = {
 const scenarios: Scenario[] = [
   { key: 'modern/1814/a', variants: [oldToolNotItem] },
   { key: 'modern/1823/a', variants: [switchWording] },
+  { key: 'modern/840/a', variants: [searchEmptyDeck] },
   { key: 'modern/916/a', variants: [trainerSequence] },
   { key: 'modern/917/a', variants: [toolWithOtherTrainer] },
   { key: 'modern/922/a', variants: [supporterEffectsInOrder] },
+  { key: 'modern/924/a', variants: [drawEmptyDeck] },
+  { key: 'modern/925/a', variants: [healWithoutTarget] },
   { key: 'modern/929/a', variants: [emptySearchNoShare] },
 ]
 

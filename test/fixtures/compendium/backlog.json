@@ -4,7 +4,7 @@
     "bw": 1430,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1811,
+    "modern": 1805,
     "wotc": 1800
   },
   "entries": {
@@ -18288,10 +18288,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2149/a#rule": {
-      "reason": "Engine gap: Reconstitute still pays its discard cost when the empty deck cannot draw, instead of being refused",
-      "nextStep": "Make hinders/idle treat a draw step as doing nothing when the deck is empty, before costs"
-    },
     "modern/215/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -18720,10 +18716,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/2301/a#rule": {
-      "reason": "The engine does not model the Ascended Heroes 'up to X' minimums. A Trainer search for 'up to 2' reports least 0 in the choice question (should be 1..max for non-attack effects), and the exception requiring at least 1 for a deck/discard search for an unspecified anything is also not modeled. Attack 'up to' currently reports least 0, which matches the ruling.",
-      "nextStep": "Give options/outside/toStrip a context-aware minimum: 0 for attack effects using 'up to X', 1 for Trainer/Ability effects using 'up to X', and 1 for an unspecified deck/discard 'any card' search. Add regression tests for all three cases, then register modern/2301/a#rule."
-    },
     "modern/2302/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -18867,10 +18859,6 @@
     "modern/2341/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/2343/a#sevenCards": {
-      "reason": "Engine gap: with exactly 7 cards in hand, including a Basic Fire Energy, Flaring Magic is refused as doing nothing. Ruling 2343 treats the discard as a cost paid first and only forbids the Ability with 8 or more cards, so with 7 it discards to 6 and draws 1.",
-      "nextStep": "Subtract the cards a cost takes from the hand before the draw-until check in idle() (issue #230), then register a scenario that starts with 7 cards and ends with 7 after discarding the Energy."
     },
     "modern/2344/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21572,10 +21560,6 @@
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
     },
-    "modern/840/a#rule": {
-      "reason": "Engine gap: with an empty deck the production path still allows a search Trainer to be played and silently resolves it with no prompt at all (the card is discarded and nothing happens). Ruling 840 says you cannot search through an empty deck: the card must not be usable when the deck has zero cards.",
-      "nextStep": "Make the playability/idle check for a \"search your deck\" effect refuse the card when the deck is empty (play.ts idle() currently explicitly excludes from.zone === \"deck\" from the would-do-nothing check). Then register the scenario: Professor Elm's Training Method (or any deck search) refused with the deck empty, and a legal control play with one card in the deck."
-    },
     "modern/842/a#rule": {
       "reason": "No production behavior: this ruling classifies which card plays count as \"a search\" for tournament penalty escalation (Acro Bike drawing and Great Ball looking at top cards are not searches). Penalty escalation is a judging procedure the server does not model.",
       "nextStep": "Keep in the backlog as tournament procedure. The card-text distinction (draw vs search) exists in the engine, but there is no penalty/escalation system to assert against."
@@ -21787,14 +21771,6 @@
     "modern/923/a#rule": {
       "reason": "Blocked by the same engine gap as 921/928: two Technical Machines cannot be attached to the Active Pokemon because Technical Machine cards are treated as tool kind and limited to one tool per Pokemon. The ruling needs both TMs attached to test that only one attack can be used that turn.",
       "nextStep": "After Technical Machine attachments are allowed to stack, register a scenario attaching two TMs to the Active Pokemon and asserting that only one attack is offered/used that turn."
-    },
-    "modern/924/a#rule": {
-      "reason": "Engine gap reproduced: a draw Trainer ('Draw a card.') is still offered as playable and is played and discarded when the deck is empty. The ruling says a Trainer cannot be played when it is known it will have no effect; the production no-effect check (idle/begin) does not cover drawing from an empty deck.",
-      "nextStep": "Make the play validator/no-effect check refuse a Trainer whose draw effect would draw zero cards because the deck is empty, then test refusal/unchanged state with an empty deck and a legal control with one card in the deck."
-    },
-    "modern/925/a#rule": {
-      "reason": "Engine gap reproduced: a healing Trainer ('Heal 30 damage from 1 of your Pokemon.') is still offered as playable on an undamaged Pokemon. The ruling says a card cannot be played when it is obvious it cannot do what it is supposed to do; the no-effect check does not cover healing with no damage or conditions to remove.",
-      "nextStep": "Extend the no-effect check to healing/curing effects that would change nothing, then test that the Trainer is refused on an undamaged Pokemon and legal on a damaged one."
     },
     "modern/928/a#rule": {
       "reason": "Engine gap reproduced: two Technical Machine cards cannot be attached to the same Pokemon because Technical Machine is classified as tool kind and the attached tool limit is one per Pokemon.",

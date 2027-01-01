@@ -60,9 +60,89 @@ const attached = (g: G, host: string, seat = 0) => {
   return card ? g.data.table.filter(c => c.on === card.id).map(c => g.data.prints[c.print].name) : []
 }
 
-// modern/2301/a is blocked, see the batch report: the engine reports least 0 for a Trainer's
-// "up to 2" search and has no distinction between the 0..max minimum for attacks and the 1..max
-// minimum for other effects.
+// ---- modern/2301/a ------------------------------------------------------------------------------------------------
+// Modern ruling 2301: https://compendium.pokegym.net/ruling/2301/
+// With the release of the Ascended Heroes rulebook: For effects of attacks, if a card uses the phrase "up to X" you can
+// choose any number between 0 and the maximum. For other effects (such as the effects of Trainer cards and Abilities),
+// you can choose any number between 1 and the maximum. However, there is one exception: for any effect that allows you
+// to search your deck or discard pile for any card you want and doesn't specify what kind, you must choose at least 1.
+// If a card uses the phrase "any amount" or "any number" you can choose 0.
+const upToMinimums: Variant = {
+  name: 'rule',
+  expected: 'An attack that picks up to 2 cards allows 0, while Trainer and Ability searches that pick up to 2 allow only 1..2 and an unspecified deck or discard search for up to 2 cards also requires at least 1.',
+  run: t => {
+    const CARDS: Cards = {
+      Attacker: mon('[C] Reap: Search your discard pile for up to 2 Pokemon and put them into your hand.'),
+      Target: mon(), Plain: mon(), A: mon(), B: mon(), Small: mon(undefined, { HP: '80' }),
+      'Fire Energy': energy,
+      Crate: item('Put up to 2 Pokemon, each with 90 HP or less, from your discard pile into your hand.'),
+      Salvage: mon('Ability: Salvage. Once during your turn, you may search your discard pile for up to 2 Pokemon and put them into your hand. | [C] Tap: 10 damage.'),
+      DeckAny: item('Search your deck for up to 2 cards and put them into your hand. Then, shuffle your deck.'),
+      DiscardAny: item('Search your discard pile for up to 2 cards and put them into your hand.'),
+    }
+    // Attack effect: 0 is a legal number to choose.
+    {
+      const g = duel(t, CARDS, ['Attacker'], ['Target'], { a: ['Fire Energy'] }, [])
+      stock(g, CARDS, 0, g.room.game.rules.discard!, ['A', 'B'])
+      attack(g, 'Reap')
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'the attack asks which cards to take')
+      assert.equal(q.least, 0, 'an attack using up to 2 allows 0 cards')
+      assert.equal(q.most, 2, 'an attack using up to 2 allows at most 2 cards')
+      g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [] })
+      assert.equal(pile(g, g.room.game.rules.discard!).length, 2, 'taking none leaves both cards in the discard pile')
+      assert.equal(g.a.hand().length, 0, 'nothing was taken into the hand')
+    }
+    // Trainer effect: at least one eligible card must be chosen.
+    {
+      const g = duel(t, CARDS, ['Plain'], ['Target'], {}, ['Crate'])
+      stock(g, CARDS, 0, g.room.game.rules.discard!, ['Small', 'Small'])
+      g.put(g.a, 'Crate', 1.32, -0.72, true)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'Crate asks which Pokemon to take')
+      assert.equal(q.least, 1, 'a Trainer using up to 2 requires at least 1 card')
+      assert.equal(q.most, 2, 'a Trainer using up to 2 allows at most 2 cards')
+      const one = q.cards!.find(c => c.ok)!
+      g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [one.id] })
+      assert.equal(g.a.hand().length, 1, 'the chosen card went into the hand')
+    }
+    // Ability effect: at least one eligible card must be chosen.
+    {
+      const g = duel(t, CARDS, ['Salvage'], ['Target'], {}, [])
+      stock(g, CARDS, 0, g.room.game.rules.discard!, ['A', 'B'])
+      g.a.do({ do: 'ability', id: g.card('Salvage')!.id })
+      const confirm = g.q(g.a)
+      if (confirm?.choices?.some(c => c.port === 'power')) {
+        const c = confirm.choices.find(c => c.port === 'power')!
+        g.a.do({ do: 'answer', step: confirm.step, port: c.port, value: c.value })
+      }
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'Salvage asks which Pokemon to take')
+      assert.equal(q.least, 1, 'an Ability using up to 2 requires at least 1 card')
+      assert.equal(q.most, 2, 'an Ability using up to 2 allows at most 2 cards')
+    }
+    // Unspecified deck search for "any card" requires at least one card.
+    {
+      const g = duel(t, CARDS, ['Plain'], ['Target'], {}, ['DeckAny'])
+      stock(g, CARDS, 0, g.room.game.rules.deck!, ['A', 'B'])
+      g.put(g.a, 'DeckAny', 1.32, -0.72, true)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'DeckAny asks which cards to take')
+      assert.equal(q.least, 1, 'an unspecified deck search requires at least 1 card')
+      assert.equal(q.most, 2, 'DeckAny allows at most 2 cards')
+    }
+    // Unspecified discard-pile search for "any card" requires at least one card.
+    {
+      const g = duel(t, CARDS, ['Plain'], ['Target'], {}, ['DiscardAny'])
+      stock(g, CARDS, 0, g.room.game.rules.discard!, ['A', 'B'])
+      g.put(g.a, 'DiscardAny', 1.32, -0.72, true)
+      const q = g.q(g.a)
+      assert.ok(q?.cards, 'DiscardAny asks which cards to take')
+      assert.equal(q.least, 1, 'an unspecified discard search requires at least 1 card')
+      assert.equal(q.most, 2, 'DiscardAny allows at most 2 cards')
+    }
+  },
+}
 
 // modern/313/a: https://compendium.pokegym.net/ruling/313/
 // Q: Can I attack with a Pokémon if I just played it?
@@ -456,6 +536,7 @@ const energyStays: Variant = {
 // the ruling requires being able to perform the optional discard to get it.
 
 const scenarios: Scenario[] = [
+  { key: 'modern/2301/a', variants: [upToMinimums] },
   { key: 'modern/313/a', variants: [justPlayed] },
   { key: 'modern/315/a', variants: [benchWeakness] },
   { key: 'modern/316/a', variants: [damageOrder] },
