@@ -1,13 +1,16 @@
-import type { BattleAction } from '../../shared/battle.ts'
+import type { BattleAction, BattlePlace } from '../../shared/battle.ts'
 import {
   type Box, CARD_H, CARD_T, CARD_W, handOnScreen, pileAt as layoutPileAt,
   type Seat, tableTop, toTable,
 } from '../../shared/layout.ts'
 import { type ActionCue, type Arrow, type Point, type RoomInfo, WATCHERS } from '../../shared/messages.ts'
 import { places, type Slot } from '../../shared/ours.ts'
-import type { CardView, Gaze, RollResult } from '../../shared/types.ts'
-import { cell, HAND, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
+import type { CardFront, CardView, Gaze, RollResult } from '../../shared/types.ts'
+import { cell, HAND, seatOf, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
+import { NativeActionCam, type NativeCardPose } from './nativeActionCam.ts'
+import { NativePlayback } from './nativeBattle.ts'
 import { createNativeFlyCamera, createNativeSeatCamera, type NativeCamera } from './nativeCamera.ts'
+import { NativeDice } from './nativeDice.ts'
 import {
   applyQuat, clamp, intersectPlaneY, ndcToScreen, projectPoint,
   quatFromAxisAngle, quatInvert, quatMul, quatSlerp, unprojectRay,
@@ -56,24 +59,36 @@ interface ResolvedMark {
   color: string
 }
 
+interface AuraState {
+  style: number
+  color: string
+  bright: string
+  age: number
+  time: number
+  k: number
+  leaving: boolean
+}
+
 const UP: Vec3 = [0, 1, 0]
 const X_AXIS: Vec3 = [1, 0, 0]
 const Z_AXIS: Vec3 = [0, 0, 1]
 const FACE_DOWN: Quat = [0, 0, 1, 0]
 const STAND: Quat = quatFromAxisAngle(X_AXIS, Math.PI / 2)
-const AURA_COLORS: Record<string, string> = {
-  plain: '#35c75a',
-  grass: '#2f9e3c',
-  fire: '#35b83a',
-  water: '#1fb878',
-  lightning: '#58d83a',
-  psychic: '#34c983',
-  fighting: '#3f9f2f',
-  darkness: '#1f7a42',
-  metal: '#1fd67a',
-  fairy: '#4fd67c',
-  dragon: '#249a52',
-  colorless: '#6fce8b',
+const AURA_POSE_TIME = 2
+const AURA_SETTLE_SECS = 6
+const AURA_STYLES: Record<string, { style: number; color: string; bright: string }> = {
+  plain: { style: 0, color: '#35c75a', bright: '#c8ff9e' },
+  grass: { style: 1, color: '#2f9e3c', bright: '#a8ec6a' },
+  fire: { style: 2, color: '#35b83a', bright: '#eaff8a' },
+  water: { style: 3, color: '#1fb878', bright: '#c4ffe6' },
+  lightning: { style: 4, color: '#58d83a', bright: '#f2ffb8' },
+  psychic: { style: 5, color: '#34c983', bright: '#ccffdc' },
+  fighting: { style: 6, color: '#3f9f2f', bright: '#c6f268' },
+  darkness: { style: 7, color: '#1f7a42', bright: '#a6ff8c' },
+  metal: { style: 8, color: '#1fd67a', bright: '#e4fff0' },
+  fairy: { style: 9, color: '#4fd67c', bright: '#efffd0' },
+  dragon: { style: 10, color: '#249a52', bright: '#b6f59a' },
+  colorless: { style: 11, color: '#6fce8b', bright: '#f2fff2' },
 }
 const FIGURE_RADIUS = 0.72
 
@@ -132,7 +147,8 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
   const heights = new Map<string, number>()
   const selectedSet = new Set<string>()
   const dragged = new Map<string, Vec3>()
-  const auras = new Map<string, string>()
+  const auras = new Map<string, AuraState>()
+  const pretended = new Map<string, { pose: NativeCardPose; front?: CardFront }>()
 
   let focusId: string | null = null
   let hoveredId: string | null = null
@@ -146,6 +162,7 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
   let rafId = 0
   let disposed = false
   let linked = true
+  let closeUp = false
   let frameDirty = true
   let marksDirty = false
   let lastTime = typeof performance === 'object' ? performance.now() : 0
@@ -157,6 +174,79 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
   const myYaw = () => seats[me]?.yaw ?? 0
   const originUrl = () => (typeof location === 'object' && location?.origin ? location.origin : '')
 
+  const sendOptions = () => {
+    send({
+      op: 'setOptions',
+      quality: options.quality,
+      calm: options.calm,
+      auras: options.auras,
+      holograms: options.holograms,
+      sprites: options.sprites,
+      others: options.others,
+      hideHeads: options.hideHeads,
+    })
+  }
+
+  const poseOfPlace = (place: BattlePlace): NativeCardPose => {
+    if (place.at === 'card') {
+      const seat = seats[place.seat] ?? seats[0] ?? { index: 0, x: 0, z: 0, yaw: 0 }
+      const live = cards.get(place.id)
+      return {
+        p: [place.x, live?.view.zone === TABLE ? live.y : CARD_T / 2 + 0.004, place.z],
+        q: yawQ(seat.yaw - (place.turn * Math.PI) / 2),
+        s: 1,
+      }
+    }
+    const owner = seatOf(place.zone, place.seat)
+    const seat = seats[owner === SHARED ? Math.max(0, me) : place.seat] ?? seats[0] ?? { index: 0, x: 0, z: 0, yaw: 0 }
+    const at = place.zone !== HAND && zones.has(place.zone) ? spot(owner, place.zone) : toTable(seat, 0, 1.55)
+    return { p: [at.x, CARD_T / 2 + 0.004, at.z], q: yawQ(seat.yaw), s: 1 }
+  }
+
+  const shot = new NativeActionCam({
+    baseEye: () => camera.position,
+    baseQuat: () => camera.quaternion,
+    fov: camera.fov,
+    near: camera.near,
+    far: camera.far,
+    eligible: () => (callbacks?.isShotEligible() ?? true) && !watching && camera.ready,
+    pose: id => {
+      const p = pretended.get(id)
+      if (p) return p.pose
+      const c = cards.get(id)
+      return c && c.view.faceUp && !!c.view.front && c.view.zone !== HAND ? c.now : null
+    },
+  })
+
+  const playback = new NativePlayback({
+    camera: shot,
+    cast: action => {
+      if (action.source.at === 'card' && !action.source.front.url) return null
+      const known = new Map<string, NativeCardPose>()
+      const at = (place: BattlePlace) => {
+        const k = JSON.stringify(place)
+        let p = known.get(k)
+        if (!p) known.set(k, p = poseOfPlace(place))
+        return p
+      }
+      return { action, source: at(action.source), at, calm: options.calm }
+    },
+    pretend: (id, pose, front) => {
+      if (!pose) pretended.delete(id)
+      else pretended.set(id, { pose: { p: [pose.p[0], pose.p[1], pose.p[2]], q: [pose.q[0], pose.q[1], pose.q[2], pose.q[3]], s: pose.s }, front })
+      frameDirty = true
+    },
+    live: id => {
+      const c = cards.get(id)
+      return c ? { p: [c.now.p[0], c.now.p[1], c.now.p[2]], q: [c.now.q[0], c.now.q[1], c.now.q[2], c.now.q[3]], s: c.now.s } : null
+    },
+    gone: id => cards.get(id)?.view.zone !== TABLE,
+    onBurst: burst => send({ op: 'burst', pos: burst.pos, yaw: burst.yaw, particles: burst.particles }),
+    onClearEffects: () => send({ op: 'clearEffects' }),
+  })
+
+  const dice = new NativeDice((r, seat, text) => callbacks?.onRollDone(r, seat, text))
+
   send({
     op: 'initRoom',
     roomId: info?.id ?? '',
@@ -166,6 +256,7 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     zones: info?.zones ?? [],
     slots,
   })
+  sendOptions()
 
   const spot = (holder: number, zoneKey: string): Point2 => {
     const z = zones.get(zoneKey)
@@ -433,32 +524,86 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
       if (aUp !== bUp) return aUp - bUp
       return a.view.index - b.view.index
     })
-    const serialize = (c: NativeCard) => ({
-      id: c.view.id,
-      p: [c.now.p[0], c.now.p[1], c.now.p[2]],
-      q: [c.now.q[0], c.now.q[1], c.now.q[2], c.now.q[3]],
-      s: c.now.s,
-      faceUp: c.view.faceUp,
-      inHand: c.held,
-      selected: selectedSet.has(c.view.id),
-      focused: focusId === c.view.id,
-      hovered: hoveredId === c.view.id,
-      pointed: pointedId === c.view.id,
-      // Strict viewer-projected visibility: null immediately revokes GPU textures in Rust.
-      frontUrl: linked && c.view.front?.url ? c.view.front.url : null,
-      backUrl: c.view.back ?? null,
-      aura: auras.get(c.view.id) ?? null,
-    })
+    const serialize = (c: NativeCard) => {
+      const override = pretended.get(c.view.id)
+      const p = override ? override.pose.p : c.now.p
+      const q = override ? override.pose.q : c.now.q
+      const s = override ? override.pose.s : c.now.s
+      const auraState = auras.get(c.view.id)
+      return {
+        id: c.view.id,
+        p: [p[0], p[1], p[2]],
+        q: [q[0], q[1], q[2], q[3]],
+        s,
+        faceUp: c.view.faceUp,
+        inHand: c.held,
+        selected: selectedSet.has(c.view.id),
+        focused: focusId === c.view.id,
+        hovered: hoveredId === c.view.id,
+        pointed: pointedId === c.view.id,
+        // Strict viewer-projected visibility: null immediately revokes GPU textures in Rust.
+        frontUrl: linked && c.view.front?.url ? c.view.front.url : null,
+        backUrl: c.view.back ?? null,
+        aura: auraState && !auraState.leaving ? auraState.color : null,
+      }
+    }
+    const ghostCards = [...pretended.entries()]
+      .filter(([id]) => !cards.has(id))
+      .map(([id, g]) => ({
+        id,
+        p: [g.pose.p[0], g.pose.p[1], g.pose.p[2]],
+        q: [g.pose.q[0], g.pose.q[1], g.pose.q[2], g.pose.q[3]],
+        s: g.pose.s,
+        faceUp: true,
+        inHand: false,
+        selected: false,
+        focused: false,
+        hovered: false,
+        pointed: false,
+        frontUrl: linked && g.front?.url ? g.front.url : null,
+        backUrl: null,
+        aura: null,
+      }))
+    const auraList = linked
+      ? [...auras.entries()].flatMap(([id, a]) => {
+          const c = cards.get(id)
+          if (!c || a.k <= 0.002 || (closeUp && c.held)) return []
+          const override = pretended.get(id)
+          const p = override ? override.pose.p : c.now.p
+          const q = override ? override.pose.q : c.now.q
+          const s = override ? override.pose.s : c.now.s
+          const stir = options.calm ? 0 : clamp((AURA_SETTLE_SECS - a.age) / 1.5, 0, 1)
+          return [{
+            p: [p[0], p[1], p[2]],
+            q: [q[0], q[1], q[2], q[3]],
+            s,
+            style: a.style,
+            color: a.color,
+            bright: a.bright,
+            time: a.time,
+            stir,
+            power: a.k,
+            crowd: c.held && c.view.index > 0 ? 1 : 0,
+            inHand: c.held,
+          }]
+        })
+      : []
+    const visibleHand = closeUp ? [] : hand.map(serialize)
+    const eye = shot.active ? shot.viewEye : camera.position
+    const quat = shot.active ? shot.viewQuat : camera.quaternion
     send({
       op: 'frame',
       camera: {
-        eye: camera.position,
-        quat: camera.quaternion,
+        eye,
+        quat,
         fov: camera.fov,
         near: camera.near,
         far: camera.far,
       },
-      cards: linked ? [...world.map(serialize), ...hand.map(serialize)] : [],
+      cards: linked ? [...world.map(serialize), ...ghostCards, ...visibleHand] : [],
+      auras: auraList,
+      props: linked ? playback.activeProps : [],
+      dice: linked ? dice.poses() : [],
     })
   }
 
@@ -688,6 +833,7 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
           if (!ids.has(id)) dragged.delete(id)
         }
       }
+      if (opt.instant) playback.stop()
       frameDirty = true
     },
 
@@ -845,10 +991,29 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
       frameDirty = true
     },
     setAuras(playable: Record<string, string>) {
-      auras.clear()
-      if (options.auras) {
-        for (const [id, type] of Object.entries(playable)) {
-          auras.set(id, AURA_COLORS[type] ?? AURA_COLORS.plain)
+      const now = options.auras ? playable : {}
+      for (const [id, st] of auras) {
+        if (!(id in now)) st.leaving = true
+      }
+      for (const [id, type] of Object.entries(now)) {
+        const spec = AURA_STYLES[type] ?? AURA_STYLES.plain
+        const existing = auras.get(id)
+        if (existing) {
+          existing.style = spec.style
+          existing.color = spec.color
+          existing.bright = spec.bright
+          existing.leaving = false
+          existing.age = 0
+        } else {
+          auras.set(id, {
+            style: spec.style,
+            color: spec.color,
+            bright: spec.bright,
+            age: 0,
+            time: AURA_POSE_TIME,
+            k: options.calm ? 1 : 0,
+            leaving: false,
+          })
         }
       }
       frameDirty = true
@@ -858,17 +1023,33 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     setMyReach() {},
     resetFigures() {},
     playRoll(result: RollResult, seat: number, text: string) {
-      callbacks?.onRollDone(result, seat, text)
+      dice.play(result, seat, text)
+      frameDirty = true
     },
-    shotActive: false,
+    get shotActive(): boolean {
+      return shot.active
+    },
     dismissShot() {
-      return false
+      const was = shot.active
+      playback.release(lastTime)
+      if (was) frameDirty = true
+      return was
     },
-    stopPlayback() {},
-    offerActions(_actions: BattleAction[], _now: number) {},
-    offerCue(_cue: ActionCue, _now: number) {},
-    actionPanelState(): ActionPanelState {
-      return { cue: null, box: null, compact: false }
+    stopPlayback() {
+      playback.stop()
+      pretended.clear()
+      frameDirty = true
+    },
+    offerActions(actions: BattleAction[], now: number) {
+      playback.offer(actions, now)
+      frameDirty = true
+    },
+    offerCue(cue: ActionCue, now: number) {
+      playback.cue(cue, now)
+      frameDirty = true
+    },
+    actionPanelState(w: number, h: number): ActionPanelState {
+      return { cue: shot.shown, box: shot.box(w, h), compact: shot.animated && w < h }
     },
 
     listenerPose(): ListenerPose {
@@ -882,10 +1063,20 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     setConnected(nextLinked: boolean) {
       if (linked === nextLinked) return
       linked = nextLinked
-      if (!linked) send({ op: 'clearScope' })
+      if (!linked) {
+        playback.stop()
+        dice.clear()
+        auras.clear()
+        pretended.clear()
+        send({ op: 'clearScope' })
+      }
       frameDirty = true
     },
     applyOptions() {
+      sendOptions()
+      if (!options.auras) {
+        for (const st of auras.values()) st.leaving = true
+      }
       frameDirty = true
     },
     resize(nextWidth: number, nextHeight: number) {
@@ -912,6 +1103,38 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
         frameDirty = true
       }
       if (updateCards(dt)) frameDirty = true
+      let aurasMoving = false
+      for (const [id, st] of [...auras.entries()]) {
+        if (!cards.has(id) || (st.leaving && st.k <= 0)) {
+          auras.delete(id)
+          aurasMoving = true
+          continue
+        }
+        const prevK = st.k
+        st.age += dt
+        if (options.calm) {
+          st.k = st.leaving ? 0 : 1
+        } else {
+          st.k = clamp(st.k + (st.leaving ? -dt : dt) / 0.35, 0, 1)
+          const stir = clamp((AURA_SETTLE_SECS - st.age) / 1.5, 0, 1)
+          if (stir > 0) {
+            st.time += dt * stir
+            aurasMoving = true
+          }
+        }
+        if (st.k !== prevK || st.leaving) aurasMoving = true
+      }
+      if (aurasMoving) frameDirty = true
+      if (dice.update(dt)) frameDirty = true
+      shot.update(t, aspect())
+      const playing = playback.update(t)
+      const shooting = shot.update(t, aspect())
+      if (playing || shooting) frameDirty = true
+      if (closeUp !== shot.active) {
+        closeUp = shot.active
+        callbacks?.onShotChange(closeUp)
+        frameDirty = true
+      }
       flushFrame()
       callbacks?.onAfterDraw()
     },
@@ -931,11 +1154,14 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
       disposed = true
       if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
       rafId = 0
+      playback.stop()
+      dice.clear()
       callbacks = null
       cards.clear()
       selectedSet.clear()
       dragged.clear()
       auras.clear()
+      pretended.clear()
       send({ op: 'clearScope' })
     },
   }

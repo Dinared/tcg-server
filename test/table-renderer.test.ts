@@ -293,7 +293,9 @@ class MockTableRenderer implements TableRenderer {
 
 test('non-3D client modules have zero static imports of three', () => {
   const roots = [
-    'table.ts', 'nativeRenderer.ts', 'nativeMath.ts', 'nativeCamera.ts', 'modes/card/surface.ts', 'shell/connection.ts', 'input.ts', 'tableRenderer.ts',
+    'table.ts', 'nativeRenderer.ts', 'nativeMath.ts', 'nativeCamera.ts',
+    'nativeActionCam.ts', 'nativeBattle.ts', 'nativeDice.ts', 'battle/sounds.ts', 'battle/moveCatalog.ts',
+    'modes/card/surface.ts', 'shell/connection.ts', 'input.ts', 'tableRenderer.ts',
     'lobby.ts', 'library.ts', 'editor.ts', 'ui.ts', 'windows.ts', 'radialMenu.ts', 'question.ts',
     'game.ts', 'voice.ts', 'music.ts', 'musicRollout.ts', 'musicSync.ts', 'musicTrace.ts',
     'speech.ts', 'pictures.ts', 'bumpSound.ts',

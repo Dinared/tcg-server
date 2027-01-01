@@ -140,6 +140,38 @@ export function quatFromYawPitch(yaw: number, pitch: number): Quat {
   return quatMul(qy, qx)
 }
 
+/** Matches `THREE.Matrix4.lookAt(eyeDir, ORIGIN, up)` -> `Quaternion.setFromRotationMatrix`. */
+export function quatLookAt(eyeDir: Vec3, up: Vec3 = [0, 1, 0]): Quat {
+  let z = vec3Norm(eyeDir)
+  if (vec3Len(z) < 1e-8) z = [0, 0, 1]
+  let x = vec3Cross(up, z)
+  if (vec3Len(x) < 1e-8) {
+    const fallbackZ = Math.abs(up[2]) === 1 ? [z[0] + 0.0001, z[1], z[2]] as Vec3 : [z[0], z[1], z[2] + 0.0001] as Vec3
+    x = vec3Cross(up, fallbackZ)
+  }
+  x = vec3Norm(x)
+  const y = vec3Cross(z, x)
+
+  const m00 = x[0], m01 = y[0], m02 = z[0]
+  const m10 = x[1], m11 = y[1], m12 = z[1]
+  const m20 = x[2], m21 = y[2], m22 = z[2]
+  const trace = m00 + m11 + m22
+  if (trace > 0) {
+    const s = 0.5 / Math.sqrt(trace + 1)
+    return [(m21 - m12) * s, (m02 - m20) * s, (m10 - m01) * s, 0.25 / s]
+  }
+  if (m00 > m11 && m00 > m22) {
+    const s = 2 * Math.sqrt(1 + m00 - m11 - m22)
+    return [0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s]
+  }
+  if (m11 > m22) {
+    const s = 2 * Math.sqrt(1 + m11 - m00 - m22)
+    return [(m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s]
+  }
+  const s = 2 * Math.sqrt(1 + m22 - m00 - m11)
+  return [(m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s]
+}
+
 export function mat4Mul(a: Mat4, b: Mat4): Mat4 {
   const out = new Array<number>(16)
   for (let col = 0; col < 4; col++) {

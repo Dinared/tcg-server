@@ -163,9 +163,14 @@ test('NativeTableRenderer stacks, picks, handles hand/piles, marks, coalesces IP
   assert.equal(cardsOut.find(c => c.id === 'h0')?.inHand, true)
   assert.equal(cardsOut.find(c => c.id === 'top')?.frontUrl, '/img/top')
 
-  // No duplicate frame emitted when nothing changed.
-  const idleBefore = messages.length
+  // While the fire aura is stirring/fading in, step() keeps emitting frames; once auras clear and settle, idle steps emit none.
+  const stirringBefore = messages.length
   renderer.step(116, 0.5)
+  assert.equal(messages.length, stirringBefore + 1)
+  renderer.setAuras({})
+  for (let t = 166; t <= 900; t += 50) renderer.step(t, 0.5)
+  const idleBefore = messages.length
+  renderer.step(916, 0.5)
   assert.equal(messages.length, idleBefore)
 
   // Visibility revocation: removing `front` immediately clears `frontUrl` in the next IPC frame.

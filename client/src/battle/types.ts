@@ -1,20 +1,12 @@
 import type { Vector3 } from 'three'
-import type { BattleAction, BattlePlace, Condition, MoveName } from '../../../shared/battle.ts'
+import type { BattleAction, BattlePlace, Condition } from '../../../shared/battle.ts'
 import type { CardPose } from '../actionCam.ts'
 import type { Emitter } from '../effects.ts'
+import type { MoveSound, SoundName } from './sounds.ts'
 
 /** All times are in milliseconds from when the animation begins. */
 
-/** The sound of a shared attack, one for each move name. */
-export type MoveSound = `move:${MoveName}`
-/** All the sounds of `sounds.ts`. Each is made there, not loaded. */
-export type SoundName =
-  | 'dart' | 'tick' | 'whoosh' | 'thump' | 'swish' | 'shield' | 'bubble' | 'crunch' | 'knock' | 'flutter' | 'pop' | 'whistle' | 'coil' | 'gale' | 'ping' | 'slap' | 'zip'
-  | 'hiss' | 'chime' | 'airbeat' | 'shimmer' | 'rattle' | 'paper' | 'tap' | 'whisper' | 'click' | 'plume' | 'rustle' | 'slide' | 'ratchet' | 'breeze'
-  | 'trill' | 'rubber' | 'flick' | 'snap' | 'clink' | 'clang' | 'bump' | 'smack' | 'bell' | 'clank' | 'anvil' | 'slam' | 'crash' | 'twinkle' | 'plink' | 'pulse' | 'chirp' | 'grind' | 'patter' | 'whirl'
-  | 'squeeze' | 'splash' | 'spurt' | 'rush' | 'wetthud' | 'roar' | 'bloop' | 'buzz' | 'swash' | 'crack' | 'breaker'
-  | 'sweep' | 'glassy' | 'squall' | 'spring' | 'rise' | 'cleanse' | 'riffle' | 'sizzle' | 'plop' | 'glass' | 'brush' | 'release' | 'tinkle' | 'recede' | 'latch' | 'slosh' | 'trickle'
-  | MoveSound
+export type { MoveSound, SoundName }
 
 /** An action with every place in the world, ready to be animated. */
 export interface Cast {
