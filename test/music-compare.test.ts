@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { HANDHELD } from '../client/src/music.ts'
+import { compareMusic } from '../client/src/musicComparison.ts'
 import { MusicSync } from '../client/src/musicSync.ts'
 import { MusicTrace } from '../client/src/musicTrace.ts'
 import { RoomMusic } from '../server/music.ts'
-import { compareMusic } from '../tools/compareMusic.ts'
+import { compareMusic as compareMusicCli } from '../tools/compareMusic.ts'
 
 const epoch = '00000000-0000-4000-8000-000000000001'
 const restarted = '00000000-0000-4000-8000-000000000002'
@@ -30,6 +31,8 @@ test('compares common steps across local reconnects and separates the clock afte
   assert.equal(clocks.length, 2)
   assert.equal(clocks[0].observedDownbeats, 5)
   assert.equal(clocks[0].overlappingDownbeats, 3)
+  assert.equal(clocks[0].overlapSeconds.toFixed(3), '63.995')
+  assert.deepEqual(clocks[0].duplicateInOverlap, [0, 0, 0])
   assert.equal(clocks[0].matchedDownbeats, 2)
   assert.equal(clocks[0].p95Ms?.toFixed(2), '40.00')
   assert.equal(clocks[0].maxMs?.toFixed(2), '40.00')
@@ -37,6 +40,7 @@ test('compares common steps across local reconnects and separates the clock afte
     missingDownbeats: 2, missingInOverlap: 1, duplicateDownbeats: 0, fades: 1, recoveryBars: [1],
   })
   assert.equal(clocks[1].matchedDownbeats, 1)
+  assert.equal(clocks[1].overlapSeconds, 0)
   assert.equal(clocks[1].maxMs?.toFixed(2), '50.00')
   assert.deepEqual(clocks[1].listeners[0].recoveryBars, [0.5])
 })
@@ -50,7 +54,30 @@ test('excludes duplicated steps from spread and reports incomplete exports', () 
   assert.equal(clock.matchedDownbeats, 1)
   assert.equal(clock.maxMs?.toFixed(2), '10.00')
   assert.equal(clock.listeners[0].duplicateDownbeats, 1)
+  assert.deepEqual(clock.duplicateInOverlap, [1, 0])
   assert.deepEqual(listeners[0], { dropped: 12, unsharedDownbeats: 1 })
+})
+
+test('reports common deadline duration and counts only extra entries at overlapping steps', () => {
+  const traces = [
+    trace(beat(128, 80), beat(0, 0), beat(32, 20), beat(32, 21), beat(64, 39), beat(64, 40), beat(64, 41)),
+    trace(beat(96, 60), beat(64, 42), beat(64, 43), beat(128, 82)),
+    trace(beat(32, 22), beat(64, 40), beat(128, 78)),
+  ]
+  const { clocks: [clock] } = compareMusic(traces)
+  assert.equal(clock.overlapSeconds, 36)
+  assert.deepEqual(clock.duplicateInOverlap, [2, 1, 0])
+  assert.deepEqual(clock.listeners.map(listener => listener.duplicateDownbeats), [3, 1, 0])
+  assert.equal(compareMusicCli, compareMusic)
+})
+
+test('clamps disjoint deadline intervals to zero even if the steps overlap', () => {
+  const { clocks: [clock] } = compareMusic([
+    trace(beat(32, 20), beat(64, 40)),
+    trace(beat(32, 50), beat(64, 70)),
+  ])
+  assert.equal(clock.matchedDownbeats, 2)
+  assert.equal(clock.overlapSeconds, 0)
 })
 
 test('uses the nearest rank for p95 and reports no spread for disjoint coverage', () => {
@@ -68,6 +95,8 @@ test('uses the nearest rank for p95 and reports no spread for disjoint coverage'
 test('rejects incompatible room clock identities and malformed traces', () => {
   const listener = trace(beat(32))
   assert.throws(() => compareMusic([listener]), /at least two/)
+  assert.throws(() => compareMusic([listener, , listener]), /Listener 2 has an invalid version 1/)
+  assert.throws(() => compareMusic([listener, { ...listener, downbeats: Array(1) }]), /invalid downbeat 1/)
   assert.throws(() => compareMusic([listener, trace(beat(32, 32, { epoch: restarted }))]), /no room clock in common/)
   assert.throws(() => compareMusic([listener, trace()]), /no room clock in common/)
   assert.throws(() => compareMusic([listener, { ...listener, version: 2 }]), /invalid version 1/)
