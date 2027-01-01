@@ -4,7 +4,7 @@
     "bw": 1429,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1791,
+    "modern": 1790,
     "wotc": 1800
   },
   "entries": {
@@ -21719,10 +21719,6 @@
     "modern/93/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/930/a#rule": {
-      "reason": "Mixed engine/text gaps reproduced. The old Pokemon Trader ('trade a card in your hand for a card in your deck') and Lass ('shuffle all Trainer cards in your hand back into your deck') wordings are not parsed (readPokemon returns manual), and for 'shuffle your hand into your deck' the engine skips shuffling the deck when the hand is empty, so the ruling's zero-card hand shuffle for Gambler cannot be demonstrated. The engine also has no modeled trade-card restriction.",
-      "nextStep": "Parse the old trade-in-hand-for-deck and filtered Trainer-card shuffle wordings; make 'shuffle your hand into your deck' still shuffle the deck when the hand is empty; then test the zero-hand shuffle, the refused trade with no card to trade, and the no-Trainer-in-hand Lass case."
     },
     "modern/932/a#rule": {
       "reason": "Not yet covered during rollout",

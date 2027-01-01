@@ -2776,7 +2776,7 @@ function perform(e: Effect, t: PlayTable, chosen: string[] | null) {
       if (owner !== undefined && keptOff(e, owner, true, t)) { did(false); break }
       const hand = !s.take, all = hand ? t.pile(as, 'hand') : undefined, ids = hand ? all!.filter(c => !staysCard(e, c, 'deck', t)).map(c => c.id) : cards(s.take![0], s.from).filter(id => (c => !c || !staysCard(e, c, 'deck', t))(cardOf(t, id)))
       e.put = hand ? all!.length : ids.length; did(ids.length > 0)
-      if (!ids.length) break
+      if (!ids.length) { if (hand && !all!.length && !s.bottom) t.shuffle(owner ?? as); break }
       if (hand && ids.length === all!.length && !s.bottom) { t.hand(as, 'deck'); break }
       t.move(as, s.bottom ? mixed(ids) : ids, s.bottom ? 'bottom' : 'deck'); if (!s.bottom) t.shuffle(as); break
     }

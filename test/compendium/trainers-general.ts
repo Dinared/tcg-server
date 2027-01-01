@@ -44,6 +44,9 @@ const CARDS: Record<string, Record<string, string>> = {
   'TM Beta': { Stage: 'Trainer - Technical Machine', Text: "Attach this card to 1 of your Pokemon in play. That Pokemon may use this card's attack instead of its own. | [-] Beta: 30 damage." },
   'Technical Machine: Boost': { Stage: 'Trainer - Pokemon Tool', Text: 'The Pokemon this card is attached to gets +20 HP.' },
   Twice: mon('[-] Tap: 50 damage. | This Pokemon may attack twice each turn. (If the first attack Knocks Out your opponent\'s Active Pokemon, you may attack again after your opponent chooses a new Active Pokemon.)'),
+  Gambler: item('Shuffle your hand into your deck. Flip a coin. If heads, draw 8 cards. If tails, draw 1 card.'),
+  Trader: item('Trade a card in your hand for a card in your deck. Show both cards to your opponent. Shuffle your deck afterward.'),
+  Lass: item('You and your opponent show each other your hands, then shuffle all Trainer cards in your hand back into your deck.'),
 }
 
 const names = (g: G, zone: string, seat = 0) => g.pile(zone, seat)
@@ -366,10 +369,94 @@ const healWithoutTarget: Variant = {
   },
 }
 
-// ---- modern/930/a is blocked, see the batch report ---------------------------------------------------------------
-// 930: the text reader does not understand the old Pokemon Trader and Lass wordings (readPokemon returns manual),
-//      and the engine skips shuffling a deck when "shuffle your hand into your deck" resolves with an empty hand,
-//      so the zero-hand Gambler case cannot be demonstrated as the ruling requires.
+// ---- modern/930/a -------------------------------------------------------------------------------------------------
+// Modern ruling 930: https://compendium.pokegym.net/ruling/930/
+// Q: Last week you said that many cards (Lass, etc.) don't require shuffling their deck if they don't have any cards
+// in their hand (Nov 30, 2000, Q4 & Q15). But, a previous ruling for Gambler said that you DO have to shuffle (May 11,
+// 2000, Q131). Please clarify & confirm. Thanks.
+// A: Read every card... on Gambler it specifically states 'shuffle your hand into your deck'. Since your 'hand' can be
+// a 'hand' of zero cards you could shuffle if you had no cards in your hand in this case. However, cards that say
+// trade a card in your hand for one in your deck, and you don't have one to trade; you can't shuffle in that case.
+// Lass says 'shuffle all Trainer cards in your hand back into your deck. If you have no trainers, you can't shuffle your deck.'
+const legacyTrainerShuffles: Variant = {
+  name: 'rule',
+  expected: 'Gambler still shuffles the deck with an empty hand; Pokemon Trader cannot be played or shuffle when no card is in hand to trade, and trades a hand card for a deck card when one is there; Lass shuffles Trainer cards from the hand into the deck but does not shuffle when no Trainer card is in hand.',
+  run: t => {
+    const watchShuffles = (g: G) => {
+      let shuffles = 0
+      const original = g.game.shuffle
+      g.game.shuffle = (cards: any[]) => { shuffles++; return original(cards) }
+      t.after(() => { g.game.shuffle = original })
+      return () => shuffles
+    }
+    // Gambler: a hand of zero cards still shuffles the deck.
+    {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['Gambler'], deck: ['Chosen', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'], coins: [true] })
+      const shuffles = watchShuffles(g)
+      g.play('Gambler')
+      g.settle()
+      assert.equal(shuffles(), 1, 'Gambler shuffles the deck even when its player had no cards in hand')
+      assert.deepEqual(names(g, 'Discard'), ['Gambler'], 'Gambler resolved and went to the discard pile')
+    }
+
+    // Pokemon Trader: with no card in hand to trade it cannot be played, and the deck is not shuffled.
+    {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['Trader'], deck: ['Chosen', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+      const shuffles = watchShuffles(g)
+      const id = g.a.hand().find(c => c.front.name === 'Trader')!.id
+      assert.ok(!(id in g.game.playable(0)), 'Trader is not offered with no card in hand to trade')
+      g.play('Trader')
+      assert.equal(shuffles(), 0, 'Trader does not shuffle when there is no card to trade')
+      assert.deepEqual(names(g, 'Discard'), [], 'Trader did not resolve into its trade and the discard pile')
+      assert.deepEqual(names(g, 'Deck').toSorted(), ['Chosen', 'Zed', 'Zed'], 'the deck was not changed by a trade')
+    }
+
+    // Control: with a card in hand, Trader trades it for a card from the deck and shuffles.
+    {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['Trader', 'Pad1'], deck: ['Chosen', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+      const shuffles = watchShuffles(g)
+      g.play('Trader')
+      for (let i = 0; i < 6; i++) {
+        const q = g.q(g.a)
+        if (!q) break
+        if (q.cards) {
+          const wanted = q.cards.find(c => c.ok && c.front.name === 'Chosen') ?? q.cards.find(c => c.ok && c.front.name === 'Pad1') ?? q.cards.find(c => c.ok)
+          assert.ok(wanted, `a trade card can be chosen among ${q.cards.filter(c => c.ok).map(c => c.front.name).join(', ')}`)
+          g.a.do({ do: 'answer', step: q.step, port: 'pick', ids: [wanted.id] })
+        } else {
+          const c = q.choices.find(c => c.port === 'yes') ?? q.choices[0]
+          g.a.do({ do: 'answer', step: q.step, port: c.port, ...(c.value === undefined ? {} : { value: c.value }) })
+        }
+      }
+      assert.ok(names(g, 'hand').includes('Chosen'), 'the traded card from the deck is in hand')
+      assert.ok(!names(g, 'hand').includes('Pad1'), 'the card traded from hand left the hand')
+      assert.ok(names(g, 'Deck').includes('Pad1'), 'the traded hand card went into the deck')
+      assert.equal(shuffles(), 1, 'Trader shuffled the deck after the trade')
+      assert.deepEqual(names(g, 'Discard'), ['Trader'], 'Trader went to the discard pile after resolving')
+    }
+
+    // Lass: a Trainer card in hand is shuffled back into the deck; no Trainer in hand means no shuffle.
+    {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['Lass', 'DrawOne'], deck: ['Chosen', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+      const shuffles = watchShuffles(g)
+      g.play('Lass')
+      g.settle()
+      assert.ok(!names(g, 'hand').includes('DrawOne'), 'the Trainer card left the hand')
+      assert.ok(names(g, 'Deck').includes('DrawOne'), 'the Trainer card was shuffled back into the deck')
+      assert.ok(shuffles() >= 1, 'Lass shuffled the deck when a Trainer card was in hand')
+      assert.deepEqual(names(g, 'Discard'), ['Lass'], 'Lass went to the discard pile after resolving')
+    }
+    {
+      const g = driven(CARDS)(t, ['Plain'], ['Zed'], { hand: ['Lass', 'Pad1'], deck: ['Chosen', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+      const shuffles = watchShuffles(g)
+      g.play('Lass')
+      g.settle()
+      assert.ok(names(g, 'hand').includes('Pad1'), 'the non-Trainer card stayed in hand')
+      assert.equal(shuffles(), 0, 'Lass does not shuffle when no Trainer card is in hand')
+      assert.deepEqual(names(g, 'Discard'), ['Lass'], 'Lass still went to the discard pile after resolving')
+    }
+  },
+}
 
 // ---- modern/929/a -------------------------------------------------------------------------------------------------
 // Modern ruling 929: https://compendium.pokegym.net/ruling/929/
@@ -418,6 +505,7 @@ const scenarios: Scenario[] = [
   { key: 'modern/925/a', variants: [healWithoutTarget] },
   { key: 'modern/928/a', variants: [tmDifferentStack] },
   { key: 'modern/929/a', variants: [emptySearchNoShare] },
+  { key: 'modern/930/a', variants: [legacyTrainerShuffles] },
 ]
 
 export default scenarios
