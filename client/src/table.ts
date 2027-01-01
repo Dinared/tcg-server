@@ -491,7 +491,8 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
       awake = flying || posing || moving || shining || rolling || glowing || lifting || shooting || playing
       if (speed) { speed.frames++; speed.work += performance.now() - before }
     } else if (elsewhere) { drawSprites(); room.draw(gl, shot.view) }
-    voice.update(camera.cam, (s, to) => figures.mouth(s, to))
+    const camPos = camera.cam.position, e = camera.cam.matrixWorld.elements, mouth = new Vector3()
+    voice.update({ position: [camPos.x, camPos.y, camPos.z], forward: [-e[8], -e[9], -e[10]], up: [e[4], e[5], e[6]] }, s => { const h = figures.mouth(s, mouth); return [h.x, h.y, h.z] })
     if (t - toldAt > GAZE_MS && faced) tellGaze(t)
     if (speed && t - speed.since > 1000) { $('fps').textContent = `${Math.round(speed.frames * 1000 / (t - speed.since))} fps · ${(speed.work / speed.frames).toFixed(1)} ms per frame · ${gl.info.render.calls} draws · ${cards.cards.size} cards · ${canvas.width}×${canvas.height} · ${speed.renderer}`; Object.assign(speed, { frames: 0, work: 0, since: t }) }
     requestAnimationFrame(frame)

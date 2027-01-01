@@ -1,7 +1,7 @@
 import { type Deck, parseDeck, writeDeck, writeList } from '../../shared/lackey/files.ts'
 import type { DeckAnswer, EditorCard, EditorInfo } from '../../shared/types.ts'
 import { type AtTable, cardFigure, pictureLoader } from './library.ts'
-import { fetchPicture } from './textures.ts'
+import { fetchPicture } from './pictures.ts'
 import { dialog, el } from './ui.ts'
 
 const number = (n: number) => n.toLocaleString('en'), MOST = 400_000

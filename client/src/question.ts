@@ -1,6 +1,6 @@
 import { energyText } from './energy.ts'
 import type { Asked, ToServer } from '../../shared/messages.ts'
-import { fetchPicture } from './textures.ts'
+import { fetchPicture } from './pictures.ts'
 import { el, showPreview } from './ui.ts'
 
 /** What stays chosen when the same question comes again, because something else happened at the table. */

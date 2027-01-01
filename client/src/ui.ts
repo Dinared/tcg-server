@@ -3,7 +3,7 @@ import { type Box, CARD_H, CARD_W, previewPlace } from '../../shared/layout.ts'
 import type { Link } from '../../shared/messages.ts'
 import type { CardFront } from '../../shared/types.ts'
 import { options, setOption } from './options.ts'
-import { fetchPicture } from './textures.ts'
+import { fetchPicture } from './pictures.ts'
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, unknown> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e
