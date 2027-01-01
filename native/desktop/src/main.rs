@@ -3,6 +3,7 @@ mod input;
 mod metrics;
 mod renderer;
 mod scene;
+mod textures;
 
 use std::collections::VecDeque;
 use std::env;
@@ -20,7 +21,10 @@ use cef_host::{AppShared, ClientShared, HostCommand, UserEvent};
 use input::InputState;
 use metrics::Metrics;
 use renderer::Renderer;
-use scene::{LiveCard, SeatLayout, TableScene, parse_hex_color};
+use scene::{
+    FigureLayout, FrameCard, LiveCard, MatLayout, ResolvedMark, SeatLayout, TableScene, ZoneLayout,
+    parse_hex_color,
+};
 use tabletop_client::connection::Destination;
 use tabletop_client::server_config::discover_server_txt;
 use tabletop_client::sidecar::{Sidecar, SidecarConfig, default_data_dir};
@@ -278,13 +282,54 @@ impl DesktopAppState {
         };
         for cmd in pending {
             match cmd {
+                HostCommand::InitRoom {
+                    room_id,
+                    origin,
+                    me,
+                    back_url,
+                    zones,
+                } => {
+                    let zone_layouts = zones
+                        .into_iter()
+                        .map(|z| {
+                            let _ = &z.label;
+                            let _ = &z.key;
+                            ZoneLayout {
+                                shared: z.shared,
+                                x: z.x,
+                                z: z.z,
+                            }
+                        })
+                        .collect();
+                    let resolved_origin = if origin.is_empty() {
+                        self.target_url.origin().ascii_serialization()
+                    } else {
+                        origin
+                    };
+                    if let Ok(mut renderer) = shared.renderer.lock() {
+                        let r = &mut *renderer;
+                        r.textures
+                            .set_origin_and_reset_scope(&r.queue, resolved_origin.clone());
+                    }
+                    self.scene.init_room(me, back_url, zone_layouts);
+                    eprintln!("[telemetry] initRoom id={room_id} me={me} origin={resolved_origin}");
+                }
                 HostCommand::SceneMode { playing } => {
                     eprintln!("[telemetry] sceneMode playing={playing}");
                     if !playing {
-                        self.scene.set_cards(Vec::new());
+                        if let Ok(mut renderer) = shared.renderer.lock() {
+                            let r = &mut *renderer;
+                            r.textures.clear_scope(&r.queue);
+                        }
+                        self.scene.clear_room();
                     }
                 }
-                HostCommand::SetPlayers { seats, mats } => {
+                HostCommand::SetPlayers {
+                    seats,
+                    mats,
+                    figures,
+                    edge,
+                } => {
                     let indices: Vec<usize> = seats.iter().map(|s| s.index).collect();
                     let seat_layouts = seats
                         .into_iter()
@@ -294,27 +339,110 @@ impl DesktopAppState {
                             yaw: s.yaw,
                         })
                         .collect();
-                    let mat_colors = mats
+                    let mat_layouts = mats
                         .into_iter()
-                        .map(|m| m.and_then(|spec| parse_hex_color(&spec.color)))
+                        .map(|m| {
+                            m.map(|spec| MatLayout {
+                                color: parse_hex_color(&spec.color)
+                                    .unwrap_or([0.20, 0.42, 0.78, 1.0]),
+                                picture_url: spec.picture_url,
+                            })
+                        })
                         .collect();
-                    self.scene.set_players(seat_layouts, mat_colors);
+                    let figure_layouts = figures
+                        .into_iter()
+                        .map(|f| {
+                            let _ = &f.label;
+                            FigureLayout {
+                                seat: f.seat,
+                                color: parse_hex_color(&f.color)
+                                    .unwrap_or([0.4, 0.4, 0.5, 1.0]),
+                                online: f.online,
+                            }
+                        })
+                        .collect();
+                    self.scene
+                        .set_players(seat_layouts, mat_layouts, figure_layouts, edge);
+                    if let Ok(mut renderer) = shared.renderer.lock() {
+                        renderer.sync_textures_for_scene(&self.scene);
+                    }
                     eprintln!("[telemetry] setPlayers seats={indices:?}");
+                }
+                HostCommand::SetMarks { marks, sketch } => {
+                    let resolved = marks
+                        .into_iter()
+                        .map(|m| ResolvedMark {
+                            from: m.from,
+                            to: m.to,
+                            color: parse_hex_color(&m.color).unwrap_or([1.0, 0.83, 0.42, 1.0]),
+                        })
+                        .collect();
+                    let resolved_sketch = sketch.map(|m| ResolvedMark {
+                        from: m.from,
+                        to: m.to,
+                        color: parse_hex_color(&m.color).unwrap_or([1.0, 0.83, 0.42, 1.0]),
+                    });
+                    self.scene.set_marks(resolved, resolved_sketch);
+                }
+                HostCommand::Frame { camera, cards } => {
+                    self.scene.camera.sync_external(
+                        camera.eye,
+                        camera.quat,
+                        camera.fov,
+                        camera.near,
+                        camera.far,
+                    );
+                    let frame_cards = cards
+                        .into_iter()
+                        .map(|c| {
+                            let _ = &c.id;
+                            FrameCard {
+                                pos: c.p,
+                                quat: c.q,
+                                scale: c.s,
+                                face_up: c.face_up,
+                                in_hand: c.in_hand,
+                                selected: c.selected,
+                                focused: c.focused,
+                                hovered: c.hovered,
+                                pointed: c.pointed,
+                                front_url: c.front_url,
+                                back_url: c.back_url,
+                                aura: c.aura.as_deref().and_then(parse_hex_color),
+                            }
+                        })
+                        .collect();
+                    self.scene.set_frame_cards(frame_cards);
+                    if let Ok(mut renderer) = shared.renderer.lock() {
+                        renderer.sync_textures_for_scene(&self.scene);
+                    }
+                }
+                HostCommand::ClearScope => {
+                    if let Ok(mut renderer) = shared.renderer.lock() {
+                        let r = &mut *renderer;
+                        let before = r.textures.evicted_count();
+                        r.textures.clear_scope(&r.queue);
+                        let evicted = r.textures.evicted_count() - before;
+                        eprintln!("[telemetry] clearScope evicted={evicted}");
+                    }
+                    self.scene.clear_room();
                 }
                 HostCommand::SyncCards { cards } => {
                     let live = cards
                         .into_iter()
-                        .map(|c| LiveCard {
-                            holder: c.holder,
-                            zone: c.zone,
-                            index: c.index,
-                            face_up: c.face_up,
-                            x: c.x,
-                            z: c.z,
-                            turn: c.turn,
+                        .map(|c| {
+                            let _ = c.holder;
+                            LiveCard {
+                                zone: c.zone,
+                                index: c.index,
+                                face_up: c.face_up,
+                                x: c.x,
+                                z: c.z,
+                                turn: c.turn,
+                            }
                         })
                         .collect();
-                    self.scene.set_cards(live);
+                    self.scene.set_live_cards(live);
                     eprintln!("[telemetry] syncCards cards={}", self.scene.live_cards.len());
                 }
                 HostCommand::CameraLook { dx, dy } => self.scene.camera.look(dx, dy),

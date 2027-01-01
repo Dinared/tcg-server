@@ -44,6 +44,73 @@ pub struct SeatSpec {
 #[derive(Debug, Deserialize)]
 pub struct MatSpec {
     pub color: String,
+    #[serde(default, rename = "pictureUrl")]
+    pub picture_url: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FigureSpec {
+    pub seat: usize,
+    #[serde(default)]
+    pub label: String,
+    pub color: String,
+    #[serde(default)]
+    pub online: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ZoneSpec {
+    pub key: String,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub shared: bool,
+    #[serde(default)]
+    pub x: f32,
+    #[serde(default)]
+    pub z: f32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MarkSpec {
+    pub from: [f32; 2],
+    pub to: [f32; 2],
+    pub color: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CameraSpec {
+    pub eye: [f32; 3],
+    pub quat: [f32; 4],
+    pub fov: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FrameCardSpec {
+    pub id: String,
+    pub p: [f32; 3],
+    pub q: [f32; 4],
+    pub s: f32,
+    #[serde(rename = "faceUp")]
+    pub face_up: bool,
+    #[serde(rename = "inHand")]
+    pub in_hand: bool,
+    #[serde(default)]
+    pub selected: bool,
+    #[serde(default)]
+    pub focused: bool,
+    #[serde(default)]
+    pub hovered: bool,
+    #[serde(default)]
+    pub pointed: bool,
+    #[serde(default, rename = "frontUrl")]
+    pub front_url: Option<String>,
+    #[serde(default, rename = "backUrl")]
+    pub back_url: Option<String>,
+    #[serde(default)]
+    pub aura: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -61,13 +128,44 @@ pub struct CardSpec {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op")]
 pub enum HostCommand {
+    #[serde(rename = "initRoom")]
+    InitRoom {
+        #[serde(default, rename = "roomId")]
+        room_id: String,
+        #[serde(default)]
+        origin: String,
+        #[serde(default)]
+        me: i32,
+        #[serde(default, rename = "backUrl")]
+        back_url: String,
+        #[serde(default)]
+        zones: Vec<ZoneSpec>,
+    },
     #[serde(rename = "sceneMode")]
     SceneMode { playing: bool },
     #[serde(rename = "setPlayers")]
     SetPlayers {
         seats: Vec<SeatSpec>,
         mats: Vec<Option<MatSpec>>,
+        #[serde(default)]
+        figures: Vec<FigureSpec>,
+        #[serde(default)]
+        edge: f32,
     },
+    #[serde(rename = "setMarks")]
+    SetMarks {
+        #[serde(default)]
+        marks: Vec<MarkSpec>,
+        #[serde(default)]
+        sketch: Option<MarkSpec>,
+    },
+    #[serde(rename = "frame")]
+    Frame {
+        camera: CameraSpec,
+        cards: Vec<FrameCardSpec>,
+    },
+    #[serde(rename = "clearScope")]
+    ClearScope,
     #[serde(rename = "syncCards")]
     SyncCards { cards: Vec<CardSpec> },
     #[serde(rename = "cameraLook")]

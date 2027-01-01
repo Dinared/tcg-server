@@ -14,6 +14,11 @@ pub struct Metrics {
     pub osr_mode: String,
     pub gpu_import_error: Option<String>,
     pub ipc_messages_received: u64,
+    pub textures_loaded: u64,
+    pub textures_evicted: u64,
+    pub active_card_textures: usize,
+    pub hand_cards_rendered: usize,
+    pub marks_rendered: usize,
     pub eval_js_done: bool,
 }
 
@@ -31,6 +36,11 @@ impl Metrics {
             osr_mode: initial_osr_mode.to_owned(),
             gpu_import_error: None,
             ipc_messages_received: 0,
+            textures_loaded: 0,
+            textures_evicted: 0,
+            active_card_textures: 0,
+            hand_cards_rendered: 0,
+            marks_rendered: 0,
             eval_js_done: false,
         }
     }
@@ -92,6 +102,11 @@ impl Metrics {
             "osr_upload_p95_ms": round2(percentile(&uploads, 95.0)),
             "cef_paint_count": self.cef_paint_count,
             "ipc_messages_received": self.ipc_messages_received,
+            "textures_loaded": self.textures_loaded,
+            "textures_evicted": self.textures_evicted,
+            "active_card_textures": self.active_card_textures,
+            "hand_cards_rendered": self.hand_cards_rendered,
+            "marks_rendered": self.marks_rendered,
             "rss_mb": current_rss_mb().map(round2),
         })
     }
