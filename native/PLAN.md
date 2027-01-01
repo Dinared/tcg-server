@@ -1,159 +1,203 @@
-# Native tabletop client implementation plan
+# Native tabletop client and distributable plan
 
 ## Scope and starting point
 
-The native desktop client should support the player, spectator, and table-host workflows in the browser.
-Players in either client should be able to share an invite and finish the same game together, with the same
-legal actions, prompts, visibility, and saved table. Keep the existing TypeScript server and its room format.
-Keep the terminal client as a supported way to drive the session and test it without a GPU.
+The native desktop distributable should support every player, spectator, and table-host workflow in the
+browser—and also allow users to host a local or LAN server from the same package without installing
+Node.js. Players in the browser and native clients must be able to share an invite and finish the same
+game together, with identical rules, UI, audio, voice, visibility, and saved tables.
 
-The [terminal proof of concept](README.md) already creates and joins rooms, handles table passwords,
-loads decks, and runs shared slash commands, plugin buttons, card menus, and picks through QuickJS.
-It can render a text snapshot, watch tables, and send answers and votes. The smoke tests exercise
-a seated player and spectator, locked room creation and joining, and recovery from a missing invite.
-Desktop rendering, persistent seat keys, reconnect, media, and the graphical flows below are future work.
+The core design principle is **maximum TypeScript reuse**:
 
-Propose Bevy for native Rust rendering, windowing, input, and the scene. Validate that choice with the
-rendering spike before adopting it for the full client. Start with desktop mouse and keyboard on Linux,
-Windows, and macOS, subject to validating builds and GPU support. Visual parity means readable cards,
-recognizable table cues, and equivalent controls. Exact shader, animation, and pixel matching can be
-evaluated separately. Server operations such as backups and deployment remain covered by the hosting workflow. Open the server’s browser administration page for server-host tasks
-such as plugin installation and updates, storage, and maintenance. Keep room-host controls in the native table.
+- **Only 3D rendering is pure Rust.** Windowing, GPU management, 3D tabletop rendering, and final frame
+  compositing live in Rust (`wgpu`, evaluating Bevy vs. direct `wgpu` in the rendering spike).
+- **Everything else stays browser-based TypeScript.** The HTML/CSS UI, lobby, deck editor, card library,
+  chat, radial and context menus, prompts and votes, WebSocket/HTTP session (`game.ts`), WebRTC voice
+  with RNNoise WASM (`voice.ts`), Web Audio music/sounds/cries (`music.ts`, `orchestra.ts`, `cry.ts`),
+  speech (`speech.ts`), and `shared/*` logic run unmodified inside **Offscreen Chromium (CEF OSR)**
+  composited as a transparent overlay directly into the Rust `wgpu` render pass.
+- **The existing TypeScript server runs unmodified.** Rather than rewriting server logic or re-implementing
+  Node APIs in Rust, the distributable ships [server/main.ts](../server/main.ts) as a **bundled Node 24
+  sidecar / Node Single Executable Application (SEA)** supervised by Rust.
+
+The existing [terminal proof of concept](README.md) already creates and joins rooms, handles table
+passwords, loads decks, and executes shared commands, plugin buttons, card menus, and picks through
+QuickJS (`rquickjs`). Keep the terminal client and its smoke tests as a lightweight, GPU-free CLI and
+protocol test harness, but do not try to expand QuickJS to cover the desktop client or server: QuickJS
+lacks DOM/CSS, WebRTC, Web Audio, WASM (needed by `@dimforge/rapier3d-compat` and RNNoise), and Node 24
+APIs (`node:http`, `node:fs`, `node:crypto`, `node:sqlite`, `ws`).
+
+Target desktop mouse and keyboard on Linux (Wayland and X11), Windows, and macOS. Visual parity means
+readable cards, recognizable table cues, and responsive controls; exact Three.js shader matching can be
+evaluated per feature.
 
 ## Architecture
 
-- **Protocol and rules.** Keep [shared/messages.ts](../shared/messages.ts) as the wire contract and
-  the server as the authority for legality, hidden information, questions, turns, dice, and saves.
-  Keep shared TypeScript as the source of truth for card menus, plugin buttons, placement, slash commands,
-  state deltas, and replay timing. Bundle the pure modules for QuickJS at build time. Keep browser
-  rendering, DOM state, Node APIs, and network access out of the bundle.
-- **Interaction reuse.** Extract browser orchestration into pure TypeScript as tests are added for each
-  flow. Start with free placement and finish handling for plugin actions, including post-placement scripts.
-  Then extract drag/drop, pile controls, selection, and action availability. Expose view data and typed
-  intents for menus, inputs, picks, and effects. Browser and native adapters handle pointing, focus,
-  text entry, dialogs, and rendering. Retain the existing fixture-backed CLI entry points.
-- **Session worker.** Move HTTP, WebSocket, and QuickJS ownership to a Rust session worker with bounded
-  channels. Keep the runtime and pending picks on that worker. The main thread sends intent messages and
-  consumes ordered view updates and notices. Limit or coalesce ephemeral gaze/reach updates. Preserve order
-  for commands, questions, state deltas, and action cues. Rebuild from a full snapshot on resync. Invalidate
-  pending picks when a full reset or seat change replaces the context. Discard stale intents on disconnect.
-  Never automatically resend a gameplay command whose outcome is unknown. Refresh state and surface the
-  interruption to the player. Handle cancellation, timeouts, and clean shutdown from either frontend.
-- **Rust-facing types.** Define typed Rust request/response and view structs at the bridge boundary,
-  with fixtures checked against TypeScript. Parse the wire envelope needed for transport and session
-  routing in Rust. Preserve plugin data for the TypeScript engine. Give the renderer stable card IDs
-  and updates derived only from the current viewer's projection. Keep animation state out of the
-  authoritative snapshot.
-- **Compatibility.** Test the deployed server version range we intend to support before publishing it.
-  Start with the current server and its existing protocol. Add optional fields or explicit capability
-  negotiation for later changes when necessary. Accept unknown additive fields and tolerate unknown
-  messages where safe. Show an actionable error for unsupported required features. Replay full and
-  delta fixtures from each supported release against both clients. Keep desktop and CLI updates independent
-  of a server upgrade wherever the existing protocol suffices.
+### 1. Rust host, `wgpu` 3D renderer, and CEF OSR compositor
+
+- **Single compositor pass.** Rust owns the OS window (`winit`) and `wgpu` swapchain. Each frame renders
+  the Rust 3D tabletop scene first, then composites the transparent RGBA UI surface produced by
+  Offscreen Chromium (CEF OSR) on top in the same `wgpu` render pass.
+- **Why CEF OSR.** [client/index.html](../client/index.html) already layers all DOM UI (`#top`, `#chat`,
+  `#radial`, `#menu`, `#preview`, `#library`, `#lobby`, `#asked`, `#vote`, dialogs) above a single
+  full-screen `<canvas id="table">`. Rendering that UI via CEF OSR avoids OS-specific transparent-WebView
+  compositing bugs (especially WebKitGTK on Linux Wayland/X11), gives identical Chromium behavior on all
+  three desktop OSes, and preserves WebRTC, `AudioWorklet` + RNNoise WASM, Web Audio, CSS, IME, and
+  accessibility out of the box.
+- **Input routing.** Rust receives native pointer, scroll, keyboard, and IME events from `winit` and
+  routes them to CEF. DOM UI elements consume their own events normally; events landing on the
+  transparent tabletop backdrop (`#table`) are forwarded to the Rust 3D scene for camera controls,
+  raycasting, hovering, box selection, and card dragging.
+- **Shared GPU texture path.** Prefer CEF's accelerated offscreen paint (`on_accelerated_paint` /
+  platform shared texture import into `wgpu`) where supported, with a clean fallback to dirty-rect CPU
+  texture upload (`on_paint`) so all GPUs and drivers remain supported.
+
+### 2. Explicit `TableRenderer` seam in TypeScript
+
+- Decouple 3D rendering from game/UI orchestration in [client/src/table.ts](../client/src/table.ts) and
+  [client/src/input.ts](../client/src/input.ts) behind a typed `TableRenderer` interface so non-3D client
+  modules have no direct `three` imports.
+- **Browser implementation (`ThreeTableRenderer`).** Wraps the existing Three.js scene modules
+  (`cards.ts`, `room.ts`, `figures.ts`, `dice.ts`, `effects.ts`, `holograms.ts`, `cardSprites.ts`,
+  `cloth.ts`, `mat.ts`, `models.ts`, `camera.ts`, `actionCam.ts`, `background.ts`, `battle/stage.ts`,
+  `marks.ts`, `bumps.ts`, `reach.ts`, `focus.ts`, `surroundings.ts`).
+- **Native implementation (`NativeTableRenderer`).** Talks to Rust over a low-latency CEF IPC bridge:
+  - *TS → Rust commands:* room/seat layout, card snapshots and deltas, drag/selection previews, marks and
+    arrows, dice roll trajectories, battle animation cues, auras, gaze/reach updates, figure portraits and
+    mats, quality/detail/reduced-motion options, and tabletop pointer/key gestures.
+  - *Rust → TS events:* hovered/picked card or pile hits, drop targets, screen-space card anchor
+    rectangles (so DOM `#radial`, `#preview`, and `#box` align accurately over 3D cards), and camera or
+    seat mouth distances (for spatial voice and speech volume in `voice.ts` and `speech.ts`).
+- **Stable contract.** Keep authoritative game state in the server and `game.ts`. Pass viewer-projected
+  card views and stable card IDs across the bridge; keep animation state local to the renderer. Coalesce
+  high-frequency ephemeral updates (pointer moves, gaze, reach, screen-space anchor tracks) so IPC never
+  stalls the frame loop.
+
+### 3. Bundled Node 24 server sidecar / SEA
+
+- **Why Node 24 sidecar/SEA.** [server/main.ts](../server/main.ts) depends on Node 24 native TypeScript
+  support, `node:sqlite` (`DatabaseSync` with `setReadBigInts(true)` and contentless FTS5 in
+  [server/cardDb.ts](../server/cardDb.ts)), `node:http`, `node:fs`, `node:crypto`, `ws`, and
+  `@dimforge/rapier3d-compat` WASM ([server/roll.ts](../server/roll.ts)). Bundling the server as a Node 24
+  Single Executable Application (or shipping a bundled Node 24 binary alongside a `rolldown`-bundled
+  server entrypoint and Rapier WASM) guarantees 100% behavioral parity with `npm start` with zero runtime
+  shims.
+- **Rust process supervision.** Rust starts and stops the local server on demand from the desktop app:
+  - Sets `DATA_DIR` to the platform app-data directory so saved tables, plugins, card databases, and
+    downloads survive app upgrades.
+  - Binds to `127.0.0.1` by default; lets the host opt into LAN/external binding and optional `PUBLIC_URL`
+    so remote browser or native players can join tables hosted from the desktop app.
+  - Streams server logs into the desktop UI, monitors health/readiness, and guarantees clean termination
+    (including parent-exit teardown so orphaned server processes are never left running).
+- **Serving the client UI.** When connected to a remote server or the local sidecar, CEF loads the client
+  UI cleanly while routing 3D rendering to Rust (`NativeTableRenderer` enabled via a lightweight host
+  bridge injected into the page). Server administration (`/api/admin`, plugin install/updates, backups)
+  continues to work directly in the UI when hosting locally.
+
+### 4. Textures, assets, and visibility isolation
+
+- The Rust 3D renderer loads card faces, backs, mats, portraits, and 3D models from the active server
+  endpoint using scoped session credentials/cookies (or bytes forwarded over IPC when needed), backed by
+  bounded disk and GPU texture caches.
+- Prioritize hand, hovered, and previewed cards; cancel stale loads on room switch; show crisp fallback
+  card backs/fronts while images stream.
+- Key protected assets by server, room, and viewer permission. On seat loss, kick, visibility revocation,
+  or room exit, cancel in-flight fetches and evict/release private GPU textures immediately so a spectator
+  never renders or retains card faces after losing access.
+
+### 5. Compatibility and headless CLI
+
+- Keep [shared/messages.ts](../shared/messages.ts) as the wire contract. Because the desktop app runs the
+  real browser client TypeScript and bundles the real TypeScript server, protocol drift between web and
+  desktop is eliminated by construction.
+- Keep the QuickJS terminal client (`native/src/main.rs`) and `native/smoke.test.ts` working for
+  headless/CI smoke testing and terminal play.
 
 ## Milestones and acceptance
 
-### 1. Session foundation
+### 1. `TableRenderer` seam in TypeScript
 
-Extract reusable Rust session and lobby code from the CLI and introduce the worker boundary. Add recent
-tables and profiles, direct links, plugin selection, passwords, anonymous and named spectators, and
-persisted seat and watcher keys scoped by server and room. Follow the browser's rejoin semantics and
-handle removed seats, refused joins, password retries, and server restarts. Store credentials through
-platform facilities where available and keep them out of diagnostics. Use the existing HTTP API for
-portraits, playmats, room metadata, and deck lists.
+Refactor [client/src/table.ts](../client/src/table.ts) and [client/src/input.ts](../client/src/input.ts)
+so all 3D scene management, raycasting, and camera operations sit behind a typed `TableRenderer`
+interface. Keep the browser running identically on `ThreeTableRenderer`. Ensure non-3D modules (`lobby`,
+`library`, `editor`, `ui`, `windows`, `radialMenu`, `question`, `game`, `voice`, `music`, `speech`) have
+zero direct `three` dependencies.
 
-**Acceptance.** The headless smoke tests still pass through the worker. Join a locked table from each
-client, disconnect during a question, restart the server, and recover the same seat, view, and question.
-Verify password and seat loss paths, spectator restrictions, and no repeated command when reconnecting.
+**Acceptance.** `npm run check` and `npm test` pass with zero browser regressions. A new unit/integration
+test suite exercises `table.ts` and `input.ts` against a mock `TableRenderer` (verifying card sync,
+picking, dragging, radial/preview anchors, and spatial audio distance queries).
 
-### 2. Renderer spike and static table
+### 2. CEF OSR + `wgpu` spike and Node 24 server sidecar
 
-In parallel with milestone 1, load a recorded viewer snapshot into Bevy. Render seats, mats, the table,
-stacks, shared zones, attachments, card backs and fronts, and the screen-space hand. Test seated/home
-and spectator cameras, zoom, visible picking, a sharp text preview, and responsive overlays.
-Prototype the UI toolkit alongside the renderer. Test text entry, IME, drag and focus, modal navigation,
-high-DPI layout, and access to the platform accessibility tree before selecting it.
-Measure startup, asset upload, frame times, and CPU/GPU memory with two players and a six-seat,
-300-visible-card stress scene. Use a representative integrated GPU and record hardware and settings.
-Use stable entities per card, batch identical backs, and retain the largest textures for cards in focus.
+Build two spikes in parallel and connect them end-to-end:
 
-**Acceptance.** Demonstrate correct picking across stacked and attached cards, readable hand and table
-cards, and stable controls while artwork streams. Target 60 FPS at 1080p on the agreed reference
-machine and record frame-time percentiles and memory budgets. Record the Bevy and UI toolkit
-decisions, including what passed on each supported platform, before building the full UI.
+- **Compositor spike:** Rust `winit` + `wgpu` window (evaluating Bevy vs. direct `wgpu` for the 3D pass)
+  compositing a transparent CEF OSR view of the real `client/index.html` UI over a static Rust 3D table
+  scene. Validate pointer/keyboard/IME routing (DOM UI vs. transparent tabletop backdrop), high-DPI
+  scaling, WebRTC microphone + RNNoise WASM, and Web Audio playback inside CEF OSR on Linux, Windows, and
+  macOS.
+- **Server sidecar spike:** Package [server/main.ts](../server/main.ts) as a Node 24 SEA (or bundled
+  Node 24 + `rolldown` server bundle + Rapier WASM), supervised by Rust with configurable `DATA_DIR` and
+  clean shutdown. Verify plugin installation, `node:sqlite` FTS5 card search, WebSocket play, and dice
+  rolling (`@dimforge/rapier3d-compat`).
 
-### 3. A playable table
+Measure startup time, CEF OSR compositing overhead, frame-time percentiles (2-player table and 6-seat,
+300-visible-card stress scene on an integrated GPU), memory footprint, and package size. Record the
+`wgpu` vs. Bevy decision and CEF OSR GPU-sharing results per platform.
 
-Build the lobby, profile and invite screens, reconnection and error states, chat and logs, and
-seated and spectator HUDs. Connect the renderer to the session. Add hand and table dragging, box
-and multi-select, context and radial menus, plugin bar, pile inspection, reveal and selection windows,
-and deck loading. Cover movement between zones, counters, notes, marks, arrows, dice, random player,
-turns and phases, stats, swap and reset votes, card scripts, slash commands, and the server's prompted
-setups, attacks, abilities, and replay cues. Include table-host actions such as saved games, passwords,
-players-only mode, removing seats, and sending people away. Follow server permissions for each view.
+**Acceptance.** Launch the native binary on a clean environment without system Node.js, start the bundled
+local server from Rust, open the real TypeScript lobby and deck editor in CEF OSR, join a table rendered
+over the static Rust 3D scene, and verify audio/voice works. Hit 60 FPS at 1080p on the reference machine
+for the stress scene.
 
-**Acceptance.** Complete a mixed browser-native Pokémon match from guided setup through a final
-knockout and prize claim. Save and reload partway through and verify the pending question, board,
-and hidden zones in both clients. Play a mixed four-player Commander session and exercise a generic
-Lackey plugin without built-in rules. Compare emitted commands and visible changes for both clients from fixtures, including hidden mode, attached cards, canceled picks,
-and answer prompts. A spectator must never render or retain card faces after losing access.
+### 3. Core Rust 3D tabletop parity
 
-### 4. Library, deck editor, and distribution of assets
+Connect `NativeTableRenderer` to the Rust 3D renderer and implement core tabletop rendering and
+interaction:
 
-Port card search, format filters and legality, deck zones, list and image views, text and .dek import
-and export, deck library, and pack opening into decks or table zones. Use the existing server endpoints
-for card search, saved deck listing and import, and pack metadata. Write exports through the native
-file picker. Use `/api/editor/legal` for format membership, banned cards, and singleton restrictions,
-counting copies across deck zones as the web editor does. Use
-`/api/editor/pack` to preview packs and add the results to an editor deck, and the WebSocket `pack`
-command to open directly into a table zone. Show plugin readiness and missing-art status. Use native
-file dialogs and retain user edits across errors.
+- Table, room lighting, seats, playmats, stacks, shared zones, attachments, card backs and fronts with
+  bounded GPU texture cache, and screen-space hand.
+- Seated and spectator fly cameras, smooth zoom, accurate raycast picking across stacked and attached
+  cards, hand and table dragging, box/multi-select, marks/arrows, and screen-space card anchor projection
+  for `#radial`, `#preview`, and drop cues.
+- Because the entire DOM UI, `game.ts`, `editor.ts`, `library.ts`, `voice.ts`, and `music.ts` run in CEF
+  OSR, lobby, invites, passwords, reconnects, chat, whispers, mentions, radial menus, plugin bars, pile
+  inspection, reveal/pick windows, deck import/export, pack opening, saved games, host controls, voice,
+  and music work automatically with browser parity.
 
-Load card faces, backs, mats, portraits, and game assets through the server and the viewer projection.
-Separate bounded disk and GPU caches. Reuse assets by server and URL or content identity, prioritize the
-hand and preview, cancel obsolete work when the view changes, and use fallback artwork while data loads.
-Key protected entries by room, account, and current viewer permissions. On seat loss, kick, visibility
-change, or logout, invalidate private entries, cancel their requests, and release textures whose access
-was revoked. Keep those entries out of persistent shared caches. Bundle only assets the project can
-distribute and keep optional downloads separate from core startup.
+**Acceptance.** Complete a mixed browser–native Pokémon match (hosted from the native app's bundled
+server) from guided setup through knockout and prize claim, saving and reloading partway through. Play a
+mixed four-player Commander session and exercise a generic Lackey plugin. Verify a spectator never renders
+or retains card faces after losing visibility or being removed.
 
-**Acceptance.** Import a deck, edit and validate its format and zones, export and reopen it in the
-browser and Lackey, then load it in a mixed-client room. Open a pack in both the editor and a table
-zone. Test missing art, slow downloads, cache eviction, and switching rooms during asset loads.
+### 4. 3D presentation and visual effects parity
 
-### 5. Table presentation, voice, and accessibility
+Port the remaining 3D-only presentation modules from Three.js to Rust, driven by the existing TypeScript
+options (`quality`, `calm` / reduced motion, `auras`, `holograms`, `sprites`) and shared replay timing:
 
-Add action and shuffle animation, dice trajectories, avatar gaze and reach, readable counters and
-status, action cameras, battle effects, card holograms or creature sprites, and background replay tables.
-Carry over music, game sounds and cries, themes, detail, sound levels, and reduced motion. Follow shared
-replay timing, deduplicate action cues by event ID, and stop queued effects and audio on skip, full
-resync, or reconnect. Render the latest table immediately after a skip. Keep background replay separate
-from live state and surface essential live events in the log.
+- Avatar figures (portraits, labels, gaze, reach, bumps, and mouth positions for spatial voice/speech).
+- 3D dice animations driven by server roll trajectories.
+- Card auras and battle effects, action camera, holograms, card sprites, cloth playmats, wood/porcelain
+  materials, room surroundings and daylight, and background replay tables.
+- Deduplicate action cues by event ID and stop queued 3D effects cleanly on skip, full resync, or
+  reconnect.
 
-Integrate native WebRTC with the existing server signaling, device selection, microphone consent,
-mute, listening-only mode, and per-player volume. Prototype mixed browser/native calls with ICE
-and relay configurations early. Keep voice optional. Provide chat, whispers, linked cards, alerts,
-and read-aloud controls in the desktop UI. Validate platform sound devices and permission changes.
-Support keyboard focus, menu navigation and operation, readable scaling and contrast, and
-screen-reader announcements for table turns, questions, and chat through the platform accessibility tree.
+**Acceptance.** Replay recorded battles twice, skip mid-sequence, and reconnect without duplicate effects
+or desynced final boards. Toggle holograms, sprites, background replay, reduced motion, and quality
+levels live while verifying frame-time and GPU memory budgets.
 
-**Acceptance.** A web player and native player can talk, mute, reconnect, and restore the selected
-devices. Replay recorded actions twice, skip mid-sequence, and reconnect. Check for duplicate animation
-or sound, verify the final board, and toggle holograms, sprites, background replay, cries, and music.
-Play the milestone 3 flows with keyboard only and reduced motion on. Test screen-reader navigation
-and a readable interface at high display scaling with the chosen UI toolkit.
+### 5. Local hosting UX, packaging, and release
 
-### 6. Packaging and release
+- Add desktop launcher/host controls (start/stop local server, localhost vs. LAN binding, shareable invite
+  URL, `DATA_DIR` location, server status/log viewer, and clean quit confirmation when players are
+  connected to a hosted table).
+- Produce signed installers/packages for Linux, Windows, and macOS bundling the Rust executable, CEF
+  runtime/helper processes, and Node 24 server SEA/sidecar.
+- Verify install, launch, local hosting, remote joining, TLS, microphone/audio permissions, firewall
+  prompts, upgrade-safe `DATA_DIR` migrations, and opt-in redacted diagnostics on clean machines without
+  Node.js, Cargo, or an external browser.
 
-Provide signed installers or packages for supported desktops and document install, invite handling,
-and troubleshooting. Build the embedded TypeScript bundle in CI and test install and launch on clean
-machines without Node.js or Cargo. Check asset licensing, keyboard and GPU behavior, TLS, media
-permissions, very large tables, and failed updates. Provide an opt-in way to share diagnostics with
-room credentials and private data removed. Keep data paths upgrade-safe and define supported server
-versions and package rollback before distribution.
-
-Run the headless checks from a clean CI checkout. Build the native debug binary before the smoke tests
-so they exercise the same QuickJS bundle and protocol code as a regular build.
+Run headless checks from a clean CI checkout alongside desktop/sidecar build verification:
 
 ```sh
 npm ci
@@ -164,24 +208,36 @@ cargo build --locked --manifest-path native/Cargo.toml
 node --test native/smoke.test.ts
 ```
 
-**Acceptance.** Run render, GPU, accessibility, voice, and installer checks before release. Use a
-packaged build to join an invite from another network, reconnect, save a game, and reopen it in the browser.
+**Acceptance.** Install the packaged build on clean Linux, Windows, and macOS machines; host a table from
+the native app, join it from a remote browser on another machine, talk over voice, save the game, restart
+the app, and resume the match.
 
 ## Delivery order and risks
 
-The session worker and renderer spike can open in parallel. The playable client needs both.
-The deck editor can start after the HTTP session interfaces stabilize. Prototype audio interoperability
-and the accessibility tree before committing the full UI to a toolkit.
+Milestones 1 and 2 can start in parallel; Milestone 3 depends on both.
 
-- **Visibility and parity.** Share acceptance fixtures for public, private, and spectator views. Keep
-  rules in TypeScript and the server, and rerun mixed-client games after interaction changes.
-- **GPU and asset load.** Use the spike to test frame, texture, and memory budgets before making
-  presentation features mandatory. Preserve the low-detail and reduced-motion paths.
-- **Platform and networking.** Track renderer, WebRTC, input, and accessibility behavior on supported OSes.
-  Keep the CLI and text logs available when a platform capability is missing.
-- **Bridge overhead.** Measure command latency and update sizes in the large scene. Batch incremental
-  changes across the worker boundary before considering a different serialization format.
+- **CEF OSR performance and packaging.** Validate GPU shared-texture import (`on_accelerated_paint`) vs.
+  CPU dirty-rect uploads early on Vulkan, DX12, and Metal, and test CEF helper subprocess packaging and
+  sandboxing on all three OSes before building full 3D features.
+- **IPC latency on interactive paths.** Dragging, hovering, and anchoring DOM menus (`#radial`,
+  `#preview`) to moving 3D cards happen at frame rate. Keep the `TableRenderer` IPC binary or tightly
+  batched per frame, coalesce ephemeral updates, and avoid synchronous round-trips on the render thread.
+- **Node 24 SEA compatibility.** Verify `@dimforge/rapier3d-compat` WASM loading, `node:sqlite` FTS5,
+  and relative asset paths (`plugins/`, static files) under SEA packaging early; if SEA hits any edge
+  case with dynamic asset loading or native addons, fall back cleanly to shipping a bundled Node 24
+  binary + `rolldown` server bundle with the same Rust supervisor interface.
+- **Distributable size and licensing.** Bundling CEF and Node 24 puts the installer around ~100–160 MB.
+  Track third-party licenses (Chromium/CEF, Node.js, fonts/models), keep optional plugin/card downloads
+  outside core startup, and share one client build between web and desktop.
+- **Security of embedded hosting.** Default the bundled server to `127.0.0.1`, require explicit user
+  opt-in for LAN/external binding, preserve `sameSite` and host-only guards on `/api/admin` and
+  `/api/plugins`, and enforce immediate GPU texture revocation when viewer permissions change.
 
-Start with three pull requests. Extract the session and add lifecycle fixtures. Build the standalone
-renderer spike from a sanitized snapshot. Move free placement and plugin action completion from the
-browser into shared TypeScript with fixtures exercised by both the browser and QuickJS.
+Start with three pull requests:
+
+1. Extract the `TableRenderer` interface from [client/src/table.ts](../client/src/table.ts) and
+   [client/src/input.ts](../client/src/input.ts) with `ThreeTableRenderer` and mock-renderer tests.
+2. Spike the Rust `wgpu` + CEF OSR compositor loading the real `client/index.html` UI over a placeholder
+   3D table with pointer/keyboard routing.
+3. Package [server/main.ts](../server/main.ts) as a Node 24 sidecar/SEA supervised by Rust and verify it
+   with the existing smoke test suite.
