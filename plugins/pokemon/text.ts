@@ -277,7 +277,7 @@ g.sign('pk', /\{\*\} \(Prism Star\) Pokemon\b/, () => ({ is: 'pokemon', trait: '
 g.sign('whose', /(?!Pokemon|Basic|Benched|Active|Stage|Evolution)[A-Z][\w.]*(?: (?!Pokemon)[A-Z][\w.]*)*'s(?= )/, m => m[0])
 for (const w of ['Ancient', 'Future', 'Tera', 'Single Strike', 'Rapid Strike', 'Fusion Strike', 'Ultra Beast']) say('trait', w, () => w); say('trait', 'Team Plasma', () => 'Plasma'); for (const w of ['Ancient', 'Future', 'Tera', 'Single Strike', 'Rapid Strike', 'Fusion Strike', 'Ultra Beast', 'Delta']) say('cardTrait', w, () => w)
 say('pk', '<{stage:stage} |><{trait:trait} |><{whose:whose} |><{type:type} |non-{unlike:type} |>Pokemon<{tag:dashTag}| {tag:tag}|>', s => ({ is: 'pokemon', stage: s.stage, trait: s.trait, type: s.type, tag: s.tag, whose: s.whose, unlike: s.unlike }))
-say('pk', 'non-Baby Pokemon', () => ({ is: 'pokemon', but: [{ is: 'pokemon', trait: 'Baby' }] })); say('pk', 'Mega Evolution Pokemon ex', () => ({ is: 'pokemon', trait: 'Mega', tag: 'ex' })); say('pk', '{t:type} Evolved Pokemon', s => ({ is: 'pokemon', type: s.t, stage: 'evolution' })); say('pk', '{t:typeName} Pokemon', s => ({ is: 'pokemon', type: s.t })); say('pk', '<Evolution|Evolved> Pokemon', () => ({ is: 'pokemon', stage: 'evolution' }))
+say('pk', 'non-Baby Pokemon', () => ({ is: 'pokemon', but: [{ is: 'pokemon', trait: 'Baby' }] })); say('pk', 'Mega Evolution Pokemon ex', () => ({ is: 'pokemon', trait: 'Mega ex', tag: 'ex' })); say('pk', '{t:type} Evolved Pokemon', s => ({ is: 'pokemon', type: s.t, stage: 'evolution' })); say('pk', '{t:typeName} Pokemon', s => ({ is: 'pokemon', type: s.t })); say('pk', '<Evolution|Evolved> Pokemon', () => ({ is: 'pokemon', stage: 'evolution' }))
 say('kind', 'card<s|>', () => ({ is: 'card' }))
 say('kind', 'Pokemon (Basic or Evolution) card', () => ({ is: 'pokemon' })); say('kind', 'Pokemon card', () => ({ is: 'pokemon' }))
 say('kind', '{x:pk}< card| cards|>')
@@ -847,7 +847,7 @@ say('mon', 'each Defending Pokemon', () => ({ who: 'defending' })); say('mon', "
 say('mon', "each of your opponent's {a:pk} and {b:pk}", s => ({ side: 'opponent', pick: 'all', of: [s.a, s.b] })); say('mon', 'all of your Pokemon', () => ({ side: 'you', pick: 'all' })); say('mon', "all of your Pokemon and your opponent's Pokemon<{q:besides}|>", s => ({ side: 'both', pick: 'all', ...s.q }))
 say('mon', "{n:n} of {side:side} <{b:benched}|>{p:pk} that has any damage counters on it", s => (s.n === 1 ? undefined : some(s, { pick: s.n, damaged: true })))
 say('mon', '{n:n} of {side:side} <{b:benched}|>{x:named}', s => ({ side: s.side, ...yes(s.b, { at: 'bench' }), pick: s.n, named: s.x }))
-g.sign('pk', /Ultra Beasts?\b(?! cards?\b| Pokemon)/, () => ({ is: 'pokemon', trait: 'Ultra Beast' })); say('pk', '{t:type} Mega Evolution Pokemon ex', s => ({ is: 'pokemon', trait: 'Mega', tag: 'ex', type: s.t }))
+g.sign('pk', /Ultra Beasts?\b(?! cards?\b| Pokemon)/, () => ({ is: 'pokemon', trait: 'Ultra Beast' })); say('pk', '{t:type} Mega Evolution Pokemon ex', s => ({ is: 'pokemon', trait: 'Mega ex', tag: 'ex', type: s.t }))
 // What is looked for in the discard pile
 const pileOf = (take: Pick[], to: Mon, who: Who = 'you'): Step => ({ do: 'take', take, from: { zone: 'discard', who }, to })
 step('search {who:pile} for {take:picks} and attach {x:it} to {to:to}', s => pileOf(s.take, s.to, s.who))
@@ -1763,7 +1763,7 @@ g.sign('pk', /Pokemon SP\b/, () => ({ is: 'pokemon', trait: 'SP' })); g.sign('pk
 /** Several types, or names that are looked for: any of them will do. */
 say('pks', '{a:type}, {b:type}, {c:type}, or {d:type} Pokemon', s => [s.a, s.b, s.c, s.d].map(type => ({ is: 'pokemon', type }))); g.sign('titlesHeld', /''[^']+''(?:,? or ''[^']+''|,? ''[^']+'')*(?= in its name)/, m => [...m[0].matchAll(/''([^',]+),?''/g)].map(q => q[1]))
 say('test', `{on:mon} has {l:titlesHeld} in its name`, s => (isTied(s) ? { on: s.on, is: s.l.map((titled: string) => ({ is: 'pokemon', titled })) } : undefined)); say('test', '{on:mon} has the {a:name} attack', s => (isTied(s) ? { on: s.on, is: [{ is: 'pokemon', knows: s.a }] } : undefined))
-say('test', "{on:mon} isn't a Mega Evolution Pokemon ex, is in the Active Spot", s => (isTied(s) ? { both: [{ not: { on: s.on, is: [{ is: 'pokemon', trait: 'Mega', tag: 'ex' }] } }, { on: s.on, at: 'active' }] } : undefined))
+say('test', "{on:mon} isn't a Mega Evolution Pokemon ex, is in the Active Spot", s => (isTied(s) ? { both: [{ not: { on: s.on, is: [{ is: 'pokemon', trait: 'Mega ex', tag: 'ex' }] } }, { on: s.on, at: 'active' }] } : undefined))
 say('test', "{on:mon} has Weakness to your opponent's Active Pokemon's type", s => ({ on: s.on, weak: 'to them' })); say('test', '{on:mon} also has a {k:energy} attached< to it|>', s => ({ on: s.on, carries: s.k }))
 say('test', '{on:mon} has {n:n} HP or less<| remaining>', s => (isTied(s) ? { on: s.on, hp: s.n } : undefined)); say('test', '{on:mon} has {n:n} HP or less remaining and has any damage counters on it', s => ({ both: [{ on: s.on, hp: s.n }, { on: s.on, has: 'damage' }] }))
 say('test', 'you have more <Prize cards|prizes> left than your opponent', () => ({ prizes: 'you are behind' }))

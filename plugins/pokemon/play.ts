@@ -19,10 +19,10 @@ export interface Effect extends Carried { /** The label of the Ability whose tex
 const IS: Record<Kind['is'], (stage: string, hp: string) => boolean> = {
   card: () => true, energy: s => /^Energy/.test(s), pokemon: (s, hp) => !!hp && !/^(Trainer|Supporter|Item|Stadium|Energy)/.test(s), trainer: s => /^(Trainer|Supporter|Item|Stadium)/.test(s),
   // Before there were Items, cards that are nothing but "Trainer" were what Items are now.
-  supporter: s => /^(Trainer - )?Supporter/.test(s), item: s => /^((Trainer - )?Item|Trainer( \(|$))/.test(s), tool: s => /Pokemon Tool/.test(s), stadium: s => /^(Trainer - )?Stadium/.test(s),
+  supporter: s => /^(Trainer - )?Supporter/.test(s), item: s => /^((Trainer - )?Item|Trainer( \(|$))/.test(s) && !/Pokemon Tool/.test(s), tool: s => /Pokemon Tool/.test(s), stadium: s => /^(Trainer - )?Stadium/.test(s),
 }
 const STAGES = { basic: /^(Basic|Baby)/, stage1: /^Stage 1/, stage2: /^Stage 2/, evolution: /\S - \S/ }
-const RULE_BOX = /\((ex|EX|GX|V|Radiant|Prism Star)\)|^(VMAX|VSTAR|V-UNION|Mega|Break|Legend)/
+const RULE_BOX = (s: string, mark: string) => /\((EX|GX|V|Radiant|Prism Star)\)|^(VMAX|VSTAR|V-UNION|Mega|Break|Legend)/.test(s) || /\(ex\)/.test(s) && !!mark
 /** Whether a card lies face down on the table as a Basic Pokemon by its own rules. */
 const isDown = (t: PlayTable, c: GameCard) => (t.marks(c) as Partial<Lasting>[]).some(q => q.rule === 'face down')
 /** Its name in what is said while it lies face down: nobody may know it. */
@@ -51,13 +51,14 @@ const sameName = (a: string, b: string): boolean => {
   if (!/s$/i.test(y)) return false
   return x === y.slice(0, -1) || /es$/i.test(y) && x === y.slice(0, -2)
 }
+const hasTrait = (trait: string, s: string) => trait === 'Restored' ? s.startsWith('Restored') : trait === 'Mega' ? s.startsWith('Mega') : trait === 'Mega ex' ? /\(Mega\)/.test(s) && /\(ex\)/.test(s) : s.includes(`(${trait})`) || `${s} `.startsWith(`${trait} `) || s.includes(` - ${trait}`)
 export function fits(k: Partial<Kind>, p: { name: string; fields: Record<string, string> }): boolean {
-  const s = field(p, 'stage'), hp = field(p, 'hp'), energy = IS.energy(s, hp), special = /^Energy - Special/.test(s)
+  const s = field(p, 'stage'), hp = field(p, 'hp'), energy = IS.energy(s, hp), special = /^Energy - Special/.test(s), wholePart = /^(Legend|V-UNION)/.test(s)
   if (k.is && !IS[k.is](s, hp)) return false
   if (k.resists && !field(p, 'resistance').startsWith(TYPES[k.resists])) return false
   if (k.type && (energy ? special || !new RegExp(`\\b${TYPES[k.type]}\\b.*\\bEnergy`).test(p.name) : !field(p, 'type').split('/').includes(TYPES[k.type]))) return false
-  if (k.basic && special || k.special && !special || k.stage && !STAGES[k.stage].test(s) || k.maxHp !== undefined && !(Number(hp) <= k.maxHp)) return false
-  if (k.trait === 'Restored' ? !s.startsWith('Restored') : k.trait && !s.includes(`(${k.trait})`) && !`${s} `.startsWith(`${k.trait} `) && !s.includes(` - ${k.trait}`) || k.able !== undefined && k.able !== /(^|\| )Ability: /.test(field(p, 'text')) || k.box !== undefined && k.box !== RULE_BOX.test(s)) return false
+  if (k.basic && special || k.special && !special || k.stage && !STAGES[k.stage].test(s) || k.maxHp !== undefined && (wholePart || !(Number(hp) <= k.maxHp))) return false
+  if (k.trait && !hasTrait(k.trait, s) || k.able !== undefined && k.able !== /(^|\| )Ability: /.test(field(p, 'text')) || k.box !== undefined && k.box !== RULE_BOX(s, field(p, 'regmark'))) return false
   if (k.unlike && field(p, 'type').split('/').includes(TYPES[k.unlike]) || k.titled && !new RegExp(`(?<!\\w)${k.titled.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!\\w)`).test(p.name.replace(/ \([^()]*\)$/, ''))) return false
   // Whether something is attached can only be said of a card in play, see `fitsNow`.
   if (k.ill || k.ills || k.marked || k.fuelMost !== undefined || k.fuelCards !== undefined || k.evolvedFrom && !new RegExp(`- ${k.evolvedFrom.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(s) || k.evolvedFromLike && !s.includes(k.evolvedFromLike) || k.labels && !k.labels.some(w => new RegExp(`(^|\\| )${w}: `).test(field(p, 'text'))) || k.skill && !new RegExp(`(?:^|\\| )[^:|]+: ${k.skill.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[.|])`, 'i').test(field(p, 'text'))) return false
@@ -67,7 +68,7 @@ export function fits(k: Partial<Kind>, p: { name: string; fields: Record<string,
   if (k.knows && !new RegExp(`(^|\\| )(\\[.\\])+ ?${k.knows.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} ?:`).test(field(p, 'text'))) return false
   if (k.any && !k.any.some(q => fits(q, p)) || k.owned !== undefined && k.owned !== /\w's /.test(p.name) || k.charged) return false
   if (k.whose && !p.name.startsWith(`${k.whose} `)) return false
-  if (k.fare !== undefined) { const n = Number(field(p, 'retreat cost')) || 0; if (k.fareUp ? n < k.fare : n !== k.fare) return false }
+  if (k.fare !== undefined) { if (wholePart) return false; const n = Number(field(p, 'retreat cost')) || 0; if (k.fareUp ? n < k.fare : n !== k.fare) return false }
   if (k.left !== undefined || k.tooled !== undefined || k.attachSide !== undefined) return false
   return !k.tag || (k.tag === 'V' ? /\(V\)|^(VMAX|VSTAR|V-UNION)/ : new RegExp(`\\(${k.tag}\\)|^${k.tag}\\b`)).test(s)
 }
@@ -107,6 +108,7 @@ function withTraits(p: ReturnType<PlayTable['print']>, c: GameCard, t: PlayTable
 }
 /** The same as `fits`, for a card wherever it is, with traits that texts give it there. */
 const fitsCard = (k: Partial<Kind>, c: GameCard, t: PlayTable): boolean => fits(k, withTraits(t.print(c), c, t))
+const milledCard = (k: Partial<Kind>, c: GameCard, t: PlayTable): boolean => fitsCard(k, c, t) && !(k.is === 'pokemon' && /^Legend/.test(field(t.print(c), 'stage')))
 
 // ---- What can be carried out.
 interface Scene { /** Inside of what another or every player does. */ by?: true; /** And that is only the opponent. */ foe?: true; /** The hand of the opponent has been shown. */ shown?: true; /** It is an attack, so there is a card that does it and one that it is aimed at. */ attack?: true; /** It is an ability, so there is a card that has it. */ ability?: true; /** It follows from damage of an attack. */ hurt?: true; /** It is a card that is attached, so it can be discarded by itself. */ tied?: true }
@@ -736,7 +738,7 @@ function number(e: Effect, n: Amount, t: PlayTable, /** Whoever does it. */ as =
     case 'turned': return e.turned?.length ?? 0
     case 'energy': return sum(c.on, q => (c.extra ? spare(unitsOn(t, q), e.hit!.cost, c.type) : countUnits(unitsOn(t, q), c.type)))
     case 'counters': return sum(c.on, q => harm(t, q) / 10); case 'markers': return sum(c.on, q => (t.marks(q) as { marker?: string; rule?: string }[]).filter(m => m.rule === 'marker' && (!c.marker || m.marker === c.marker)).length)
-    case 'milled hp': return t.seats().flatMap(q => t.pile(q, 'discard')).filter(q => e.milled?.includes(q.id) && fitsCard({ is: 'pokemon' }, q, t)).reduce((k, q) => k + (Number(field(t.print(q), 'hp')) || 0) / 10, 0)
+    case 'milled hp': return t.seats().flatMap(q => t.pile(q, 'discard')).filter(q => e.milled?.includes(q.id) && milledCard({ is: 'pokemon' }, q, t)).reduce((k, q) => k + (Number(field(t.print(q), 'hp')) || 0) / 10, 0)
     case 'retreat': return sum(c.on, q => legs(q, t))
     case 'pokemon': { const others = (c.which as { of?: { other?: true }[] }).of?.some(k => k.other) ?? false; return targets(e, c.which, t).filter(q => !others || q.id !== e.by).length }
     case 'conditions': return sum(c.on, q => SPECIAL.filter(w => t.has(q, w)).length); case 'tools': return sum(c.on, q => stuck(t, q, { n: 1, of: [c.special ? { is: 'energy', special: true } : { is: 'tool' }] }).length)
@@ -820,7 +822,7 @@ function holdsTrue(e: Effect, c: Test, t: PlayTable): boolean {
   if ('cards' in c) return t.pile(c.zone.who === 'opponent' ? opponents(e, t)[0] : e.seat, c.zone.zone as 'deck' | 'hand' | 'discard').filter(q => fitsCard(c.of, q, t)).length >= c.cards
   if ('printedAs' in c) return targets(e, c.on, t).some(q => fitsCard(c.printedAs, q, t))
   if ('prizesTogether' in c) { const n = [e.seat, foe as number].reduce((k: number, q) => k + t.prizes(q).left, 0); return c.most ? n <= c.prizesTogether : n === c.prizesTogether }
-  if ('milled' in c) return t.seats().flatMap(q => t.pile(q, 'discard')).some(q => e.milled?.includes(q.id) && c.milled.some(k => fitsCard(k, q, t))); if ('found' in c) return (c.shown ? t.pile(e.seat, 'deck').filter(q => e.looked.includes(q.id)) : t.pile(foe, 'hand')).some(q => c.found.some(k => fitsCard(k, q, t)))
+  if ('milled' in c) return t.seats().flatMap(q => t.pile(q, 'discard')).some(q => e.milled?.includes(q.id) && c.milled.some(k => milledCard(k, q, t))); if ('found' in c) return (c.shown ? t.pile(e.seat, 'deck').filter(q => e.looked.includes(q.id)) : t.pile(foe, 'hand')).some(q => c.found.some(k => fitsCard(k, q, t)))
   if ('lostCards' in c) return t.lying(c.who === 'opponent' ? opponents(e, t)[0] : e.seat, LOST).filter(q => fitsCard(c.of, q, t)).length >= c.lostCards
   if ('turned' in c) return t.seats().flatMap(s => t.lying(s, PRIZES)).some(q => e.turned?.includes(q.id) && c.turned.some(k => fitsCard(k, q, t)))
   if ('prizesUp' in c) { const seat = c.prizesUp === 'you' ? e.seat : opponents(e, t)[0]; return seat !== undefined && t.lying(seat, PRIZES).every(q => q.up) }
@@ -1404,7 +1406,7 @@ function benchBar(t: PlayTable, seat: number, p: { name: string; fields: Record<
   const r = liveBench(t).find(r => r.seats.includes(seat) && r.effect.only && !fits(r.effect.only, p))
   return r ? `${plain(t, r.source)} keeps you from putting ${p.name.replace(/ \([^()]*\)$/, '')} into play` : null
 }
-const mayEnter = (t: PlayTable, seat: number, c: GameCard) => !benchBar(t, seat, t.print(c))
+const mayEnter = (t: PlayTable, seat: number, c: GameCard, combine = false) => !benchBar(t, seat, t.print(c)) && (combine || !/^V-UNION/.test(field(t.print(c), 'stage')))
 /** Who sits on the side of each half of a Stadium that faces one way, by the card. */
 const facing = (t: PlayTable) => (t.kept('facing') ?? {}) as Record<string, [number, number]>
 /** For whom this line of a card counts: whoever has the card, or sits on that side of it. Null until somebody has said how it lies. */
@@ -3189,10 +3191,10 @@ const other = (a: string, b: string) => { const [x, y] = [a, b].map(q => part(q,
 /** All the parts that are needed, beginning with the card itself, or none. */
 function parts(e: Effect, s: Step & { do: 'combine' }, t: PlayTable): GameCard[] {
   const me = t.all().concat(t.pile(e.seat, 'discard')).find(c => c.id === (s.from === 'hand' ? e.by : e.card === e.by || !e.by ? e.card : e.by)); if (!me) return []
-  if (s.from === 'hand') { const half = [...t.pile(e.seat, 'hand'), ...t.mons(e.seat).map(m => m.card)].find(c => c.id !== me.id && !t.attached(c).some(q => q.under) && other(t.print(c).name, t.print(me).name)); return half && !t.attached(me).some(q => q.under) && mayEnter(t, e.seat, me) && mayEnter(t, e.seat, half) ? [me, half] : [] }
+  if (s.from === 'hand') { const half = [...t.pile(e.seat, 'hand'), ...t.mons(e.seat).map(m => m.card)].find(c => c.id !== me.id && !t.attached(c).some(q => q.under) && other(t.print(c).name, t.print(me).name)); return half && !t.attached(me).some(q => q.under) && mayEnter(t, e.seat, me, true) && mayEnter(t, e.seat, half, true) ? [me, half] : [] }
   const name = plain(t, me), got = new Map<number, GameCard>(); if (t.done(e.seat, `combine ${name}`) || !t.room(e.seat)) return []
   for (const c of [me, ...t.pile(e.seat, 'discard').filter(q => plain(t, q) === name)]) { const n = part(t.print(c).name, s.n); if (n !== null && !got.has(n)) got.set(n, c) }
-  const all = got.size === s.n ? [...got.values()] : []; return all.length && all.every(c => mayEnter(t, e.seat, c)) ? all : []
+  const all = got.size === s.n ? [...got.values()] : []; return all.length && all.every(c => mayEnter(t, e.seat, c, true)) ? all : []
 }
 /** Several cards that are one Pokémon have no earlier stage. */
 const whole = (t: PlayTable, c: GameCard) => /^(Legend|V-UNION)/.test(field(t.print(c), 'stage'))
