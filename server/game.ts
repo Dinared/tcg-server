@@ -138,7 +138,6 @@ export class Game {
   /** Whether some card evolves from a card with this name, in small letters. Until the cards are known, every name may evolve, so that nothing is blocked. */
   evolves: (name: string) => boolean = () => true
   constructor(rules: Rules, data: GameData = emptyGame()) {
-    if (rules.ours?.themes && process.env.NODE_ENV !== 'production') data.music ??= { seed: randomUUID() }
     this.rules = rules; this.data = data; this.books = tableBooks(rules); this.code = codeOf(rules.ours?.extends)
     for (const z of rules.zones) if (z.shared) data.shared[z.key] ??= []
     for (const s of Object.values(data.seats)) { s.damage ??= {}; for (const r of rules.stats.slice(s.stats.length)) s.stats.push(r.initial) }

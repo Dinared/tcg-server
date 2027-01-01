@@ -37,6 +37,8 @@ export interface TrackTiming {
 export interface TimingStyle<T extends TrackTiming> {
   find(theme: string): T | null
   tuneOf(theme: string): string
+  /** Voice a character's own score without imposing the base theme form. */
+  motif?(track: T, theme: string): T
   /** A new tune can begin its handoff during combat. */
   atOnce?: true
   waiting?: string
@@ -171,6 +173,9 @@ export function handoffGain(frame: Pick<MedleyFrame<TrackTiming>, 'progress' | '
   }
 }
 
+const REVIEW_ONLY = new Set<string>(['pokemon-colorless', 'mana-colorless', 'dragon'])
+const variationTune = (track: TrackTiming) => track.variationTune ?? track.tune ?? ''
+
 export class ScoreTiming<T extends TrackTiming> {
   fighting = false
   heat = 0
@@ -185,7 +190,6 @@ export class ScoreTiming<T extends TrackTiming> {
   private seed?: string
   private readonly fixedArrangement: boolean
   private form?: FormPosition
-  private get variationTune() { return this.track.variationTune ?? this.track.tune ?? '' }
   get variation() { return this.form?.choice }
 
   constructor(track: T, beat = 0, seed?: string, fixedArrangement = false) {
@@ -206,7 +210,7 @@ export class ScoreTiming<T extends TrackTiming> {
     const { beat, fighting, heat, low, mix, tail, pace, fear } = position
     if (position.form && !this.fixedArrangement) {
       this.form = { ...position.form }
-      if (this.form.choice && (this.form.choice.tune !== this.variationTune || !hasVariations(this.form.choice.tune))) {
+      if (this.form.choice && (this.form.choice.tune !== variationTune(this.track) || !hasVariations(this.form.choice.tune))) {
         this.form.choice = undefined
         this.form.section = undefined
       }
@@ -239,7 +243,7 @@ export class ScoreTiming<T extends TrackTiming> {
       const index = form.cycle * FORM.length + section
       if (index >= 0 && index !== form.section) {
         form.section = index
-        form.choice = variation(this.seed!, this.variationTune, index, form.choice, form.active >= SECTION)
+        form.choice = variation(this.seed!, variationTune(this.track), index, form.choice, form.active >= SECTION)
       }
       form.active = !over || this.heat >= 0.5 ? Math.min(SECTION, form.active + STEP) : 0
       if (this.beat === 0) form.cycle++
@@ -354,7 +358,7 @@ export class MusicTiming<T extends TrackTiming> {
   private callback?: Callback & { start: number }
   private ended = false
   readonly medley = new MedleyTiming<T>((track, beat) => {
-    const preview = track.variationTune === 'pokemon-colorless' || track.variationTune === 'mana-colorless'
+    const preview = REVIEW_ONLY.has(variationTune(track))
     return new ScoreTiming(track, beat, this.seed, this.style.fixedArrangement || (preview && !this.style.previewVariations))
   })
 
@@ -392,7 +396,7 @@ export class MusicTiming<T extends TrackTiming> {
     const cue = this.memory.poll(beat, busy, score?.track.tune ?? null, sectionStart, this.input?.seat)
     if (!cue) return
     if (cue.kind === 'winner') {
-      const track = cue.theme && this.style.find(cue.theme)
+      const track = cue.theme && this.find(cue.theme)
       if (!track || !cue.theme) return
       this.ended = true
       this.playing = cue.theme
@@ -472,11 +476,24 @@ export class MusicTiming<T extends TrackTiming> {
     this.callback = adaptive?.callback
     this.ended = adaptive?.ended ?? false
     const destination = pending && this.destination(pending.theme)
-    this.medley.restore(position.medley, theme => this.style.find(theme))
+    this.medley.restore(position.medley, theme => this.find(theme))
     Object.assign(this, { at, input: input && publicInput(input), playing, pending: destination })
   }
 
-  private destination(theme: string | null) { return { theme, track: theme === null ? null : this.style.find(theme) } }
+  private motifs = new WeakMap<T, T>()
+
+  private find(theme: string) {
+    const track = this.style.find(theme)
+    if (!track || this.seed === undefined || this.style.fixedArrangement || !this.style.motif) return track
+    let voiced = this.motifs.get(track)
+    if (!voiced) {
+      voiced = this.style.motif(track, theme)
+      this.motifs.set(track, voiced)
+    }
+    return voiced
+  }
+
+  private destination(theme: string | null) { return { theme, track: theme === null ? null : this.find(theme) } }
 
   private tell() {
     const { input, playing, medley: { now } } = this

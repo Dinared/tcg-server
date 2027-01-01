@@ -1,5 +1,6 @@
 import { BAR, MedleyTiming, MusicTiming, ScoreTiming, STEP, handoffGain, isPercussion, modeGain, type MedleyFrame, type Mode, type MusicEvent, type MusicPosition, type Now, type ScoreFrame, type TimingStyle, type TrackTiming } from '../../shared/music.ts'
 import type { MusicCue } from '../../shared/musicMemory.ts'
+import { maxBeatsPerSecond } from '../../shared/harmony.ts'
 import { vary } from './musicVariation.ts'
 import { options } from './options.ts'
 import { pokemonTiming } from '../../plugins/pokemon/music.ts'
@@ -12,13 +13,13 @@ export { mood } from '../../plugins/pokemon/music.ts'
 /** What plays, the beat it begins at, how many beats it lasts, the note as MIDI counts them, and how loud it is, 0 to 1. */
 export type Tone = [part: string, at: number, beats: number, note: number, loud: number]
 /** Both versions have the same bars, so one can go on where the other was. */
-export interface Track extends TrackTiming { /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Speed and sound of the calm version, where they are not those of the fight. */ calm?: Pick<Track, 'bpm' | 'warm' | 'duty'>; pace?: [number, number]; /** Who plays which part, for music with real instruments. */ band?: Record<Mode, Band>; idle: Tone[]; combat: Tone[] }
+export interface Track extends TrackTiming { /** Rounder sounds, for tracks that are harsh without. */ warm?: boolean; /** The part of the time the wave of the melody is high. */ duty?: number; /** Keep the same lead voice across both mode mixes. */ leadSound?: Pick<Track, 'warm' | 'duty'>; /** Speed and sound of the calm version, where they are not those of the fight. */ calm?: Pick<Track, 'bpm' | 'warm' | 'duty'>; pace?: [number, number]; /** Who plays which part, for music with real instruments. */ band?: Record<Mode, Band>; idle: Tone[]; combat: Tone[] }
 
 /** An instrument in a part, by the name of its recording. */
 export interface Player { of: string; /** Steps up or down. */ up?: number; loud: number; /** -1, left, to 1. */ pan?: number; /** How much of it goes into the hall, 0 to 1. */ hall?: number; /** Seconds to swell and to die away. */ rise?: number; fall?: number; /** Part of the length of a note it is held. */ hold?: number; /** Highest frequency that comes through. */ dull?: number; /** Begins so many steps away from the note, and is there after so many seconds or at its end. */ slide?: readonly [steps: number, seconds: number]; /** How far a held note rocks, in hundredths of a step. */ sway?: number }
 export type Band = Record<string, Player[]>
 /** What plays the tones of a track. */
-export interface Instruments { play(m: Mode, tone: Tone, t: number, second: number): void; release(group: Release, end: number): void; hush(): void; leave(done?: () => void): void }
+export interface Instruments { play(m: Mode, tone: Tone, t: number, second: number): void; release(group: Release, end: number, start?: number): void; hush(): void; leave(done?: () => void): void }
 /** The music of a game: its themes, and what they are played with. */
 export interface Style extends TimingStyle<Track> { instruments(c: BaseAudioContext, out: AudioNode, track: Track, routed?: boolean): Instruments; /** Whether everything for a track is loaded. Begins to load it otherwise. */ ready?(c: BaseAudioContext, track: Track): boolean }
 
@@ -110,6 +111,7 @@ interface Voice { /** A pulse wave that is high for this part of the time. */ du
 /** The sounds of an old handheld: pulse waves, a triangle and noise. */
 export class Synth implements Instruments {
   private sound: Record<Mode, Pick<Track, 'warm' | 'duty'>>
+  private leadSound: Track['leadSound']
   private output: MusicOutput<{ bus: Record<Mode, GainNode>; echo?: DelayNode }>
   private hissing: AudioBuffer
   private waves = new Map<number, PeriodicWave>()
@@ -120,6 +122,7 @@ export class Synth implements Instruments {
   constructor(c: BaseAudioContext, out: AudioNode, track: Track, routed = false) {
     this.c = c
     this.sound = { idle: track.calm ?? track, combat: track }
+    this.leadSound = track.leadSound
     this.hissing = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = this.hissing.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
     this.output = new MusicOutput(c, out, gate => {
       const bus = { idle: new GainNode(c, { gain: LEVEL.idle }), combat: new GainNode(c, { gain: LEVEL.combat }) }
@@ -143,11 +146,12 @@ export class Synth implements Instruments {
   private run(n: AudioScheduledSourceNode, from: number, to: number) { this.live.add(n); n.onended = () => this.live.delete(n); n.start(from); n.stop(to) }
   /** Nothing more comes from it once what it has begun is over. */
   leave(done?: () => void) { setTimeout(() => { this.hush(); done?.() }, 6000) }
-  release(group: Release, end: number) { this.output.release(group, end) }
+  release(group: Release, end: number, start?: number) { this.output.release(group, end, start) }
   hush() { for (const n of this.live) n.stop(); this.live.clear(); this.output.clear() }
 
   private tone(m: Mode, part: string, t: number, d: number, note: number, { duty, loud, rise = 0.004, fall = 0.03, sag = 1, cut, echo, vibrato, pan = 0 }: Voice) {
-    if (this.sound[m].warm && duty) { duty = 0.5; cut = Math.min(cut ?? 2000, 2000); rise = Math.max(rise, 0.014); fall = Math.max(fall, 0.07); loud *= 0.9 }
+    const sound = part === 'lead' || part === 'lead2' ? this.leadSound ?? this.sound[m] : this.sound[m]
+    if (sound.warm && duty) { duty = 0.5; cut = Math.min(cut ?? 2000, 2000); rise = Math.max(rise, 0.014); fall = Math.max(fall, 0.07); loud *= 0.9 }
     const c = this.c, o = new OscillatorNode(c, { type: 'triangle', frequency: 440 * 2 ** ((note - 69) / 12) }), g = new GainNode(c, { gain: 0 }), p = new StereoPannerNode(c, { pan }), end = t + Math.max(d, rise + 0.01), off = end + fall + 0.02
     if (duty) o.setPeriodicWave(this.pulse(duty))
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + rise); g.gain.linearRampToValueAtTime(loud * sag, end); g.gain.linearRampToValueAtTime(0, end + fall)
@@ -167,7 +171,7 @@ export class Synth implements Instruments {
   }
   /** `t` is when, `second` how long a beat lasts. */
   play(m: Mode, [part, , beats, n, v]: Tone, t: number, second: number) {
-    const d = beats * second, duty = this.sound[m].duty ?? 0.25
+    const d = beats * second, duty = (this.leadSound ?? this.sound[m]).duty ?? 0.25
     switch (part) {
       case 'lead': return this.tone(m, part, t, d * 0.94, n, { duty, loud: 0.15 * v, sag: 0.7, vibrato: 9 })
       case 'harm': return this.tone(m, part, t, d * 0.9, n, { duty: 0.5, loud: 0.075 * v, sag: 0.6, pan: -0.3 })
@@ -353,8 +357,15 @@ export class Music {
     if (route?.kind === 'stagger' && progress >= 0.5 && !this.bassReleased) {
       outgoing?.release('bass', at)
       this.bassReleased = true
-    } else if (route && route.kind !== 'stagger' && progress === 0) {
-      outgoing?.release('pitch', at)
+    } else if (route && route.kind !== 'stagger' && progress === 0 && outgoing && old && frame.now) {
+      // Only percussion and a compatible shared tone can enter during the bridge.
+      // Let the last chord decay into that space, even if the pickup accelerates.
+      const { track, beat } = frame.now
+      const remaining = (route.resume || track.len) - beat
+      const fastest = Math.max(maxBeatsPerSecond(old.track), maxBeatsPerSecond(track))
+      // Leave a little headroom for the shared clock's deadline corrections.
+      const fade = Math.min(1.5 * second, 0.9 * remaining / fastest)
+      outgoing.release('pitch', at + fade, at)
     }
     for (const { track, mode, tone } of sounds) {
       const offset = tone[1] % STEP

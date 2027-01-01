@@ -1,6 +1,6 @@
 import { outgoingTrack } from '../../client/src/musicVariation.ts'
 import type { GameMusic } from '../../server/music.ts'
-import { NEUTRAL, themeAgainst, trackNamed, tuneOf } from '../../client/src/themes.ts'
+import { familyMotif, NEUTRAL, themeAgainst, trackNamed, tuneOf } from '../../client/src/themes.ts'
 import type { PlayerInfo, TableCard, TableInfo } from '../../shared/messages.ts'
 import { FULL, type Now } from '../../shared/music.ts'
 import type { MusicCue } from '../../shared/musicMemory.ts'
@@ -39,8 +39,8 @@ export class PokemonMusic {
   update(info: Pick<TableInfo, 'types' | 'out' | 'music'> & Partial<Pick<TableInfo, 'hidden'>>, players: readonly Player[], tuneOf: (theme: string) => string): MusicCue[] {
     if (!info.music) return []
     const { seed, winner } = info.music, events: MusicCue[] = []
-    const add = (seat: number, kind: MusicCue['kind'], theme: string | null = null) =>
-      events.push({ game: seed, seq: ++this.seq, seat, kind, theme, tune: theme && tuneOf(theme) })
+    const add = (seat: number, kind: MusicCue['kind'], theme: string | null = null, tune: string | null = null) =>
+      events.push({ game: seed, seq: ++this.seq, seat, kind, theme, tune })
     if (seed !== this.game) {
       this.game = seed
       this.seq = 0
@@ -57,12 +57,13 @@ export class PokemonMusic {
     }
     for (const { seat, id } of players) {
       const theme = info.out.includes(seat) || info.hidden?.includes(seat) ? null : info.types?.[seat]?.[0] ?? null
-      const previous = this.seats.get(seat)?.theme
+      const previous = this.seats.get(seat)?.theme ?? null
       this.seats.set(seat, { id, theme })
-      if (theme === (previous ?? null)) continue
-      // Two public stages from one musical family share the same phrase.
-      const sameFamily = previous && theme && tuneOf(previous) === tuneOf(theme)
-      add(seat, sameFamily ? 'evolve' : 'lead', theme)
+      if (theme === previous) continue
+      const tune = theme === null ? null : tuneOf(theme)
+      // A public stage change within a family continues the current tune.
+      const continues = previous !== null && tune === tuneOf(previous)
+      add(seat, continues ? 'evolve' : 'lead', theme, tune)
     }
     if (winner !== undefined) {
       add(winner, 'winner')
@@ -95,7 +96,7 @@ function find(theme: string) {
   if (tracks.size > 64) tracks.delete(tracks.keys().next().value!)
   return track
 }
-export const pokemonTiming = { outgoingTrack, waiting: NEUTRAL, find, tuneOf }
+export const pokemonTiming = { motif: familyMotif, outgoingTrack, waiting: NEUTRAL, find, tuneOf }
 
 export interface PokemonMusicInputPosition {
   observer: PokemonMusicPosition

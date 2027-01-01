@@ -14,7 +14,7 @@ export interface Events {
   gaze(seat: number, g: Gaze): void
   reach(seat: number, at: [x: number, z: number] | null): void
   bump(seats: [number, number], hard: boolean): void
-  music(m: Extract<ToClient, { t: 'music' | 'musicPong' }>, received: number): void
+  music?(m: Extract<ToClient, { t: 'music' | 'musicPong' }>, received: number): void
   voice(m: Extract<ToClient, { t: 'voice' }>): void
   signal(from: string, data: string): void
   roll(seat: number, text: string, r: RollResult): void
@@ -76,7 +76,7 @@ export class RemoteGame {
       setTimeout(() => this.connect(), Math.min(8000, 400 * 2 ** this.tries++) * (0.8 + Math.random() * 0.4))
     }
   }
-  private hello() { this.key = null; this.ws!.send(JSON.stringify({ do: 'hello', key: this.tried = savedKey(this.id) ?? localStorage.getItem(watchKey(this.id)), profile: this.profile, watch: this.watch, password: this.pass })) }
+  private hello() { this.key = null; this.ws!.send(JSON.stringify({ do: 'hello', music: this.on.music ? 1 : undefined, key: this.tried = savedKey(this.id) ?? localStorage.getItem(watchKey(this.id)), profile: this.profile, watch: this.watch, password: this.pass })) }
   /** Tries a password. It is kept until this tab is closed, for when the connection breaks. */
   enter(password: string) { this.pass = password; setPassword(this.id, password); if (this.ws?.readyState === WebSocket.OPEN) this.hello() }
   private receive(m: ToClient) {
@@ -94,7 +94,7 @@ export class RemoteGame {
       case 'gaze': return this.on.gaze(m.seat, m.gaze)
       case 'reach': return this.on.reach(m.seat, m.at)
       case 'bump': return this.on.bump(m.seats, m.hard)
-      case 'music': case 'musicPong': return this.on.music(m, performance.now() / 1000)
+      case 'music': case 'musicPong': return this.on.music?.(m, performance.now() / 1000)
       case 'voice': return this.on.voice(m)
       case 'signal': return this.on.signal(m.from, m.data)
       case 'roll': return this.on.roll(m.seat, m.text, m.result)

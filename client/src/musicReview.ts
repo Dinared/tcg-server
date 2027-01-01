@@ -35,14 +35,16 @@ if (import.meta.env.DEV) {
       for (const item of passages.filter(item => item.theme === type.value && item.mode === mode.value)) {
         select.append(new Option(item.label, item.arrangement))
       }
+      select.append(new Option('Second cycle · opening and bridge', 'second'), new Option('Third cycle · opening and bridge', 'third'))
       select.append(new Option('Three cycles · mid-phrase combat', 'cycles'))
     }
     describeScenario()
   }
 
   const chosen = () => scenarios.find(item => item.id === select.value)!
+  const skipCycles = () => select.value === 'second' ? 1 : select.value === 'third' ? 2 : 0
   const passage = () => passages.find(item =>
-    item.theme === type.value && item.mode === mode.value && (select.value === 'cycles' || item.arrangement === select.value))!
+    item.theme === type.value && item.mode === mode.value && (skipCycles() || select.value === 'cycles' || item.arrangement === select.value))!
 
   function stopPlayback() {
     player?.close()
@@ -65,6 +67,8 @@ if (import.meta.env.DEV) {
       detail.textContent = `${when} the adaptive player uses “${route}”. Listen for abrupt cuts, lingering notes or a lost pulse.`
     } else if (select.value === 'cycles') {
       detail.textContent = 'Combat begins at beat 16. Listen through at least three cycles, then press Stop. Note when repetition becomes noticeable and whether the bass or register obscures the melody.'
+    } else if (skipCycles()) {
+      detail.textContent = 'After one bar, the opening returns. Compare the bass, drums and chords under the same melody. The bridge follows 32 beats later.'
     } else if (ending) {
       detail.textContent = short.checked
         ? 'The ending changes in the last two bars. Listen for how it leads back to the opening.'
@@ -79,8 +83,8 @@ if (import.meta.env.DEV) {
       const { style, from, to, position, event } = prepareReview(chosen(), version)
       return { style, tracks: [from, to], position, events: [event] }
     }
-    if (select.value === 'cycles') {
-      const { style, track, position, events } = prepareCycles(passage(), version)
+    if (select.value === 'cycles' || skipCycles()) {
+      const { style, track, position, events } = prepareCycles(passage(), version, skipCycles())
       return { style, tracks: [track], position, events }
     }
     const { style, track, position } = preparePassage(passage(), version, !shortField.hidden && short.checked)

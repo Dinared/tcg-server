@@ -21,11 +21,18 @@ interface Motif {
   tune: string | null
 }
 
+interface Departure {
+  theme: string
+  tune?: string | null
+  at: number
+  interveningLead: boolean
+}
+
 interface SeatMemory {
   seat: number
   opening: Motif | null
   lead: Motif | null
-  departures: { theme: string; at: number; interveningLead: boolean }[]
+  departures: Departure[]
   pending: Callback | null
 }
 
@@ -35,6 +42,8 @@ export interface MusicMemoryPosition {
   seq: number
   seats: SeatMemory[]
   lastSection: number | null
+  /** Elapsed room beat of the latest lead return, independent of the score's downbeat. */
+  lastReturnBeat?: number
   ended: boolean
   ending: Callback | null
 }
@@ -45,6 +54,10 @@ const SEAT_LIMIT = 10
 
 function empty(game: string | null = null, seq = -1): MusicMemoryPosition {
   return { version: 1, game, seq, seats: [], lastSection: null, ended: false, ending: null }
+}
+
+function identity(motif: Motif | Departure | null) {
+  return motif?.tune ?? motif?.theme
 }
 
 export class MusicMemory {
@@ -89,22 +102,26 @@ export class MusicMemory {
     const memory: SeatMemory = existing ?? { seat: event.seat, opening: null, lead: null, departures: [], pending: null }
     if (!existing) position.seats.push(memory)
 
-    if (motif === null || motif.theme !== memory.lead?.theme) {
-      const previous = memory.lead
-      const departure = memory.departures.find(item => item.theme === motif?.theme)
+    const previous = memory.lead
+    const next = identity(motif)
+    const continuation = next !== undefined && next === identity(previous)
+    if (!continuation) {
+      const departure = memory.departures.find(item => identity(item) === next || item.tune === undefined && item.theme === motif?.theme)
       memory.departures = memory.departures.filter(item => item !== departure)
-      if (previous) memory.departures.unshift({ theme: previous.theme, at: beat, interveningLead: false })
+      if (previous) memory.departures.unshift({ ...previous, at: beat, interveningLead: false })
       if (motif) for (const item of memory.departures) item.interveningLead = true
       memory.departures.length = Math.min(memory.departures.length, RECENT_DEPARTURES)
       memory.pending = null
       if (event.kind === 'lead' && motif && departure?.interveningLead && beat - departure.at >= SECTION_BEATS) {
         memory.pending = { kind: 'return', seat: event.seat, ...motif, intensity: 1 }
       }
+    } else if (memory.pending?.kind === 'return' && motif) {
+      Object.assign(memory.pending, motif)
     }
 
     memory.lead = motif
     memory.opening ??= motif
-    if (motif && (event.kind === 'commander' || event.kind === 'evolve')) {
+    if (motif && (event.kind === 'commander' || event.kind === 'evolve' && (!continuation || motif.theme === previous?.theme))) {
       // A command-zone return is already the second or a later entrance.
       memory.pending = { kind: event.kind, seat: event.seat, ...motif, intensity: event.kind === 'commander' ? 2 : 1 }
     }
@@ -124,8 +141,10 @@ export class MusicMemory {
       if (activeSeat !== undefined && activeSeat !== seat.seat) continue
       const callback = seat.pending
       if (!callback || (playingTune !== undefined && callback.tune !== null && callback.tune !== playingTune)) continue
+      if (callback.kind === 'return' && position.lastReturnBeat !== undefined && beat - position.lastReturnBeat < SECTION_BEATS) continue
       seat.pending = null
       position.lastSection = section
+      if (callback.kind === 'return') position.lastReturnBeat = beat
       return callback
     }
     return null

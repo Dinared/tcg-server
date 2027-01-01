@@ -32,11 +32,10 @@ import { openLibrary, type Page } from './library.ts'
 import { remember } from './lobby.ts'
 import { Marks } from './marks.ts'
 import { detailed, options, setOption, sound, soundsOf } from './options.ts'
-import { MusicConnection } from './musicSync.ts'
+import { tableMusicOptions, TableMusicRollout } from './musicRollout.ts'
 import { MusicTrace } from './musicTrace.ts'
-import { HANDHELD, mood, Music, type Track } from './music.ts'
-import { PokemonMusic } from '../../plugins/pokemon/music.ts'
-import { NEUTRAL, themeAgainst, tuneOf } from './themes.ts'
+import { mood, Music } from './music.ts'
+import { NEUTRAL, themeAgainst } from './themes.ts'
 import { profileForm, readPicture, sharePicture } from './profile.ts'
 import { loadModels } from './models.ts'
 import { Shy } from './reach.ts'
@@ -65,17 +64,29 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
   let started: ReturnType<typeof start> | null = null, begun = false, seated = !!savedKey(id)
   const waiting: (() => void)[] = [], later = (f: () => void) => { if (started) f(); else waiting.push(f) }
   const query = new URLSearchParams(location.search)
-  const adaptive = import.meta.env.DEV && query.get('adaptive') === '1'
-  const captureMusic = adaptive && query.get('musicTrace') === '1'
+  const wantsMusic = query.get('adaptive') !== '0'
+  let adaptive = false, musicSocket = 0
+  const onMusicSocket = (f: () => void) => {
+    const socket = musicSocket
+    later(() => { if (socket === musicSocket) f() })
+  }
   const game: RemoteGame = new RemoteGame(id, profile, watch, {
     async welcome(room, you) {
       if (!seated && you !== null) { seated = true; for (const k of ['portrait', 'mat'] as const) if (readPicture(k)) share(id, k) }
       // Those who watch are forgotten as soon as they are gone, so it is sent each time.
       if (you === null && game.key && readPicture('portrait')) share(id, 'portrait', game.key)
+      musicSocket++
       if (begun) return later(() => started!.again())
-      begun = true; soundsOf(room.plugin); remember(id, room.plugin); if (location.search.includes('sit')) history.replaceState(null, '', `/t/${id}`)
+      const music = tableMusicOptions(room, query, import.meta.env.DEV)
+      adaptive = music.adaptive
+      begun = true; soundsOf(room.plugin); remember(id, room.plugin)
+      if (query.has('sit')) {
+        const url = new URL(location.href)
+        url.searchParams.delete('sit')
+        history.replaceState(null, '', url)
+      }
       const back = await loadTexture(room.back).catch(() => paint(315, 440, g => { g.fillStyle = '#5b2333'; g.fillRect(0, 0, 315, 440) })); await models
-      started = start(game, room, back, adaptive, captureMusic && room.ours?.themes ? new MusicTrace() : undefined); for (const f of waiting.splice(0)) f()
+      started = start(game, room, back, adaptive, music.capture ? new MusicTrace() : undefined); for (const f of waiting.splice(0)) f()
     },
     change: c => later(() => started!.change(c)),
     players: () => later(() => started!.players()),
@@ -83,11 +94,17 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
     gaze: (seat, g) => later(() => started!.gaze(seat, g)),
     reach: (seat, at) => later(() => started!.reach(seat, at)),
     bump: (seats, hard) => later(() => started!.bump(seats, hard)),
-    music: (message, received) => { if (adaptive) later(() => started!.soundtrack(message, received)) },
+    music: wantsMusic ? (message, received) => { if (adaptive) onMusicSocket(() => started!.soundtrack(message, received)) } : undefined,
     voice: m => later(() => started!.voice(m)),
     signal: (from, data) => later(() => started!.signal(from, data)),
     roll: (seat, text, r) => later(() => started!.roll(seat, text, r)),
-    table: () => later(() => started!.table()),
+    table() {
+      if (adaptive) {
+        const seed = game.info.music?.seed
+        onMusicSocket(() => started!.musicMatch(seed))
+      }
+      later(() => started!.table())
+    },
     shown: m => { sound('revealingzone'); if (m.brief) passing(m.by, m.from, m.cards); else shownWindow(m.by, m.from, m.cards) },
     whisper: m => { const to = `${m.from} whispers to ${m.to}: `; log(to + m.text, undefined, true, 'whisper', m.links.map(l => ({ ...l, at: l.at + to.length }))); if (m.from !== game.player(game.me)?.name) sound('gamechat') },
     saves: l => later(() => started!.saves(l)),
@@ -99,7 +116,12 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
     browse: (zone, cards, part) => later(() => started!.browse(zone, cards, part)),
     left: picturesLeft,
     notice: text => { log(text); sound('error') },
-    offline: (text, trying) => { banner(text); if (trying) later(() => started!.disconnectMusic()); else { started?.gone(); $('banner').append(' ', el('a', { href: '/' }, 'To the start page')) } },
+    offline(text, trying) {
+      banner(text)
+      musicSocket++
+      if (trying) started?.disconnectMusic()
+      else { later(() => started!.gone()); $('banner').append(' ', el('a', { href: '/' }, 'To the start page')) }
+    },
     online: () => banner(null),
   })
 }
@@ -168,7 +190,9 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   let heard: { seat: number; theme: string } | null = null
   /** What each player had in front last: in a fight that is still heard after it is beaten, until the next one comes. */
   const fronts = new Map<number, string>()
-  const pilot = adaptive ? new PokemonMusic() : null
+  const music = new Music()
+  const rollout = adaptive ? new TableMusicRollout(music, request => game.send(request), trace) : undefined
+  let musicTableReady = !rollout
   function downloadTrace() {
     if (!trace) return
     const capture = trace.export()
@@ -178,39 +202,15 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     link.click()
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
-  let connection: MusicConnection<Track> | undefined
-  function disconnectMusic() {
-    if (!connection) return
-    // Keep playing the last known timeline during a connection retry.
-    connection.close()
-  }
-  function soundtrack(message: MusicSnapshot | MusicPong, received: number) {
-    if (!info.ours?.themes || !linked) return
-    if (message.t === 'music') {
-      if (message.version !== 1 || message.position.version !== 1) return
-      if (!connection) {
-        connection = new MusicConnection(HANDHELD, request => game.send(request), trace)
-        music.useSync(connection.sync)
-      }
-    }
-    connection?.receive(message, received)
-    music.updateSync()
-  }
-  const music = new Music(), hum = () => {
-    if (!info.ours?.themes || connection) return
-    const cues = pilot?.update(game.info, game.players, tuneOf) ?? []
-    for (const cue of cues) {
-      if (cue.kind === 'reset') { fronts.clear(); heard = null; music.reset(cue.game) }
-      if (cue.kind === 'replace') { fronts.delete(cue.seat); if (heard?.seat === cue.seat) heard = null }
-    }
+  const hum = () => {
+    if (!info.ours?.themes || !linked || !musicTableReady) return
     const { turn, attacks, attacking } = game.info, who = turn.seat === null ? null : game.player(turn.seat), shown = who && game.info.types?.[who.seat]
     for (const seat of seats.keys()) { const t = game.info.types?.[seat]; if (!t || game.info.out.includes(seat)) fronts.delete(seat); else if (t.length) fronts.set(seat, t[0]) }
     // The opponents, beginning with whoever is next.
     const foes = who ? [...fronts].filter(([s]) => s !== who.seat).sort(([a], [b]) => Number(a < who.seat) - Number(b < who.seat) || a - b).map(([, t]) => t) : []
     // Between two Active Pokémon the theme stays what it was.
     const theme = !shown ? NEUTRAL : shown.length ? themeAgainst(shown, foes) : heard?.seat === who.seat ? heard.theme : NEUTRAL; heard = who ? { seat: who.seat, theme } : null
-    music.follow({ theme, ...(pilot && { seat: turn.seat }), fighting: !!shown && (!!attacking || !!info.ours.phases?.[info.phases[turn.phase]]?.attack), attacks, ...(shown ? mood(info.ours, game.views(), who.seat, seats[who.seat]) : { heat: 0, low: false }) })
-    for (const cue of cues) music.cue(cue)
+    music.follow({ theme, fighting: !!shown && (!!attacking || !!info.ours.phases?.[info.phases[turn.phase]]?.attack), attacks, ...(shown ? mood(info.ours, game.views(), who.seat, seats[who.seat]) : { heat: 0, low: false }) })
   }
 
   // ---- Players: figures, mats and counters follow the list the server sends.
@@ -548,7 +548,12 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
   document.addEventListener('visibilitychange', () => { if (document.hidden) playback.stop() })
 
   return {
-    soundtrack, disconnectMusic,
+    soundtrack(message: MusicSnapshot | MusicPong, received: number) { rollout?.receive(message, received) },
+    disconnectMusic() { rollout?.disconnect() },
+    musicMatch(seed?: string) {
+      musicTableReady = true
+      if (rollout?.match(seed)) { fronts.clear(); heard = null }
+    },
     players() { hum(); void players() },
     change(c: Change) { hum(); cards.sync(game.views(), c); if (c.instant) playback.stop(); if (c.actions?.length && !document.hidden) playback.offer(c.actions, performance.now()); if (c.cue && !document.hidden) playback.cue(c.cue, performance.now()); for (const { seat, p } of cards.touched) figures.touch(seat, p); holograms.sync(c.played); if (c.cries) void cry(game.room!.plugin, c.cries); input.arrived(); if (game.info.arrows.length) drawMarks(); drawScripts(); redraw() },
     table() { hum(); drawTurn(); drawStats(); drawMarks(); void players(); redraw() },
@@ -567,13 +572,14 @@ function start(game: RemoteGame, info: RoomInfo, back: Awaited<ReturnType<typeof
     speak(seat: number, text: string, lang?: string) { if (!quiet.has(whose(seat))) speech.say(seat, text, lang) },
     /** Connected again. The server forgot where you look and reach, and tells who else does. */
     again() {
-      if (connection) {
-        connection = undefined
-        music.useSync(null)
+      if (rollout) {
+        rollout.welcome()
+        musicTableReady = false
+        fronts.clear(); heard = null
       }
       told = ''; reached = 'null'; linked = true; figures.letGo(); shine(); voice.again(); playback.stop()
     },
-    gone() { linked = false; redraw(); voice.gone(); connection?.close(); music.close(); playback.stop() },
+    gone() { linked = false; redraw(); voice.gone(); rollout?.disconnect(); music.close(); playback.stop() },
     roll(seat: number, text: string, r: Parameters<Dice['play']>[0]) { dice.play(r, seat, text); sound(r.dice[0].kind === 'coin' ? 'flipcoin' : 'rolldie'); redraw() },
     browse(zone: string, list: Parameters<typeof pileWindow>[2], part: boolean) { const z = game.zone(zone)!, name = zone === HAND ? 'your hand' : z.shared ? `the ${sharedName(z)}` : `your ${z.label}`; pileWindow(game, part ? `The top of ${name}` : name.replace(/^./, c => c.toUpperCase()), list, zone, put, part) },
   }

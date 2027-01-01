@@ -17,6 +17,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Grow: mon(undefined, { Stage: 'Stage 1 - Plain' }),
   'Fire Energy': { Stage: 'Energy' }, 'Water Energy': { Stage: 'Energy' }, 'Lightning Energy': { Stage: 'Energy' }, 'Grass Energy': { Stage: 'Energy' },
   'Double Colorless Energy': { Stage: 'Energy - Special', Text: 'This card provides 2 [C] Energy.' },
+  'Darkness Energy': { Stage: 'Energy' },
   // Trainer texts
   Dev: item("Devolve 1 of your evolved Pokemon and put the highest stage Evolution card on it into your hand. (That Pokemon can't evolve this turn.)"),
   Finder: item('Discard 2 cards from your hand. Then, put a Trainer card from your discard pile into your hand.'),
@@ -34,6 +35,7 @@ const CARDS: Record<string, Record<string, string>> = {
   Band: tool('The Pokemon this card is attached to gets +50 HP.'),
   RockA: stadium("Once during each player's turn, that player may discard a [R] Energy from their hand. If they do, they draw 3 cards."),
   RockB: stadium("Once during each player's turn, that player may discard a [W] Energy from their hand. If they do, they draw 2 cards."),
+  RockC: stadium("Once during each player's turn, that player may discard a [G] Energy from their hand. If they do, they draw 1 card."),
   'RockA (2)': stadium("Once during each player's turn, that player may discard a [R] Energy from their hand. If they do, they draw 2 cards."),
   // Pokemon
   Frail: mon('[C] Tap: 10 damage.', { HP: '60', Type: 'Water' }),
@@ -53,6 +55,9 @@ const CARDS: Record<string, Record<string, string>> = {
   ...Object.fromEntries([1, 2, 3, 4, 5].map(n => [`Whole V-UNION (ABC-${n})`, mon(`${FOUR} | [C] Tap: 50 damage.`, { Stage: 'V-UNION' })])),
   StarBase: mon(undefined, { Stage: 'Basic (V)', HP: '200' }),
   StarVSTAR: mon("Ability: Starbirth. During your turn, you may draw a card. (You can't use more than 1 VSTAR Power in a game.) | [C] Star Attack: 100 damage. (You can't use more than 1 VSTAR Power in a game.)", { Stage: 'VSTAR - StarBase', HP: '270' }),
+  StarBase2: mon(undefined, { Stage: 'Basic (V)', HP: '200' }),
+  StarVSTAR2: mon("Ability: Starbirth. During your turn, you may draw a card. (You can't use more than 1 VSTAR Power in a game.) | [C] Star Attack: 100 damage. (You can't use more than 1 VSTAR Power in a game.)", { Stage: 'VSTAR - StarBase2', HP: '270' }),
+  'Umbreon-GX': mon('[D] Strafe: 30 damage. You may switch this Pokemon with 1 of your Benched Pokemon. | [D][C] Dark Call GX: Discard 2 Energy from your opponent\'s Pokemon. (You can\'t use more than 1 GX attack in a game.)', { Type: 'Darkness', HP: '200', 'Retreat Cost': '2' }),
   Pika: mon('[C] Energized Tail: Search your deck for an Energy card, reveal it, and put it into your hand. Then, shuffle your deck. | [L][C] Pika Punch: 30 damage.', { Type: 'Lightning', HP: '70', 'Retreat Cost': '1' }),
 }
 
@@ -185,6 +190,23 @@ const dceAttack: Variant = {
   },
 }
 
+const dceOpponent: Variant = {
+  name: 'opponent',
+  expected: 'An attack that discards 2 Energy from the opponent\'s Pokemon (Dark Call GX) may discard both Double Colorless Energy cards attached to the opponent\'s Active Pokemon (choosing one Energy from each); both go to the opponent\'s discard pile.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Umbreon-GX'], ['Zed'], { a: ['Darkness Energy', 'Double Colorless Energy'], b: ['Double Colorless Energy', 'Double Colorless Energy'], deck: ['Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+    attackWith(g, 'Dark Call')
+    const q = g.q(g.a)!
+    assert.ok(q?.cards, 'which Energy to discard from the opponent\'s Pokemon is asked')
+    assert.deepEqual(q.cards.filter(c => c.ok).map(c => c.front.name), ['Double Colorless Energy', 'Double Colorless Energy'], 'both Double Colorless Energy on the opponent\'s Pokemon are offered')
+    pickNames(g, 0, ['Double Colorless Energy', 'Double Colorless Energy'])
+    assert.equal(g.q(g.a) ?? null, null)
+    assert.deepEqual(g.pile('Discard', 1).toSorted(), ['Double Colorless Energy', 'Double Colorless Energy'], 'both go to the opponent\'s discard pile')
+    assert.equal(g.on('Zed', 1).length, 0, 'no Energy is left on the opponent\'s Pokemon')
+    assert.deepEqual(g.on('Umbreon-GX').toSorted(), ['Darkness Energy', 'Double Colorless Energy'], 'the attacking Pokemon keeps its own Energy')
+  },
+}
+
 // --- modern/792/a -----------------------------------------------------------------------------------------------------
 const megaDevolve: Variant = {
   name: 'rule',
@@ -232,7 +254,7 @@ const mulliganWait: Variant = {
     for (let attempt = 0; attempt < 120 && !done; attempt++) {
       const g = table(t, 'pokemon', ['Draw', 'Play'])
       const [a, b] = g.all
-      g.load(a, { Basic: 40 }); g.load(b, { Card: 39, Basic: 1 })
+      g.load(a, { Basic: 60 }); g.load(b, { Card: 59, Basic: 1 })
       const data = g.room.game.data
       if (!data.setup) continue
       g.answer(g.all[data.setup.winner!])
@@ -270,9 +292,10 @@ const mulliganWait: Variant = {
       assert.deepEqual(values, Array.from({ length: mulligans + 1 }, (_, i) => i), `choices of how many extra cards to draw: ${extra.choices.map((c: any) => c.label).join(', ')}`)
       assert.ok(extra.choices.some((c: any) => c.label === 'None'), 'drawing extra cards is optional')
       const before = a.hand().length
+      const deckBefore = data.seats[0].piles[g.room.game.rules.deck!].length
       const c = extra.choices.find((x: any) => x.value === mulligans)!
       a.do({ do: 'answer', step: extra.step, port: c.port, value: c.value })
-      assert.equal(a.hand().length, before + mulligans, 'Ann draws one card for each extra mulligan')
+      assert.equal(a.hand().length, before + Math.min(mulligans, deckBefore), 'Ann draws one card for each extra mulligan, up to the cards left in her deck')
       done = true
     }
     assert.ok(done, 'found a deal where Bob mulligans and later draws a Basic Pokemon')
@@ -367,9 +390,9 @@ function withStadiumInPlay(t: TestContext, annHand: string[]) {
 
 const stadiumDifferent: Variant = {
   name: 'differentName',
-  expected: 'A Stadium already in play can be used, then replaced by a Stadium with a different name from the hand, and the new Stadium can still be used during the same turn.',
+  expected: 'A Stadium already in play can be used, then replaced by a Stadium with a different name from the hand, and the new Stadium can still be used during the same turn. Only one Stadium card can be played per turn: after the new Stadium was played, a third Stadium with another name is refused and stays in hand.',
   run: t => {
-    const g = withStadiumInPlay(t, ['RockB', 'Fire Energy', 'Water Energy'])
+    const g = withStadiumInPlay(t, ['RockB', 'RockC', 'Fire Energy', 'Water Energy'])
     const rules = g.game.rules
     const handBefore = g.a.hand().length, deckBefore = g.pile('Deck').length
     // Use the Stadium already in play.
@@ -395,6 +418,15 @@ const stadiumDifferent: Variant = {
     assert.equal(g.a.hand().length, handBeforeB - 1 + 2, 'RockB drew 2 cards in the same turn')
     assert.equal(g.pile('Deck').length, deckBeforeB - 2)
     assert.ok(g.pile('Discard').includes('Water Energy'))
+    // A second Stadium card this turn, with yet another name, is refused.
+    const rc = g.a.hand().find(c => c.front.name === 'RockC')!
+    const before = notices(g).length
+    g.a.do({ do: 'pile', ids: [rc.id], zone: '*Stadium', at: 'top', old: rules.discard! })
+    const refused = notices(g).slice(before)
+    assert.equal(refused.length, 1, 'the second Stadium is refused with a message')
+    assert.match(refused[0], /You have played a Stadium this turn already/)
+    assert.deepEqual(g.data.shared['*Stadium'].map(c => g.data.prints[c.print].name), ['RockB'], 'RockB stays in play')
+    assert.ok(g.a.hand().some(c => c.id === rc.id), 'the second Stadium stays in the hand')
   },
 }
 
@@ -402,8 +434,17 @@ const stadiumSame: Variant = {
   name: 'sameName',
   expected: 'A Stadium card with the same name as the one already in play cannot be played even after using the old one; it stays in the hand and the old Stadium stays in play.',
   run: t => {
-    const g = withStadiumInPlay(t, ['RockA (2)'])
+    const g = withStadiumInPlay(t, ['RockA (2)', 'Fire Energy'])
     const rules = g.game.rules
+    // Use the effect of the Stadium in play first.
+    const sid = g.data.shared['*Stadium'][0].id
+    const handBefore = g.a.hand().length
+    g.a.do({ do: 'ability', id: sid })
+    choose(g, 0, c => c.port === 'power')
+    assert.equal(g.q(g.a) ?? null, null)
+    assert.equal(g.a.hand().length, handBefore - 1 + 3, 'RockA drew 3 cards')
+    assert.ok(g.pile('Discard').includes('Fire Energy'), 'the Energy was discarded for the effect')
+    // Then the same-name Stadium from the hand is refused.
     const duplicate = g.a.hand().find(c => c.front.name === 'RockA (2)')!
     const before = notices(g).length
     g.a.do({ do: 'pile', ids: [duplicate.id], zone: '*Stadium', at: 'top', old: rules.discard! })
@@ -412,7 +453,7 @@ const stadiumSame: Variant = {
     assert.match(refused[0], /RockA is in play already/)
     assert.deepEqual(g.data.shared['*Stadium'].map(c => g.data.prints[c.print].name), ['RockA'])
     assert.ok(g.a.hand().some(c => c.id === duplicate.id), 'the card stays in the hand')
-    assert.deepEqual(g.pile('Discard'), [])
+    assert.deepEqual(g.pile('Discard'), ['Fire Energy'], 'only the Energy for the effect is in the discard pile')
   },
 }
 
@@ -574,6 +615,45 @@ const vstarAttackThenAbility: Variant = {
   },
 }
 
+const vstarOtherPokemon: Variant = {
+  name: 'otherPokemon',
+  expected: 'The VSTAR Power limit is per player per game: after Ann uses a VSTAR Ability on one Pokemon, a different VSTAR Pokemon of hers can use neither its VSTAR Ability nor its VSTAR attack. Control: before any VSTAR Power is used, the second VSTAR Pokemon\'s Ability resolves.',
+  run: t => {
+    const g = driven(CARDS)(t, ['StarBase', 'StarBase2'], ['Zed'], { hand: ['StarVSTAR', 'StarVSTAR2'], a: ['Fire Energy'], deck: ['Zed', 'Zed', 'Zed'], bobsDeck: ['Zed', 'Zed', 'Zed'] })
+    g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'StarVSTAR')!.id, on: g.card('StarBase')!.id })
+    g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'StarVSTAR2')!.id, on: g.card('StarBase2')!.id })
+    const star = g.card('StarVSTAR')!, star2 = g.card('StarVSTAR2')!
+    assert.equal(g.slot('StarVSTAR'), 'active')
+    assert.equal(g.slot('StarVSTAR2'), 'bench')
+    // Control: the bench VSTAR Pokemon can use its VSTAR Ability while no VSTAR Power has been used.
+    assert.ok((g.game.availability(0).options[star2.id]?.activate ?? []).length > 0, 'control: the second VSTAR Ability is available before any VSTAR Power is used')
+    const handBeforeControl = g.a.hand().length
+    g.a.do({ do: 'ability', id: star2.id })
+    choose(g, 0, c => c.port === 'power')
+    assert.equal(g.q(g.a) ?? null, null)
+    assert.equal(g.a.hand().length, handBeforeControl + 1, 'control: the second Pokemon\'s VSTAR Ability drew a card')
+    assert.deepEqual(g.data.done, ['0 vstar'], 'the VSTAR marker of the player is flipped over')
+    // The other VSTAR Pokemon, the Active one, can use neither its Ability nor its attack.
+    assert.deepEqual(g.game.availability(0).options[star.id]?.activate ?? [], [], 'no VSTAR Ability is offered to the other Pokemon')
+    const beforeAbility = notices(g).length
+    const handBefore = g.a.hand().length
+    g.a.do({ do: 'ability', id: star.id })
+    assert.equal(g.q(g.a) ?? null, null)
+    assert.equal(g.a.hand().length, handBefore, 'the other Pokemon\'s Ability did not resolve')
+    const refusal = notices(g).slice(beforeAbility)
+    assert.ok(refusal.length >= 1, 'the Ability is refused with a message')
+    assert.match(refusal.join(' '), /used a VSTAR Power in this game already/)
+    assert.deepEqual(g.game.availability(0).options[star.id]?.attack ?? [], [], 'no VSTAR attack is offered to the other Pokemon')
+    const beforeAttack = notices(g).length
+    g.a.do({ do: 'attack' })
+    assert.equal(g.q(g.a) ?? null, null, 'no attack question is asked')
+    assert.equal(g.harm('Zed'), 0, 'no damage is dealt')
+    const attackRefusal = notices(g).slice(beforeAttack)
+    assert.ok(attackRefusal.length >= 1, 'the attack is refused with a message')
+    assert.match(attackRefusal.join(' '), /no attack it can use now/)
+  },
+}
+
 // --- modern/2204/a ---------------------------------------------------------------------------------------------------
 const hildaSpecialEnergy: Variant = {
   name: 'rule',
@@ -645,7 +725,7 @@ const energizedTailSpecial: Variant = {
 const scenarios: Scenario[] = [
   { key: 'modern/661/a', variants: [attachBench] },
   { key: 'modern/662/a', variants: [oneEnergyPerTurn] },
-  { key: 'modern/833/a', variants: [dceRetreat, dceAttack] },
+  { key: 'modern/833/a', variants: [dceRetreat, dceAttack, dceOpponent] },
   { key: 'modern/792/a', variants: [megaDevolve] },
   { key: 'modern/795/a', variants: [breakBenchEvolve] },
   { key: 'modern/873/a', variants: [mulliganWait] },
@@ -659,7 +739,7 @@ const scenarios: Scenario[] = [
   { key: 'modern/1616/a', variants: [searchBasicExcludesVUnion] },
   { key: 'modern/1617/a', variants: [mysteriousTreasureVUnion] },
   { key: 'modern/1667/a', variants: [pokemonVKinds] },
-  { key: 'modern/1668/a', variants: [vstarAbilityThenAttack, vstarAttackThenAbility] },
+  { key: 'modern/1668/a', variants: [vstarAbilityThenAttack, vstarAttackThenAbility, vstarOtherPokemon] },
   { key: 'modern/2204/a', variants: [hildaSpecialEnergy] },
   { key: 'modern/2258/a', variants: [grimsleyStage1, grimsleyStage2] },
   { key: 'modern/2447/a', variants: [energizedTailSpecial] },

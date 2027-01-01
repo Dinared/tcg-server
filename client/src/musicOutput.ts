@@ -34,19 +34,19 @@ export class MusicOutput<T> {
     return current.sounds
   }
 
-  release(group: Release, end: number) {
-    this.fade('bass', end)
-    if (group === 'pitch') this.fade('pitch', end)
+  release(group: Release, end: number, start = end - 0.025) {
+    this.fade('bass', end, start)
+    if (group === 'pitch') this.fade('pitch', end, start)
   }
 
-  private fade(group: Group, end: number) {
+  private fade(group: Group, end: number, start: number) {
     const current = this.groups.get(group)
     if (!current) return
     this.groups.delete(group)
 
     const { gate } = current
     const to = Math.max(this.c.currentTime, end)
-    const from = Math.max(this.c.currentTime, to - 0.025)
+    const from = Math.max(this.c.currentTime, start)
     gate.gain.setValueAtTime(1, from)
     gate.gain.linearRampToValueAtTime(0, to)
     this.fading.add(current)

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { HANDHELD, renderMedley, type Track } from '../client/src/music.ts'
-import { reviewStyles } from '../client/src/musicReviewScenarios.ts'
+import { darknessTeam, dragonTeam, fairyTeam, fightingTeam, metalTeam, reviewStyles } from '../client/src/musicReviewScenarios.ts'
 import { pokemonTiming } from '../plugins/pokemon/music.ts'
 import { RoomMusic } from '../server/music.ts'
 import { routeHandoff } from '../shared/harmony.ts'
@@ -12,9 +12,9 @@ const grassMix = 'grass+water+fire>grass+metal'
 const whiteMix = 'white+blue+green>white+red+black'
 const input = (theme: string) => ({ theme, heat: 1, fighting: false, attacks: 0, low: false })
 
-function start(style: TimingStyle<Track>, seed: string, theme: string, beat: number) {
+function start(style: TimingStyle<Track>, seed: string, theme: string, beat: number, fighting = false) {
   const timing = new MusicTiming(style, seed)
-  timing.follow(input(theme), true)
+  timing.follow({ ...input(theme), fighting }, true)
   while (timing.nextStep * STEP < MESH + beat) timing.step()
   return timing
 }
@@ -35,6 +35,57 @@ function comparable(frame: MedleyFrame<Track>) {
 }
 
 const handoffs = [
+  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: 'dragon', to: 'water', beat: 95.125, arrangement: 'sparse',
+    expected: { kind: 'pulse', resume: 124, conflicts: [54, 61, 73, 66] } },
+  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: 'dragon', to: 'water', beat: 126.25, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [42, 54, 61] } },
+  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: 'dragon', to: 'water', beat: 254.25, arrangement: 'ending-rise',
+    expected: { kind: 'pulse', resume: 124, conflicts: [54, 61, 85, 42] } },
+  // The sparse combat return still supplies the ringing notes after the ending begins.
+  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: dragonTeam, to: 'water', beat: 96.125, arrangement: 'ending-fall',
+    fighting: true, expected: { kind: 'common', note: 67, resume: 124, conflicts: [73] } },
+  // The previous ending's shaped tail carries across the loop.
+  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: dragonTeam, to: 'water', beat: 256.125, arrangement: 'opening',
+    fighting: true, expected: { kind: 'pulse', resume: 124, conflicts: [49, 71, 35] } },
+  { style: HANDHELD, seed: 'transition-review-0', from: 'fairy', to: 'water', beat: 66.125, arrangement: 'sparse',
+    expected: { kind: 'common', note: 60, resume: 124, conflicts: [41, 53, 77] } },
+  { style: HANDHELD, seed: 'transition-review-0', from: 'fairy', to: 'water', beat: 123.125, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [59, 71] } },
+  { style: HANDHELD, seed: 'transition-review-0', from: 'fairy', to: 'lightning', beat: 254.125, arrangement: 'ending-rise',
+    expected: { kind: 'common', note: 64, resume: 124, conflicts: [48, 55, 91, 36] } },
+  // Combat uses the sparse return's ringing notes even after the ending begins.
+  { style: HANDHELD, seed: 'transition-review-0', from: fairyTeam, to: 'water', beat: 96.125, arrangement: 'ending-fall',
+    fighting: true, expected: { kind: 'common', note: 67, resume: 124 } },
+  { style: HANDHELD, seed: 'transition-review-0', from: 'metal', to: 'water', beat: 71.125, arrangement: 'sparse',
+    expected: { kind: 'pulse', resume: 124, conflicts: [59, 71] } },
+  { style: HANDHELD, seed: 'transition-review-0', from: 'metal', to: 'water', beat: 126.25, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [35, 59, 66] } },
+  { style: HANDHELD, seed: 'transition-review-0', from: 'metal', to: 'water', beat: 254.25, arrangement: 'ending-rise',
+    expected: { kind: 'pulse', resume: 124, conflicts: [59, 66, 83, 35] } },
+  // The sparse return still supplies the outgoing tail after the ending begins.
+  { style: HANDHELD, seed: 'transition-review-0', from: metalTeam, to: 'water', beat: 96.125, arrangement: 'ending-fall',
+    fighting: true, expected: { kind: 'common', note: 64, resume: 124, conflicts: [83] } },
+  // The raised ending still supplies the outgoing tail after the opening begins.
+  { style: HANDHELD, seed: 'transition-review-0', from: metalTeam, to: 'water', beat: 256.125, arrangement: 'opening',
+    fighting: true, expected: { kind: 'common', note: 64, resume: 124, conflicts: [42] } },
+  { style: HANDHELD, seed: 'transition-review-0', from: 'darkness', to: 'water', beat: 80.75, arrangement: 'sparse',
+    expected: { kind: 'common', note: 60, resume: 124, conflicts: [65, 53] } },
+  { style: HANDHELD, seed: 'transition-review-0', from: 'darkness', to: 'lightning', beat: 125.25, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [58, 65, 33, 57, 60, 69] } },
+  { style: HANDHELD, seed: 'transition-review-0', from: 'darkness', to: 'lightning', beat: 254.125, arrangement: 'ending-rise',
+    expected: { kind: 'common', note: 64, resume: 124, conflicts: [57, 60, 81, 33] } },
+  // The previous return and new ending agree with the original route at this boundary.
+  { style: HANDHELD, seed: 'transition-review-0', from: darknessTeam, to: 'lightning', beat: 96.125, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [57, 60, 69, 53, 41] }, matchesOriginal: true },
+  { style: HANDHELD, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 75.625, arrangement: 'sparse',
+    expected: { kind: 'pulse', resume: 124, conflicts: [65] } },
+  { style: HANDHELD, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 127.125, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [61] } },
+  { style: HANDHELD, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 255.125, arrangement: 'ending-rise',
+    expected: { kind: 'pulse', resume: 124, conflicts: [61, 85] } },
+  // The raised final note still rings one step into the next opening.
+  { style: HANDHELD, seed: 'transition-review-1', from: fightingTeam, to: 'water', beat: 256.125, arrangement: 'opening',
+    expected: { kind: 'pulse', resume: 124, conflicts: [61, 85, 53] } },
   { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'colorless', to: 'fire', beat: 66.25, arrangement: 'sparse',
     expected: { kind: 'pulse', resume: 124, conflicts: [55] } },
   { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'colorless', to: 'grass', beat: 124.125, arrangement: 'ending-fall',
@@ -112,11 +163,11 @@ const handoffs = [
     expected: { kind: 'common', note: 61, resume: 124, conflicts: [57, 64, 67, 45, 76, 52] } },
 ]
 
-for (const { style, seed, from, to, beat, arrangement, expected } of handoffs) {
+for (const { style, seed, from, to, beat, arrangement, expected, matchesOriginal, fighting = false } of handoffs) {
   test(`${from} carries its ${arrangement} notes into the ${to} handoff at beat ${beat}`, () => {
-    const timing = start(style, seed, from, beat)
+    const timing = start(style, seed, from, beat, fighting)
     assert.equal(timing.medley.now!.variation?.arrangement, arrangement)
-    timing.follow(input(to))
+    timing.follow({ ...input(to), fighting })
     const restored = restore(style, timing)
 
     const first = timing.step(), replay = restored.step()
@@ -126,7 +177,9 @@ for (const { style, seed, from, to, beat, arrangement, expected } of handoffs) {
     assert.equal(incoming.theme, to)
     assert.equal(incoming.variation, undefined)
     assert.deepEqual(first.route, expected)
-    assert.notDeepEqual(first.route, routeHandoff(old.track, incoming.track, old.beat, incoming.beat, 0))
+    const original = routeHandoff(old.track, incoming.track, old.beat, incoming.beat, old.mix)
+    if (matchesOriginal) assert.deepEqual(first.route, original)
+    else assert.notDeepEqual(first.route, original)
 
     const midHandoff = restore(style, timing)
     while (timing.medley.busy) {
@@ -160,21 +213,27 @@ test('the combat tail of mixed Grass clears a clash at the sparse return barline
   assert.deepEqual(frame.route, { kind: 'stagger' })
 })
 
-for (const { style, seed, solo, mixed, arrangement } of [
+for (const { style, seed, solo, mixed, arrangement, fighting = false } of [
   { style: HANDHELD, seed: 'alpha', solo: 'grass', mixed: grassMix, arrangement: 'sparse' },
+  { style: HANDHELD, seed: 'transition-review-1', solo: 'fighting', mixed: fightingTeam, arrangement: 'sparse', fighting: true },
+  { style: HANDHELD, seed: 'transition-review-0', solo: 'darkness', mixed: darknessTeam, arrangement: 'sparse', fighting: true },
+  { style: HANDHELD, seed: 'transition-review-0', solo: 'fairy', mixed: fairyTeam, arrangement: 'sparse', fighting: true },
+  { style: reviewStyles.pokemon, seed: 'transition-review-0', solo: 'dragon', mixed: dragonTeam, arrangement: 'sparse', fighting: true },
+  { style: HANDHELD, seed: 'transition-review-0', solo: 'metal', mixed: metalTeam, arrangement: 'sparse', fighting: true },
   { style: MANA, seed: 'match', solo: 'white', mixed: whiteMix, arrangement: 'ending-fall' },
 ]) {
   test(`${solo} keeps the ${arrangement} choice and beat when its lineup changes`, () => {
     const beat = arrangement === 'sparse' ? 72.5 : 124.5
-    const timing = start(style, seed, solo, beat)
+    const timing = start(style, seed, solo, beat, fighting)
     const choice = timing.medley.now!.variation
     assert.equal(choice?.arrangement, arrangement)
-    timing.follow(input(mixed))
+    timing.follow({ ...input(mixed), fighting })
     const frame = timing.step()
     assert.equal(frame.now?.theme, mixed)
     assert.equal(frame.same, true)
     assert.equal(frame.route, undefined)
     for (const side of [frame.now, frame.old]) {
+      assert.equal(side?.mix, fighting ? 1 : 0)
       assert.equal(side?.beat, beat)
       assert.deepEqual(side?.variation, choice)
     }
@@ -183,6 +242,11 @@ for (const { style, seed, solo, mixed, arrangement } of [
 
 for (const { style, from, to, part, note } of [
   { style: HANDHELD, from: 'fire', to: 'grass', part: 'lead2', note: 78 },
+  { style: HANDHELD, from: 'lightning', to: 'fighting', part: 'lead2', note: 69 },
+  { style: HANDHELD, from: 'lightning', to: 'darkness', part: 'lead2', note: 76 },
+  { style: HANDHELD, from: 'fire', to: 'metal', part: 'lead2', note: 78 },
+  { style: HANDHELD, from: 'water', to: 'fairy', part: 'lead2', note: 84 },
+  { style: reviewStyles.pokemon, from: 'water', to: 'dragon', part: 'lead2', note: 73 },
   { style: MANA, from: 'red', to: 'white', part: 'lead', note: 81 },
 ]) {
   test(`${to} plays its original incoming pickup before its first varied section`, () => {
@@ -205,7 +269,11 @@ for (const { style, from, to, part, note } of [
   })
 }
 
-for (const [theme, seed] of [['grass', 'alpha'], ['water', 'transition-review-0'], ['lightning', 'transition-review-1'], ['psychic', 'transition-review-0']]) {
+for (const [theme, seed] of [
+  ['grass', 'alpha'], ['water', 'transition-review-0'], ['lightning', 'transition-review-1'],
+  ['psychic', 'transition-review-0'], ['fighting', 'transition-review-1'], ['darkness', 'transition-review-0'], ['metal', 'transition-review-0'],
+  ['fairy', 'transition-review-0'],
+]) {
   test(`a listener rejoining during a ${theme} return predicts the same handoff as the room`, () => {
     const room = new RoomMusic(pokemonTiming, seed)
     room.start(0)

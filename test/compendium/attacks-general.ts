@@ -1,0 +1,469 @@
+import assert from 'node:assert/strict'
+import { match as duel } from '../duel.ts'
+import type { Scenario, Variant } from './_types.ts'
+
+// Modern rulings about attacks in general, each with the minimal card wording the ruling is about.
+// Cards are invented for the wording under test; where a ruling depends on a card name or trait that name is kept.
+
+type G = ReturnType<typeof duel>
+type Cards = Record<string, Record<string, string>>
+const mon = (Text = '[C] Tap: 50 damage.', more: Record<string, string> = {}) => ({ Stage: 'Basic', HP: '200', Type: 'Fire', Text, ...more })
+const item = (Text: string) => ({ Stage: 'Trainer - Item', Text })
+const energy = { Stage: 'Energy' }
+
+const stock = (g: G, cards: Cards, seat: number, zone: string, names: string[]) => {
+  if (names.length) g.room.game.add(seat, names.map(name => ({ plugin: 'pokemon', name, set: '', faces: ['x'], fields: cards[name] })), zone, 'x')
+}
+const pile = (g: G, zone: string, seat = 0) => (g.data.seats[seat].piles[zone] ?? []).map(c => g.data.prints[c.print].name)
+const attempt = (g: G, name: string, seat = 0) => {
+  const v = seat ? g.b : g.a
+  v.do({ do: 'attack' })
+  const q = g.q(v)
+  if (!q) return false
+  const c = q.choices.find(c => c.port === 'attack' && c.label.startsWith(name))
+  if (!c) {
+    const none = q.choices.find(c => c.port === 'no')
+    if (none) v.do({ do: 'answer', step: q.step, port: none.port, value: none.value })
+    return false
+  }
+  v.do({ do: 'answer', step: q.step, port: 'attack', value: c.value })
+  return true
+}
+const attack = (g: G, name: string, seat = 0) => { assert.ok(attempt(g, name, seat), `${name} is offered`) }
+const pick = (g: G, names: string[], seat = 0) => {
+  const v = seat ? g.b : g.a, q = g.q(v)
+  assert.ok(q?.cards, 'a card choice is asked')
+  const cards = q!.cards as { id: string; ok: boolean; front: { name: string } }[], ids: string[] = []
+  for (const name of names) {
+    const c = cards.find(c => c.ok && c.front.name === name && !ids.includes(c.id))
+    assert.ok(c, `${name} can be chosen among ${cards.filter(c => c.ok).map(c => c.front.name).join(', ')}`)
+    ids.push(c.id)
+  }
+  v.do({ do: 'answer', step: q!.step, port: 'pick', ids })
+}
+const consent = (g: G, seat = 0) => {
+  const v = seat ? g.b : g.a, q = g.q(v)
+  assert.ok(q, 'a question is asked')
+  const c = q.choices.find(c => c.port === 'power' || c.port === 'yes') ?? q.choices.find(c => /^Use it/.test(c.label))
+  assert.ok(c, `Use it is offered among ${q.choices.map(c => c.label).join(', ')}`)
+  v.do({ do: 'answer', step: q!.step, port: c.port, ...(c.value === undefined ? {} : { value: c.value }) })
+}
+const noAttack = (g: G, seat = 0) => {
+  const v = seat ? g.b : g.a, q = g.q(v)
+  assert.ok(q, 'an attack choice is asked')
+  const c = q.choices.find(c => c.port === 'no')
+  assert.ok(c, `No attack is offered among ${q.choices.map(c => c.label).join(', ')}`)
+  v.do({ do: 'answer', step: q!.step, port: c.port, value: c.value })
+}
+const attached = (g: G, host: string, seat = 0) => {
+  const card = g.card(host, seat)
+  return card ? g.data.table.filter(c => c.on === card.id).map(c => g.data.prints[c.print].name) : []
+}
+
+// modern/2301/a is blocked, see the batch report: the engine reports least 0 for a Trainer's
+// "up to 2" search and has no distinction between the 0..max minimum for attacks and the 1..max
+// minimum for other effects.
+
+// modern/313/a: https://compendium.pokegym.net/ruling/313/
+// Q: Can I attack with a Pokémon if I just played it?
+// A: Yes, as long as it's your Active Pokémon and it has the required Energy for the attack.
+const justPlayed: Variant = {
+  name: 'rule',
+  expected: 'A Basic Pokémon played from the hand this turn can be switched into the Active Spot, given the required Energy, and attack; without that Energy it cannot.',
+  run: t => {
+    const CARDS: Cards = {
+      Plain: mon(), Next: mon(), Newcomer: mon('[C] Tap: 60 damage.'),
+      Swap: item('Switch your Active Pokemon with 1 of your Benched Pokemon.'),
+      'Fire Energy': energy,
+    }
+    const g = duel(t, CARDS, ['Plain'], ['Next'], { b: ['Fire Energy'] }, ['Newcomer', 'Swap', 'Fire Energy'])
+    g.put(g.a, 'Newcomer', -1.32, 0.58, true)
+    assert.equal(g.slot('Newcomer', 0), 'bench', 'Newcomer was just played from the hand to the Bench this turn')
+    const fire = g.a.hand().find(c => c.front.name === 'Fire Energy')!
+    g.a.do({ do: 'attach', ids: [fire.id], to: g.card('Newcomer', 0)!.id })
+    assert.deepEqual(attached(g, 'Newcomer'), ['Fire Energy'], 'Newcomer has the required Energy')
+    g.put(g.a, 'Swap', 1.32, -0.72, true)
+    assert.equal(g.slot('Newcomer', 0), 'active', 'Newcomer is now the Active Pokémon')
+    attack(g, 'Tap')
+    assert.equal(g.harm('Next', 1), 60, 'Newcomer attacked on the turn it was played')
+
+    // Control: the same played Pokémon without its Energy cannot use the attack.
+    const h = duel(t, CARDS, ['Plain'], ['Next'], { b: ['Fire Energy'] }, ['Newcomer', 'Swap'])
+    h.put(h.a, 'Newcomer', -1.32, 0.58, true)
+    h.put(h.a, 'Swap', 1.32, -0.72, true)
+    assert.equal(h.slot('Newcomer', 0), 'active')
+    assert.equal(attempt(h, 'Tap'), false, 'the attack is refused without the required Energy')
+    assert.equal(h.harm('Next', 1), 0, 'no damage was done')
+    assert.match(h.said() ?? '', /no attack it can use now/)
+  },
+}
+
+// modern/314/a is blocked, see the batch report: leaving a declared attack, an illegal declaration
+// and the opponent's permission to back out of the attack step are tournament procedures the
+// action protocol does not model.
+
+// modern/315/a: https://compendium.pokegym.net/ruling/315/
+// W/R does not apply to the Bench unless specifically mandated by the card.
+const benchWeakness: Variant = {
+  name: 'rule',
+  expected: 'An attack that damages each opposing Pokémon applies Weakness to the Active but not the Benched Pokémon; a card that says to apply Weakness and Resistance for the Bench does apply it there.',
+  run: t => {
+    const CARDS: Cards = {
+      Spread: mon("[C] Spread: This attack does 60 damage to each of your opponent's Pokemon."),
+      ApplySpread: mon("[C] Spread: This attack does 60 damage to each of your opponent's Pokemon. Also apply Weakness and Resistance for Benched Pokemon."),
+      WeakActive: mon(undefined, { Type: 'Colorless', Weakness: 'Fire x2' }),
+      WeakBench: mon(undefined, { Type: 'Colorless', Weakness: 'Fire x2' }),
+      'Fire Energy': energy,
+    }
+    const g = duel(t, CARDS, ['Spread'], ['WeakActive', 'WeakBench'], { a: ['Fire Energy'] }, [])
+    attack(g, 'Spread')
+    assert.equal(g.harm('WeakActive', 1), 120, 'Weakness applies to the Active Pokémon')
+    assert.equal(g.harm('WeakBench', 1), 60, 'Weakness does not apply to the Benched Pokémon')
+
+    const h = duel(t, CARDS, ['ApplySpread'], ['WeakActive', 'WeakBench'], { a: ['Fire Energy'] }, [])
+    attack(h, 'Spread')
+    assert.equal(h.harm('WeakActive', 1), 120, 'Weakness applies to the Active Pokémon')
+    assert.equal(h.harm('WeakBench', 1), 120, 'the card specifically mandates Weakness for the Bench')
+  },
+}
+
+// modern/316/a: https://compendium.pokegym.net/ruling/316/
+// Damage effects applied by the attacker are handled before weakness and resistance.
+// Damage effects applied by the Defending Pokémon are handled after weakness and resistance.
+const damageOrder: Variant = {
+  name: 'rule',
+  expected: 'A +10 attacker effect is applied before Weakness, and a -20 defender effect is applied after Weakness: (50+10)x2-20 = 100.',
+  run: t => {
+    const CARDS: Cards = {
+      Aura: mon("Ability: Rally. This Pokemon's attacks do 10 more damage to the Defending Pokemon (before applying Weakness and Resistance). | [C] Tap: 50 damage."),
+      Guard: { Stage: 'Trainer - Pokemon Tool', Text: 'Any damage done to the Pokemon this card is attached to by attacks is reduced by 20 (after applying Weakness and Resistance).' },
+      Weak: mon('[C] Tap: 10 damage.', { Type: 'Colorless', Weakness: 'Fire x2' }),
+      Plain: mon(),
+      'Fire Energy': energy,
+    }
+    const g = duel(t, CARDS, ['Aura'], ['Weak'], { a: ['Fire Energy'], b: ['Guard'] }, [])
+    assert.deepEqual(attached(g, 'Weak', 1), ['Guard'], 'Guard is attached to the defender')
+    attack(g, 'Tap')
+    assert.equal(g.harm('Weak', 1), 100, '50 plus 10 before Weakness, doubled, then 20 less after Weakness')
+
+    const h = duel(t, CARDS, ['Aura'], ['Weak'], { a: ['Fire Energy'] }, [])
+    attack(h, 'Tap')
+    assert.equal(h.harm('Weak', 1), 120, 'without the defender effect: (50+10)x2')
+
+    const i = duel(t, CARDS, ['Aura'], ['Plain'], { a: ['Fire Energy'], b: ['Guard'] }, [])
+    attack(i, 'Tap')
+    assert.equal(i.harm('Plain', 1), 40, 'without Weakness: (50+10)-20')
+  },
+}
+
+// modern/317/a: https://compendium.pokegym.net/ruling/317/
+// A Pokémon attack or Power that can only be used once per turn is reset if that Pokémon evolves
+// or leaves play and can be used again if it comes into play again that same turn. A "can't use
+// this attack next turn" status ends by benching, leaving play, evolving or devolving. Benching
+// does not get around a Pokémon Power's once-per-turn limit.
+const resetOncePerTurn: Variant = {
+  name: 'rule',
+  expected: 'A once-per-turn Ability is usable again after the Pokémon leaves play and is replayed or evolves in the same turn, but not merely after it moves to the Bench; a "can\'t use this attack during your next turn" effect ends when the Pokémon is benched.',
+  run: t => {
+    const CARDS: Cards = {
+      Plain: mon(), Next: mon(), Pad: mon(),
+      Gift: mon('Ability: Gift. Once during your turn, you may draw a card. | [C] Tap: 10 damage.'),
+      GiftEvo: mon('Ability: Gift. Once during your turn, you may draw a card. | [C] Tap: 10 damage.', { Stage: 'Stage 1 - Gift' }),
+      Rest: mon("[C] Hex: 20 damage. During your next turn, this Pokemon can't use Hex. | [C] Tap: 50 damage."),
+      Push: mon('[C] Push: Your opponent switches the Defending Pokemon with 1 of their Benched Pokemon.'),
+      Swap: item('Switch your Active Pokemon with 1 of your Benched Pokemon.'),
+      PickUp: item('Choose 1 of your Pokemon in play. Return that Pokemon and all cards attached to it to your hand.'),
+      'Fire Energy': energy,
+    }
+    // Leaving play and returning in the same turn resets the once-per-turn Ability.
+    {
+      const g = duel(t, CARDS, ['Plain', 'Gift'], ['Plain'], {}, ['PickUp'])
+      stock(g, CARDS, 0, g.room.game.rules.deck!, Array(10).fill('Pad'))
+      const before = g.a.hand().length
+      g.a.do({ do: 'ability', id: g.card('Gift', 0)!.id })
+      consent(g)
+      assert.equal(g.a.hand().length, before + 1, 'Gift drew a card once')
+      g.put(g.a, 'PickUp', 1.32, -0.72, true)
+      pick(g, ['Gift'])
+      assert.ok(!g.card('Gift', 0), 'Gift left play')
+      assert.ok(g.a.hand().some(c => c.front.name === 'Gift'), 'Gift is back in hand')
+      g.put(g.a, 'Gift', -1.32, 0.58, true)
+      assert.equal(g.slot('Gift', 0), 'bench', 'Gift is in play again this turn')
+      const beforeReplay = g.a.hand().length
+      g.a.do({ do: 'ability', id: g.card('Gift', 0)!.id })
+      consent(g)
+      assert.equal(g.a.hand().length, beforeReplay + 1, 'Gift could be used again after leaving play')
+    }
+    // Benching alone does not reset a Pokémon Power's once-per-turn limit.
+    {
+      const g = duel(t, CARDS, ['Gift', 'Next'], ['Plain'], {}, ['Swap'])
+      stock(g, CARDS, 0, g.room.game.rules.deck!, Array(10).fill('Pad'))
+      g.a.do({ do: 'ability', id: g.card('Gift', 0)!.id })
+      consent(g)
+      g.put(g.a, 'Swap', 1.32, -0.72, true)
+      assert.equal(g.slot('Gift', 0), 'bench', 'Gift moved to the Bench')
+      const hand = g.a.hand().length
+      g.a.do({ do: 'ability', id: g.card('Gift', 0)!.id })
+      assert.equal(g.q(g.a) ?? null, null, 'the Ability is refused on the Bench')
+      assert.match(g.said() ?? '', /has been used this turn/)
+      assert.equal(g.a.hand().length, hand, 'no card was drawn')
+    }
+    // Evolving resets the once-per-turn Ability.
+    {
+      const g = duel(t, CARDS, ['Gift'], ['Plain'], {}, ['GiftEvo'])
+      stock(g, CARDS, 0, g.room.game.rules.deck!, Array(10).fill('Pad'))
+      const before = g.a.hand().length
+      g.a.do({ do: 'ability', id: g.card('Gift', 0)!.id })
+      consent(g)
+      assert.equal(g.a.hand().length, before + 1)
+      const evo = g.a.hand().find(c => c.front.name === 'GiftEvo')!
+      g.a.do({ do: 'evolve', id: evo.id, on: g.card('Gift', 0)!.id })
+      assert.equal(g.slot('GiftEvo', 0), 'active')
+      const beforeAgain = g.a.hand().length
+      g.a.do({ do: 'ability', id: g.card('GiftEvo', 0)!.id })
+      consent(g)
+      assert.equal(g.a.hand().length, beforeAgain + 1, 'the evolved Pokémon could use its Ability again this turn')
+    }
+    // "Can't use this attack during your next turn" ends when the Pokémon is benched.
+    {
+      const g = duel(t, CARDS, ['Rest', 'Next'], ['Push'], { a: ['Fire Energy'], b: ['Fire Energy'] }, ['Swap'])
+      attack(g, 'Hex')
+      assert.equal(g.harm('Push', 1), 20)
+      assert.equal(g.data.turn.seat, 1, 'Bob\'s turn follows')
+      attack(g, 'Push', 1)
+      assert.equal(g.slot('Rest', 0), 'bench', 'Bob\'s Push benched the Pokémon affected by the attack')
+      assert.equal(g.slot('Next', 0), 'active')
+      assert.equal(g.data.turn.seat, 0)
+      g.put(g.a, 'Swap', 1.32, -0.72, true)
+      assert.equal(g.slot('Rest', 0), 'active', 'Rest is back in the Active Spot')
+      attack(g, 'Hex')
+      assert.equal(g.harm('Push', 1), 40, 'Hex was usable again after leaving the Active Spot')
+    }
+  },
+}
+
+// modern/317/a, devolve: devolving also resets a once-per-turn Ability. The Stage 1 is the Pokemon that
+// uses Gift; the Basic under it is what Dev (Devolution) leaves in play. Nothing else is evolved or moved
+// between the use and the devolve, so only the devolve can reset the limit.
+const devolveResets: Variant = {
+  name: 'devolve',
+  expected: 'A once-per-turn Ability used on a Stage 1 is refused again that turn without a devolve; after Devolution Spray devolves it back to the Basic, the Basic\'s once-per-turn Ability can be used again that turn.',
+  run: t => {
+    const CARDS: Cards = {
+      Plain: mon(), Pad: mon(),
+      Gift: mon('Ability: Gift. Once during your turn, you may draw a card. | [C] Tap: 10 damage.'),
+      GiftEvo: mon('Ability: Gift. Once during your turn, you may draw a card. | [C] Tap: 10 damage.', { Stage: 'Stage 1 - Gift' }),
+      Dev: item("Devolve 1 of your evolved Pokemon and put the highest stage Evolution card on it into your hand. (That Pokemon can't evolve this turn.)"),
+    }
+    // Basic Gift in play, Stage 1 GiftEvo evolves it this turn, and Gift's Ability is used on the Stage 1.
+    const setup = () => {
+      const g = duel(t, CARDS, ['Gift'], ['Plain'], {}, ['GiftEvo', 'Dev'])
+      stock(g, CARDS, 0, g.room.game.rules.deck!, Array(10).fill('Pad'))
+      g.a.do({ do: 'evolve', id: g.a.hand().find(c => c.front.name === 'GiftEvo')!.id, on: g.card('Gift', 0)!.id })
+      assert.equal(g.slot('GiftEvo', 0), 'active', 'the Stage 1 is in play')
+      const before = g.a.hand().length
+      g.a.do({ do: 'ability', id: g.card('GiftEvo', 0)!.id })
+      consent(g)
+      assert.equal(g.a.hand().length, before + 1, 'Gift drew a card on the Stage 1')
+      return g
+    }
+    // Control: without a devolve, the second use on the same Pokemon is refused.
+    {
+      const g = setup()
+      const hand = g.a.hand().length
+      g.a.got = []
+      g.a.do({ do: 'ability', id: g.card('GiftEvo', 0)!.id })
+      assert.equal(g.q(g.a) ?? null, null, 'the second use is refused without a question')
+      assert.match(g.said() ?? '', /has been used this turn/, 'the second use is refused for the once-per-turn limit')
+      assert.equal(g.a.hand().length, hand, 'no card was drawn')
+    }
+    // Devolve the Stage 1 back to the Basic in the same turn: the Basic's Ability can be used again.
+    {
+      const g = setup()
+      g.put(g.a, 'Dev', 1.32, -0.72, true)
+      const q = g.q(g.a)
+      if (q?.cards) pick(g, ['GiftEvo'])
+      assert.equal(g.q(g.a) ?? null, null, 'the devolve finished')
+      assert.ok(g.a.hand().some(c => c.front.name === 'GiftEvo'), 'the Stage 1 is back in hand')
+      assert.equal(g.card('GiftEvo', 0), undefined, 'the Stage 1 has left play')
+      assert.equal(g.slot('Gift', 0), 'active', 'the Basic is in play again')
+      const basic = g.data.table.find(c => g.data.prints[c.print].name === 'Gift' && c.holder === 0 && !(c as any).under)!
+      const hand = g.a.hand().length
+      g.a.do({ do: 'ability', id: basic.id })
+      consent(g)
+      assert.equal(g.a.hand().length, hand + 1, 'the devolved Basic\'s Ability was usable again this turn')
+    }
+  },
+}
+
+// modern/318/a is blocked, see the batch report: copying a GX attack with Metronome does spend the
+// GX attack, but after the GX attack has been used Metronome still offers a GX attack as a choice
+// and then does nothing, where the ruling says a GX attack cannot be chosen.
+
+// modern/319/a: https://compendium.pokegym.net/ruling/319/
+// Q: Do you have to attack if you have enough Energy cards attached to your Pokémon?
+// A: No, you always have the choice whether to attack on your turn or not.
+const mayDeclineAttack: Variant = {
+  name: 'rule',
+  expected: 'A player with enough Energy may decline to attack and end the turn without any damage being done.',
+  run: t => {
+    const CARDS: Cards = { Plain: mon('[C] Tap: 50 damage.'), Next: mon(), 'Fire Energy': energy }
+    const g = duel(t, CARDS, ['Plain'], ['Next'], { a: ['Fire Energy'] }, [])
+    assert.deepEqual(attached(g, 'Plain'), ['Fire Energy'], 'Ann has enough Energy to attack')
+    g.a.do({ do: 'attack' })
+    const q = g.q(g.a)
+    assert.ok(q?.choices.some(c => c.port === 'attack' && c.label.startsWith('Tap')), 'the legal attack is offered')
+    noAttack(g)
+    assert.equal(g.harm('Next', 1), 0, 'no attack was made')
+    assert.equal(g.data.turn.seat, 0, 'declining the attack does not change whose turn it is')
+    g.a.do({ do: 'turnto', by: 1 })
+    assert.equal(g.data.turn.seat, 1, 'Ann ended her turn without attacking')
+    assert.equal(g.harm('Next', 1), 0, 'Bob took no damage')
+  },
+}
+
+// modern/320/a: https://compendium.pokegym.net/ruling/320/
+// Placing damage counters is an effect: Weakness and Resistance do not apply, damage reduction
+// does not block it, and damage triggers such as Base Set Machamp's Strike Back do not trigger.
+const countersAreNotDamage: Variant = {
+  name: 'rule',
+  expected: 'Putting a damage counter is not modified by Weakness or by damage reduction and does not trigger a damage reaction, while a 10-damage attack is doubled by Weakness, reduced, and triggers the reaction.',
+  run: t => {
+    const CARDS: Cards = {
+      Counter: mon('[C] Counter: Put 1 damage counter on the Defending Pokemon.'),
+      Hit: mon('[C] Hit: 10 damage.'),
+      Weak: mon('[C] Tap: 10 damage.', { Type: 'Colorless', Weakness: 'Fire x2' }),
+      Oldguard: mon("Poke-Power: Backfire. Whenever your opponent's attack damages Oldguard (even if Oldguard is Knocked Out), this power does 10 damage to the attacking Pokemon. (Don't apply Weakness and Resistance.) | [C] Tap: 50 damage.", { Type: 'Water' }),
+      Guard: { Stage: 'Trainer - Pokemon Tool', Text: 'Any damage done to the Pokemon this card is attached to by attacks is reduced by 20 (after applying Weakness and Resistance).' },
+      'Fire Energy': energy,
+    }
+    // Weakness does not apply to counters, but does to damage.
+    {
+      const g = duel(t, CARDS, ['Counter'], ['Weak'], { a: ['Fire Energy'] }, [])
+      attack(g, 'Counter')
+      assert.equal(g.harm('Weak', 1), 10, 'one damage counter, not doubled by Weakness')
+    }
+    {
+      const h = duel(t, CARDS, ['Hit'], ['Weak'], { a: ['Fire Energy'] }, [])
+      attack(h, 'Hit')
+      assert.equal(h.harm('Weak', 1), 20, '10 damage is doubled by Weakness')
+    }
+    // Damage reduction does not block counters, but does reduce damage.
+    {
+      const g = duel(t, CARDS, ['Counter'], ['Weak'], { a: ['Fire Energy'], b: ['Guard'] }, [])
+      attack(g, 'Counter')
+      assert.equal(g.harm('Weak', 1), 10, 'placing a counter is not blocked by damage reduction')
+    }
+    {
+      const h = duel(t, CARDS, ['Hit'], ['Weak'], { a: ['Fire Energy'], b: ['Guard'] }, [])
+      attack(h, 'Hit')
+      assert.equal(h.harm('Weak', 1), 0, '20 reduced by 20 is 0')
+    }
+    // A damage reaction triggers for damage, not for placing a counter.
+    {
+      const g = duel(t, CARDS, ['Counter'], ['Oldguard'], { a: ['Fire Energy'] }, [])
+      attack(g, 'Counter')
+      assert.equal(g.harm('Oldguard', 1), 10, 'the counter was placed')
+      assert.equal(g.harm('Counter', 0), 0, 'the reaction did not trigger for a counter')
+    }
+    {
+      const h = duel(t, CARDS, ['Hit'], ['Oldguard'], { a: ['Fire Energy'] }, [])
+      attack(h, 'Hit')
+      assert.equal(h.harm('Oldguard', 1), 10)
+      assert.equal(h.harm('Hit', 0), 10, 'the reaction triggered for damage')
+    }
+  },
+}
+
+// modern/322/a: https://compendium.pokegym.net/ruling/322/
+// When a Pokémon attacks, the attack is of that Pokémon's type, not the type of the Energy cost.
+const attackIsPokemonType: Variant = {
+  name: 'rule',
+  expected: 'A Water Pokémon\'s attack that costs [P][C] is a Water attack: a Water-Weak defender takes double damage, and a Psychic-Weak defender takes normal damage.',
+  run: t => {
+    const CARDS: Cards = {
+      Golduck: mon('[P][C] Psybeam: 60 damage.', { Type: 'Water' }),
+      WeakWater: mon(undefined, { Type: 'Colorless', Weakness: 'Water x2' }),
+      WeakPsychic: mon(undefined, { Type: 'Colorless', Weakness: 'Psychic x2' }),
+      'Psychic Energy': energy,
+      'Fire Energy': energy,
+    }
+    const g = duel(t, CARDS, ['Golduck'], ['WeakWater'], { a: ['Psychic Energy', 'Fire Energy'] }, [])
+    attack(g, 'Psybeam')
+    assert.equal(g.harm('WeakWater', 1), 120, 'the Water Pokémon\'s attack is Water, so Weakness to Water doubles it')
+
+    const h = duel(t, CARDS, ['Golduck'], ['WeakPsychic'], { a: ['Psychic Energy', 'Fire Energy'] }, [])
+    attack(h, 'Psybeam')
+    assert.equal(h.harm('WeakPsychic', 1), 60, 'the Psychic Energy in the cost does not make the attack Psychic')
+  },
+}
+
+// modern/323/a: https://compendium.pokegym.net/ruling/323/
+// "Defending Pokémon" is your opponent's Active Pokémon when you are attacking.
+const defendingIsActive: Variant = {
+  name: 'rule',
+  expected: 'An attack that targets the Defending Pokémon hits and Paralyzes the opponent\'s current Active Pokémon, not the Pokémon that was Active earlier and is now on the Bench.',
+  run: t => {
+    const CARDS: Cards = {
+      Lick: mon('[C] Lick: 30 damage. Flip a coin. If heads, the Defending Pokemon is now Paralyzed.', { HP: '100' }),
+      Alert: mon('[C] Alarm: Draw a card. Then, switch Alert with 1 of your Benched Pokemon.'),
+      Next: mon(),
+      Plain: mon(),
+      'Fire Energy': energy,
+    }
+    const g = duel(t, CARDS, ['Lick'], ['Alert', 'Next'], { a: ['Fire Energy'], b: ['Fire Energy'] }, [])
+    const coin = g.room.game.coin
+    g.room.game.coin = () => true
+    t.after(() => { g.room.game.coin = coin })
+    g.a.do({ do: 'turnto', by: 1 })
+    assert.equal(g.data.turn.seat, 1, 'it is Bob\'s turn')
+    attack(g, 'Alarm', 1)
+    assert.equal(g.slot('Next', 1), 'active', 'Next is now Bob\'s Active Pokémon')
+    assert.equal(g.slot('Alert', 1), 'bench', 'Alert moved to the Bench')
+    assert.equal(g.data.turn.seat, 0)
+    attack(g, 'Lick')
+    assert.equal(g.harm('Next', 1), 30, 'the current Active Pokémon was damaged')
+    assert.equal(g.harm('Alert', 1), 0, 'the Pokémon now on the Bench was not damaged')
+    assert.equal(g.card('Next', 1)?.turn, 1, 'the current Active Pokémon is Paralyzed')
+    assert.equal(g.card('Alert', 1)?.turn ?? 0, 0, 'the Pokémon now on the Bench is not Paralyzed')
+  },
+}
+
+// modern/324/a is blocked, see the batch report: the WotC-era ruling treats damage an attack does
+// to itself as attack damage affected by Weakness and prevented by Defender, while the engine
+// follows the current rule that self-damage is not changed by Weakness and there is no legacy
+// rules context to select the old answer.
+
+// modern/325/a: https://compendium.pokegym.net/ruling/325/
+// Q: When I attack, do I discard the Energy card(s) I used to power the attack?
+// A: No. Unless that attack specifically says to discard an Energy, it stays attached.
+const energyStays: Variant = {
+  name: 'rule',
+  expected: 'After an attack powered by Fire Energy, the Fire Energy stays attached to the Pokémon and no Energy is discarded.',
+  run: t => {
+    const CARDS: Cards = { Flare: mon('[R] Flare: 30 damage.'), Next: mon(), 'Fire Energy': energy }
+    const g = duel(t, CARDS, ['Flare'], ['Next'], { a: ['Fire Energy', 'Fire Energy'] }, [])
+    assert.deepEqual(attached(g, 'Flare'), ['Fire Energy', 'Fire Energy'])
+    attack(g, 'Flare')
+    assert.equal(g.harm('Next', 1), 30)
+    assert.deepEqual(attached(g, 'Flare'), ['Fire Energy', 'Fire Energy'], 'both Fire Energy cards are still attached')
+    assert.deepEqual(pile(g, g.room.game.rules.discard!), [], 'nothing went to the discard pile')
+  },
+}
+
+// modern/327/a is blocked, see the batch report: when a copied attack has an optional discard of 2
+// Energy, a copier with only 1 Energy still discards that 1 and gets the additional effect, where
+// the ruling requires being able to perform the optional discard to get it.
+
+const scenarios: Scenario[] = [
+  { key: 'modern/313/a', variants: [justPlayed] },
+  { key: 'modern/315/a', variants: [benchWeakness] },
+  { key: 'modern/316/a', variants: [damageOrder] },
+  { key: 'modern/317/a', variants: [resetOncePerTurn, devolveResets] },
+  { key: 'modern/319/a', variants: [mayDeclineAttack] },
+  { key: 'modern/320/a', variants: [countersAreNotDamage] },
+  { key: 'modern/322/a', variants: [attackIsPokemonType] },
+  { key: 'modern/323/a', variants: [defendingIsActive] },
+  { key: 'modern/325/a', variants: [energyStays] },
+]
+export default scenarios

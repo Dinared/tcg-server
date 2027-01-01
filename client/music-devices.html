@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Music device review</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #171a1d; color: #edece7; }
+    * { box-sizing: border-box; }
+    main { max-width: 760px; margin: auto; padding: 28px 12px 60px; }
+    a, legend, summary { color: #a1dbf1; }
+    h1 { font: 600 clamp(2rem, 6vw, 2.65rem)/1.15 Georgia, serif; margin: 24px 0 12px; }
+    p, li { color: #bec5cb; margin: 8px 0; }
+    details { margin: 18px 0; }
+    summary, button { cursor: pointer; }
+    fieldset, textarea, button, input:not([type=file]) { border: 1px solid #50606b; border-radius: 6px; background: #20252a; }
+    fieldset { margin: 0 0 14px; min-width: 0; padding: 10px 14px 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: center; }
+    input, button, textarea { min-width: 0; font: inherit; color: inherit; }
+    textarea, input { width: 100%; }
+    input:not([type=file]), textarea, button { padding: 9px 12px; }
+    textarea { display: block; margin: 6px 0 14px; resize: vertical; }
+    button { margin: 0 8px 8px 0; }
+    #compare { background: #a1dbf1; color: #142631; font-weight: 600; }
+    button:disabled { opacity: .55; cursor: default; }
+    :focus-visible { outline: 2px solid #a1dbf1; outline-offset: 3px; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+    @media (max-width: 620px) { fieldset { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="/music-review.html">← Listening review</a>
+    <h1>Music device review</h1>
+    <p>Compare two players and a late spectator from the same Pokémon room. Files stay in this browser. The report includes your notes and timing summaries. Leave out names and room links.</p>
+    <details>
+      <summary>How to record a ten-minute session</summary>
+      <ol>
+        <li>Use three separate devices. Open the same development table with <code>?adaptive=1&amp;musicTrace=1</code> and turn on music. Have the spectator join during a change of lead.</li>
+        <li>Try a tempo ramp, an attack that ends a turn, mute and unmute, a network retry, tab suspension and a room restart.</li>
+        <li>Listen for delayed or doubled beats and missed entrances. Record audible skew separately. Scheduling timestamps cannot measure speaker latency.</li>
+        <li>Before closing or reloading each page, choose <strong>Menu → Download music trace</strong>. Bring the three files to this browser.</li>
+      </ol>
+    </details>
+    <form id="devices" hidden autocomplete="off">
+      <label>Listening observations
+        <textarea id="notes" rows="4" placeholder="Session length, actions tried, audible skew, missed beats and recovery after interruptions"></textarea>
+      </label>
+      <button id="compare" type="submit">Compare traces</button>
+      <button id="save" type="button" disabled>Download report</button>
+    </form>
+    <pre id="report" role="status"></pre>
+  </main>
+  <script type="module" src="/src/musicDevices.ts"></script>
+</body>
+</html>

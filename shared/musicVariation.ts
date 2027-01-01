@@ -5,13 +5,15 @@ const ENDINGS = ['ending-rise', 'ending-fall'] as const
 type Return = typeof RETURNS[number]
 type Ending = typeof ENDINGS[number]
 type Arrangement = typeof ORDER[number] | Return | Ending
-type Pilot = 'fire' | 'blue' | 'grass' | 'white' | 'water' | 'green' | 'lightning' | 'red' | 'psychic' | 'black' | 'pokemon-colorless' | 'mana-colorless'
+type Pilot = 'fire' | 'blue' | 'grass' | 'white' | 'water' | 'green' | 'lightning' | 'red' | 'psychic' | 'black' | 'pokemon-colorless' | 'mana-colorless' | 'fighting' | 'darkness' | 'metal' | 'fairy' | 'dragon'
 
 export interface Variation {
   tune: Pilot
   /** Absolute section number within this tune's uninterrupted playback. */
   section: number
   arrangement: Arrangement
+  /** The opening and bridge share a backing pattern for this cycle. */
+  pattern?: 'offbeat' | 'downbeat'
   lastEnding?: Ending
   lastReturn?: Return
 }
@@ -126,19 +128,69 @@ export const PILOT_SECTIONS: Record<Pilot, Record<Arrangement, Section>> = {
     'ending-rise': section('2', '5', ['opening'], ['lead', 'duet', 'glory', 'figure', 'pad', 'bass'], ['lead', 'duet', 'glory', 'figure', 'pad', 'bass']),
     'ending-fall': section('2', '5', ['opening'], ['lead', 'duet', 'figure', 'pad', 'bass'], ['lead', 'duet', 'figure', 'pad', 'bass']),
   },
+  fighting: {
+    opening: section('1', '5', ['bridge'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    bridge: section('6', '5M', RETURNS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    light: section('1', '5', ENDINGS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    sparse: section('1', '5', ENDINGS, ['lead2', 'pad', 'bass2'], ['lead', 'bass']),
+    'ending-rise': section('1', '5M', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+    'ending-fall': section('1', '5M', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+  },
+  darkness: {
+    opening: section('1', '1', ['bridge'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    bridge: section('4', '2', RETURNS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    light: section('1', '1', ENDINGS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    sparse: section('1', '1', ENDINGS, ['lead2', 'pad', 'bass2'], ['lead', 'bass']),
+    'ending-rise': section('6', '1', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+    'ending-fall': section('6', '1', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+  },
+  metal: {
+    opening: section('1', '1', ['bridge'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    bridge: section('3', '5', RETURNS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    light: section('1', '1', ENDINGS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    sparse: section('1', '1', ENDINGS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    'ending-rise': section('1', '5', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+    'ending-fall': section('1', '5', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+  },
+  fairy: {
+    opening: section('1', '5', ['bridge'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    bridge: section('6', '5', RETURNS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    light: section('1', '5', ENDINGS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    sparse: section('1', '5', ENDINGS, ['lead2', 'pad', 'bass2'], ['lead', 'bass']),
+    'ending-rise': section('2', '5', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+    'ending-fall': section('2', '5', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+  },
+  dragon: {
+    opening: section('1', '5M', ['bridge'], ['lead2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    bridge: section('4', '5M', RETURNS, ['lead2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    light: section('1', '5M', ENDINGS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    sparse: section('1', '5M', ENDINGS, ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'harm', 'bass']),
+    'ending-rise': section('6', '5M', ['opening'], ['lead2', 'harm2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+    'ending-fall': section('6', '5M', ['opening'], ['lead2', 'pad', 'bass2'], ['lead', 'extra', 'harm', 'bass']),
+  },
 }
 
 // This arrangement choice uses its own seed and never consumes the game's random stream.
-function pick(seed: string, tune: Pilot, section: number, previous: Variation | undefined) {
+function hashChoice(seed: string, tune: Pilot, section: number, previous: Variation | undefined) {
   let hash = 2166136261
   for (const character of JSON.stringify([seed, tune, section, previous?.lastEnding, previous?.lastReturn])) {
     hash = Math.imul(hash ^ character.charCodeAt(0), 16777619)
   }
-  return (hash >>> 0) % 2
+  return hash >>> 0
 }
 
 export function hasVariations(tune: string): tune is Pilot {
   return Object.hasOwn(PILOT_SECTIONS, tune)
+}
+
+// Keep the familiar opening every third cycle. Between those statements,
+// play both alternatives in a seeded order independent of the return and cadence.
+function backing(seed: string, tune: Pilot, section: number): Variation['pattern'] {
+  const cycle = Math.floor(section / ORDER.length)
+  const slot = cycle % 3
+  if (!slot) return
+  const first = hashChoice(seed, tune, Math.floor(cycle / 3), undefined) >>> 31
+  return slot === first + 1 ? 'offbeat' : 'downbeat'
 }
 
 /** Choose at entry. At most one previous ending and one previous return are remembered. */
@@ -151,12 +203,13 @@ export function variation(seed: string, tune: string, section: number, previous:
   let lastEnding = history?.lastEnding, lastReturn = history?.lastReturn
   if (slot === 2) {
     // Sustained action can thin an A, with a full melody over a light A between sparse returns.
-    const sparse = active && (lastReturn === 'light' || lastReturn === undefined && pick(seed, tune, section, history) === 1)
+    const sparse = active && (lastReturn === 'light' || lastReturn === undefined && hashChoice(seed, tune, section, history) % 2 === 1)
     arrangement = lastReturn = sparse ? 'sparse' : 'light'
   }
   if (slot === 3) {
-    const index = lastEnding === undefined ? pick(seed, tune, section, history) : 1 - ENDINGS.indexOf(lastEnding)
+    const index = lastEnding === undefined ? hashChoice(seed, tune, section, history) % 2 : 1 - ENDINGS.indexOf(lastEnding)
     arrangement = lastEnding = ENDINGS[index]
   }
-  return { tune, section, arrangement, lastEnding, lastReturn }
+  const pattern = backing(seed, tune, section)
+  return { tune, section, arrangement, lastEnding, lastReturn, ...(pattern && { pattern }) }
 }

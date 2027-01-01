@@ -15,6 +15,11 @@ export const psychicTeam = themeAgainst(['psychic', 'water', 'lightning'], ['dar
 export const blackTeam = manaTeam(['black', 'blue', 'red'], ['white', 'green'])
 export const pokemonColorlessTeam = themeAgainst(['colorless', 'water', 'lightning'], ['metal', 'grass'])
 export const manaColorlessTeam = manaTeam(['colorless', 'white', 'blue'], ['green', 'black'])
+export const fightingTeam = themeAgainst(['fighting', 'water', 'lightning'], ['metal', 'grass'])
+export const darknessTeam = themeAgainst(['darkness', 'water', 'lightning'], ['metal', 'grass'])
+export const metalTeam = themeAgainst(['metal', 'water', 'lightning'], ['fighting', 'grass'])
+export const fairyTeam = themeAgainst(['fairy', 'water', 'lightning'], ['metal', 'grass'])
+export const dragonTeam = themeAgainst(['dragon', 'water', 'lightning'], ['metal', 'grass'])
 type ReviewStyle = keyof typeof reviewStyles
 type ReviewMode = 'calm' | 'combat'
 export type ReviewVersion = 'baseline' | 'adaptive'
@@ -54,6 +59,16 @@ const passageChanges: Scenario[] = ([
   { id: 'pokemon-colorless-combat', style: 'pokemon', label: 'Pokémon Colorless → Colorless team', outgoing: 'colorless', incoming: pokemonColorlessTeam, mode: 'combat', seed: 'transition-review-1', boundary: true },
   { id: 'mana-colorless-calm', style: 'mana', label: 'Colorless → Blue', outgoing: 'colorless', incoming: 'blue', mode: 'calm', seed: 'transition-review-1', boundary: true },
   { id: 'mana-colorless-combat', style: 'mana', label: 'Magic Colorless → Colorless team', outgoing: 'colorless', incoming: manaColorlessTeam, mode: 'combat', seed: 'transition-review-1', boundary: true },
+  { id: 'fighting-calm', style: 'pokemon', label: 'Fighting → Water', outgoing: 'fighting', incoming: 'water', mode: 'calm', seed: 'transition-review-1', boundary: true },
+  { id: 'fighting-combat', style: 'pokemon', label: 'Fighting → Fighting team', outgoing: 'fighting', incoming: fightingTeam, mode: 'combat', seed: 'transition-review-1', boundary: true },
+  { id: 'darkness-calm', style: 'pokemon', label: 'Darkness → Water', outgoing: 'darkness', incoming: 'water', mode: 'calm', seed: 'transition-review-0', boundary: true },
+  { id: 'darkness-combat', style: 'pokemon', label: 'Darkness → Darkness team', outgoing: 'darkness', incoming: darknessTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
+  { id: 'metal-calm', style: 'pokemon', label: 'Metal → Water', outgoing: 'metal', incoming: 'water', mode: 'calm', seed: 'transition-review-0', boundary: true },
+  { id: 'metal-combat', style: 'pokemon', label: 'Metal → Metal team', outgoing: 'metal', incoming: metalTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
+  { id: 'fairy-calm', style: 'pokemon', label: 'Fairy → Water', outgoing: 'fairy', incoming: 'water', mode: 'calm', seed: 'transition-review-0', boundary: true },
+  { id: 'fairy-combat', style: 'pokemon', label: 'Fairy → Fairy team', outgoing: 'fairy', incoming: fairyTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
+  { id: 'dragon-calm', style: 'pokemon', label: 'Dragon → Water', outgoing: 'dragon', incoming: 'water', mode: 'calm', seed: 'transition-review-0', boundary: true },
+  { id: 'dragon-combat', style: 'pokemon', label: 'Dragon → Dragon team', outgoing: 'dragon', incoming: dragonTeam, mode: 'combat', seed: 'transition-review-0', boundary: true },
 ] as const).flatMap(({ seed, boundary, ...change }) => [
   { id: 'sparse', label: 'Sparse return', beat: change.outgoing === 'grass' ? 69 : 70.25, cycle: 0 },
   { id: 'ending-fall', label: 'Low ending', beat: 126.25, cycle: 0 },
@@ -75,6 +90,13 @@ export const scenarios: Scenario[] = [
     outgoing: themeAgainst(['fire', 'water', 'grass'], ['psychic', 'darkness']),
     incoming: themeAgainst(['water', 'metal'], ['fire', 'lightning']), beat: 8, mode: 'combat' },
   { id: 'pokemon-character', style: 'pokemon', label: 'Caterpie → Metapod', outgoing: 'caterpie', incoming: 'metapod', beat: 8, mode: 'calm' },
+  { id: 'family-combat', style: 'pokemon', label: 'Metapod team → Butterfree team',
+    outgoing: themeAgainst(['metapod', 'grass'], ['water']), incoming: themeAgainst(['butterfree', 'grass'], ['metal']), beat: 5.5, mode: 'combat' },
+  { id: 'family-opening', style: 'pokemon', label: 'Caterpie → Metapod', outgoing: 'caterpie', incoming: 'metapod', beat: 12, mode: 'combat' },
+  { id: 'family-wings', style: 'pokemon', label: 'Metapod → Butterfree', outgoing: 'metapod', incoming: 'butterfree', beat: 12, mode: 'calm' },
+  { id: 'ozai-opening', style: 'mana', label: 'Ozai → Ozai team', outgoing: 'ozai', incoming: 'ozai+red', beat: 12, mode: 'calm' },
+  { id: 'ozai-oath', style: 'mana', label: 'Ozai → Ozai team', outgoing: 'ozai', incoming: 'ozai+red', beat: 60, mode: 'combat',
+    passage: { label: 'Before the choir at beat 64', cycle: 0, seed: 'transition-review' } },
   ...passageChanges,
 ]
 

@@ -3,7 +3,7 @@ import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { HANDHELD, renderMedley, type Tone } from '../client/src/music.ts'
 import {
-  blackTeam, lightningTeam, manaColorlessTeam, pokemonColorlessTeam, psychicTeam, redTeam, reviewStyles,
+  blackTeam, darknessTeam, dragonTeam, fairyTeam, fightingTeam, lightningTeam, manaColorlessTeam, metalTeam, pokemonColorlessTeam, psychicTeam, redTeam, reviewStyles,
 } from '../client/src/musicReviewScenarios.ts'
 import { vary } from '../client/src/musicVariation.ts'
 import { BAR, MusicTiming, STEP } from '../shared/music.ts'
@@ -22,12 +22,17 @@ const pilots = ([
   { tune: 'black', style: MANA, mixed: blackTeam },
   { tune: 'pokemon-colorless', solo: 'colorless', style: reviewStyles.pokemon, mixed: pokemonColorlessTeam },
   { tune: 'mana-colorless', solo: 'colorless', style: reviewStyles.mana, mixed: manaColorlessTeam },
+  { tune: 'fighting', style: HANDHELD, mixed: fightingTeam },
+  { tune: 'darkness', style: HANDHELD, mixed: darknessTeam },
+  { tune: 'metal', style: HANDHELD, mixed: metalTeam },
+  { tune: 'fairy', style: HANDHELD, mixed: fairyTeam },
+  { tune: 'dragon', style: reviewStyles.pokemon, mixed: dragonTeam },
 ] as const).map(profile => ({ ...profile, solo: 'solo' in profile ? profile.solo : profile.tune }))
 const leads = (tones: Tone[]) => tones.filter(([part]) => part === 'lead' || part === 'lead2' || part === 'leadB')
 const notes = (tones: Tone[]) => leads(tones).map(([, at, beats, note]) => [at, beats, note])
 
 test('pilot choices are locked at entry and retain only the last ending and return', () => {
-  assert.equal(variation('match', 'darkness', 2, undefined, true), undefined)
+  assert.equal(variation('match', 'unsupported-tune', 2, undefined, true), undefined)
   for (const { tune } of pilots) {
     let previous: Variation | undefined, restored: Variation | undefined
     for (let i = 0; i < 160; i++) {
@@ -40,10 +45,33 @@ test('pilot choices are locked at entry and retain only the last ending and retu
       if (i % 4 === 2) assert.equal(current.arrangement, i % 8 === 6 ? 'sparse' : 'light')
       if (previous) assert.ok(PILOT_SECTIONS[tune][previous.arrangement].successors.includes(current.arrangement))
       assert.equal(variation('match', tune, i, current, !active), current)
-      assert.ok(JSON.stringify(current).length < 130)
+      const { pattern, ...form } = current
+      assert.ok(JSON.stringify(form).length < 130)
+      assert.ok(JSON.stringify(current).length < 152)
+      if (i % 4) assert.equal(pattern, previous?.pattern)
+      else if (i % 12 === 0) assert.equal(pattern, undefined)
+      else {
+        assert.ok(pattern === 'offbeat' || pattern === 'downbeat')
+        assert.notEqual(pattern, previous?.pattern)
+      }
       previous = current
       restored = JSON.parse(JSON.stringify(current))
     }
+  }
+})
+
+test('the seed orders both later backings independently of public activity', () => {
+  for (const { tune } of pilots) {
+    const first = new Set<Variation['pattern']>()
+    for (let i = 0; i < 24; i++) {
+      const seed = String(i)
+      const choice = variation(seed, tune, 4, undefined, false)!
+      first.add(choice.pattern)
+      const busy = variation(seed, tune, 3, variation(seed, tune, 2, undefined, true), true)
+      assert.equal(variation(seed, tune, 4, busy, true)?.pattern, choice.pattern)
+      assert.notEqual(variation(seed, tune, 8, undefined, false)?.pattern, choice.pattern)
+    }
+    assert.deepEqual(first, new Set(['offbeat', 'downbeat']))
   }
 })
 
@@ -65,7 +93,7 @@ for (const { tune, solo, style, mixed } of pilots) {
       }
       const metadata = PILOT_SECTIONS[tune]
       let previous: Variation | undefined
-      const variants = new Map<Variation['arrangement'], ReturnType<typeof vary>>()
+      const variants = new Map<string, ReturnType<typeof vary>>()
       for (let section = 0; section < 16; section++) {
         const decision = variation('match', tune, section, previous, section >= 4)!
         previous = decision
@@ -76,10 +104,12 @@ for (const { tune, solo, style, mixed } of pilots) {
         assert.equal(track.calm, base.calm)
         assert.deepEqual(notes(track.idle), notes(track.combat))
         assert.deepEqual(notes(track.combat), notes(vary(soloTrack, decision).combat))
-        if (arrangement === 'opening' || arrangement === 'bridge') assert.equal(track, base)
+        const backing = arrangement === 'opening' || arrangement === 'bridge'
+        if (backing && !decision.pattern) assert.equal(track, base)
         else assert.notEqual(track, base)
-        if (variants.has(arrangement)) assert.equal(variants.get(arrangement), track)
-        variants.set(arrangement, track)
+        const key = backing && decision.pattern ? arrangement + decision.pattern : arrangement
+        if (variants.has(key)) assert.equal(variants.get(key), track)
+        variants.set(key, track)
         const beats = metadata[arrangement].beats, start = section % 4 * beats
         const outside = ([, at]: Tone) => at < start || at >= start + beats
         for (const mode of ['idle', 'combat'] as const) {
@@ -188,9 +218,114 @@ for (const { tune, solo, style, mixed } of pilots) {
             const source = original.filter(([part, at]) => part === 'figure' && (at - start) % (2 * BAR) === 0)
             assert.deepEqual(ticks.map(([, , , note]) => note), source.map(([, , , note]) => note + 12))
           }
+          if (tune === 'fighting' && arrangement === 'light') {
+            const replies = inside.filter(([part]) => part === 'harm' || part === 'harm2')
+            assert.ok(replies.length)
+            assert.ok(replies.every(([, at, duration]) =>
+              [0, 1, 2, 2.75].includes((at - start) % BAR) && duration <= 0.25))
+            const bass = inside.filter(([part]) => part === 'bass' || part === 'bass2')
+            assert.ok(bass.every(([, at, duration]) => (at - start) % 2 === 0 && duration === 0.35))
+          }
+          if (tune === 'fighting' && arrangement === 'sparse') {
+            const kicks = inside.filter(([part]) => part === 'k')
+            assert.deepEqual(kicks.map(([, at]) => at - start),
+              Array.from({ length: 4 }, (_, pair) => (pair * 2 + 1) * BAR))
+            assert.ok(inside.every(([part]) => ['lead', 'lead2', 'pad', 'bass', 'bass2', 'k'].includes(part)))
+          }
+          if (tune === 'darkness' && (arrangement === 'light' || arrangement === 'ending-rise')) {
+            const first = arrangement === 'light' ? start : start + 6 * BAR
+            const reply = ([part, at]: Tone) => at >= first && (part === 'harm' || part === 'harm2')
+            const replies = inside.filter(reply)
+            const selected = original.filter(tone => reply(tone) && [1, 7].includes((tone[1] - first) % (2 * BAR)))
+            assert.equal(replies.length, arrangement === 'light' ? 8 : 2)
+            assert.deepEqual(replies.map(([, at, , note]) => [at, note]), selected.map(([, at, , note]) =>
+              [at, note + ((at - first) % (2 * BAR) === 7 ? 12 : 0)]))
+          }
+          if (tune === 'darkness' && arrangement === 'light') {
+            const bass = inside.filter(([part]) => part === 'bass' || part === 'bass2')
+            assert.ok(bass.length)
+            assert.ok(bass.every(([, at]) => (at - start) % 2 === 0))
+          }
+          if (tune === 'darkness' && arrangement === 'sparse') {
+            assert.deepEqual(new Set(inside.map(([part]) => part)),
+              new Set(mode === 'idle' ? ['lead2', 'pad', 'bass2'] : ['lead', 'bass']))
+          }
+          if (tune === 'metal' && (arrangement === 'light' || arrangement === 'ending-rise')) {
+            const first = arrangement === 'light' ? start : start + 6 * BAR
+            const light = arrangement === 'light'
+            const shapedParts = ['harm', 'harm2', 'k', 's', 'r', 'h', 't', 'o', 'c', ...(light ? ['bass', 'bass2'] : [])]
+            const isPulse = ([part, at]: Tone) => at >= first && shapedParts.includes(part)
+            const pulses = inside.filter(isPulse)
+            const accented = original.filter(tone => isPulse(tone) && [0, 1.5, 3].includes((tone[1] - first) % BAR))
+            assert.ok(pulses.length)
+            assert.deepEqual(pulses.map(([part, at]) => [part, at]), accented.map(([part, at]) => [part, at]))
+            if (light) {
+              const bass = pulses.filter(([part]) => part === 'bass' || part === 'bass2')
+              assert.ok(bass.length)
+              assert.ok(bass.every(([, , duration]) => duration <= 0.22))
+              assert.ok(inside.every(([part]) => part !== 'extra'))
+            }
+          }
+          if (tune === 'metal' && arrangement === 'sparse') {
+            const reply = ([part]: Tone) => part === 'harm' || part === 'harm2'
+            const replies = inside.filter(reply)
+            assert.deepEqual(replies.map(([, at]) => at - start), Array.from({ length: 4 }, (_, pair) => pair * 2 * BAR + 7))
+            const selected = original.filter(tone => reply(tone) && (tone[1] - start) % (2 * BAR) === 7)
+            assert.deepEqual(replies.map(([, , , note]) => note), selected.map(([, , , note]) => note + 12))
+            assert.ok(replies.every(([, , duration]) => duration < 0.5))
+            assert.ok(inside.every(([part]) => ['lead', 'lead2', 'pad', 'bass', 'bass2', 'harm', 'harm2'].includes(part)))
+          }
+          if (tune === 'fairy' && (arrangement === 'light' || arrangement === 'ending-rise')) {
+            const first = arrangement === 'light' ? start : start + 6 * BAR
+            const isChime = ([part, at]: Tone) => at >= first && (part === 'harm' || part === 'harm2')
+            const chimes = inside.filter(isChime)
+            const selected = original.filter(tone => isChime(tone) && [1, 3].includes((tone[1] - start) % BAR))
+            assert.ok(chimes.length)
+            assert.deepEqual(chimes.map(([, at, duration, note]) => [at, duration, note]), selected.map(([, at, duration, note]) =>
+              [at, Math.min(duration, 0.32), note + 12]))
+            if (arrangement === 'light') {
+              assert.deepEqual(leads(inside).map(([, , , , loud]) => loud), leads(original).map(([, , , note, loud]) =>
+                loud * (note % 12 === 11 ? 1.04 : 0.88)))
+            }
+          }
+          if (tune === 'fairy' && arrangement === 'sparse') {
+            assert.deepEqual(new Set(inside.map(([part]) => part)),
+              new Set(mode === 'idle' ? ['lead2', 'pad', 'bass2'] : ['lead', 'bass']))
+          }
+          if (tune === 'dragon' && (arrangement === 'light' || arrangement === 'sparse' || arrangement === 'ending-rise')) {
+            const first = arrangement === 'ending-rise' ? start + 6 * BAR : start
+            const isReply = ([part, at]: Tone) => at >= first && (part === 'harm' || part === 'harm2')
+            const replies = inside.filter(isReply)
+            const pairs = arrangement === 'ending-rise' ? [24] : [0, 8, 16, 24]
+            const replyBeats = pairs.flatMap(at =>
+              (arrangement === 'sparse' ? [7] : [1, 3, 7]).map(beat => start + at + beat))
+            assert.deepEqual(replies.map(([, at]) => at), replyBeats)
+            const selected = original.filter(tone => isReply(tone) && replyBeats.includes(tone[1]))
+            assert.deepEqual(replies.map(([, at, duration, note]) => [at, duration, note]),
+              selected.map(([, at, duration, note]) =>
+                (at - start) % (2 * BAR) === 7 ? [at, 0.52, note + 12] : [at, Math.min(duration, 0.22), note - 12]))
+            if (arrangement === 'light') {
+              const bass = inside.filter(([part]) => part === 'bass' || part === 'bass2')
+              assert.deepEqual(bass.map(([, at]) => at - start), Array.from({ length: 16 }, (_, i) =>
+                Math.floor(i / 2) * BAR + (i % 2) * 1.5))
+              assert.ok(bass.every(([, , duration]) => duration <= 0.26))
+              assert.ok(inside.every(([part]) => part !== 'extra'))
+              const kicks = inside.filter(([part]) => part === 'k')
+              assert.deepEqual(kicks.map(([, at]) => at - start), Array.from({ length: 8 }, (_, bar) => bar * BAR))
+              const hats = inside.filter(([part]) => part === 'h')
+              assert.ok(hats.every(([, at]) => (at - start) % (2 * BAR) === 7))
+            }
+            if (arrangement === 'sparse') {
+              assert.deepEqual(new Set(inside.map(([part]) => part)),
+                new Set(mode === 'idle' ? ['lead2', 'pad', 'bass2', 'harm2'] : ['lead', 'bass', 'harm']))
+            }
+          }
           if (arrangement === 'sparse') {
             const roots = inside.filter(([part]) => part === 'bass' || part === 'bass2')
-            const spacing = tune === 'black' ? 2 : 1
+            if (tune === 'fighting') assert.ok(roots.every(([, , duration]) => duration === 1.25))
+            if (tune === 'darkness') assert.ok(roots.every(([, , duration]) => duration === 0.75))
+            if (tune === 'metal' || tune === 'fairy' || tune === 'dragon') assert.ok(roots.every(([, , duration]) => duration === 2.75))
+            const spacing = tune === 'black' || tune === 'metal' ? 2 : 1
             assert.deepEqual(roots.map(tone => tone[1]), Array.from({ length: 8 / spacing }, (_, bar) => start + bar * spacing * BAR))
           }
           if (arrangement.startsWith('ending')) {
@@ -202,6 +337,70 @@ for (const { tune, solo, style, mixed } of pilots) {
               const octave = arrangement === 'ending-rise' ? 12 : -12
               assert.ok(actualNotes.every(([, , note], index) =>
                 [0, octave].includes(note - originalNotes[index][2])))
+            }
+            if (tune === 'fighting' || tune === 'darkness') {
+              const rise = arrangement === 'ending-rise'
+              const shiftFrom = rise ? 30 : 29.5
+              assert.deepEqual(actualNotes, originalNotes.map(([at, beats, note]) =>
+                [at, beats, note + (at - start >= shiftFrom ? (rise ? 12 : -12) : 0)]))
+              const finalBar = inside.filter(([, at]) => at >= start + 28)
+              if (rise && tune === 'darkness') {
+                const last = finalBar.filter(([, at]) => at >= start + 30)
+                assert.ok(last.every(([part]) => !['k', 's', 'r', 'h', 't'].includes(part)))
+              }
+              if (!rise) {
+                const bass = mode === 'idle' ? 'bass2' : 'bass'
+                assert.deepEqual(new Set(finalBar.map(([part]) => part)),
+                  new Set(mode === 'idle' ? ['lead2', 'pad', bass] : ['lead', bass]))
+                assert.deepEqual(finalBar.filter(([part]) => part === bass).map(([, at, duration]) => [at - start, duration]),
+                  [[7 * BAR, tune === 'darkness' ? 3.25 : 3]])
+              }
+            }
+            if (tune === 'metal') {
+              const rise = arrangement === 'ending-rise'
+              const shiftFrom = (rise ? 7.5 : 7) * BAR
+              assert.deepEqual(actualNotes, originalNotes.map(([at, beats, note]) =>
+                [at, beats, note + (at - start >= shiftFrom ? (rise ? 12 : -12) : 0)]))
+              if (!rise) {
+                const finalBar = inside.filter(([, at]) => at >= start + 7 * BAR)
+                const bass = mode === 'idle' ? 'bass2' : 'bass'
+                assert.deepEqual(new Set(finalBar.map(([part]) => part)),
+                  new Set(mode === 'idle' ? ['lead2', 'pad', bass] : ['lead', bass]))
+                assert.deepEqual(finalBar.filter(([part]) => part === bass).map(([, at, duration]) => [at - start, duration]),
+                  [[7 * BAR, 3.5]])
+              }
+            }
+            if (tune === 'fairy') {
+              const rise = arrangement === 'ending-rise'
+              const shiftFrom = rise ? 30 : 27
+              assert.deepEqual(actualNotes, originalNotes.map(([at, duration, note]) =>
+                [at, duration, note + (at - start >= shiftFrom ? (rise ? 12 : -12) : 0)]))
+              assert.ok(actualNotes.some(([at, , note]) => at - start === 27 && note % 12 === 11))
+              if (!rise) {
+                const finalBar = inside.filter(([, at]) => at >= start + 7 * BAR)
+                const bass = mode === 'idle' ? 'bass2' : 'bass'
+                assert.deepEqual(new Set(finalBar.map(([part]) => part)),
+                  new Set(mode === 'idle' ? ['lead2', 'pad', bass] : ['lead', bass]))
+                assert.deepEqual(finalBar.filter(([part]) => part === bass).map(([, at, duration]) => [at - start, duration]),
+                  [[7 * BAR, 3.5]])
+              }
+            }
+            if (tune === 'dragon') {
+              const rise = arrangement === 'ending-rise'
+              const finalBar = inside.filter(([, at]) => at >= start + 7 * BAR)
+              assert.deepEqual(actualNotes, originalNotes.map(([at, duration, note]) =>
+                [at, duration, note + (at - start >= (rise ? 30 : 29.5) ? (rise ? 12 : -12) : 0)]))
+              if (rise && mode === 'combat') {
+                const roll = finalBar.filter(([part]) => part === 't')
+                assert.deepEqual(roll.map(([, at]) => at - start), [31.25, 31.5, 31.75])
+              }
+              if (!rise) {
+                const bass = mode === 'idle' ? 'bass2' : 'bass'
+                assert.deepEqual(new Set(finalBar.map(([part]) => part)),
+                  new Set(mode === 'idle' ? ['lead2', 'pad', bass] : ['lead', bass]))
+                assert.deepEqual(finalBar.filter(([part]) => part === bass).map(([, at, duration]) => [at - start, duration]),
+                  [[7 * BAR, 3.5]])
+              }
             }
             if (['psychic', 'black', 'pokemon-colorless', 'mana-colorless'].includes(tune)) {
               const rise = arrangement === 'ending-rise'
