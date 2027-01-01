@@ -436,8 +436,41 @@ const poisonDuration: Variant = {
   },
 }
 
-// modern/857/a is blocked, see the batch report: the engine records the GX attack as spent in `begins` before the
-// Confusion check, so a Confused GX attack that flips tails uses up the GX attack.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/857/a: A failed Confusion check does not use up the one GX attack per game.
+// Q: If my Confused Pokemon tries to use a GX attack and flips Tails, does that use up my "one GX attack per game"?
+// A: No. The attack was not used, so the GX attack is still available.
+// --------------------------------------------------------------------------------------------------------------------
+const GX_CONFUSION = {
+  GXer: mon("[C] Mega GX: 100 damage. (You can't use more than 1 GX attack in a game.)", { Stage: 'Basic (GX)', HP: '200', Type: 'Fire' }),
+  Dummy: mon('[C] Tap: 10 damage.', { HP: '300', Type: 'Fire' }),
+  Pad: pad,
+  'Fire Energy': energy,
+}
+const gxConfusion: Variant = {
+  name: 'rule',
+  expected: 'A Confused GX attacker that flips tails takes Confusion damage without spending its GX attack; when its next attempt flips heads the GX attack is used and spent.',
+  run: t => {
+    const g = auto(GX_CONFUSION)(t, ['GXer'], ['Dummy'], {
+      a: ['Fire Energy'], deck: lots(), bobsDeck: lots(), coins: [false, true],
+    })
+    assert.equal(g.data.turn.seat, 0, 'it is Ann\'s turn')
+    g.card('GXer', 0)!.turn = 2
+    g.attack('Mega GX')
+    assert.equal(g.flips(), 1, 'the Confusion coin was flipped')
+    assert.equal(g.harm('GXer', 0), 30, 'tails put 3 damage counters on the Attacking Pokemon')
+    assert.equal(g.harm('Dummy', 1), 0, 'the GX attack did nothing')
+    assert.ok(!(g.data.done ?? []).includes('0 gx'), 'the failed Confusion check did not spend the GX attack')
+
+    assert.equal(g.data.turn.seat, 1, 'Bob\'s turn follows')
+    g.pass(1)
+    assert.equal(g.data.turn.seat, 0, 'it is Ann\'s turn again')
+    g.attack('Mega GX')
+    assert.equal(g.flips(), 2, 'the second attempt flipped its Confusion coin')
+    assert.equal(g.harm('Dummy', 1), 100, 'heads let the GX attack through')
+    assert.ok((g.data.done ?? []).includes('0 gx'), 'the executed GX attack is now spent')
+  },
+}
 
 // --------------------------------------------------------------------------------------------------------------------
 // modern/858/a: Waking up after the other player's turn lets a Pokemon act normally on its own turn.
@@ -887,6 +920,7 @@ const scenarios: Scenario[] = [
   { key: 'modern/854/a', variants: [waking] },
   { key: 'modern/855/a', variants: [benchingResets] },
   { key: 'modern/856/a', variants: [poisonDuration] },
+  { key: 'modern/857/a', variants: [gxConfusion] },
   { key: 'modern/858/a', variants: [wakeOrder] },
   { key: 'modern/859/a', variants: [poisonStingFlip] },
   { key: 'modern/860/a', variants: [alreadyAsleepFlip] },

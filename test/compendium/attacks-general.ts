@@ -376,9 +376,43 @@ const devolveResets: Variant = {
   },
 }
 
-// modern/318/a is blocked, see the batch report: copying a GX attack with Metronome does spend the
-// GX attack, but after the GX attack has been used Metronome still offers a GX attack as a choice
-// and then does nothing, where the ruling says a GX attack cannot be chosen.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/318/a: Metronome may copy a GX attack while the GX attack is unused, which spends it; afterwards a GX attack
+// cannot be chosen with Metronome.
+// Q: Can I have Clefairy's "Metronome" copy a GX attack, and if so does it use up my "one GX attack per game"?
+// A: Yes to both; once the GX attack has been used it cannot be chosen with Metronome.
+// --------------------------------------------------------------------------------------------------------------------
+const METRONOME_GX: Cards = {
+  Clefairy: mon("[C] Metronome: Flip a coin. If heads, choose an attack on 1 of your opponent's Pokemon. Clefairy copies that attack except for its Energy cost. (You must still do anything else required in order to use that attack.) Clefairy performs that attack.", { HP: '200', Type: 'Colorless' }),
+  Foe: mon("[C] Tap: 10 damage. | [C] Grand GX: 120 damage. (You can't use more than 1 GX attack in a game.)", { HP: '300', Type: 'Colorless' }),
+  'Fire Energy': energy,
+}
+const metronomeGx: Variant = {
+  name: 'rule',
+  expected: 'Metronome copies Grand GX while the GX attack is unused and spends it; on the next turn Metronome no longer offers Grand GX and copies only the other attack.',
+  run: t => {
+    const g = duel(t, METRONOME_GX, ['Clefairy'], ['Foe'], { a: ['Fire Energy'] }, [])
+    const coin = g.room.game.coin
+    g.room.game.coin = () => true
+    t.after(() => { g.room.game.coin = coin })
+
+    attack(g, 'Metronome')
+    let q = g.q(g.a)
+    assert.ok(q?.choices?.some(c => c.port === 'move' && c.label.includes('Grand GX')), 'Grand GX is offered to Metronome before it is used')
+    const gx = q!.choices.find(c => c.port === 'move' && c.label.includes('Grand GX'))!
+    g.a.do({ do: 'answer', step: q!.step, port: gx.port, value: gx.value })
+    assert.equal(g.harm('Foe', 1), 120, 'Metronome copied and performed Grand GX')
+    assert.ok((g.data.done ?? []).includes('0 gx'), 'copying a GX attack spends the GX attack')
+
+    assert.equal(g.data.turn.seat, 1, 'Bob\'s turn follows')
+    g.b.do({ do: 'turnto', by: 1 })
+    assert.equal(g.data.turn.seat, 0, 'it is Ann\'s turn again')
+    attack(g, 'Metronome')
+    q = g.q(g.a)
+    assert.equal(q ?? null, null, 'no attack choice is asked: only the non-GX attack remains')
+    assert.equal(g.harm('Foe', 1), 130, 'Metronome copied Tap for 10 more damage instead of offering Grand GX')
+  },
+}
 
 // modern/319/a: https://compendium.pokegym.net/ruling/319/
 // Q: Do you have to attack if you have enough Energy cards attached to your Pokémon?
@@ -531,9 +565,45 @@ const energyStays: Variant = {
   },
 }
 
-// modern/327/a is blocked, see the batch report: when a copied attack has an optional discard of 2
-// Energy, a copier with only 1 Energy still discards that 1 and gets the additional effect, where
-// the ruling requires being able to perform the optional discard to get it.
+// --------------------------------------------------------------------------------------------------------------------
+// modern/327/a: A copied attack's optional fixed-count discard must be performed in full to get its bonus.
+// Q: If an attack has an optional effect triggered by a discard, must a Pokémon copying that attack be able to do
+//    the whole discard to get the additional effect?
+// A: Yes. If the copier cannot perform the optional discard it still gets the base effect, and discards nothing.
+// --------------------------------------------------------------------------------------------------------------------
+const OPTIONAL_DISCARD: Cards = {
+  Echoer: mon("[C] Echo: Flip a coin. If heads, choose 1 of the Defending Pokemon's attacks. Echo copies that attack except for its Energy cost. (You must still do anything else required in order to use that attack.) Echoer performs that attack.", { HP: '200', Type: 'Colorless' }),
+  Target: mon('[C] Big Beat: 30+ damage. You may discard 2 Energy from this Pokemon. If you do, this attack does 30 more damage.', { HP: '300', Type: 'Colorless' }),
+  'Fire Energy': energy,
+}
+const copiedOptionalDiscard: Variant = {
+  name: 'rule',
+  expected: 'With only 1 Energy attached, a copier cannot perform the optional discard of 2 Energy: it discards nothing and does only the 30 base damage; with 2 Energy it discards both and does 60.',
+  run: t => {
+    const go = (energies: number) => {
+      const g = duel(t, OPTIONAL_DISCARD, ['Echoer'], ['Target'], { a: Array<string>(energies).fill('Fire Energy') }, [])
+      const coin = g.room.game.coin
+      g.room.game.coin = () => true
+      t.after(() => { g.room.game.coin = coin })
+      attack(g, 'Echo')
+      const q = g.q(g.a)
+      assert.ok(q?.choices?.some(c => c.port === 'yes'), 'the optional discard asks whether to do it')
+      const yes = q!.choices.find(c => c.port === 'yes')!
+      g.a.do({ do: 'answer', step: q!.step, port: yes.port, value: yes.value })
+      return g
+    }
+
+    const short = go(1)
+    assert.equal(short.harm('Target', 1), 30, 'with only 1 Energy the optional discard is declined and the attack does its base 30')
+    assert.deepEqual(attached(short, 'Echoer'), ['Fire Energy'], 'the lone Energy stays attached')
+    assert.deepEqual(pile(short, short.room.game.rules.discard!), [], 'nothing was discarded')
+
+    const enough = go(2)
+    assert.equal(enough.harm('Target', 1), 60, 'with 2 Energy the optional discard is paid and the attack does 30 more')
+    assert.deepEqual(attached(enough, 'Echoer'), [], 'both Energy cards were discarded')
+    assert.deepEqual(pile(enough, enough.room.game.rules.discard!).toSorted(), ['Fire Energy', 'Fire Energy'], 'both went to the discard pile')
+  },
+}
 
 const scenarios: Scenario[] = [
   { key: 'modern/2301/a', variants: [upToMinimums] },
@@ -541,10 +611,12 @@ const scenarios: Scenario[] = [
   { key: 'modern/315/a', variants: [benchWeakness] },
   { key: 'modern/316/a', variants: [damageOrder] },
   { key: 'modern/317/a', variants: [resetOncePerTurn, devolveResets] },
+  { key: 'modern/318/a', variants: [metronomeGx] },
   { key: 'modern/319/a', variants: [mayDeclineAttack] },
   { key: 'modern/320/a', variants: [countersAreNotDamage] },
   { key: 'modern/322/a', variants: [attackIsPokemonType] },
   { key: 'modern/323/a', variants: [defendingIsActive] },
   { key: 'modern/325/a', variants: [energyStays] },
+  { key: 'modern/327/a', variants: [copiedOptionalDiscard] },
 ]
 export default scenarios

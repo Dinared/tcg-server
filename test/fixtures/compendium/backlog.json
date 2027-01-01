@@ -4,7 +4,7 @@
     "bw": 1430,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1796,
+    "modern": 1792,
     "wotc": 1800
   },
   "entries": {
@@ -19532,10 +19532,6 @@
       "reason": "Tournament/table procedure. The attack protocol only offers legal attacks and has no action to declare an illegal attack, ask the opponent's permission to leave the attack step, or return to pre-attack actions.",
       "nextStep": "Decide whether declared-attack withdrawal and opponent permission belongs in the play protocol; if modeled, test illegal declaration, opponent yes (pre-attack actions available), and opponent no (legal attack or pass). Otherwise keep as a reviewed blocked table procedure."
     },
-    "modern/318/a#rule": {
-      "reason": "Partial engine mismatch. Copying a GX attack with Metronome and spending the GX attack works, but after the GX attack has been used Metronome still offers the GX attack in the copied-attack choice list (then does nothing). The ruling says a GX attack cannot be chosen with Metronome once the GX attack has been used.",
-      "nextStep": "Exclude GX attacks from the mimic/copy attack choice list when t.done(seat, 'gx') (and the analogous VSTAR case if applicable), then register a scenario covering both spending the GX attack by copying and refusal to offer a GX attack afterward."
-    },
     "modern/32/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -19543,10 +19539,6 @@
     "modern/324/a#rule": {
       "reason": "Historical WotC ruling treats damage an attack does to itself as attack damage affected by Weakness and prevented by Defender. The engine applies the current self-damage rule (confirmed: a Fire-weak Fire attacker takes 10, not 20, from its own attack) and has no legacy rules context to select the old answer.",
       "nextStep": "Add an era/legacy rules context for self-damage as attack damage with Weakness/Resistance and Defender prevention, then register this WotC ruling under that context. Until then it is blocked as superseded historical behavior."
-    },
-    "modern/327/a#rule": {
-      "reason": "Engine bug confirmed. Echoer copying 'You may discard 2 Energy from this Pokemon. If you do, this attack does 30 more damage' with only 1 Energy attached discards that 1 Energy and still gets +30 (60 damage where the ruling requires 30 and no bonus if the 2-Energy discard cannot be performed).",
-      "nextStep": "Make a fixed-size optional discard/strip decline (did=false) when fewer than the printed number of cards can be discarded, so a copier unable to discard does not get the additional effect but still gets base effect/damage. Add regression tests for 1 vs 2 Energy, then register modern/327/a#rule."
     },
     "modern/329/a#rule": {
       "reason": "Not yet covered during rollout",
@@ -21520,10 +21512,6 @@
       "reason": "No production behavior: same as 824 - there is no deck-construction validator, so \"3 halves of one LEGEND and 1 of the other is legal\" has nothing in the engine to exercise.",
       "nextStep": "Cover with the same deck-legality feature proposed for 824: a decklist with 3 top halves and 1 bottom half of one LEGEND must be accepted by the production validator."
     },
-    "modern/826/a#rule": {
-      "reason": "Engine gap: Mew's \"Re-creation\" wording (\"Choose an attack on 1 of your opponent's Pokemon in his or her discard pile. Re-creation copies that attack except for its Energy cost. (You must still do anything else required for that attack.)\") is not recognised by the production text reader (plugins/pokemon/text.ts); the attack resolves as the manual fallback (\"do what Re-creation says by hand\"), so choosing an attack of a LEGEND half from the discard pile cannot be tested, nor can the restriction that attacks of a LEGEND are usable only when both halves are in play.",
-      "nextStep": "Teach the text reader Re-creation (a copy step whose source is a Pokemon in the opponent's discard pile) and make the copy/borrow filter exclude Stage \"Legend\" cards in the discard pile unless both halves are in play; then register the scenario with a LEGEND half carrying an attack in the opponent's discard pile refused, and a regular Pokemon's attack allowed as control."
-    },
     "modern/83/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
@@ -21567,10 +21555,6 @@
     "modern/85/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/857/a#rule": {
-      "reason": "Engine gap: the GX attack is marked spent (t.mean(seat, 'gx') in begins/launch in plugins/pokemon/play.ts) before the Confusion check, so a Confused Pokemon that flips tails uses up its GX attack. Reproduced: after a Confused tail flip, data.done contains '0 gx'.",
-      "nextStep": "Move GX/VSTAR spending in launch/begins after the Confusion check and other pre-attack failure checks (or refund it on t.missed with no attack noted), then register the rule variant."
     },
     "modern/86/a#rule": {
       "reason": "Not yet covered during rollout",

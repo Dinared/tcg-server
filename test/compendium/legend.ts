@@ -44,6 +44,11 @@ const CARDS: Record<string, Record<string, string>> = {
   // Pt. 828: a LEGEND whose two Pokemon give 2 Prize cards when Knocked Out.
   'Two LEGEND (TWO-1)': mon(`${TWO('Two LEGEND')} | [C] Tap: 50 damage. | ${TWO_PRIZES}`, { Stage: 'Legend', HP: '140', Type: 'Fire' }),
   'Two LEGEND (TWO-2)': mon(`${TWO('Two LEGEND')} | [C] Tap: 50 damage. | ${TWO_PRIZES}`, { Stage: 'Legend', HP: '140', Type: 'Fire' }),
+
+  // Pt. 826: Mew's Re-creation copies an attack from a Pokemon in the opponent's discard pile.
+  Mew: mon("[C] Re-creation: Choose an attack on 1 of your opponent's Pokemon in his or her discard pile. Re-creation copies that attack except for its Energy cost. (You must still do anything else required for that attack.) Mew performs that attack.", { HP: '60', Type: 'Psychic' }),
+  'Lugia LEGEND (LUG-1)': mon('[C] Elemental Blast: 200 damage.', { Stage: 'Legend', HP: '140', Type: 'Colorless' }),
+  'Attack Mon': mon('[C] Best: 70 damage.', { HP: '100', Type: 'Colorless' }),
 }
 
 type G = ReturnType<ReturnType<typeof driven>>
@@ -254,8 +259,39 @@ const noLegendForTopDrop: Variant = {
   },
 }
 
+// --------------------------------------------------------------------------------------------------------------------
+// modern/826/a: Re-creation cannot copy an attack from a Pokemon LEGEND half in the opponent's discard pile.
+// https://compendium.pokegym.net/ruling/826/
+// Q: Can I use Mew's "Re-creation" attack to choose a Lugia LEGEND card with the attack "Elemental Blast" written on
+//    it from my opponent's discard pile, and use that attack?
+// A: No, you can't use any attacks from a Pokemon LEGEND unless both pieces are in play.
+// --------------------------------------------------------------------------------------------------------------------
+const recreateLegend: Variant = {
+  name: 'rule',
+  expected: 'Mew\'s Re-creation refuses an attack printed on a LEGEND half in the opponent\'s discard pile, while it copies an ordinary Pokemon\'s attack from that discard pile.',
+  run: t => {
+    const g = driven(CARDS)(t, ['Mew'], ['Zed'], { a: ['Fire Energy'], deck: ['Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+    cardsIn(g, 1, ['Lugia LEGEND (LUG-1)'], zoneKey(g, 'Discard'))
+    g.attack('Re-creation')
+    assert.equal(g.q(g.a) ?? null, null, 'no attack is offered from a LEGEND half')
+    assert.equal(g.harm('Zed', 1), 0, 'Elemental Blast was not copied')
+
+    const h = driven(CARDS)(t, ['Mew'], ['Zed'], { a: ['Fire Energy'], deck: ['Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+    cardsIn(h, 1, ['Lugia LEGEND (LUG-1)', 'Attack Mon'], zoneKey(h, 'Discard'))
+    h.attack('Re-creation')
+    assert.equal(h.q(h.a) ?? null, null, 'only the ordinary Pokemon\'s attack is available')
+    assert.equal(h.harm('Zed', 1), 70, 'Re-creation copied the ordinary Pokemon\'s attack')
+
+    const control = driven(CARDS)(t, ['Mew'], ['Zed'], { a: ['Fire Energy'], deck: ['Zed', 'Zed'], bobsDeck: ['Zed', 'Zed'] })
+    cardsIn(control, 1, ['Attack Mon'], zoneKey(control, 'Discard'))
+    control.attack('Re-creation')
+    assert.equal(control.harm('Zed', 1), 70, 'Re-creation copies an ordinary Pokemon\'s attack without a LEGEND half present')
+  },
+}
+
 const scenarios: Scenario[] = [
   { key: 'modern/822/a', variants: [noLegendInHeavyBall] },
+  { key: 'modern/826/a', variants: [recreateLegend] },
   { key: 'modern/827/a', variants: [onePokemonOnePrize] },
   { key: 'modern/828/a', variants: [twoPokemonOnOneCard] },
   { key: 'modern/829/a', variants: [noLegendForTopDrop] },
