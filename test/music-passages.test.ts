@@ -88,3 +88,36 @@ for (const theme of new Set(passages.map(passage => passage.theme))) {
     assert.deepEqual(endings, new Set(['ending-fall', 'ending-rise']))
   })
 }
+
+test('later cycle shortcuts replay both backing patterns at matched beats and intensity', () => {
+  for (const theme of ['water-mixed', 'green-mixed']) {
+    for (const mode of ['calm', 'combat']) {
+      const passage = passages.find(item => item.theme === theme && item.mode === mode)!
+      const patterns = new Set<string>()
+      for (const skip of [1, 2] as const) {
+        const players = (['adaptive', 'baseline'] as const).map(version => {
+          const { style, position, events, track } = prepareCycles(passage, version, skip)
+          assert.equal(position.at * STEP, MESH + skip * track.len - BAR)
+          assert.deepEqual(events, [])
+          const timing = new MusicTiming(style)
+          timing.restore(JSON.parse(JSON.stringify(position)))
+          return timing
+        })
+        for (let beat = -BAR; beat <= 32; beat += STEP) {
+          const [a, b] = players.map(player => player.step().now!)
+          assert.equal(a.beat, b.beat)
+          assert.equal(a.bpm, b.bpm)
+          assert.equal(a.mix, b.mix)
+          assert.equal(a.mix, mode === 'combat' ? 1 : 0)
+          assert.equal(b.variation, undefined)
+          if (beat === 0 || beat === 32) {
+            assert.equal(a.beat, beat)
+            assert.ok(a.variation?.pattern)
+            patterns.add(a.variation.pattern)
+          }
+        }
+      }
+      assert.deepEqual(patterns, new Set(['offbeat', 'downbeat']))
+    }
+  }
+})

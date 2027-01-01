@@ -42,6 +42,8 @@ export interface MusicMemoryPosition {
   seq: number
   seats: SeatMemory[]
   lastSection: number | null
+  /** Elapsed room beat of the latest lead return, independent of the score's downbeat. */
+  lastReturnBeat?: number
   ended: boolean
   ending: Callback | null
 }
@@ -139,8 +141,10 @@ export class MusicMemory {
       if (activeSeat !== undefined && activeSeat !== seat.seat) continue
       const callback = seat.pending
       if (!callback || (playingTune !== undefined && callback.tune !== null && callback.tune !== playingTune)) continue
+      if (callback.kind === 'return' && position.lastReturnBeat !== undefined && beat - position.lastReturnBeat < SECTION_BEATS) continue
       seat.pending = null
       position.lastSection = section
+      if (callback.kind === 'return') position.lastReturnBeat = beat
       return callback
     }
     return null

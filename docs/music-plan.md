@@ -1,6 +1,6 @@
 # Music over a whole match
 
-**Pokémon Dragon and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) are ready for listening review.** Enable each arrangement in development after approval. Dragon completes the base arrangements in phase 5. The first phase 6 motifs are available for listening review with `adaptive=1` in development.
+**Pokémon Dragon and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) are ready for listening review.** Enable each arrangement in development after approval. Dragon completes the base arrangements in phase 5. The phase 6 motifs passed listening review. Phase 7 adds new backing patterns to later cycles for review.
 
 In development, open `/music-review.html` and choose a solo or mixed team. **Three cycles · mid-phrase combat** starts calm and enters combat at beat 16 of the opening. Playback loops until stopped. Use **Theme transitions** to compare a new lead in calm with a change of instruments in combat.
 
@@ -38,15 +38,19 @@ In **Theme transitions** at `/music-review.html`, compare Baseline and Adaptive.
 
 The [Pokémon plugin](../plugins/pokemon/music.ts) recognizes stages from the public lead. A stage change keeps the phrase. After a distinct lead and at least 32 beats away, the returning family can recall two bars of its opening in the current voice. Magic remains in the lab.
 
-**Automated coverage** includes solo and mixed voices, mid-phrase changes, hidden leads, saved callbacks and rematches. **Listening review is pending** for both motifs. Record observations separately with the playback version, mode and beat.
+**Automated coverage** includes solo and mixed voices, mid-phrase changes, hidden leads, saved callbacks and rematches. The phase 6 listening review found no noticeable repetition.
 
 **Ready when** a listener can recognize the family across stages, an evolution never triggers a second entrance, and a genuine return plays its callback once. Verify solo and mixed playback, a mid-phrase lineup change, a saved callback and a rematch.
 
 ## 7. Refine long matches
 
-Use listening notes to identify the first passage that feels repetitive. Add alternatives there first. Try different accompaniment patterns, compatible section successors and callbacks that reflect earlier public play. Leave space between callbacks and preserve the confirmed winner’s ending.
+The first cycle keeps its familiar sound. In the next two cycles, the opening and bridge take turns emphasizing the offbeats or the two half-bar pulses. The match seed chooses their order in each group of three cycles. The lead melody, chords and note onsets stay in place. Each bridge still leads to a light or sparse return, followed by one of the two alternating endings. Character scores retain their own forms.
 
-Keep [musical memory](../shared/musicMemory.ts) bounded per seat. Cache reusable sections and keep musical choices independent of deck shuffles and dice. A player taking over a seat starts with fresh history.
+In `/music-review.html`, choose a base theme, then **Second cycle · opening and bridge** or **Third cycle · opening and bridge**. Compare Baseline and Adaptive in calm and combat. The opening starts after one bar and the bridge follows 32 beats later. Listen for the bass and percussion accents under the melody. These comparisons still need listening review.
+
+A public lead return waits at least 32 elapsed beats after the previous return, even across a change of tune or seat. The winner’s ending takes priority. A replacement player starts with fresh lead history. [Musical memory](../shared/musicMemory.ts) retains up to four departures per seat and one room-wide beat for return spacing. [The arranger](../client/src/musicVariation.ts) caches sections by track and pattern. Decisions use the music seed independently of shuffles and dice.
+
+[Twenty-minute simulations](../test/music-long-match.test.ts) cover static play and frequent changes, including a save during a handoff. Separate comparisons check the effect of public lead history and changes to private hands.
 
 **Ready when** a twenty-minute static board and a match with frequent lead changes both develop without losing the opening motif. Compare two matches with the same current board and different public histories. Only intended callbacks should differ. Changing private hands alone must have no effect. Restoring a save must reproduce the same decisions.
 

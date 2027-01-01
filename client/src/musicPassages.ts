@@ -99,12 +99,18 @@ export function preparePassage(passage: Passage, version: ReviewVersion, shortEn
   throw new Error(`No matching arrangement for ${passage.id}`)
 }
 
-export function prepareCycles(passage: Passage, version: ReviewVersion) {
+/** Start at the pickup, or replay up to one bar before a later opening. */
+export function prepareCycles(passage: Passage, version: ReviewVersion, skip: 0 | 1 | 2 = 0) {
   const { style: preview, track } = passageTrack(passage)
   const style = version === 'adaptive' ? preview : { ...preview, fixedArrangement: true }
   const timing = new MusicTiming(style, 'cycle-review')
-  const input = { theme: passage.trackId, fighting: false, attacks: 0, heat: 0.25, low: false }
+  const input = { theme: passage.trackId, fighting: skip > 0 && passage.mode === 'combat', attacks: 0, heat: 0.25, low: false }
   timing.follow(input, true)
+  if (skip) {
+    const start = (MESH + skip * track.len - BAR) / STEP
+    while (timing.nextStep < start) timing.step()
+    return { style, track, position: timing.save(), events: [] }
+  }
   const events: MusicEvent[] = [{
     at: (MESH + 4 * BAR) / STEP,
     input: { ...input, fighting: true, heat: 0.65 },
