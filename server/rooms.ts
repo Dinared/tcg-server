@@ -92,10 +92,12 @@ export class Room {
   private lying: Map<string, boolean>
   private record: Recorder | null = null
   private music?: { timeline: RoomMusic<TrackTiming>; input: MusicInput }
+  private failedMusic?: string
   private lastMusic = -Infinity
   idleSince = Date.now()
 
   constructor(saved: Saved, s: Services) { this.saved = saved; this.s = s; this.game = new Game(saved.rules, saved.game)
+    if (this.score) this.game.data.music ??= { seed: randomUUID() }
     this.game.before = name => { const o = saved.rules.ours; return o ? [...new Set(this.s.db.printings(saved.plugin, name).flatMap(fields => kindOf(o, fields).from ?? []))] : [] }
     // Read once for each edition of the cards; with no cards known, nothing is blocked.
     this.game.evolves = name => { const o = saved.rules.ours, from = o && this.s.db.evolvedFrom(saved.plugin, fields => (kindOf(o, fields).from ?? '').toLowerCase().split(' or ').map(n => n.trim())); return !from || !from.size || from.has(name) }
@@ -164,7 +166,11 @@ export class Room {
     if (c.seat !== null && this.reaches.get(c.seat)?.c === c) this.reach(c, c.seat, null)
     if (this.voices.delete(c)) this.tellVoices()
     this.tellPlayers(); this.count()
-    if (this.empty && this.music) { this.music.timeline.pause(performance.now() / 1000); this.save() }
+    const music = this.music
+    if (this.empty && music) {
+      this.withMusic(() => music.timeline.pause(performance.now() / 1000))
+      this.save()
+    }
   }
   private online(seat: number) { return [...this.clients].some(c => c.seat === seat) }
   private all(m: ToClient, but?: Client) { for (const c of this.clients) if (c !== but) c.link.send(m) }
@@ -220,7 +226,7 @@ export class Room {
       c.seen = now
     }
     const info = this.game.info(), text = JSON.stringify(info); if (text !== this.told) { this.told = text; this.all({ t: 'table', info }) }
-    this.tellMusic(info, joining)
+    this.withMusic(() => this.tellMusic(info, joining))
     for (const c of this.clients) {
       const now = this.game.asked(c.seat), words = (s: string) => withNames(s, this.name)
       const asked = now && { question: now.question && { ...now.question, choices: now.question.choices.map(q => ({ ...q, label: words(q.label) })), cards: now.question.cards?.map(({ card, ok, on }) => ({ id: card.id, ok, front: card.zone === 'table' && !card.up ? { url: '', name: '', text: '' } : this.front(card.print), ...(on ? { on } : {}) })) }, card: now.card, waiting: now.waiting.map(words) }, text = JSON.stringify(asked); if (text !== c.asked) { c.asked = text; c.link.send({ t: 'asked', asked }) }
@@ -287,16 +293,28 @@ export class Room {
     const from = this.voices.get(c)?.id; if (!from || typeof m.data !== 'string' || m.data.length > LONGEST_SIGNAL) return
     for (const [q, v] of this.voices) if (v.id === m.to && q !== c) q.link.send({ t: 'signal', from, data: m.data })
   }
+  private get score() {
+    const ours = this.saved.rules.ours
+    return ours?.themes ? scores.get(ours.extends) : undefined
+  }
+  private withMusic(run: () => void) {
+    try { run() } catch (e) {
+      this.failedMusic = this.game.data.music?.seed
+      this.music = undefined
+      delete this.saved.music
+      console.error(`Table ${this.id} music failed: ${(e as Error).message}`)
+    }
+  }
   /** All listeners receive the same inputs, independent of their own view of the cards. */
   private tellMusic(info: TableInfo, joining?: Client) {
     const game = info.music?.seed, { ours, phases } = this.saved.rules
-    const score = ours?.themes && scores.get(ours.extends)
-    if (process.env.NODE_ENV === 'production' || !game || !ours || !score) {
+    const score = this.score
+    if (!game || !ours || !score || game === this.failedMusic) {
       this.music = undefined
       return
     }
     if (this.music?.timeline.game !== game) {
-      const saved = this.saved.music?.timeline.game === game ? this.saved.music : undefined
+      const saved = this.saved.music?.timeline?.game === game ? this.saved.music : undefined
       try {
         this.music = { timeline: new RoomMusic(score.style, game, saved?.timeline), input: score.observe(saved?.input) }
       } catch {
@@ -316,11 +334,12 @@ export class Room {
     } else if (joining) joining.link.send(timeline.snapshot(now))
   }
   tickMusic() {
-    if (!this.music || this.empty) return
+    const music = this.music
+    if (!music || this.empty) return
     const now = performance.now() / 1000
     if (now - this.lastMusic < MUSIC_INTERVAL) return
     this.lastMusic = now
-    this.all(this.music.timeline.snapshot(now))
+    this.withMusic(() => this.all(music.timeline.snapshot(now)))
     this.saving ??= setTimeout(() => this.save(), 60)
   }
 
@@ -332,9 +351,10 @@ export class Room {
   }
   receive(c: Client, m: Record<string, unknown>) {
     if (m.do === 'musicSnapshot' || m.do === 'musicPing') {
-      if (!this.clients.has(c) || !this.music) return
+      const music = this.music
+      if (!this.clients.has(c) || !music) return
       const now = performance.now() / 1000
-      if (m.do === 'musicSnapshot') c.link.send(this.music.timeline.snapshot(now))
+      if (m.do === 'musicSnapshot') this.withMusic(() => c.link.send(music.timeline.snapshot(now)))
       else if (typeof m.localSent === 'number' && Number.isFinite(m.localSent)) {
         c.link.send({ t: 'musicPong', localSent: m.localSent, serverReceived: now, serverSent: performance.now() / 1000 })
       }
@@ -473,7 +493,7 @@ export class Room {
     const a = this.asides().find(q => q.name === name); if (!a) return { log: [{ text: 'The saved game is gone' }], moved: [] }
     this.game.replace(a.game, Object.keys(this.saved.players).map(Number))
     // A loaded board starts a new music event stream. Keep its public winner if it had one.
-    if (process.env.NODE_ENV !== 'production' && this.game.data.music) {
+    if (this.score) {
       this.game.data.music = { ...this.game.data.music, seed: randomUUID() }
     }
     for (const [s, p] of Object.entries(this.saved.players)) p.deck = a.players[Number(s)]?.deck ?? null
@@ -560,15 +580,19 @@ export class Room {
     this.saved.game = this.game.data
     const music = this.music
     if (music && music.timeline.game === this.saved.game.music?.seed) {
-      this.saved.music = { timeline: music.timeline.save(performance.now() / 1000), input: music.input.save() }
-    }
+      this.withMusic(() => {
+        this.saved.music = { timeline: music.timeline.save(performance.now() / 1000), input: music.input.save() }
+      })
+    } else if (this.saved.music?.timeline?.game !== this.saved.game.music?.seed) delete this.saved.music
     const to = join(this.s.dir, `${this.id}.json`)
     // A full disk must not end the game; the next action tries again.
     try { writeFileSync(`${to}.part`, JSON.stringify(this.saved), { mode: 0o600 }); renameSync(`${to}.part`, to) } catch (e) { console.error(`Table ${this.id} could not be saved: ${(e as Error).message}`) }
   }
   /** The table is deleted: everybody is sent away and nothing is written any more. */
   end() { for (const c of [...this.clients]) { c.link.send({ t: 'gone', text: 'This table was deleted' }); c.link.close(); this.leave(c) } this.gone = true; this.close() }
-  close() { this.save(); clearTimeout(this.sorting); this.sorting = undefined; for (const s of this.game.seats) this.s.downloads.keepOnly(this.wanter(s), new Set()) }
+  // A socket may finish closing after this room has already been reopened
+  // from disk. Its final music pause must not overwrite the newer save.
+  close() { this.save(); this.gone = true; clearTimeout(this.sorting); this.sorting = undefined; for (const s of this.game.seats) this.s.downloads.keepOnly(this.wanter(s), new Set()) }
 }
 
 /** All tables. Those nobody sits at are kept on disk only. */

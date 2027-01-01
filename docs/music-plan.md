@@ -1,12 +1,12 @@
 # Music over a whole match
 
-**Pokémon Dragon and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) are ready for listening review.** Enable each arrangement in development after approval. Dragon completes the base arrangements in phase 5. The phase 6 motifs passed listening review. Phase 7 backing patterns passed listening review. Phase 8 still needs a physical-device session before rollout.
+**Adaptive playback is the default in supported Pokémon rooms.** Players and spectators can switch to the original local arrangement with `?adaptive=0`. The phase 6 motifs and phase 7 backing patterns passed listening review. Live Magic tables are the next milestone in phase 10.
 
 In development, open `/music-review.html` and choose a solo or mixed team. **Three cycles · mid-phrase combat** starts calm and enters combat at beat 16 of the opening. Playback loops until stopped. Use **Theme transitions** to compare a new lead in calm with a change of instruments in combat.
 
 For Dragon, listen for two short low notes followed by a longer high reply. The sparse return keeps only the reply over a sustained bass pulse. Compare the high ending’s held C♯ with the low ending over F♯. In **Theme transitions**, try Dragon → Water in calm and Dragon → Dragon team in combat.
 
-Phases 1–4 established a [shared score](../shared/music.ts), seeded variation, musical memory, harmonic transitions and [room synchronization](../server/music.ts). In development, `adaptive=1` enables Fire, Grass, Water, Lightning, Psychic, Fighting, Darkness, Metal and Fairy at Pokémon tables and Blue, White, Green, Red and Black in the [Magic lab](../client/mana-music.html). Production keeps the original arrangements. Magic at a live table is a separate milestone in phase 10.
+Phases 1–4 established a [shared score](../shared/music.ts), seeded variation, musical memory, harmonic transitions and [room synchronization](../server/music.ts). Fire, Grass, Water, Lightning, Psychic, Fighting, Darkness, Metal and Fairy use the adaptive arrangements at Pokémon tables. Dragon and [both Colorless arrangements](https://github.com/Dinared/tcg-server/issues/190) retain their original sections outside listening review. In development, `adaptive=1` enables Blue, White, Green, Red and Black in the [Magic lab](../client/mana-music.html).
 
 ## 5. Expand the base arrangements
 
@@ -28,7 +28,7 @@ For each lead, keep the opening recognizable. Write a lighter second A, a sparse
 2. Compare light and sparse returns and both endings in calm and combat. Listen through at least three cycles, entering combat halfway through a phrase. Record when repetition becomes noticeable and whether the bass or register changes obscure the melody.
 3. Try a handoff during the sparse return, at both endings and just after a section boundary. Check the notes still ringing from the outgoing arrangement. A different tune uses its original pickup. A change of instruments on the same tune keeps the beat and section choice.
 4. Extend the [twenty-minute simulations](../test/music-variation.test.ts) for solo and representative mixed teams at slow and fast tempos. Check for missing beats, repeated endings and changes in decisions after a mid-section restore. Verify the original playback still works without the option.
-5. After listening approval, enable the theme with `adaptive=1` and update the list at the top of this plan. Keep the baseline available for A/B review.
+5. After listening approval, remove the theme from the review-only list and update the list at the top of this plan. Keep the baseline available for A/B review.
 
 ## 6. Develop character and family motifs
 
@@ -56,7 +56,7 @@ A public lead return waits at least 32 elapsed beats after the previous return, 
 
 ## 8. Validate multiplayer playback on physical devices
 
-**Listening status** — [Handoffs by ear](https://github.com/Dinared/tcg-server/issues/158) was approved and closed. [Cross-device listening](https://github.com/Dinared/tcg-server/issues/165) is pending. Keep production defaults unchanged until physical playback has been verified.
+**Review status** — [Handoffs by ear](https://github.com/Dinared/tcg-server/issues/158) was approved and [cross-device listening](https://github.com/Dinared/tcg-server/issues/165) was closed as completed. The issue has no device measurements attached. The timing figures below come from simulations.
 
 - [Handoffs by ear · #158](https://github.com/Dinared/tcg-server/issues/158). In **Theme transitions** at `/music-review.html`, compare White → Blue at beats 1, 4 and 7 and Grass → Fire at beat 8. Compare White’s low and high endings at beat 126.25. Include mixed teams, character motifs and combat. Record abrupt cuts, lingering pitches, doubled bass attacks and lost pulse. Use `node tools/musicTransitions.ts > transitions.csv` to investigate a pairing.
 - [Cross-device session · #165](https://github.com/Dinared/tcg-server/issues/165). Run two players and a late spectator on separate devices for at least ten minutes. Open the same development Pokémon table with `?adaptive=1&musicTrace=1`. Include a tempo ramp, an attack ending a turn, a mid-transition join, mute and unmute, a network retry, tab suspension and a room restart.
@@ -77,7 +77,11 @@ Check missing and duplicate downbeats inside the overlap, re-entry fades and rec
 
 ## 9. Roll out adaptive playback
 
-Enable adaptive music by default for supported Pokémon rooms after phase 8. Keep the original arrangement available as a fallback. Older servers without a room score must still support local playback. Keep volume, mute and speech ducking local. A slow listener must never delay a move.
+Supported Pokémon rooms now run a shared score in development and production. New clients advertise support in the WebSocket greeting. They start locally and switch after receiving a matching score and a usable clock estimate. Older servers continue to work locally. If snapshots stop for 15 seconds on a connected table, the local arrangement resumes until the room score returns.
+
+Use `?adaptive=0` on a table URL to stay local, or remove it to follow the room again. The choice does not change saved games or other listeners. Volume, mute and speech ducking stay local. Trace collection requires `musicTrace=1` in development.
+
+The server skips music packets for older clients, listeners who opt out and sockets with a backlog of at least 64 KiB. Gameplay never waits for a listener to acknowledge a beat. Reopening a room restores its score. A room saved before music support starts a score from its public board. Loading a named save or starting a rematch begins a fresh timeline.
 
 **Ready when** fresh and restored rooms, older saves, reconnects, spectators and mixed client versions work with the default and fallback paths. Verify that disabling adaptive playback requires no changes to saved games. Run `npm run check`, `npm test` and `npm run build` on the release commit.
 

@@ -16,6 +16,7 @@ export interface MusicAudioAnchor {
 export class MusicClock {
   private samples: { roundTrip: number; offset: number }[] = []
   private offset: number | undefined
+  get ready() { return this.offset !== undefined }
 
   observe({ localSent, serverReceived, serverSent, localReceived }: MusicClockSample): void {
     if (![localSent, serverReceived, serverSent, localReceived].every(Number.isFinite)) return
