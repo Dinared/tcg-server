@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MANA } from '../client/src/manaThemes.ts'
 import { HANDHELD, renderMedley, type Track } from '../client/src/music.ts'
-import { fightingTeam, reviewStyles } from '../client/src/musicReviewScenarios.ts'
+import { darknessTeam, fightingTeam, reviewStyles } from '../client/src/musicReviewScenarios.ts'
 import { pokemonTiming } from '../plugins/pokemon/music.ts'
 import { RoomMusic } from '../server/music.ts'
 import { routeHandoff } from '../shared/harmony.ts'
@@ -35,14 +35,23 @@ function comparable(frame: MedleyFrame<Track>) {
 }
 
 const handoffs = [
-  { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 75.625, arrangement: 'sparse',
+  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: 'darkness', to: 'water', beat: 80.75, arrangement: 'sparse',
+    expected: { kind: 'common', note: 60, resume: 124, conflicts: [65, 53] } },
+  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: 'darkness', to: 'lightning', beat: 125.25, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [58, 65, 33, 57, 60, 69] } },
+  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: 'darkness', to: 'lightning', beat: 254.125, arrangement: 'ending-rise',
+    expected: { kind: 'common', note: 64, resume: 124, conflicts: [57, 60, 81, 33] } },
+  // The previous return and new ending agree with the original route at this boundary.
+  { style: reviewStyles.pokemon, seed: 'transition-review-0', from: darknessTeam, to: 'lightning', beat: 96.125, arrangement: 'ending-fall',
+    expected: { kind: 'pulse', resume: 124, conflicts: [57, 60, 69, 53, 41] }, matchesOriginal: true },
+  { style: HANDHELD, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 75.625, arrangement: 'sparse',
     expected: { kind: 'pulse', resume: 124, conflicts: [65] } },
-  { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 127.125, arrangement: 'ending-fall',
+  { style: HANDHELD, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 127.125, arrangement: 'ending-fall',
     expected: { kind: 'pulse', resume: 124, conflicts: [61] } },
-  { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 255.125, arrangement: 'ending-rise',
+  { style: HANDHELD, seed: 'transition-review-1', from: 'fighting', to: 'water', beat: 255.125, arrangement: 'ending-rise',
     expected: { kind: 'pulse', resume: 124, conflicts: [61, 85] } },
   // The raised final note still rings one step into the next opening.
-  { style: reviewStyles.pokemon, seed: 'transition-review-1', from: fightingTeam, to: 'water', beat: 256.125, arrangement: 'opening',
+  { style: HANDHELD, seed: 'transition-review-1', from: fightingTeam, to: 'water', beat: 256.125, arrangement: 'opening',
     expected: { kind: 'pulse', resume: 124, conflicts: [61, 85, 53] } },
   { style: reviewStyles.pokemon, seed: 'transition-review-1', from: 'colorless', to: 'fire', beat: 66.25, arrangement: 'sparse',
     expected: { kind: 'pulse', resume: 124, conflicts: [55] } },
@@ -121,7 +130,7 @@ const handoffs = [
     expected: { kind: 'common', note: 61, resume: 124, conflicts: [57, 64, 67, 45, 76, 52] } },
 ]
 
-for (const { style, seed, from, to, beat, arrangement, expected } of handoffs) {
+for (const { style, seed, from, to, beat, arrangement, expected, matchesOriginal } of handoffs) {
   test(`${from} carries its ${arrangement} notes into the ${to} handoff at beat ${beat}`, () => {
     const timing = start(style, seed, from, beat)
     assert.equal(timing.medley.now!.variation?.arrangement, arrangement)
@@ -135,7 +144,9 @@ for (const { style, seed, from, to, beat, arrangement, expected } of handoffs) {
     assert.equal(incoming.theme, to)
     assert.equal(incoming.variation, undefined)
     assert.deepEqual(first.route, expected)
-    assert.notDeepEqual(first.route, routeHandoff(old.track, incoming.track, old.beat, incoming.beat, 0))
+    const original = routeHandoff(old.track, incoming.track, old.beat, incoming.beat, 0)
+    if (matchesOriginal) assert.deepEqual(first.route, original)
+    else assert.notDeepEqual(first.route, original)
 
     const midHandoff = restore(style, timing)
     while (timing.medley.busy) {
@@ -171,7 +182,8 @@ test('the combat tail of mixed Grass clears a clash at the sparse return barline
 
 for (const { style, seed, solo, mixed, arrangement, fighting = false } of [
   { style: HANDHELD, seed: 'alpha', solo: 'grass', mixed: grassMix, arrangement: 'sparse' },
-  { style: reviewStyles.pokemon, seed: 'transition-review-1', solo: 'fighting', mixed: fightingTeam, arrangement: 'sparse', fighting: true },
+  { style: HANDHELD, seed: 'transition-review-1', solo: 'fighting', mixed: fightingTeam, arrangement: 'sparse', fighting: true },
+  { style: reviewStyles.pokemon, seed: 'transition-review-0', solo: 'darkness', mixed: darknessTeam, arrangement: 'sparse', fighting: true },
   { style: MANA, seed: 'match', solo: 'white', mixed: whiteMix, arrangement: 'ending-fall' },
 ]) {
   test(`${solo} keeps the ${arrangement} choice and beat when its lineup changes`, () => {
@@ -194,7 +206,8 @@ for (const { style, seed, solo, mixed, arrangement, fighting = false } of [
 
 for (const { style, from, to, part, note } of [
   { style: HANDHELD, from: 'fire', to: 'grass', part: 'lead2', note: 78 },
-  { style: reviewStyles.pokemon, from: 'lightning', to: 'fighting', part: 'lead2', note: 69 },
+  { style: HANDHELD, from: 'lightning', to: 'fighting', part: 'lead2', note: 69 },
+  { style: reviewStyles.pokemon, from: 'lightning', to: 'darkness', part: 'lead2', note: 76 },
   { style: MANA, from: 'red', to: 'white', part: 'lead', note: 81 },
 ]) {
   test(`${to} plays its original incoming pickup before its first varied section`, () => {
@@ -217,7 +230,10 @@ for (const { style, from, to, part, note } of [
   })
 }
 
-for (const [theme, seed] of [['grass', 'alpha'], ['water', 'transition-review-0'], ['lightning', 'transition-review-1'], ['psychic', 'transition-review-0']]) {
+for (const [theme, seed] of [
+  ['grass', 'alpha'], ['water', 'transition-review-0'], ['lightning', 'transition-review-1'],
+  ['psychic', 'transition-review-0'], ['fighting', 'transition-review-1'],
+]) {
   test(`a listener rejoining during a ${theme} return predicts the same handoff as the room`, () => {
     const room = new RoomMusic(pokemonTiming, seed)
     room.start(0)
