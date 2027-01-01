@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { canonicalText } from '../../plugins/pokemon/canonical.ts'
 import { validatePokemonDeck } from '../../plugins/pokemon/deck.ts'
 import { driven } from '../driven.ts'
 import type { Scenario, Variant } from './_types.ts'
@@ -499,7 +500,45 @@ const ogerponMasksSeparate: Variant = {
   },
 }
 
+// ---- modern/770/a -----------------------------------------------------------------------------------------------
+// Modern ruling 770: https://compendium.pokegym.net/ruling/770/
+// Q: When the text for a previously released card changes in a new set, how are the older cards played?
+// A: The new text is used as soon as the new set is released.
+const newestPrintingText: Variant = {
+  name: 'rule',
+  expected: 'An older printing is played with the newest legal printing\'s card text of the same name, chosen by set order or release date and ignoring unreleased preview printings, while an invented card with no catalog entry keeps its own text.',
+  run: () => {
+    const oldFields = { Stage: 'Trainer - Item', Text: 'Discard a card from your hand. Draw 1 card.' }
+    const newFields = { Stage: 'Trainer - Item', Text: 'Discard a card from your hand. Draw 2 cards.' }
+    const oldCard = { name: 'Old Trainer (OLD)', fields: oldFields }
+    const older = { name: 'Old Trainer (OLD)', set: 'OLD', order: 1, fields: oldFields }
+    const newer = { name: 'Old Trainer (NEW)', set: 'NEW', order: 2, fields: newFields }
+
+    // The newer printing wins by set order, even when the catalogue lists it first.
+    const byOrder = { printings: (name: string) => name === 'Old Trainer' ? [newer, older] : [] }
+    assert.equal(canonicalText(oldCard, byOrder), newFields.Text, 'the newest printing by set order supplies the text')
+
+    // Release dates decide when a catalogue has them, even when the set order says otherwise.
+    const byDate = {
+      printings: (name: string) => name === 'Old Trainer'
+        ? [{ ...newer, order: 1, releaseDate: '2011-04-25' }, { ...older, order: 99, releaseDate: '2004-03-01' }]
+        : [],
+    }
+    assert.equal(canonicalText(oldCard, byDate), newFields.Text, 'the newest released printing supplies the text')
+
+    // An announced preview printing is not legal yet, so the released printing stays canonical.
+    const preview = { name: 'Old Trainer (FUTURE)', set: 'FUTURE', order: 3, fields: { ...newFields, Text: 'Draw 3 cards.', Preview: '2099-01-01' } }
+    const withPreview = { printings: (name: string) => name === 'Old Trainer' ? [older, newer, preview] : [] }
+    assert.equal(canonicalText(oldCard, withPreview), newFields.Text, 'a preview printing does not replace the newest legal text')
+
+    // Invented cards without a catalogue entry keep their own wording.
+    const invented = { name: 'Invented Trainer', fields: { Text: 'Invented wording.' } }
+    assert.equal(canonicalText(invented, withPreview), 'Invented wording.', 'an unknown card falls back to its own fields.text')
+  },
+}
+
 const scenarios: Scenario[] = [
+  { key: 'modern/770/a', variants: [newestPrintingText] },
   { key: 'modern/771/a', variants: [basicEnergyUnlimited] },
   { key: 'modern/772/a', variants: [electabuzzExSeparate] },
   { key: 'modern/773/a', variants: [electivireLvxCombined] },

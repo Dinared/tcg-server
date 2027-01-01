@@ -4,7 +4,7 @@
     "bw": 1429,
     "ex": 1077,
     "lvx": 1205,
-    "modern": 1763,
+    "modern": 1762,
     "wotc": 1800
   },
   "entries": {
@@ -21335,10 +21335,6 @@
     "modern/77/a#rule": {
       "reason": "Not yet covered during rollout",
       "nextStep": "Write a scenario for this ruling from its cited source and review its required variants"
-    },
-    "modern/770/a#rule": {
-      "reason": "Card text is read from the fields of the printing a deck names; no lookup replaces an older printing's wording with the newest printing of the same card name.",
-      "nextStep": "Add a name-level text lookup that prefers the newest legal printing wording for older printings, then test an old printing played with the newer text."
     },
     "modern/774/a#rule": {
       "reason": "The server has no tournament deck-check or \"side reference card\" concept, so using a World Championship deck card as a local-language reference has no production behavior to test.",

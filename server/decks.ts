@@ -7,7 +7,7 @@ import { deckZone } from './editor.ts'
 import type { CardDb } from './cardDb.ts'
 import type { Print } from './game.ts'
 import type { Plugins } from './plugins.ts'
-import type { GameCode } from './rules/code.ts'
+import type { GameCode, PrintingCatalog } from './rules/code.ts'
 
 export const LARGEST_DECK = 1500
 /** Where the decks for a plugin are: its own, and those the host keeps in `decks/<plugin>` of the data folder. */
@@ -21,11 +21,15 @@ export function readDeckFile(folders: string[], name: string): string | null { c
 export interface DeckHooks {
   /** Why a deck's cards do not follow the game's building rules; none when the game has none to check. */
   deckProblems?: GameCode['deckProblems']
+  /** The wording a card is played with, when the game uses newer wording than the printing shows. */
+  canonicalText?: GameCode['canonicalText']
 }
+const textKey = (fields: Record<string, string>) => Object.keys(fields).find(name => name.toLowerCase() === 'text') ?? 'Text'
 
 /** Finds the cards of a deck list and the zones they start in. */
-export function readDeck(text: string, plugin: string, db: Pick<CardDb, 'find'>, zones: ZoneSet, hooks: DeckHooks = {}): { cards: { print: Print; zone: string }[]; missing: string[]; game?: string; problems: string[] } {
+export function readDeck(text: string, plugin: string, db: Pick<CardDb, 'find'> & Partial<Pick<CardDb, 'printingHistory'>>, zones: ZoneSet, hooks: DeckHooks = {}): { cards: { print: Print; zone: string }[]; missing: string[]; game?: string; problems: string[] } {
   const deck = parseDeck(text), cards: { print: Print; zone: string }[] = [], missing: string[] = []
+  const catalog: PrintingCatalog = { printings: name => db.printingHistory?.(plugin, name) ?? [] }
   for (const z of deck.zones) {
     const name = deckZone(z.name, Object.keys(zones.loads)) ?? z.name
     const to = zones.loads[name.toLowerCase()]?.to ?? zones.zones.find(q => q.label.toLowerCase() === z.name.toLowerCase())?.key ?? (deck.plain ? zones.deck : undefined)
@@ -33,7 +37,11 @@ export function readDeck(text: string, plugin: string, db: Pick<CardDb, 'find'>,
     for (const c of z.cards) {
       const got = db.find(plugin, c); if (!got) { missing.push(c.name); continue }
       if (cards.length + c.count > LARGEST_DECK) throw new Error(`a deck can have at most ${LARGEST_DECK} cards`)
-      const print: Print = { plugin, name: got.name, set: got.set, faces: got.faces, fields: got.fields }
+      let print: Print = { plugin, name: got.name, set: got.set, faces: got.faces, fields: got.fields }
+      if (hooks.canonicalText) {
+        const key = textKey(print.fields), wording = hooks.canonicalText(print, catalog)
+        if (wording !== (print.fields[key] ?? '')) print = { ...print, fields: { ...print.fields, [key]: wording } }
+      }
       for (let i = 0; i < c.count; i++) cards.push({ print, zone: to })
     }
   }

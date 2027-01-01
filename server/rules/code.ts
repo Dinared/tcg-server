@@ -7,6 +7,17 @@ import type { Choice, Gate, GateState } from './gate.ts'
 /** One thing a card can do now by the rules of its plugin. `id` is the card, `key` tells the options of one card apart. */
 export interface CardOption { id: string; key: string; label: string; cost?: string; damage?: string; text?: string; /** Used instead of an attack. */ instead?: true }
 
+/** One printing of a card as a catalogue knows it. `order` or `releaseDate` says which printing is newer. */
+export interface CardPrinting {
+  name: string
+  set: string
+  order?: number
+  releaseDate?: string
+  fields: Record<string, string>
+}
+/** Every printing of a card name that a catalogue knows. */
+export interface PrintingCatalog { printings(name: string): readonly CardPrinting[] }
+
 /**
  * What the server asks the code of one game, which lies beside its plugin.json as rules.ts. The server itself knows no game: neither its words nor its cards.
  */
@@ -19,6 +30,8 @@ export interface GameCode {
   beforeCoin?(card: { name: string; fields: Record<string, string> }): { only: number } | null
   /** Why a deck's cards do not follow this game's building rules, as messages for players; none when there are none. */
   deckProblems?(cards: readonly { name: string; fields: Record<string, string> }[]): readonly string[]
+  /** The wording a printing is played with, when newer printings of the same card say something else. */
+  canonicalText?(card: { name: string; set: string; fields: Record<string, string> }, catalog: PrintingCatalog): string
   /** Carries out what cards say. */
   cards?: {
     /** What a card does once it is played, or null if the players have to do it. */

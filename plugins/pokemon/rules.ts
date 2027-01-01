@@ -2,6 +2,7 @@ import { field } from '../../server/cardDb.ts'
 import type { CardTable, GameCode } from '../../server/rules/code.ts'
 import { supporterInstead, ability, abilityAt, abilityOptions, allowance, answer, arrives, asks, attack, attackAt, attackers, attackOptions, accent, bars, callBefore, begin, beforeCoin, benchLimit, capacity, checkup, departs, heirsBy, ending, type Effect, evolves, extraHost, countsAs, faceDownMon, beforeEvolve, falls, foiled, heeds, holds, keeps, mate, type Playable, playable, playGroup, recover, run, retreat, returns, shuffles, prizeTo, spoils, prizesIn, starts, tidy, together, twice } from './play.ts'
 import { POKEMON_SETUP } from './setup.ts'
+import { canonicalText as resolveText } from './canonical.ts'
 import { validatePokemonDeck } from './deck.ts'
 import { adaptPokemonTable } from './table.ts'
 import { readPokemon } from './text.ts'
@@ -12,6 +13,7 @@ const pt = (t: CardTable) => adaptPokemonTable(t, { benchLimit, faceDownMon })
 export const code: GameCode = {
   plugin: 'pokemon', setup: POKEMON_SETUP, beforeCoin,
   deckProblems: cards => validatePokemonDeck(cards).issues.map(issue => issue.message),
+  canonicalText: (card, catalog) => resolveText(card, catalog),
   cards: {
     read: c => playable(readPokemon({ name: c.name, text: field(c, 'text'), hp: field(c, 'hp') })),
     begin: (c, play, first, t) => begin(c, play as Playable, first, pt(t)),
