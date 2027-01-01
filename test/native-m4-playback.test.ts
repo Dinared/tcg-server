@@ -316,8 +316,9 @@ test('createNativeRenderer sends setOptions, animated auras, dice, bursts, and c
       frames: [[0, 0.5, 0, 0, 0, 0, 1], [0.2, 0.1, 0, 0, 0, 0, 1]],
       dice: [{ kind: 'd6', value: 4, label: 'd6', turn: [0, 0, 0, 1] }],
     }, 0, 'rolled 4')
-    renderer.offerActions([makeAction('a-1')], 100)
-    renderer.step(120, 0.5)
+    const now = performance.now()
+    renderer.offerActions([makeAction('a-1')], now)
+    renderer.step(now + 20, 0.5)
 
     const lastFrame = [...sent].reverse().find(m => m.op === 'frame')
     assert.ok(lastFrame)
