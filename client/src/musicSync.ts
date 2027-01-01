@@ -17,6 +17,7 @@ export class MusicSync<T extends TrackTiming> {
   private previousGame?: string
   private trace?: { capture: MusicTrace; connection: number; stream: number; recoveryStep?: number; epoch?: string }
   get recovering() { return this.joining }
+  get clockReady() { return this.clock.ready }
 
   constructor(style: TimingStyle<T>, request: () => void, trace?: MusicTrace) {
     this.timing = new MusicTiming(style)
