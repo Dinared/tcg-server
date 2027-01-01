@@ -53,11 +53,107 @@ export interface GameCard {
   tax?: number
   /** Where it lay before its last move into the hand, in which turn, and whether that was the draw at the turn's start. */
   from?: { zone: string; up: boolean; turn: number; start?: true }
+  /** Plugin-owned per-card metadata stored as plain JSON. */
+  ext?: Record<string, unknown>
 }
 export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** Gets no more turns, but stays at the table. */ out?: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
+
+/** Named records for pending decisions, delayed effects and per-turn history kept on `GameData`. */
+export interface CardMark {
+  card: string
+  /** It goes on with the next stage, and back with the one before. */
+  evolves?: true
+  /** It is on the card only while that stays a stage, so it ends when the card changes its stage. */
+  stage?: true
+  slot?: string | null
+  /** Null for as long as it stays there. */
+  turn: number | null
+  effect: unknown
+}
+export interface StandingEffect { seat: number; by?: string; why: string; turn: number | null; effect: unknown }
+export interface QueuedArrival { card: string; how: 'bench' | 'heeded' | 'landed' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten'; /** What was attached, or whose attack it was. */ by?: string; /** Who was beaten, if not the card itself. */ victim?: string }
+export interface PendingEndWait { at: 'phase'; phase: number; ending: boolean; seat: number }
+export interface PendingNextWait { at: 'next'; seat: number }
+
 export interface GameData {
+  // ---- Match & table state (lifetime: whole game).
+  prints: Print[]
+  seats: Record<number, SeatState>
+  shared: Record<string, GameCard[]>
+  table: GameCard[]
+  globals: number[]
+  turn: TableInfo['turn']
+  arrows: Arrow[]
   music?: TableInfo['music']
-  /** What a limit counted this turn, and which card it went to. */ went?: { on: string; what: string }[]; prints: Print[]; seats: Record<number, SeatState>; shared: Record<string, GameCard[]>; table: GameCard[]; globals: number[]; turn: TableInfo['turn']; arrows: Arrow[]; /** What the code of this game kept with the table. */ saved?: Record<string, unknown>; /** Only while a game is set up with questions. */ setup?: Setup; /** Only while a card is carried out and waits for somebody. */ effect?: Carried; /** Where the turn was interrupted at its end, while a card waits for somebody. */ endWait?: { at: 'phase'; phase: number; ending: boolean; seat: number } | { at: 'next'; seat: number }; /** What was played this turn, by the names of the limits. */ aside?: Record<number, GameCard[]>; played?: Record<string, number>; /** The cards that were played this turn, by their prints. */ sent?: number[]; /** Who may play one card against the limits. */ allow?: number; /** Whoever has to choose another card for the place in front. */ fallen?: number[]; /** Seats whose Active place waits until the card that emptied it is done. */ held?: number[]; /** Who chooses it for them, by the one it is for, if not they themselves. */ chooser?: Record<number, number>; /** Prize cards that were discarded instead of taken, by the player who would have taken them: they are not counted as taken. */ binned?: Record<number, number>; /** The turn goes on once nobody has a beaten card any more. */ halted?: true; /** Goes up with every answer about that. */ falls?: number; /** What lasts on a card in this place during one turn. Without a place it stays with the card when it moves. */ marks?: { card: string; /** It goes on with the next stage, and back with the one before. */ evolves?: true; /** It is on the card only while that stays a stage, so it ends when the card changes its stage. */ stage?: true; slot?: string | null; /** Null for as long as it stays there. */ turn: number | null; effect: unknown }[]; /** What is true for a turn whichever cards there are. `by` is the card that said so. */ standing?: { seat: number; by?: string; why: string; turn: number | null; effect: unknown }[]; /** What players have done that they can do once in a game. */ done?: string[]; /** The same for this turn. */ used?: string[]; /** Cards that came from the hand while another one was carried out, or just now. */ came?: { card: string; how: 'bench' | 'heeded' | 'landed' | 'evolve' | 'front' | 'back' | 'fed' | 'beaten'; /** What was attached, or whose attack it was. */ by?: string; /** Who was beaten, if not the card itself. */ victim?: string }[]; /** Cards of a player that were beaten, in the last turn in which that happened. */ lost?: Record<number, { turn: number; cards: { print: number; attack?: true }[] }>; /** Who may attack a second time in this turn. */ again?: number; /** Attacks that are over, of all matches. */ attacks?: number; /** What players did in the last turns, for cards that ask. */ noted?: { seat: number; turn: number; what: unknown }[]; /** A turn of the same player follows this one, without what lies between turns if `skipBetween`. */ extraTurn?: { seat: number; skipBetween?: true }; /** Players whose next turn ends right after they have drawn at its beginning. */ endAfterDraw?: number[]; /** Who draws no card at the beginning of their next turn. */ skipDraw?: number[]; /** The last turn each player had, for what asks about their last turn. */ last?: Record<number, number>; /** A play that waits for other cards to answer before it happens. */ waiting?: { seat: number; card: string; cmd: Command; counts: string[]; sent: number[] }; /** A card that was carried out said it does not count for the limits of the turn. */ spared?: true }export interface Rules extends ZoneSet {
+  /** What the code of this game kept with the table, as plain JSON. */
+  saved?: Record<string, unknown>
+  /** Cards of a player set aside, out of play and out of the hand. */
+  aside?: Record<number, GameCard[]>
+  /** What players have done that they can do once in a game. */
+  done?: string[]
+  /** Attacks that are over, of all matches. */
+  attacks?: number
+  /** Reward cards discarded instead of taken, by the player who would have taken them. */
+  binned?: Record<number, number>
+  /** Cards of a player that were beaten, in the last turn in which that happened. */
+  lost?: Record<number, { turn: number; cards: { print: number; attack?: true }[] }>
+  /** The last turn each player had, for what asks about their last turn. */
+  last?: Record<number, number>
+  /** What players did in the last turns, for cards that ask. */
+  noted?: { seat: number; turn: number; what: unknown }[]
+
+  // ---- Pending decisions & interrupted flow (lifetime: until answered or canceled).
+  /** Only while a game is set up with questions. */
+  setup?: Setup
+  /** Only while a card is carried out and waits for somebody. */
+  effect?: Carried
+  /** Where the turn was interrupted at its end, while a card waits for somebody. */
+  endWait?: PendingEndWait | PendingNextWait
+  /** A play that waits for other cards to answer before it happens. */
+  waiting?: { seat: number; card: string; cmd: Command; counts: string[]; sent: number[] }
+  /** Whoever has to choose another card for the place in front. */
+  fallen?: number[]
+  /** Seats whose front slot waits until the card that emptied it is done. */
+  held?: number[]
+  /** Who chooses the replacement for them, by the seat it is for, if not they themselves. */
+  chooser?: Record<number, number>
+  /** The turn goes on once nobody has a beaten card any more. */
+  halted?: true
+  /** Goes up with every answer about beaten cards. */
+  falls?: number
+
+  // ---- Continuous & delayed effects (lifetime: turn count or until card leaves).
+  /** What lasts on a card in this place during one turn. Without a place it stays with the card when it moves. */
+  marks?: CardMark[]
+  /** What is true for a turn whichever cards there are. `by` is the card that said so. */
+  standing?: StandingEffect[]
+  /** A turn of the same player follows this one, without what lies between turns if `skipBetween`. */
+  extraTurn?: { seat: number; skipBetween?: true }
+  /** Players whose next turn ends right after they have drawn at its beginning. */
+  endAfterDraw?: number[]
+  /** Who draws no card at the beginning of their next turn. */
+  skipDraw?: number[]
+
+  // ---- Per-turn tracking (cleared in `forget()` at the start of each turn).
+  /** What a limit counted this turn, and which card it went to. */
+  went?: { on: string; what: string }[]
+  /** What was played this turn, by the names of the limits. */
+  played?: Record<string, number>
+  /** The cards that were played this turn, by their prints. */
+  sent?: number[]
+  /** Who may play one card against the limits. */
+  allow?: number
+  /** Once-per-turn actions already used this turn. */
+  used?: string[]
+  /** Cards that came into play or triggered reactions while another card was carried out. */
+  came?: QueuedArrival[]
+  /** Who may attack a second time in this turn. */
+  again?: number
+  /** A card that was carried out said it does not count for the limits of the turn. */
+  spared?: true
+}
+
+export interface Rules extends ZoneSet {
   version: 2
   stats: { label: string; initial: number }[]; globals: { label: string; initial: number }[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]
   worth: Record<string, number>; peek: boolean; /** Cards may have their own backs. */ backs: boolean; ours: Ours | null
