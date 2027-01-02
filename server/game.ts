@@ -8,7 +8,7 @@ import { type Button, homeOf, homePlaces, kindOf, type Ours, slotOf } from '../s
 import type { CardFront, CardView } from '../shared/types.ts'
 import { typeOf, typesOf } from './themes.ts'
 import { clean, Refused, withNames } from './mode.ts'
-import { type FormatConfiguration, formatsOf } from './rules/formats.ts'
+import { type FormatConfiguration, formatsOf, type OpeningTable } from './rules/formats.ts'
 import { Trace } from './rules/rulebook.ts'
 import { type CardOption, type CardTable, type Carried, codeOf, type GameCode, type Setup, type SetupSubject } from './rules/code.ts'
 import type { CardPlayed } from './rules/limits.ts'
@@ -109,6 +109,7 @@ export interface GameData {
   music?: TableInfo['music']
   /** What the code of this game kept with the table, as plain JSON. */
   saved?: Record<string, unknown>
+  openingStep?: number
   /** Cards of a player set aside, out of play and out of the hand. */
   aside?: Record<number, GameCard[]>
   /** What players have done that they can do once in a game. */
@@ -278,6 +279,8 @@ export class Game {
     this.data.seats[seat] = { piles: Object.fromEntries(this.rules.zones.filter(z => !z.shared).map(z => [z.key, []])), stats: this.rules.stats.map(s => s.initial), list: [], hidden: false, damage: {} }
   }
   leave(seat: number) {
+    const config = this.configuration
+    if (config?.opening && config.seats.includes(seat)) delete config.opening
     this.endEffect(); this.remove(seat); delete this.data.seats[seat]; if (this.data.aside) delete this.data.aside[seat]; for (const s of Object.values(this.data.seats)) delete s.damage?.[seat]
     // Cards of others that this player held go back to their owners.
     const back = this.data.table.filter(c => c.holder === seat); for (const c of back) c.holder = c.owner; for (const c of back) this.arrange(c)
@@ -357,6 +360,31 @@ export class Game {
   private get configuration() {
     const rules = formatsOf(this.rules.ours?.extends)
     return rules ? this.data.saved?.[rules.plugin] as FormatConfiguration | undefined : undefined
+  }
+  get openingActive() { return !!this.configuration?.opening }
+  private openingTable(o: Outcome): OpeningTable {
+    const deck = this.rules.deck, hand = (seat: number) => this.pile(seat, HAND)
+    return {
+      trace: this.trace, name: seatName, say: (seat, text) => o.log.push({ seat, text }),
+      size: seat => this.pile(seat, deck).length, hand,
+      deal: (seat, n) => {
+        if (hand(seat).length) {
+          this.move([...hand(seat)], deck, (l, cards) => l.push(...cards), o, () => seat)
+          this.mix(seat, deck)
+          o.shuffled = `*/${deck}`
+        }
+        const top = this.pile(seat, deck).slice(-n).reverse()
+        this.move(top, HAND, (l, cards) => l.push(...cards), o, () => seat)
+        // Redraws must not animate a hidden card back to its new position.
+        o.moved = []
+      },
+      bottom: (seat, ids) => {
+        const cards = ids.map(id => hand(seat).find(c => c.id === id)!)
+        this.move(cards, deck, (l, chosen) => l.unshift(...chosen), o, () => seat)
+        o.moved = []
+      },
+      start: seat => this.startTurn(o, seat),
+    }
   }
   private resetStats(player: SeatState) {
     const initial = this.configuration?.initialStats
@@ -820,7 +848,7 @@ export class Game {
     return { log: [this.line(`makes ${what}`, 'spawncard')], moved: [], cues: cards.flatMap(card => this.cue(card, 'play')) }
   }
   /** Something for everybody, once all have agreed. */
-  carryOut(what: Exclude<Proposal, 'load'>, config?: FormatConfiguration): Outcome {
+  carryOut(what: Exclude<Proposal, 'load'>, config?: FormatConfiguration, guided = false): Outcome {
     const o: Outcome = { log: [], moved: [] }, say = (text: string, sound?: string) => { o.log.push({ text, sound }) }
     if (what === 'swap-clockwise' || what === 'swap-counterclockwise') {
       const ring = clockwise(this.seats); if (what === 'swap-counterclockwise') ring.reverse()
@@ -841,7 +869,16 @@ export class Game {
       else if (config) this.resetStats(player)
     }
     Object.assign(this.data, { turn: { n: 1, phase: 0, seat: null }, globals: this.rules.globals.map(g => g.initial), arrows: [] }); for (const k of ['played', 'allow', 'fallen', 'held', 'chooser', 'halted', 'marks', 'standing', 'lost', 'again', 'done', 'noted', 'endWait', 'extraTurn', 'endAfterDraw', 'skipDraw', 'last', 'aside', 'waiting', 'spared'] as const) delete this.data[k]
-    o.shuffled = `*/${this.rules.deck}`; say(config ? `A new game begins (${config.format})` : 'A new game begins', 'shuffle'); this.beginSetup(o); return o
+    o.shuffled = `*/${this.rules.deck}`
+    say(config ? `A new game begins (${config.format})` : 'A new game begins', 'shuffle')
+    const opening = formatsOf(flowKey)?.opening
+    if (guided && config && opening) {
+      const seats = config.seats
+      const chooser = seats.length === 2 ? seats[this.coin() ? 0 : 1] : seats[randomInt(seats.length)]
+      const step = this.data.openingStep = (this.data.openingStep ?? 0) + 1
+      if (!opening.begin(config, this.openingTable(o), chooser, step)) say('Set up by hand. Guided setup needs at least two players with enough cards for opening hands.')
+    } else this.beginSetup(o)
+    return o
   }
 
   /** Does something for a player as if they had asked for it. */
@@ -1356,6 +1393,8 @@ export class Game {
   }
   /** What a player is asked, and whom the setup waits for. Others only learn that somebody has to answer, not what. Names are still seat numbers. */
   asked(viewer: number | null): AskedCards | null {
+    const config = this.configuration, opening = formatsOf(this.rules.ours?.extends)?.opening
+    if (config?.opening && opening) return opening.ask(config, this.openingTable({ log: [], moved: [] }), viewer)
     const { effect: e } = this.data, now = e && this.code!.cards!.asks(e, this.desk({ log: [], moved: [] }))
     if (e && now) { const { seat, text, ...q } = now; return { question: seat === viewer ? { step: e.step, title: e.name, text: e.text, hint: text, ...q } : null, card: e.name, waiting: seat === viewer ? [] : [seatName(seat)] } }
     const f = this.flowOf(), pick = f?.pick
@@ -1556,6 +1595,20 @@ export class Game {
 
   /** Carries out what a player asked for, or throws `Refused` without changing anything. */
   act(seat: number, c: Command, answered = false): Outcome {
+    const config = this.configuration
+    if (config?.opening) {
+      const o: Outcome = { log: [], moved: [] }, state = config.opening
+      if (c.do === 'byhand') {
+        delete config.opening
+        o.log.push({ text: 'continues setup by hand' })
+        return o
+      }
+      const opening = formatsOf(this.rules.ours?.extends)?.opening
+      if (c.do !== 'answer') throw new Refused('Finish setup or continue by hand first')
+      if (!opening?.answer(config, this.openingTable(o), seat, c)) throw new Refused('That answer does not match the current question')
+      this.data.openingStep = state.step
+      return o
+    }
     const setup = !!this.data.setup; this.quiet = false; this.justAttached = new Set()
     const d = this.data, f0 = this.flowOf(); if (f0?.justTie) { delete f0.justTie; this.pruneFlow() }
     delete d.spared

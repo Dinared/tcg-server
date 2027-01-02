@@ -103,7 +103,27 @@ No rules.
 
 ## Gates
 
-A gate is a course of events that waits for players, from [server/rules/gate.ts](../server/rules/gate.ts). Each player has a place on the map, which is saved with the table.
+A gate is a course of events that waits for players, from [server/rules/gate.ts](../server/rules/gate.ts). The table saves the current place for each player or for a shared decision.
+
+### Opening hands (CR 103)
+
+Begins at `starter`.
+
+- `starter` Who plays first? (asks)
+  - `start` to `round`; then choose the starter and deal (103.1–5)
+- `round` Collect declarations in turn order (goes on by itself)
+  - to `declare` if another declaration is due; then ask the next player
+  - to `ready` if all players kept
+  - to `bottom` if all declarations are in and someone redraws; then redraw together (103.5)
+- `declare` Opening hand (asks)
+  - `keep` to `round`; then keep the remaining hand
+  - `mulligan` to `round`; then wait for all declarations
+- `bottom` Finish all redraws (goes on by itself)
+  - to `round` if no choices left
+  - to `pick` if a private choice remains; then ask for the bottom order
+- `pick` Put cards on the bottom (asks)
+  - `bottom` to `bottom`; then commit the chosen order
+- `ready` All hands kept (the end)
 
 ### Setting up Pokémon
 

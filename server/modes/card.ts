@@ -253,6 +253,7 @@ export class CardTableMode implements TableMode {
   receive(client: ModeClient, m: Record<string, unknown>, ctx: ModeContext): boolean {
     const seat = client.seat; if (seat === null) return false
     try {
+      if (this.game.openingActive && (m.do === 'spawn' || m.do === 'deck' || m.do === 'pack')) throw new Refused('Finish setup or continue by hand first')
       switch (m.do) {
         case 'spawn': this.spawn(seat, m, ctx); return true
         case 'tokens': ctx.send(client, { t: 'tokens', cards: this.tokens(seat) }); return true
@@ -286,9 +287,11 @@ export class CardTableMode implements TableMode {
   }
 
   prepareProposal(client: ModeClient, what: string, message: Record<string, unknown>) {
+    if (this.game.openingActive && what !== 'new-game' && what !== 'load') throw new Refused('Finish setup or continue by hand first')
     const options = formatsOf(this.saved.rules.ours?.extends)
     if (what !== 'new-game' || !options) return
     const { formats, hints, deckWarnings } = options
+    const guided = options.opening ? message.guided === true : undefined
     if (client.seat === null || !this.ctx.isHost(client.seat)) throw new Refused('Only the host can start a new game')
     const state = this.clients.get(client)!
     const pending = state.confirmation
@@ -296,11 +299,11 @@ export class CardTableMode implements TableMode {
     const format = formats.find(f => f === message.format)
     if (!format) {
       if (message.format !== undefined) throw new Refused('Unknown game format')
-      client.link.send({ t: 'chooseFormat', formats, hints, selected: formats[0], warnings: [] })
+      client.link.send({ t: 'chooseFormat', formats, hints, guided, selected: formats[0], warnings: [] })
       return false as const
     }
     if (pending && pending.name === format && pending.token === message.confirmation && pending.valid()) {
-      return { name: format, valid: pending.valid }
+      return { name: format, guided, valid: pending.valid }
     }
     const { plugin, rules } = this.saved, { db, plugins } = this.s
     const source = plugins.installed.get(plugin)?.data.formats?.find(f => f.label.toLowerCase() === format.toLowerCase())
@@ -317,13 +320,13 @@ export class CardTableMode implements TableMode {
     if (warnings.length) {
       const token = randomUUID()
       state.confirmation = { token, name: format, valid }
-      client.link.send({ t: 'chooseFormat', formats, hints, selected: format, warnings, confirmation: token })
+      client.link.send({ t: 'chooseFormat', formats, hints, guided, selected: format, warnings, confirmation: token })
       return false as const
     }
-    return { name: format, valid }
+    return { name: format, guided, valid }
   }
 
-  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext, name?: string) {
+  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext, name?: string, guided?: boolean) {
     let o: Outcome
     if (what === 'load') {
       if (!aside) o = { log: [{ text: 'The saved game is gone' }], moved: [] }
@@ -334,7 +337,7 @@ export class CardTableMode implements TableMode {
     } else {
       const options = what === 'new-game' ? formatsOf(this.saved.rules.ours?.extends) : undefined
       const config = options && name ? options.configuration(name, this.game.seats, this.s.db.stamp?.(this.saved.plugin)) : undefined
-      o = this.game.carryOut(what as Exclude<Proposal, 'load'>, config)
+      o = this.game.carryOut(what as Exclude<Proposal, 'load'>, config, guided)
     }
     this.tellState(o, false, undefined, ctx)
     for (const l of o.log) ctx.log(l.seat ?? null, l.text, l.sound ? { sound: l.sound } : {}, l.cards ? locate(withNames(l.text, ctx.name), l.cards) : undefined)

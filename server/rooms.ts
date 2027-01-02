@@ -78,7 +78,7 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
   /** When two faces touched last, by their seats. */
   private bumps = new Map<string, { at: number; hard: boolean }>()
   private voices = new Map<Client, { id: string; muted: boolean; listens: boolean }>()
-  private vote: { what: string; by: number; yes: Set<number>; name?: string; valid?: () => boolean } | null = null
+  private vote: { what: string; by: number; yes: Set<number>; name?: string; guided?: boolean; valid?: () => boolean } | null = null
   private saving: NodeJS.Timeout | undefined
   /** Wrong passwords: a few in a row, then one every ten seconds, for all who try together. */
   private wrong = new Limit(8, 0.1)
@@ -465,7 +465,7 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
       this.vote = null
       const aside = v.what === 'load' ? (this.asides().find(q => q.name === v.name) ?? null) : null
       if (v.valid && !v.valid()) this.log(null, 'Players or decks changed. Please propose a new game again.')
-      else this.mode.onProposal(v.what, aside, this.ctx, v.name)
+      else this.mode.onProposal(v.what, aside, this.ctx, v.name, v.guided)
     }
     for (const c of this.clients) this.tellVote(c)
   }
@@ -475,7 +475,7 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
   private tellSaves(c: Client) { c.link.send({ t: 'saves', saves: this.asides().map(a => ({ name: a.name, at: a.at, by: a.by, players: Object.values(a.players).map(p => p.name) })) }) }
   private tellVote(c: Client) {
     const v = this.vote; if (!v) return c.link.send({ t: 'vote', what: null, by: '', waiting: [], ask: false })
-    c.link.send({ t: 'vote', what: v.what, ...(v.name ? { name: v.name } : {}), by: this.name(v.by), waiting: this.mode.seats().filter(s => this.online(s) && !v.yes.has(s)).map(this.name), ask: c.seat !== null && !v.yes.has(c.seat) })
+    c.link.send({ t: 'vote', what: v.what, ...(v.guided && { guided: true }), ...(v.name ? { name: v.name } : {}), by: this.name(v.by), waiting: this.mode.seats().filter(s => this.online(s) && !v.yes.has(s)).map(this.name), ask: c.seat !== null && !v.yes.has(c.seat) })
   }
 
   // ---- Saving.

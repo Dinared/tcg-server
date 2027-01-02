@@ -51,7 +51,7 @@ export type PlatformToServer<P extends string = string> =
   | { do: 'roll'; sides: number; n: number }
   | { do: 'random'; low: number; high: number; n: number }
   | { do: 'pick' }
-  | { do: 'propose'; what: P; /** Which saved game to load. */ name?: string; format?: string; confirmation?: string } | { do: 'agree'; yes: boolean }
+  | { do: 'propose'; what: P; /** Which saved game to load. */ name?: string; format?: string; guided?: boolean; confirmation?: string } | { do: 'agree'; yes: boolean }
   | { do: 'gaze'; gaze: Gaze }
   /** Where the right hand is while you drag: a place on the table as seen from your seat. Null once you let go. */
   | { do: 'reach'; at: [x: number, z: number] | null }
@@ -91,7 +91,7 @@ export type PlatformToClient<R extends RoomBaseInfo = RoomBaseInfo, Pl extends P
   | { t: 'signal'; from: string; data: string }
   | { t: 'roll'; seat: number; name: string; /** What the log says once the dice lie still. */ text: string; result: RollResult }
   | { t: 'whisper'; from: string; to: string; text: string; links: MentionLink<F>[] }
-  | { t: 'vote'; what: P | null; by: string; waiting: string[]; /** The saved game or proposed format. */ name?: string; /** Whether you still have to answer. */ ask: boolean }
+  | { t: 'vote'; what: P | null; guided?: boolean; by: string; waiting: string[]; /** The saved game or proposed format. */ name?: string; /** Whether you still have to answer. */ ask: boolean }
   | { t: 'notice'; text: string }
   | { t: 'saves'; saves: SavedGame[] }
   /** This table has a password. Say hello again with the right one. */

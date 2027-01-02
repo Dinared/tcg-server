@@ -232,10 +232,11 @@ export function startCardTable(
     startDialog?.close()
     const select = el('select', { ariaLabel: 'Format' }, ...m.formats.map(f => el('option', { value: f, textContent: f })))
     select.value = m.selected
+    const guided = el('input', { type: 'checkbox', checked: !!m.guided })
     const warning = el('div', { role: 'alert' }, el('strong', { textContent: 'Some decks may not match this format.' }), ...m.warnings.map(textContent => el('p', { textContent })))
     const note = el('p', {})
     const start = el('button', { className: 'main', onclick: () => {
-      game.send({ do: 'propose', what: 'new-game', format: select.value, confirmation: warning.hidden ? undefined : m.confirmation })
+      game.send({ do: 'propose', what: 'new-game', format: select.value, guided: guided.checked, confirmation: warning.hidden ? undefined : m.confirmation })
       startDialog?.close()
     } })
     const update = () => {
@@ -245,7 +246,8 @@ export function startCardTable(
     }
     select.onchange = update
     update()
-    startDialog = dialog('New game', el('label', { className: 'row' }, 'Format', select), note, warning,
+    startDialog = dialog('New game', el('label', { className: 'row' }, 'Format', select), note,
+      ...(m.guided === undefined ? [] : [el('label', { className: 'row' }, guided, 'Guide starting player, opening hands and mulligans')]), warning,
       el('p', { textContent: 'Players at the table will be asked to agree before the game resets.' }),
       el('div', { className: 'row' }, start, el('button', { textContent: 'Cancel', onclick: () => startDialog?.close() })))
     select.focus()
@@ -341,7 +343,7 @@ export function startCardTable(
     votes = !!m.what && m.ask; if (votes) renderer.stopPlayback()
     const box = $('vote'); box.hidden = !m.what; if (!m.what) return
     const answer = (yes: boolean) => () => game.send({ do: 'agree', yes }), own = !watching && !m.ask && m.by === game.player(me)?.name
-    const action = m.what === 'new-game' && m.name ? `start a new game of ${m.name} with the same decks` : QUESTIONS[m.what] + (m.name ? ` "${m.name}"` : '')
+    const action = m.what === 'new-game' && m.name ? `start a new game of ${m.name} with the same decks${m.guided ? ' and guided setup' : ''}` : QUESTIONS[m.what] + (m.name ? ` "${m.name}"` : '')
     box.replaceChildren(el('p', { textContent: `${own ? 'You want' : `${m.by} wants`} to ${action}.` }), ...(m.ask ? [el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Agree', onclick: answer(true) }), el('button', { textContent: 'No', onclick: answer(false) }))]
       : [el('p', { textContent: `Waiting for ${m.waiting.join(', ')}` }), ...(own ? [el('button', { textContent: 'Never mind', onclick: answer(false) })] : [])]))
   }

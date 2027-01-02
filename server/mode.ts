@@ -124,9 +124,9 @@ export interface TableMode {
   /** Handles a mode-specific message from a seated client. Returns true if handled. */
   receive(client: ModeClient, message: Record<string, unknown>, ctx: ModeContext): boolean
   /** Return false to pause before voting, or bind the vote to the reviewed state. */
-  prepareProposal?(client: ModeClient, what: string, message: Record<string, unknown>): { name: string; valid(): boolean } | false | undefined
+  prepareProposal?(client: ModeClient, what: string, message: Record<string, unknown>): { name: string; guided?: boolean; valid(): boolean } | false | undefined
   /** Runs an approved proposal (including `'load'` with the selected `AsideSave`). */
-  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext, name?: string): void
+  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext, name?: string, guided?: boolean): void
   /** Produces the mode payload stored in an AsideSave (`{ game }` or `{ state }`). */
   snapshot(): Pick<AsideSave, 'game' | 'state'>
   /** Copies current authoritative mode state back onto `saved` before disk persistence. */

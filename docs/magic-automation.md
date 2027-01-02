@@ -23,7 +23,9 @@ Reuse the [plugin registration pattern](../plugins/pokemon/rules.ts), gate guard
 
 **Implemented for manual tables.** The host chooses a format from **New game**, defaulting to **Standard** each time. The server checks each loaded list, privately warns the host by player without card names, and offers **Start anyway**. The existing table vote still applies. Changes to decks, seats or legality data invalidate approval. A successful vote saves the configuration and sets starting life. The [format plugin](../plugins/magic/formats.ts) supplies these rules and [tests](../test/magic-formats.test.ts) cover the flow.
 
-**Still planned.** Automated setup, priority and card effects remain separate from format selection. Start automated testing with a **Casual / Freeform duel**. This skips competitive deck restrictions while retaining normal game rules and the check that the engine understands every card. Keep the existing manual mode available for unsupported decks and variants.
+**Optional guided setup.** Select the checkbox in **New game** to run the [opening gate](../plugins/magic/opening.ts). It randomly selects who chooses the starter, deals hands, collects mulligans and starts the first turn using the existing phase shortcuts. It supports free mulligans, private ordered bottom choices and [restoring pending questions](../test/magic-opening.test.ts). With fewer than two players or a library under seven cards, the table starts manually. Players can also choose **Set up by hand instead** to keep the cards where they are and end the prompts.
+
+**Still planned.** Match history, card-specific opening actions, full turn sequencing, priority and card effects remain separate from format selection. Start automated testing with a **Casual / Freeform duel**. This skips competitive deck restrictions while retaining normal game rules and the check that the engine understands every card. Keep the existing manual mode available for unsupported decks and variants.
 
 Separate three decisions in the Magic plugin.
 
