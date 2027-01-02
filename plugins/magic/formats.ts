@@ -20,6 +20,24 @@ export function configuration(format: MagicFormat, seats: number[], edition?: st
 type Entry = { zone: string; print: Print }
 const baseName = (name: string) => name.replace(/ \([^()]*\)$/, '')
 
+const key = (name: string) => baseName(name).toLowerCase()
+
+function checkLegality(format: MagicFormat, names: string[], copies: Map<string, number>, source?: FormatLegality) {
+  if (!source) return ['Card legality could not be verified']
+  const { db, plugin, sets } = source
+  const issues: string[] = []
+  const banned = new Set(db.marked(plugin, names, 'Banned', format))
+  const restricted = db.marked(plugin, names, 'Restricted', format)
+  const unknown = new Set(sets ? [] : db.unrated(plugin, names))
+  const outside = db.illegal(plugin, names, sets ? { sets } : { legal: format })
+  if (banned.size) issues.push('Includes banned cards')
+  if (restricted.some(n => (copies.get(key(n)) ?? 0) > 1)) issues.push('Multiple copies of a restricted card')
+  if (outside.some(n => !banned.has(n) && !unknown.has(n))) issues.push('Cards outside the format')
+  if (unknown.size) issues.push('Some cards have no legality data')
+  if (sets) issues.push('Only set eligibility is available. Bans and restrictions could not be fully verified')
+  return issues
+}
+
 /** Only aggregate reasons leave the server. Inspect the loaded list, never the current piles. */
 export function deckWarnings(format: MagicFormat, cards: Entry[], library: string, legality?: FormatLegality): string[] {
   if (!cards.length) return ['No deck loaded']
@@ -42,20 +60,13 @@ export function deckWarnings(format: MagicFormat, cards: Entry[], library: strin
   const copies = new Map<string, number>(), names = new Set<string>()
   for (const { print } of cards) {
     names.add(print.name)
-    const name = baseName(print.name)
+    const name = key(print.name)
     if (/\bbasic\b.*\bland\b/i.test(field(print, 'type')) || /^(?:Snow-Covered )?(?:Plains|Island|Swamp|Mountain|Forest)$|^Wastes$/i.test(name)) continue
     copies.set(name, (copies.get(name) ?? 0) + 1)
   }
   const limit = singleton ? 1 : 4
   if ([...copies.values()].some(n => n > limit)) issues.push(singleton ? 'Duplicate nonbasic cards' : 'More than four copies of a nonbasic card')
-  if (!legality) issues.push('Card legality could not be verified')
-  else {
-    const { db, plugin, sets } = legality
-    const illegal = db.illegal(plugin, [...names], sets ? { sets } : { legal: format })
-    if (illegal.length) issues.push('Cards outside the format or banned')
-    if (!sets && db.marked(plugin, [...names], 'Restricted', format).some(n => (copies.get(baseName(n)) ?? 0) > 1)) issues.push('Multiple copies of a restricted card')
-  }
-  return issues
+  return [...issues, ...checkLegality(format, [...names], copies, legality)]
 }
 
 const limited = 'Only deck size is checked.'

@@ -73,7 +73,7 @@ export interface TurnRules {
 }
 
 export interface FormatLegality {
-  db: Pick<CardDb, 'illegal' | 'marked'>
+  db: Pick<CardDb, 'illegal' | 'marked' | 'unrated'>
   plugin: string
   sets?: string[]
 }

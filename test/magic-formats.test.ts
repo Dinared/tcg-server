@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CardDb } from '../server/cardDb.ts'
 import { configuration, deckWarnings } from '../plugins/magic/formats.ts'
-import { table } from './course.ts'
-import type { Viewer } from './room.ts'
+import { plugins, table } from './course.ts'
+import { setup, Viewer } from './room.ts'
 
 const prompt = (v: Viewer) => v.got.findLast(m => m.t === 'chooseFormat')
 const vote = (v: Viewer) => v.got.findLast(m => m.t === 'vote')
@@ -80,7 +80,8 @@ test('Magic warnings count sideboard copies, restrictions, basic lands and forma
   const cards = (name: string, n: number, zone = 'Library') => Array.from({ length: n }, () => ({ print: { name, fields: {}, plugin: 'magic', set: 'S', faces: [] }, zone }))
   const legality = { plugin: 'magic', db: {
     illegal: (_: string, names: string[]) => names.filter(n => n === 'Banned'),
-    marked: (_: string, names: string[]) => names.filter(n => n === 'Restricted'),
+    marked: (_: string, names: string[], column: string) => names.filter(n => n === column),
+    unrated: () => [],
   } }
   const check = (...extra: ReturnType<typeof cards>) => deckWarnings('Vintage', [...cards('Plains', 60), ...extra], 'Library', legality)
   assert.deepEqual(check(), [])
@@ -102,4 +103,55 @@ test('a legal reprint counts even if the submitted printing is older than the fo
   const cards = [old, ...Array(59).fill(land)].map(print => ({ print, zone: 'Library' }))
   assert.deepEqual(deckWarnings('Standard', cards, 'Library', { db, plugin: 'magic' }), [])
   assert.match(deckWarnings('Standard', cards, 'Library').join(), /could not be verified/)
+})
+
+test('each Constructed format distinguishes bans, missing data and ineligible cards across both lists', async t => {
+  const db = new CardDb(':memory:')
+  t.after(() => db.close())
+  const formats = ['Standard', 'Pioneer', 'Modern', 'Legacy', 'Vintage', 'Pauper'] as const
+  const row = (name: string, fields: Record<string, string>) => ({ name, fields, faces: [name], set: 'S' })
+  const basic = row('Forest', { Legal: formats.join(', ') })
+  const missing = row('Unknown', {}), excluded = row('Unavailable', { Legal: '' })
+  const banned = formats.map(f => row(f, { Banned: f, Legal: formats.filter(n => n !== f).join(', ') }))
+  const single = row('Single', { Restricted: 'Vintage', Legal: formats.join(', ') })
+  await db.replace('magic', 'one', [basic, missing, excluded, ...banned, single])
+  for (const format of formats) {
+    const check = (...side: typeof basic[]) => deckWarnings(format, [
+      ...Array(60).fill({ print: basic, zone: 'Library' }), ...side.map(print => ({ print: { ...print, plugin: 'magic' }, zone: 'Sideboard' })),
+    ], 'Library', { db, plugin: 'magic' })
+    assert.deepEqual(check(...banned.filter(p => p.name !== format), single), [])
+    assert.deepEqual(check(...banned), ['Includes banned cards'])
+    assert.deepEqual(check(missing), ['Some cards have no legality data'])
+    assert.deepEqual(check(excluded), ['Cards outside the format'])
+    assert.deepEqual(check(single, single), format === 'Vintage' ? ['Multiple copies of a restricted card'] : [])
+  }
+})
+
+test('an updated legality feed expires approval and does not rewrite an earlier game', async t => {
+  const db = new CardDb(':memory:')
+  t.after(() => db.close())
+  const s = setup(t)
+  s.ours.set('test', plugins.get('magic')!)
+  s.plugins.installed.get('test')!.data.formats = [{ label: 'Standard', legal: true, sets: [] }]
+  const update = (stamp: string, fields: Record<string, string>) => db.replace('test', stamp, [{ name: 'Forest', set: 'S', faces: ['forest'], fields }])
+  await update('one', { Banned: 'Standard' })
+  const rooms = s.again({ db }), room = rooms.create('test')
+  const a = new Viewer(room, 'Ann'), b = new Viewer(room, 'Bob')
+  for (const v of [a, b]) v.do({ do: 'deck', name: 'Example', text: '60 Forest' })
+  propose(a, 'Standard')
+  const token = prompt(a)!.confirmation!
+  assert.match(prompt(a)!.warnings.join(), /banned/)
+  await update('two', { Legal: 'Modern' })
+  propose(a, 'Standard', token)
+  assert.match(prompt(a)!.warnings.join(), /outside/)
+  assert.notEqual(prompt(a)?.confirmation, token)
+  propose(a, 'Standard', prompt(a)?.confirmation)
+  b.do({ do: 'agree', yes: true })
+  rooms.close()
+  await update('three', { Legal: 'Standard' })
+  const restored = s.again({ db }).get(room.id)!
+  assert.deepEqual(restored.game.data.saved?.magic, configuration('Standard', [0, 1], 'two'))
+  const host = new Viewer(restored, 'Ann', a.key), other = new Viewer(restored, 'Bob', b.key)
+  propose(host, 'Standard')
+  assert.ok(vote(other)?.ask)
 })
