@@ -495,10 +495,6 @@ impl SpriteCache {
     pub fn clear(&mut self) {
         self.entries.clear();
     }
-
-    pub fn retain_active(&mut self, active_urls: &std::collections::HashSet<String>) {
-        self.entries.retain(|k, _| active_urls.contains(k));
-    }
 }
 
 #[cfg(test)]

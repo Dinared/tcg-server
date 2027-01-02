@@ -87,12 +87,24 @@ interface LiveSprite {
 /** Pure-TS port of `CardSprites` from `client/src/cardSprites.ts` for the Rust renderer. */
 export class NativeSprites {
   private readyUrls = new Set<string>()
+  private failedUrls = new Set<string>()
   private live = new Map<string, LiveSprite>()
   private output: FrameSprite[] = []
   private lastTime = 0
 
   markReady(urls: string[]) {
     for (const u of urls) this.readyUrls.add(u)
+  }
+
+  markFailed(urls: string[]) {
+    for (const u of urls) this.failedUrls.add(u)
+  }
+
+  /** Whether this card expects a 3D sprite (loaded or still loading, and not failed). */
+  has(front: CardFront | null): boolean {
+    const sp = front?.sprite
+    if (!sp) return false
+    return !this.failedUrls.has(sp.front.url) && !this.failedUrls.has(sp.back.url)
   }
 
   ready(front: CardFront | null): boolean {
@@ -181,6 +193,7 @@ export class NativeSprites {
   clear() {
     this.live.clear()
     this.readyUrls.clear()
+    this.failedUrls.clear()
     this.output = []
   }
 }

@@ -669,14 +669,24 @@ impl DesktopAppState {
         let Some(shared) = &self.client_shared else {
             return;
         };
-        let urls = match shared.renderer.lock() {
-            Ok(mut r) => r.textures.take_ready_sprite_urls(),
+        if !shared.main_frame_loaded.lock().is_ok_and(|g| *g) {
+            return;
+        }
+        let Some(frame) = shared.main_frame() else {
+            return;
+        };
+        let (ready_urls, failed_urls) = match shared.renderer.lock() {
+            Ok(mut r) => (
+                r.textures.take_ready_sprite_urls(),
+                r.textures.take_failed_sprite_urls(),
+            ),
             Err(_) => return,
         };
-        if !urls.is_empty()
-            && let Some(frame) = shared.main_frame()
-        {
-            dispatch_host_event(&frame, &json!({ "type": "spriteReady", "urls": urls }));
+        if !ready_urls.is_empty() {
+            dispatch_host_event(&frame, &json!({ "type": "spriteReady", "urls": ready_urls }));
+        }
+        if !failed_urls.is_empty() {
+            dispatch_host_event(&frame, &json!({ "type": "spriteFailed", "urls": failed_urls }));
         }
     }
 

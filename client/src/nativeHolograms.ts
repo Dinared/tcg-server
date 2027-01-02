@@ -291,6 +291,7 @@ export class NativeHolograms {
       const at: [number, number, number, number] = 'at' in art ? [art.at[0], art.at[1], art.at[2], art.at[3]] : [0, 0, 1, 1]
       const vit = vitalsOf(this.ours, v)
       const fmt = vit ? formatVitals(vit, this.unit) : null
+      const bare = this.spriteReady(v.front)
       this.all.push({
         id: v.id,
         artUrl,
@@ -301,8 +302,8 @@ export class NativeHolograms {
         leaving: false,
         until: this.stay.includes(v.front!.kind ?? '') ? Infinity : (this.showing.get(v.id) ?? now + SHOWN),
         seen: false,
-        bare: false,
-        art: 1,
+        bare,
+        art: bare ? 0 : 1,
         far: 1,
         stand: [v.x, CARD_T, v.z],
         vitalsText: fmt?.glass ?? null,
@@ -399,7 +400,7 @@ export class NativeHolograms {
       const distLight = clamp((vec3Dist(eye, pos) - 0.5) / 0.9, 0.1, 1)
       const power = h.k * h.art
 
-      if (power > 0.005) {
+      if (!h.bare && power > 0.005) {
         holograms.push({
           id: h.id,
           pos,

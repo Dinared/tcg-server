@@ -38,6 +38,7 @@ export interface NativeHostBridge {
 
 export type NativeHostEvent =
   | { type: 'spriteReady'; urls: string[] }
+  | { type: 'spriteFailed'; urls: string[] }
   | { type: 'hostState'; running: boolean; lan: boolean; url: string | null; publicUrl: string | null; dataDir: string; lanIps: string[]; connectedPlayers: number; activeTables: number; logs: string[] }
   | { type: 'quitConfirm'; players: number; tables: number }
   | { type: 'diagnostics'; report: Record<string, unknown> }
@@ -184,12 +185,15 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     me,
     worth: info?.worth ?? {},
     zoneLabels,
-    spriteReady: front => options.sprites && sprites.ready(front),
+    spriteReady: front => options.sprites && sprites.has(front),
   })
   const background = new NativeBackground()
   const unsubscribeSpriteReady = onNativeHostEvent(event => {
     if (event.type === 'spriteReady' && event.urls.length) {
       sprites.markReady(event.urls)
+      frameDirty = true
+    } else if (event.type === 'spriteFailed' && event.urls.length) {
+      sprites.markFailed(event.urls)
       frameDirty = true
     }
   })

@@ -422,6 +422,7 @@ pub struct TextureCache {
     art_textures: HashMap<String, MatTexture>,
     pub sprites: SpriteCache,
     newly_ready_sprite_urls: Vec<String>,
+    newly_failed_sprite_urls: Vec<String>,
 
     origin: String,
     scope_epoch: Arc<AtomicU64>,
@@ -525,6 +526,7 @@ impl TextureCache {
             art_textures: HashMap::new(),
             sprites,
             newly_ready_sprite_urls: Vec::new(),
+            newly_failed_sprite_urls: Vec::new(),
             origin: String::new(),
             scope_epoch,
             queue_pair,
@@ -558,6 +560,7 @@ impl TextureCache {
         self.art_textures.clear();
         self.sprites.clear();
         self.newly_ready_sprite_urls.clear();
+        self.newly_failed_sprite_urls.clear();
         self.active_card_urls.clear();
         self.active_art_urls.clear();
         self.active_sprite_urls.clear();
@@ -583,7 +586,6 @@ impl TextureCache {
             self.zero_layer(queue, layer);
         }
         self.art_textures.retain(|k, _| active_art_urls.contains(k));
-        self.sprites.retain_active(active_sprite_urls);
 
         // Retry failed URLs only if evicted by scope change; prune stale failures.
         self.failed_urls.retain(|u| {
@@ -656,6 +658,10 @@ impl TextureCache {
         std::mem::take(&mut self.newly_ready_sprite_urls)
     }
 
+    pub fn take_failed_sprite_urls(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.newly_failed_sprite_urls)
+    }
+
     pub fn card_layer(&mut self, url: &str, frame_index: u64) -> i32 {
         self.pool
             .touch(url, frame_index)
@@ -694,6 +700,9 @@ impl TextureCache {
                     }
                     if let Ok(mut q) = self.queue_pair.0.lock() {
                         q.pending_urls.remove(&(kind, url.clone()));
+                    }
+                    if kind == TextureKind::Sprite {
+                        self.newly_failed_sprite_urls.push(url.clone());
                     }
                     self.failed_urls.insert(url);
                 }

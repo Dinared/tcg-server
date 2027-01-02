@@ -258,6 +258,72 @@ test('NativeHolograms and NativeSprites manage standing, brief show, covers, bar
   resetOptions()
 })
 
+test('NativeHolograms suppresses holograms on sprite-backed cards until sprite fails', () => {
+  resetOptions()
+  setOption('calm', false)
+  let now = 1000
+  const layoutSeats = seats(2)
+  const ours = {
+    holograms: { stay: ['pokemon'] },
+    vitals: { kinds: ['pokemon'], health: 'HP', unit: 'HP', changes: {} },
+    counters: {},
+  } as unknown as Ours
+
+  const sprites = new NativeSprites()
+  const holos = new NativeHolograms({
+    ours,
+    seats: layoutSeats,
+    me: 0,
+    worth: {},
+    zoneLabels: new Map([['Deck', 'Deck']]),
+    spriteReady: front => sprites.has(front),
+    now: () => now,
+  })
+
+  const creature = makeCard('c1', {
+    x: 0,
+    z: 0.8,
+    front: {
+      url: '/img/c1',
+      name: 'Pikachu',
+      text: '',
+      kind: 'pokemon',
+      vitals: { health: '70' },
+      art: { url: '/art/c1', at: [0.1, 0.1, 0.9, 0.5] },
+      sprite: { species: 25, front: { url: '/sp/f.png', x: 0, y: 0 }, back: { url: '/sp/b.png', x: 0, y: 0 }, height: 0.6 },
+    },
+  })
+  const trainer = makeCard('t1', {
+    x: 1,
+    z: 0.8,
+    front: { url: '/img/t1', name: 'Switch', text: '', kind: 'other', art: { url: '/art/t1', at: [0, 0, 1, 1] } },
+  })
+  const poseMap = new Map([
+    ['c1', { view: creature, pose: { p: [0, 0.02, 0.8] as [number, number, number], q: [0, 0, 0, 1] as [number, number, number, number], s: 1 }, t: 1 }],
+    ['t1', { view: trainer, pose: { p: [1, 0.02, 0.8] as [number, number, number], q: [0, 0, 0, 1] as [number, number, number, number], s: 1 }, t: 1 }],
+  ])
+
+  // Even before spriteReady arrives and during the initial 0.4s with calm=false,
+  // the sprite-backed Pokémon card emits 0 holograms and 1 paper while Trainer still shows its hologram.
+  holos.sync([creature, trainer], ['t1'])
+  holos.update(0.05, [0, 3, 5], poseMap, null)
+  const early = holos.serialize([0, 3, 5], poseMap)
+  assert.equal(early.holograms.length, 1)
+  assert.equal(early.holograms[0].id, 't1')
+  assert.equal(early.papers.length, 1)
+  assert.equal(early.papers[0].id, 'c1')
+
+  // If the sprite download fails, fall back cleanly to showing the card hologram.
+  sprites.markFailed(['/sp/f.png'])
+  assert.equal(sprites.has(creature.front), false)
+  for (let i = 0; i < 15; i++) holos.update(0.05, [0, 3, 5], poseMap, null)
+  const fallback = holos.serialize([0, 3, 5], poseMap)
+  assert.ok(fallback.holograms.some(h => h.id === 'c1'))
+  assert.equal(fallback.papers.length, 0)
+
+  resetOptions()
+})
+
 test('NativeBackground respects EFFORT table counts, options.others off, calm, and incremental updates', async () => {
   resetOptions()
   const match: Match = {
