@@ -11,8 +11,9 @@ export type Instruction =
   | { do: 'modify'; target: 'creature'; power: number; toughness: number; grant?: Keyword[]; setBase?: [number, number]; switchPT?: true; loseAll?: true; until: 'end of turn' }
   | { do: 'destroy'; target: 'creature' }
   | { do: 'bounce'; target: 'creature' }
-  | { do: 'gainLife' | 'loseLife'; amount: number; who: 'you' | 'target' }
-  | { do: 'draw'; amount: number; who: 'you' }
+  | { do: 'poison'; amount: number; target: 'player' }
+  | { do: 'gainLife' | 'loseLife'; amount: number; who: 'you' | 'target' | 'eachOpponent' }
+  | { do: 'draw'; amount: number; who: 'you' | 'eachPlayer' }
   | { do: 'prevent'; amount: number; target: TargetSpec; until: 'end of turn' }
 
 export interface TriggerSpec {
@@ -71,6 +72,7 @@ export function targetsOf(instructions: readonly Instruction[]): TargetSpec[] {
   for (const ins of instructions) {
     if (ins.do === 'damage' || ins.do === 'prevent') out.push(ins.target)
     else if (ins.do === 'modify' || ins.do === 'destroy' || ins.do === 'bounce') out.push('creature')
+    else if (ins.do === 'poison') out.push(ins.target)
     else if ((ins.do === 'gainLife' || ins.do === 'loseLife') && ins.who === 'target') out.push('player')
   }
   return out
@@ -151,8 +153,12 @@ g.add('effect', 'target player loses {a:num} life and you gain {b:num} life', s 
   { do: 'loseLife', amount: s.a, who: 'target' } satisfies Instruction,
   { do: 'gainLife', amount: s.b, who: 'you' } satisfies Instruction,
 ])
+g.add('effect', 'target player gets {n:num} poison counter<s|>', s => [{ do: 'poison', amount: s.n, target: 'player' } satisfies Instruction])
+g.add('effect', 'each opponent loses {n:num} life', s => [{ do: 'loseLife', amount: s.n, who: 'eachOpponent' } satisfies Instruction])
 g.add('effect', 'draw a card', () => [{ do: 'draw', amount: 1, who: 'you' } satisfies Instruction])
 g.add('effect', 'draw {n:num} card<s|>', s => [{ do: 'draw', amount: s.n, who: 'you' } satisfies Instruction])
+g.add('effect', 'each player draws a card', () => [{ do: 'draw', amount: 1, who: 'eachPlayer' } satisfies Instruction])
+g.add('effect', 'each player draws {n:num} card<s|>', s => [{ do: 'draw', amount: s.n, who: 'eachPlayer' } satisfies Instruction])
 g.add('effect', 'prevent the next {n:num} damage that would be dealt to {t:target} this turn', s => [
   { do: 'prevent', amount: s.n, target: s.t, until: 'end of turn' } satisfies Instruction,
 ])

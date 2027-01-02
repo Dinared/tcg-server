@@ -1,6 +1,7 @@
 import type { TurnTable } from '../../server/rules/formats.ts'
 import { type Casting, creatures } from './casting.ts'
 import type { DamageEvent } from './replacements.ts'
+import * as teams from './teams.ts'
 
 export type AttackTarget = { player: number } | { permanent: string }
 
@@ -28,26 +29,39 @@ export interface Combat extends Casting {
 }
 interface Subject { state: Combat; table: TurnTable; value?: number }
 
-const opponents = (s: Subject) => s.state.order.filter(seat => seat !== s.state.active)
-const eligible = (s: Subject) => s.state.active === null ? [] : creatures(s, s.state.active).filter(c => !c.card.turn && s.state.ready?.includes(c.id))
-const attacking = (s: Subject) => s.state.active === null ? [] : creatures(s, s.state.active).flatMap(c => {
+const activeSeats = (s: Subject) => teams.activeSeats(s.state)
+const opponents = (s: Subject) => teams.opposingSeats(s.state)
+const tag = (s: Subject, c: { card: { holder: number }; label: string }, multi: boolean) =>
+  multi ? `${s.table.name(c.card.holder)} · ${c.label}` : c.label
+const eligible = (s: Subject) => activeSeats(s).flatMap(seat => creatures(s, seat)).filter(c => !c.card.turn && s.state.ready?.includes(c.id))
+const attacking = (s: Subject) => activeSeats(s).flatMap(seat => creatures(s, seat)).flatMap(c => {
   const target = s.state.attackers?.[c.id]
   return target ? [{ ...c, target }] : []
 })
 const attackingSeat = (s: Subject, seat: number) => attacking(s).filter(a => 'player' in a.target && a.target.player === seat)
-export const attackedDefenders = (s: Subject) => opponents(s).filter(seat => attackingSeat(s, seat).length > 0)
+const defendingGroup = (s: Subject, primarySeat: number) => teams.teamOf(s.state, primarySeat)
+const attackingGroup = (s: Subject, primarySeat: number) => {
+  const group = defendingGroup(s, primarySeat)
+  return attacking(s).filter(a => 'player' in a.target && group.includes(a.target.player))
+}
+export const attackedDefenders = (s: Subject) => {
+  if (!s.state.teams?.length) return opponents(s).filter(seat => attackingSeat(s, seat).length > 0)
+  return s.state.teams.slice(1).filter(team => attackingGroup(s, team[0]).length > 0).map(team => team[0])
+}
 const defender = (s: Subject) => s.state.defenders![0]
-const defenders = (s: Subject) => creatures(s, defender(s)).filter(c => !c.card.turn)
+const defenders = (s: Subject) => defendingGroup(s, defender(s)).flatMap(seat => creatures(s, seat)).filter(c => !c.card.turn)
 
 export function attackText(s: Subject) {
   if (s.state.choosing) {
     const c = eligible(s).find(x => x.id === s.state.choosing)
-    if (c) return `Who should ${c.label} attack?`
+    if (c) return `Who should ${tag(s, c, activeSeats(s).length > 1)} attack?`
   }
-  return 'Choose untapped creatures you controlled when this turn began.'
+  return activeSeats(s).length > 1
+    ? 'Choose untapped creatures your team controlled when this turn began.'
+    : 'Choose untapped creatures you controlled when this turn began.'
 }
 export function attackChoices(s: Subject) {
-  const foes = opponents(s)
+  const foes = opponents(s), multiAtk = activeSeats(s).length > 1
   if (s.state.choosing) return [
     { port: 'remove', label: 'Do not attack' },
     ...foes.map(seat => ({ port: 'target', value: seat, label: `Attack ${s.table.name(seat)}` })),
@@ -56,10 +70,10 @@ export function attackChoices(s: Subject) {
   return [
     count ? { port: 'attack', label: `Attack with ${count}` } : { port: 'none', label: 'Attack with no creatures' },
     ...eligible(s).map((c, value) => {
-      const target = selected[c.id]
+      const target = selected[c.id], name = tag(s, c, multiAtk)
       const label = foes.length === 1
-        ? `${target ? 'Remove' : 'Add'} ${c.label}`
-        : target && 'player' in target ? `${c.label} attacks ${s.table.name(target.player)}` : `Add ${c.label}`
+        ? `${target ? 'Remove' : 'Add'} ${name}`
+        : target && 'player' in target ? `${name} attacks ${s.table.name(target.player)}` : `Add ${name}`
       return { port: 'toggle', value, label }
     }),
   ]
@@ -81,39 +95,48 @@ export function unassign(s: Subject) {
   delete s.state.choosing
 }
 export function attack(s: Subject) {
-  const group = attacking(s), multi = opponents(s).length > 1
+  const group = attacking(s), multi = opponents(s).length > 1, multiAtk = activeSeats(s).length > 1
   for (const c of group) s.table.tap(c.card)
   s.state.declared = true
   delete s.state.choosing
-  s.state.details = group.map(a => multi && 'player' in a.target ? `${a.label} attacks ${s.table.name(a.target.player)}` : `${a.label} attacks`)
-  s.table.say(s.state.active!, `attacks with ${group.map(a => multi && 'player' in a.target ? `${a.label} (${s.table.name(a.target.player)})` : a.label).join(', ')}`)
+  s.state.details = group.map(a => {
+    const name = tag(s, a, multiAtk)
+    return multi && 'player' in a.target ? `${name} attacks ${s.table.name(a.target.player)}` : `${name} attacks`
+  })
+  s.table.say(s.state.active!, `attacks with ${group.map(a => {
+    const name = tag(s, a, multiAtk)
+    return multi && 'player' in a.target ? `${name} (${s.table.name(a.target.player)})` : name
+  }).join(', ')}`)
 }
 
 export function blockChoices(s: Subject) {
-  const seat = defender(s), draft = s.state.draftBlocks ?? {}, targets = attackingSeat(s, seat)
+  const seat = defender(s), draft = s.state.draftBlocks ?? {}, targets = attackingGroup(s, seat)
+  const multiDef = defendingGroup(s, seat).length > 1, multiAtk = activeSeats(s).length > 1
   if (s.state.choosing) return [
     { port: 'remove', label: 'Leave unassigned' },
-    ...targets.map((c, value) => ({ port: 'assign', value, label: `Block ${c.label}` })),
+    ...targets.map((c, value) => ({ port: 'assign', value, label: `Block ${tag(s, c, multiAtk)}` })),
   ]
   return [
     { port: 'block', label: Object.keys(draft).length ? 'Confirm blocks' : 'Declare no blockers' },
     ...defenders(s).map((c, value) => {
-      const target = targets.find(a => a.id === draft[c.id])
-      return { port: 'choose', value, label: target ? `${c.label} blocks ${target.label}` : c.label }
+      const target = targets.find(a => a.id === draft[c.id]), name = tag(s, c, multiDef)
+      return { port: 'choose', value, label: target ? `${name} blocks ${tag(s, target, multiAtk)}` : name }
     }),
   ]
 }
 export function blockText(s: Subject) {
+  const seat = defender(s), multiDef = defendingGroup(s, seat).length > 1
   const c = defenders(s).find(d => d.id === s.state.choosing)
-  if (c) return `Which attacker should ${c.label} block?`
-  const who = s.state.defenders?.length && opponents(s).length > 1 ? ` (${s.table.name(defender(s))})` : ''
+  if (c) return `Which attacker should ${tag(s, c, multiDef)} block?`
+  const who = s.state.defenders?.length && opponents(s).length > 1
+    ? ` (${defendingGroup(s, seat).map(x => s.table.name(x)).join(' & ')})` : ''
   return `Choose a blocker to assign or change its block, then confirm.${who}`
 }
 export function choose(s: Subject) { s.state.choosing = defenders(s)[s.value!].id }
 export function assign(s: Subject) {
   const draft = s.state.draftBlocks ??= {}
   if (s.value === undefined) delete draft[s.state.choosing!]
-  else draft[s.state.choosing!] = attackingSeat(s, defender(s))[s.value].id
+  else draft[s.state.choosing!] = attackingGroup(s, defender(s))[s.value].id
   delete s.state.choosing
 }
 
@@ -126,6 +149,7 @@ function groups(s: Subject) {
 }
 export function block(s: Subject) {
   const seat = s.state.defenders!.shift()!
+  const group = defendingGroup(s, seat), multiAtk = activeSeats(s).length > 1
   const draft = s.state.draftBlocks ?? {}
   if (Object.keys(draft).length) {
     const blocks = s.state.blocks ??= {}
@@ -137,20 +161,22 @@ export function block(s: Subject) {
   }
   delete s.state.draftBlocks
   delete s.state.choosing
-  const blocks = s.state.blocks ?? {}, live = creatures(s, seat)
-  const mine = attackingSeat(s, seat).map(a => {
+  const blocks = s.state.blocks ?? {}, live = group.flatMap(x => creatures(s, x)), multiDef = group.length > 1
+  const mine = attackingGroup(s, seat).map(a => {
+    const name = tag(s, a, multiAtk)
     const blockers = live.filter(b => blocks[b.id] === a.id)
     return blockers.length
-      ? `${a.label} blocked by ${blockers.map(b => b.label).join(', ')}` : `${a.label} unblocked`
+      ? `${name} blocked by ${blockers.map(b => tag(s, b, multiDef)).join(', ')}` : `${name} unblocked`
   })
   s.table.say(seat, `declares blocks. ${mine.join('. ')}`)
-  const waiting = s.state.defenders ?? []
+  const waiting = (s.state.defenders ?? []).flatMap(x => defendingGroup(s, x))
   const allOpp = opponents(s).flatMap(opp => creatures(s, opp))
   s.state.details = attacking(s).map(a => {
-    if ('player' in a.target && waiting.includes(a.target.player)) return `${a.label} attacks ${s.table.name(a.target.player)}`
+    const name = tag(s, a, multiAtk)
+    if ('player' in a.target && waiting.includes(a.target.player)) return `${name} attacks ${s.table.name(a.target.player)}`
     const blockers = allOpp.filter(b => blocks[b.id] === a.id)
     return blockers.length
-      ? `${a.label} blocked by ${blockers.map(b => b.label).join(', ')}` : `${a.label} unblocked`
+      ? `${name} blocked by ${blockers.map(b => b.label).join(', ')}` : `${name} unblocked`
   })
 }
 
@@ -279,7 +305,13 @@ export function removeFromCombat(state: Combat, cardId: string) {
 
 export function reconcileCombat(s: Subject, losers: number[], at: string) {
   const { state } = s
-  if (state.defenders) state.defenders = state.defenders.filter(seat => !losers.includes(seat))
+  if (state.defenders) {
+    if (state.teams?.length) {
+      state.defenders = attackedDefenders(s)
+    } else {
+      state.defenders = state.defenders.filter(seat => !losers.includes(seat))
+    }
+  }
   const live = new Set(s.table.tableCards().map(c => c.id))
   if (state.attackers) {
     for (const [id, target] of Object.entries(state.attackers)) {

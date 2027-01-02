@@ -9,8 +9,9 @@ import {
 } from './casting.ts'
 import { deriveBoard } from './layers.ts'
 import * as replacements from './replacements.ts'
+import * as teams from './teams.ts'
 import type { DesignatedCard, FormatConfiguration, TurnRules, TurnTable } from '../../server/rules/formats.ts'
-import type { configuration } from './formats.ts'
+import type { MagicConfiguration } from './formats.ts'
 
 // The numeric phase is only a projection onto the eight buttons of the table.
 const steps = {
@@ -44,6 +45,8 @@ export type { PendingTrigger }
 interface State extends Casting, combat.Combat {
   current: Step
   order: number[]
+  teams?: number[][]
+  teamPassed?: number[]
   active: number | null
   number: number
   /** Active control-changing effects in timestamp order (CR 613.1b, 800.4a). */
@@ -54,21 +57,35 @@ interface State extends Casting, combat.Combat {
 interface Subject {
   state: State
   table: TurnTable
-  rules: ReturnType<typeof configuration>
+  rules: MagicConfiguration
   ids?: string[]
   value?: number
+  actor?: number
 }
 function subject(c: FormatConfiguration, table: TurnTable): Subject {
-  return { state: c.turns as State, rules: c as ReturnType<typeof configuration>, table }
+  return { state: c.turns as State, rules: c as MagicConfiguration, table }
+}
+
+function refreshBoard(s: Subject) {
+  const lines = [...teams.boardLines(s), ...commander.boardLines(s)]
+  if (lines.length) s.state.board = lines
+  else delete s.state.board
 }
 
 function pendingGroup(s: Subject): { seat: number; items: PendingTrigger[] } | null {
   const triggers = s.state.triggers
   if (!triggers?.length) return null
   for (const meta of [false, true]) {
-    for (const seat of s.state.order) {
-      const items = triggers.filter(t => !!t.meta === meta && t.controller === seat)
-      if (items.length) return { seat, items }
+    if (s.state.teams?.length) {
+      for (const team of s.state.teams) {
+        const items = triggers.filter(t => !!t.meta === meta && team.includes(t.controller))
+        if (items.length) return { seat: team[0], items }
+      }
+    } else {
+      for (const seat of s.state.order) {
+        const items = triggers.filter(t => !!t.meta === meta && t.controller === seat)
+        if (items.length) return { seat, items }
+      }
     }
   }
   return null
@@ -115,7 +132,7 @@ function commitDamage(s: Subject, ev: replacements.DamageEvent) {
   if (ev.amount <= 0) return
   if (ev.target.kind === 'player') {
     if (!state.order.includes(ev.target.seat)) return
-    const life = table.adjustStat(ev.target.seat, 'Life', -ev.amount)
+    const life = teams.adjustLife(s, ev.target.seat, -ev.amount)
     table.say(ev.target.seat, `takes ${ev.amount}${ev.combat ? ' combat' : ''} damage and has ${life} life`)
     if (ev.combat && ev.sourceId) {
       const src = table.tableCards().find(c => c.id === ev.sourceId)
@@ -254,12 +271,15 @@ function enter({ state: s, table }: Subject, step: Step) {
 
 function beginTurn(s: Subject) {
   const { state, table } = s
+  const active = teams.activeSeats(state)
   // Active player's permanents enter control history at turn start (302.6).
-  state.ready = state.active === null ? [] : table.field(state.active).map(c => c.id)
+  state.ready = active.flatMap(seat => table.field(seat).map(c => c.id))
   state.landPlayed = false
+  delete state.landsPlayed
+  delete state.teamPassed
   state.number++
   enter(s, 'untap')
-  if (state.active !== null) table.untap(state.active)
+  for (const seat of active) table.untap(seat)
   enter(s, 'upkeep')
 }
 
@@ -268,18 +288,25 @@ function advance(s: Subject) {
   const next = state.current === 'attackers' && !state.declared ? 'endCombat' : after[state.current]
   if (state.current === 'endCombat') combat.clearCombat(state)
   if (next === 'untap') {
-    if (state.active !== null) state.order.push(state.order.shift()!)
-    state.active = state.order[0]
+    teams.rotateTurn(state)
     beginTurn(s)
   } else if (next === 'draw' && rules.skipFirstDraw && state.number === 1) {
-    if (state.active !== null) table.say(state.active, 'skips the first draw step')
+    if (state.active !== null) {
+      const who = state.teams?.length ? 'The starting team' : undefined
+      if (who) table.say(state.active, `${who.toLowerCase()} skips the first draw step`)
+      else table.say(state.active, 'skips the first draw step')
+    }
     enter(s, 'precombat')
   } else if (next === 'damage' && state.current === 'blockers' && combat.hasFirstStrikeCombat(s)) {
     combat.beginFirstStrike(s)
     enter(s, 'firstDamage')
   } else {
     enter(s, next)
-    if (next === 'draw' && state.active !== null && !table.draw(state.active)) state.failedDraws = [state.active]
+    if (next === 'draw') {
+      for (const seat of teams.activeSeats(state)) {
+        if (!table.draw(seat)) (state.failedDraws ??= []).push(seat)
+      }
+    }
     if (next === 'blockers') state.defenders = combat.attackedDefenders(s)
   }
 }
@@ -293,28 +320,38 @@ function nextAfter(oldOrder: number[], from: number, surviving: number[]) {
   return surviving[0]
 }
 
-function finish({ state, table }: Subject, losers: number[]) {
+function finish({ state, table }: Subject, losers: number[], winners?: number[]) {
   delete state.payment
   delete state.choosing
   delete state.draftBlocks
   delete state.triggerDraft
   delete state.pendingEvents
-  state.winner = state.order.find(n => !losers.includes(n)) ?? null
+  delete state.teamPassed
+  state.winner = winners ? (winners[0] ?? null) : (state.order.find(n => !losers.includes(n)) ?? null)
+  if (winners?.length) state.winners = winners
   delete state.priority
   state.passes = 0
-  table.finish(losers, state.winner)
+  table.finish(losers, state.winner, winners)
 }
 
 function eliminate(s: Subject, rawLosers: number[], fromConcede: boolean) {
-  const losers = rawLosers.filter(seat => s.state.order.includes(seat))
+  const losers = teams.expandLosers(s, rawLosers)
   if (!losers.length) return
   const { state, table } = s
   const oldOrder = [...state.order]
+  const oldTeams = state.teams?.map(t => [...t])
   const surviving = state.order.filter(seat => !losers.includes(seat))
+  const nextTeams = oldTeams?.map(t => t.filter(seat => !losers.includes(seat))).filter(t => t.length > 0)
 
-  if (surviving.length <= 1) {
-    state.order = surviving
-    finish(s, losers)
+  if (nextTeams ? nextTeams.length <= 1 : surviving.length <= 1) {
+    if (nextTeams) {
+      state.teams = nextTeams
+      state.order = nextTeams.flat()
+      finish(s, losers, nextTeams[0] ?? [])
+    } else {
+      state.order = surviving
+      finish(s, losers)
+    }
     if (fromConcede) {
       state.at = 'over'
       state.step++
@@ -323,8 +360,16 @@ function eliminate(s: Subject, rawLosers: number[], fromConcede: boolean) {
   }
 
   const prevDefender = state.at === 'block' ? state.defenders?.[0] : undefined
-  state.order = surviving
-  if (state.active !== null && losers.includes(state.active)) state.active = null
+  const prevPriorityTeam = oldTeams && state.priority !== undefined ? oldTeams.findIndex(t => t.includes(state.priority!)) : -1
+  if (nextTeams) {
+    const activeTeamSurvived = state.active !== null && !!oldTeams?.[0].some(seat => !losers.includes(seat))
+    state.teams = nextTeams
+    state.order = nextTeams.flat()
+    state.active = activeTeamSurvived ? nextTeams[0][0] : null
+  } else {
+    state.order = surviving
+    if (state.active !== null && losers.includes(state.active)) state.active = null
+  }
   for (const seat of losers) {
     table.out(seat)
     if (state.mana) delete state.mana[seat]
@@ -334,6 +379,10 @@ function eliminate(s: Subject, rawLosers: number[], fromConcede: boolean) {
     if (!state.failedDraws.length) delete state.failedDraws
   }
   state.passes = 0
+  if (state.teamPassed) {
+    state.teamPassed = state.teamPassed.filter(seat => state.order.includes(seat))
+    if (!state.teamPassed.length) delete state.teamPassed
+  }
 
   // CR 800.4a step 1: objects owned by departing players leave the game.
   for (const seat of losers) table.removeOwned(seat)
@@ -422,13 +471,37 @@ function eliminate(s: Subject, rawLosers: number[], fromConcede: boolean) {
   combat.reconcileCombat(s, losers, state.at)
   refreshDamageDetails(s, table)
   commander.prune(s, losers)
+  refreshBoard(s)
 
-  if (!fromConcede) {
+  const restorePriority = () => {
+    if (oldTeams && nextTeams && prevPriorityTeam >= 0) {
+      const sameSurv = oldTeams[prevPriorityTeam].find(seat => surviving.includes(seat))
+      if (sameSurv !== undefined) {
+        state.priority = teams.primary(state, sameSurv)
+        if (state.teamPassed) {
+          state.teamPassed = state.teamPassed.filter(seat => teams.teamOf(state, state.priority!).includes(seat))
+          if (!state.teamPassed.length || teams.pendingPrioritySeats(state).length === 0) delete state.teamPassed
+        }
+        return
+      }
+      for (let i = 1; i <= oldTeams.length; i++) {
+        const cand = oldTeams[(prevPriorityTeam + i) % oldTeams.length].find(seat => surviving.includes(seat))
+        if (cand !== undefined) {
+          state.priority = teams.primary(state, cand)
+          delete state.teamPassed
+          return
+        }
+      }
+    }
     if (state.priority !== undefined && losers.includes(state.priority)) {
       state.priority = nextAfter(oldOrder, state.priority, surviving)
     } else if (state.priority === undefined) {
       state.priority = state.order[0]
     }
+  }
+
+  if (!fromConcede) {
+    restorePriority()
     return
   }
 
@@ -439,16 +512,14 @@ function eliminate(s: Subject, rawLosers: number[], fromConcede: boolean) {
   }
   switch (state.at) {
     case 'priority':
-      if (state.priority !== undefined && losers.includes(state.priority)) {
-        state.priority = nextAfter(oldOrder, state.priority, surviving)
-      }
+      restorePriority()
       settleAt('state')
       break
     case 'pay': {
       const caster = state.payment!.caster
       if (losers.includes(caster)) {
         delete state.payment
-        state.priority = nextAfter(oldOrder, caster, surviving)
+        restorePriority()
         settleAt('state')
       } else if (!paymentValid(s)) {
         endPayment(s)
@@ -549,9 +620,11 @@ function checkState(s: Subject) {
       }
     }
     const damaged = commander.damageLosses(s)
+    const poisonLimit = s.rules.poisonLoss ?? 10
     const losses = state.order.flatMap(seat => {
       const reasons = []
       if (table.stat(seat, 'Life') <= 0) reasons.push('has no life remaining')
+      if (table.hasStat('Poison') && table.stat(seat, 'Poison') >= poisonLimit) reasons.push('has lethal poison counters')
       if (state.failedDraws?.includes(seat)) reasons.push('cannot draw from an empty library')
       for (const d of damaged) if (d.seat === seat) reasons.push(d.reason)
       return reasons.length ? [{ seat, reason: reasons.join(' and ') }] : []
@@ -571,7 +644,7 @@ function checkState(s: Subject) {
 
     if (!dead.length && !losses.length) {
       commander.forget(s)
-      commander.show(s)
+      refreshBoard(s)
       refreshDamageDetails(s, table)
       return
     }
@@ -653,19 +726,23 @@ const cleanup = { name: 'remove marked damage and end-of-turn effects (514.2)', 
   }
 } }
 
-const excess = (s: Subject) => s.state.active === null ? 0 : Math.max(0, s.table.hand(s.state.active).length - 7)
+const discardingSeat = (s: Subject) => teams.activeSeats(s.state).find(seat => s.table.hand(seat).length > 7)
+const excess = (s: Subject) => {
+  const seat = discardingSeat(s)
+  return seat === undefined ? 0 : Math.max(0, s.table.hand(seat).length - 7)
+}
 const guard = (name: string, test: (s: Subject) => boolean): Guard<Subject> => ({ name, why: s => test(s) ? null : name })
 const live = guard('the game continues', s => s.state.winner === undefined)
-const give = { name: 'give the active player priority (117.3a–b, 800.4j)', run({ state }: Subject) { state.priority = state.order[0] } }
+const give = { name: 'give the active player priority (117.3a–b, 800.4j, 805.5)', run({ state }: Subject) { state.priority = state.order[0]; delete state.teamPassed } }
 const complete = { name: 'advance to the next step (500–514)', run: advance }
 
-const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514, 603.3b, 613, 616, 800, 802, 903)', 'enter', [
+const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514, 603.3b, 613, 616, 800, 802, 805, 810, 903)', 'enter', [
   { id: 'enter', kind: 'pass', title: 'Check turn-based actions' },
   { id: 'priority', kind: 'ask', title: 'Priority', text: ({ state }) => {
-    const last = state.passes === state.order.length - 1
+    const last = state.passes === teams.passLimit(state) - 1
     if (state.stack?.length) return last ? 'Pass to resolve the top spell.' : 'You have priority. The stack is shown in order of casting.'
     return last ? 'Everyone else passed. Pass to finish this step or phase.' : 'The stack is empty. You have priority.'
-  }, choices: s => actions(s, s.state.priority === s.state.active && !s.state.stack?.length && ['precombat', 'postcombat'].includes(s.state.current)) },
+  }, choices: s => actions(s, teams.isActiveSeat(s.state, s.actor ?? s.state.priority!) && !s.state.stack?.length && ['precombat', 'postcombat'].includes(s.state.current)) },
   { id: 'pay', kind: 'ask', title: 'Pay for the spell', text: paymentText, choices: paymentChoices },
   { id: 'check', kind: 'pass', title: 'Count consecutive passes' },
   { id: 'declare', kind: 'ask', title: 'Declare attackers', text: combat.attackText, choices: combat.attackChoices },
@@ -731,7 +808,7 @@ const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514
     } }, give] },
   { from: 'declare', port: 'none', to: 'state', then: [{ name: 'skip blockers and damage after this window (508.8)', run: s => s.table.say(s.state.active!, 'declares no attackers') }, give] },
   { from: 'enter', port: 'on', to: 'discard', when: [live, guard('cleanup requires a discard', s => s.state.current === 'cleanup' && excess(s) > 0)] },
-  { from: 'discard', port: 'discard', to: 'state', then: [{ name: 'discard down to seven (514.1)', run: s => s.table.discard(s.state.active!, s.ids!) }, cleanup] },
+  { from: 'discard', port: 'discard', to: 'enter', then: [{ name: 'discard down to seven (514.1)', run: s => s.table.discard(discardingSeat(s)!, s.ids!) }] },
   { from: 'enter', port: 'on', to: 'state', when: [live, guard('cleanup needs no discard', s => s.state.current === 'cleanup' && !excess(s))], then: [cleanup] },
   { from: 'enter', port: 'on', to: 'state', when: [live, guard('an ordinary priority window begins', s => !['attackers', 'blockers', 'firstDamage', 'damage', 'cleanup'].includes(s.state.current))], then: [give] },
   { from: 'priority', port: 'land', to: 'state', then: [{ name: 'play a land without using the stack (305.1)', run: playLand }] },
@@ -742,31 +819,51 @@ const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514
   { from: 'pay', port: 'spend', to: 'pay', then: [{ name: 'reserve a mana source', run: reserve }] },
   { from: 'pay', port: 'cancel', to: 'state', then: [{ name: 'abandon the uncommitted proposal', run: endPayment }] },
   { from: 'pay', port: 'confirm', to: 'state', then: [{ name: 'pay and cast the spell (601.2h–i)', run: commit }] },
-  { from: 'priority', port: 'pass', to: 'check', then: [{ name: 'record the pass (117.3d)', run({ state }) { state.passes++ } }] },
-  { from: 'check', port: 'on', to: 'state', when: [guard('another player can respond', s => s.state.passes < s.state.order.length)],
-    then: [{ name: 'offer priority in turn order', run({ state }) { state.priority = state.order[(state.order.indexOf(state.priority!) + 1) % state.order.length] } }] },
-  { from: 'check', port: 'on', to: 'state', when: [guard('everyone passed with a spell pending', s => s.state.passes === s.state.order.length && !!s.state.stack?.length)],
+  { from: 'priority', port: 'pass', to: 'check', then: [{ name: 'record the pass (117.3d, 805.5b)', run: s => teams.recordPass(s.state, s.actor ?? s.state.priority!) }] },
+  { from: 'check', port: 'on', to: 'state', when: [guard('a teammate still has priority (805.5)', s => !!s.state.teamPassed?.length)] },
+  { from: 'check', port: 'on', to: 'state', when: [guard('another player or team can respond', s => !s.state.teamPassed?.length && s.state.passes < teams.passLimit(s.state))],
+    then: [{ name: 'offer priority in turn order', run({ state }) { state.priority = teams.nextPriority(state); delete state.teamPassed } }] },
+  { from: 'check', port: 'on', to: 'state', when: [guard('everyone passed with a spell pending', s => !s.state.teamPassed?.length && s.state.passes === teams.passLimit(s.state) && !!s.state.stack?.length)],
     then: [{ name: 'resolve one spell (117.4)', run: s => resolve(s, resolveHooks) }, give] },
-  { from: 'check', port: 'on', to: 'enter', when: [guard('everyone passed on an empty stack (117.4)', s => s.state.passes === s.state.order.length && !s.state.stack?.length)],
-    then: [{ name: 'clear priority', run({ state }) { state.passes = 0; delete state.priority } },
+  { from: 'check', port: 'on', to: 'enter', when: [guard('everyone passed on an empty stack (117.4)', s => !s.state.teamPassed?.length && s.state.passes === teams.passLimit(s.state) && !s.state.stack?.length)],
+    then: [{ name: 'clear priority', run({ state }) { state.passes = 0; delete state.priority; delete state.teamPassed } },
       { name: 'advance or repeat cleanup (514.3a)', run: s => s.state.current === 'cleanup' ? enter(s, 'cleanup') : advance(s) }] },
 ])
 
 export const turns: TurnRules = {
   gate, manualStackSlot: 'spell', exileZone: 'Exiled',
   begin(c, table, starter, step) {
-    const ring = clockwise(c.seats), at = ring.indexOf(starter)
-    const order = [...ring.slice(at), ...ring.slice(0, at)]
-    const state: State = { ...gate.begin(), step, current: 'untap', label: '', active: starter, number: 0, passes: 0, order }
+    const rules = c as MagicConfiguration
+    let order: number[], active: number, stateTeams: number[][] | undefined
+    if (rules.teams?.length) {
+      const ti = rules.teams.findIndex(t => t.includes(starter))
+      const idx = ti >= 0 ? ti : 0
+      stateTeams = [...rules.teams.slice(idx), ...rules.teams.slice(0, idx)].map(t => [...t])
+      order = stateTeams.flat()
+      active = stateTeams[0][0]
+    } else {
+      const ring = clockwise(c.seats), at = ring.indexOf(starter)
+      order = [...ring.slice(at), ...ring.slice(0, at)]
+      active = starter
+    }
+    const state: State = { ...gate.begin(), step, current: 'untap', label: '', active, number: 0, passes: 0, order, ...(stateTeams ? { teams: stateTeams } : {}) }
     c.turns = state
     commander.designate(state, (c as { commanders?: DesignatedCard[] }).commanders)
     const s = subject(c, table)
     beginTurn(s)
-    gate.settle(state, s, table.trace, () => table.name(starter))
+    gate.settle(state, s, table.trace, () => table.name(active))
+    refreshBoard(s)
   },
   ask(c, table, viewer) {
     const s = subject(c, table), { state } = s, place = gate.place(state)
     if (place.kind !== 'ask') return null
+    if (place.id === 'priority' && state.teams?.length) {
+      const pending = teams.pendingPrioritySeats(state)
+      if (viewer === null || !pending.includes(viewer)) return { card: null, waiting: pending.map(table.name), question: null }
+      return { card: null, waiting: [], question: {
+        step: state.step, title: state.label, text: place.text(s), choices: place.choices({ ...s, actor: viewer }),
+      } }
+    }
     const seat = place.id === 'block' ? state.defenders![0]
       : place.id === 'pay' ? state.payment!.caster
       : place.id === 'trigger' ? pendingGroup(s)!.seat
@@ -774,11 +871,12 @@ export const turns: TurnRules = {
       : place.id === 'eventReplace' ? replacements.waiting(s)!.seat
       : place.id === 'commander' ? commander.waiting(s)!.owner
       : place.id === 'replace' ? commander.replacement(s)!.commander.owner
+      : place.id === 'discard' ? discardingSeat(s)!
       : place.id === 'priority' ? state.priority!
       : state.active!
     if (viewer !== seat) return { card: null, waiting: [table.name(seat)], question: null }
     return { card: null, waiting: [], question: {
-      step: state.step, title: place.id === 'priority' ? state.label : place.title, text: place.text(s), choices: place.choices(s),
+      step: state.step, title: place.id === 'priority' ? state.label : place.title, text: place.text(s), choices: place.choices({ ...s, actor: seat }),
       ...(place.id === 'discard' && { cards: table.hand(seat).map(card => ({ card, ok: true })), least: excess(s), most: excess(s), ordered: true }),
     } }
   },
@@ -790,7 +888,7 @@ export const turns: TurnRules = {
       if (!ids || ids.length !== q.least || new Set(ids).size !== ids.length || ids.some(id => !q.cards!.some(x => x.card.id === id))) return false
     } else if (ids) return false
     const about = () => table.name(seat)
-    if (gate.take(s.state, answer.port, { ...s, ids, value: answer.value }, table.trace, about)) return false
+    if (gate.take(s.state, answer.port, { ...s, ids, value: answer.value, actor: seat }, table.trace, about)) return false
     gate.settle(s.state, s, table.trace, about)
     return true
   },

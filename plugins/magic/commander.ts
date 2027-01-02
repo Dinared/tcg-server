@@ -186,10 +186,10 @@ export function prune(s: Subject, losers: number[]) {
 }
 
 /** Public tax and damage lines. Damage stays listed after a player leaves the game. */
-export function show(s: Subject) {
+export function boardLines(s: Subject): string[] {
   const c = s.state.commanders
-  if (!c) return
-  s.state.board = c.list.flatMap(x => {
+  if (!c) return []
+  return c.list.flatMap(x => {
     const lines: string[] = []
     for (const [caster, count] of Object.entries(c.casts[x.id] ?? {})) {
       if (!count) continue
@@ -201,5 +201,10 @@ export function show(s: Subject) {
     }
     return lines
   })
-  if (!s.state.board.length) delete s.state.board
+}
+
+export function show(s: Subject) {
+  const lines = boardLines(s)
+  if (lines.length) s.state.board = lines
+  else delete s.state.board
 }

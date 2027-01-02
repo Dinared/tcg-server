@@ -5,6 +5,7 @@ import type { Choice } from '../../server/rules/gate.ts'
 import * as commander from './commander.ts'
 import { type ContinuousEffect, deriveBoard } from './layers.ts'
 import type { DamageEvent, DieEvent, EventTarget, PendingEvent, PreventionShield } from './replacements.ts'
+import * as teams from './teams.ts'
 import { basicManaOf, type Instruction, type Keyword, readCard, type TargetSpec, targetsOf } from './text.ts'
 
 export type TargetRef = EventTarget
@@ -49,7 +50,11 @@ interface Payment {
 
 export interface Casting extends TurnState, commander.Commanders {
   order: number[]
+  teams?: number[][]
+  teamPassed?: number[]
+  active: number | null
   landPlayed?: boolean
+  landsPlayed?: number[]
   payment?: Payment
   failedDraws?: number[]
   effects?: ContinuousEffect[]
@@ -66,9 +71,14 @@ export interface Casting extends TurnState, commander.Commanders {
 export interface CastSubject {
   state: Casting
   table: TurnTable
-  rules: { commanderTax: number; commanderDamage: number | null }
+  rules: { commanderTax: number; commanderDamage: number | null; sharedLife?: boolean }
   value?: number
+  actor?: number
 }
+
+const actingSeat = (s: CastSubject) => s.actor ?? s.state.priority!
+const hasPlayedLand = (state: Casting, seat: number) =>
+  !!state.landsPlayed?.includes(seat) || (!state.teams?.length && !!state.landPlayed)
 
 export interface ResolveHooks {
   drain(s: CastSubject): void
@@ -148,7 +158,7 @@ function distinct(choices: Choice[]) {
 const formatCost = (p: ReturnType<TurnTable['print']>) => (p.fields.Cost ?? p.fields.cost ?? '').trim()
 
 export function actions(s: CastSubject, main: boolean): Choice[] {
-  const { state, table } = s, seat = state.priority!
+  const { state, table } = s, seat = actingSeat(s)
   const choices: Choice[] = [{ port: 'pass', label: 'Pass priority' }]
   const available = resources(s, seat)
   table.field(seat).forEach((card, value) => {
@@ -159,7 +169,7 @@ export function actions(s: CastSubject, main: boolean): Choice[] {
     const p = table.print(card), parsed = readCard(p)
     if (!parsed.ok) return
     if (parsed.category === 'land') {
-      if (main && !state.landPlayed) choices.push({ port: 'land', value, label: `Play ${p.name}` })
+      if (main && !hasPlayedLand(state, seat)) choices.push({ port: 'land', value, label: `Play ${p.name}` })
       return
     }
     if (!main && parsed.category !== 'instant') return
@@ -179,25 +189,30 @@ export function actions(s: CastSubject, main: boolean): Choice[] {
   return distinct(choices)
 }
 
-export function playLand({ state, table, value }: CastSubject) {
-  const seat = state.priority!, card = table.hand(seat)[value!]
+export function playLand(s: CastSubject) {
+  const { state, table, value } = s, seat = actingSeat(s), card = table.hand(seat)[value!]
   table.playPermanent(card)
-  state.landPlayed = true
+  if (state.teams?.length) (state.landsPlayed ??= []).push(seat)
+  else state.landPlayed = true
+  delete state.teamPassed
   state.passes = 0
+  state.priority = teams.primary(state, seat)
   table.say(seat, `plays ${table.print(card).name}`)
 }
 
-export function tap({ state, table, value }: CastSubject) {
-  const seat = state.priority!, card = table.field(seat)[value!], p = table.print(card), mana = basicManaOf(p)!
+export function tap(s: CastSubject) {
+  const { state, table, value } = s, seat = actingSeat(s), card = table.field(seat)[value!], p = table.print(card), mana = basicManaOf(p)!
   table.tap(card)
   const pools = state.mana ??= {}
   ;(pools[seat] ??= []).push(mana)
+  delete state.teamPassed
   state.passes = 0
+  state.priority = teams.primary(state, seat)
   table.say(seat, `taps ${p.name} for {${mana}}`)
 }
 
-export function propose({ state, table, value }: CastSubject) {
-  const caster = state.priority!, card = table.hand(caster)[value!], parsed = readCard(table.print(card))
+export function propose(s: CastSubject) {
+  const { state, table, value } = s, caster = actingSeat(s), card = table.hand(caster)[value!], parsed = readCard(table.print(card))
   if (!parsed.ok || !parsed.cost) throw new Error('Spell is not castable')
   state.payment = {
     caster, card: card.id, cost: parsed.cost, paid: [],
@@ -208,7 +223,7 @@ export function propose({ state, table, value }: CastSubject) {
 
 /** The tax is locked in with the rest of the cost (601.2f). */
 export function proposeCommander(s: CastSubject) {
-  const { state, table, value } = s, caster = state.priority!, card = commander.castable(s, caster)[value!]
+  const { state, table, value } = s, caster = actingSeat(s), card = commander.castable(s, caster)[value!]
   const parsed = readCard(table.print(card)), tax = commander.tax(s, caster, card)
   if (!parsed.ok || !parsed.cost) throw new Error('Commander is not castable')
   state.payment = {
@@ -274,7 +289,7 @@ export function reserve(s: CastSubject) {
 }
 
 export function endPayment({ state }: CastSubject) {
-  state.priority = state.payment!.caster
+  state.priority = teams.primary(state, state.payment!.caster)
   delete state.payment
 }
 
@@ -299,6 +314,7 @@ export function commit(s: CastSubject) {
       ...(parsed.keywords.includes('deathtouch') ? { sourceDeathtouch: true } : {}),
     }
   }
+  delete state.teamPassed
   state.passes = 0
   table.say(caster, `casts ${p.name} ${formatCost(p)}${tax === undefined ? '' : ` from the command zone${tax ? ` with {${tax}} tax` : ''}`}${tgtText}`)
   // A completed cast counts even if the spell is later countered (903.8).
@@ -445,7 +461,20 @@ export function executeInstructions(
         hooks.onLeaveBattlefield(s, ref.cardId)
         table.say(card.owner, `returns ${table.print(card).name} to their hand`)
       }
+    } else if (ins.do === 'poison') {
+      const ref = targets[tIdx], spec = targetsNeeded[tIdx++]
+      if (!isTargetLegal(s, ref, spec) || ref.kind !== 'player') continue
+      const total = teams.adjustPoison(s, ref.seat, ins.amount)
+      table.say(ref.seat, `gets ${ins.amount} poison counter${ins.amount === 1 ? '' : 's'} (total ${total})`)
     } else if (ins.do === 'gainLife' || ins.do === 'loseLife') {
+      if (ins.who === 'eachOpponent') {
+        const delta = ins.do === 'gainLife' ? ins.amount : -ins.amount
+        for (const opp of teams.opponentsOf(state, item.controller)) {
+          const life = teams.adjustLife(s, opp, delta)
+          table.say(opp, `${delta >= 0 ? 'gains' : 'loses'} ${Math.abs(delta)} life and has ${life} life`)
+        }
+        continue
+      }
       let seat: number
       if (ins.who === 'you') seat = item.controller
       else {
@@ -454,11 +483,19 @@ export function executeInstructions(
         seat = ref.seat
       }
       const delta = ins.do === 'gainLife' ? ins.amount : -ins.amount
-      const life = table.adjustStat(seat, 'Life', delta)
+      const life = teams.adjustLife(s, seat, delta)
       table.say(seat, `${delta >= 0 ? 'gains' : 'loses'} ${Math.abs(delta)} life and has ${life} life`)
     } else if (ins.do === 'draw') {
-      for (let i = 0; i < ins.amount; i++) {
-        if (!table.draw(item.controller)) (state.failedDraws ??= []).push(item.controller)
+      if (ins.who === 'eachPlayer') {
+        for (const seat of state.order) {
+          for (let i = 0; i < ins.amount; i++) {
+            if (!table.draw(seat)) (state.failedDraws ??= []).push(seat)
+          }
+        }
+      } else {
+        for (let i = 0; i < ins.amount; i++) {
+          if (!table.draw(item.controller)) (state.failedDraws ??= []).push(item.controller)
+        }
       }
     } else if (ins.do === 'prevent') {
       const ref = targets[tIdx], spec = targetsNeeded[tIdx++]
