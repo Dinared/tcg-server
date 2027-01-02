@@ -26,10 +26,13 @@ use crate::scene::{
 };
 use crate::sprites::SpriteVertex;
 use crate::text::{
-    DynamicTextureCache, render_card_note_rgba, render_nameplate_rgba, render_paper_note_rgba,
-    render_scrap_rgba, render_seat_portrait_rgba, render_vitals_badge_rgba,
+    DynamicTextureCache, TextTextureRequest, render_card_note_rgba, render_nameplate_rgba,
+    render_paper_note_rgba, render_scrap_rgba, render_seat_portrait_rgba,
+    render_vitals_badge_rgba,
 };
-use crate::textures::{TextureCache, TextureKind, TexturePriority, decode_png_linear_sheet};
+use crate::textures::{
+    TextureCache, TextureKind, TexturePriority, decode_base64, decode_png_linear_sheet,
+};
 
 const MAX_MAT_MARKS: usize = 64;
 const MAX_MAT_WORDS: usize = 64;
@@ -2424,6 +2427,33 @@ impl Renderer {
         }
     }
 
+    pub fn take_pending_text_requests(&mut self) -> Vec<TextTextureRequest> {
+        self.text_cache.take_pending_requests()
+    }
+
+    pub fn requeue_unupgraded_text(&mut self) {
+        self.text_cache.requeue_unupgraded();
+    }
+
+    pub fn set_text_texture_png(&mut self, key: &str, png_base64: &str) -> Option<(u32, u32)> {
+        let bytes = decode_base64(png_base64)?;
+        let rgba = image::load_from_memory(&bytes).ok()?.to_rgba8();
+        let (w, h) = (rgba.width(), rgba.height());
+        if w == 0 || h == 0 || w > 1024 || h > 1024 {
+            return None;
+        }
+        self.text_cache.upsert_upgraded_rgba(
+            &self.device,
+            &self.queue,
+            key,
+            self.frame_index,
+            w,
+            h,
+            rgba.into_raw(),
+        );
+        Some((w, h))
+    }
+
     fn apply_mat_print_mips(&mut self, mips: &[(u32, u32, Vec<u8>)]) {
         let tex = create_mat_sheet_texture(&self.device, &self.queue, mips);
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
@@ -3273,10 +3303,25 @@ impl Renderer {
         for cmd in &self.figure_draws {
             if let FigureTexRef::Nameplate(ref label, ref color) = cmd.tex_kind {
                 let key = format!("plate:{color}:{label}");
-                self.text_cache.get_or_insert(&self.device, &self.queue, &key, self.frame_index, || render_nameplate_rgba(label, color));
-            } else if let FigureTexRef::Portrait(_, seat) = cmd.tex_kind {
+                self.text_cache.ensure_nameplate(
+                    &self.device,
+                    &self.queue,
+                    &key,
+                    label,
+                    color,
+                    self.frame_index,
+                );
+            } else if let FigureTexRef::Portrait(ref url, seat) = cmd.tex_kind {
                 let key = format!("seat_portrait:{seat}");
-                self.text_cache.get_or_insert(&self.device, &self.queue, &key, self.frame_index, || render_seat_portrait_rgba(seat));
+                let need_cef = url.is_empty();
+                self.text_cache.ensure_seat_portrait(
+                    &self.device,
+                    &self.queue,
+                    &key,
+                    seat,
+                    need_cef,
+                    self.frame_index,
+                );
             }
         }
         for cmd in &self.paper_draws {

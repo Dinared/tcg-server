@@ -1,8 +1,92 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::scene::parse_hex_color;
 
 const MAX_DYNAMIC_TEXTURES: usize = 128;
+const MAX_DYNAMIC_MIPS: u32 = 6;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextTextureRequest {
+    Nameplate {
+        key: String,
+        label: String,
+        color: String,
+    },
+    SeatPortrait {
+        key: String,
+        seat: usize,
+    },
+}
+
+fn srgb_u8_to_linear(v: u8) -> f32 {
+    let c = v as f32 / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn linear_to_srgb_u8(c: f32) -> u8 {
+    let c = c.clamp(0.0, 1.0);
+    let s = if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+}
+
+/// Generates straight-alpha mipmaps with linear alpha-weighted averaging so transparent edges do not fringe dark.
+pub fn generate_mips_straight_alpha(
+    width: u32,
+    height: u32,
+    base_rgba: Vec<u8>,
+    max_levels: u32,
+) -> Vec<(u32, u32, Vec<u8>)> {
+    let levels = max_levels.max(1);
+    let mut out = Vec::with_capacity(levels as usize);
+    out.push((width.max(1), height.max(1), base_rgba));
+    let mut cur_w = width.max(1);
+    let mut cur_h = height.max(1);
+    for _ in 1..levels {
+        if cur_w == 1 && cur_h == 1 {
+            break;
+        }
+        let next_w = (cur_w / 2).max(1);
+        let next_h = (cur_h / 2).max(1);
+        let src = &out.last().unwrap().2;
+        let mut dst = vec![0u8; (next_w * next_h * 4) as usize];
+        for y in 0..next_h {
+            let sy0 = (y * 2).min(cur_h - 1);
+            let sy1 = (sy0 + 1).min(cur_h - 1);
+            for x in 0..next_w {
+                let sx0 = (x * 2).min(cur_w - 1);
+                let sx1 = (sx0 + 1).min(cur_w - 1);
+                let (mut r, mut g, mut b, mut sum_a) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
+                for (sx, sy) in [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)] {
+                    let i = ((sy * cur_w + sx) * 4) as usize;
+                    let a = src[i + 3] as f32 / 255.0;
+                    r += srgb_u8_to_linear(src[i]) * a;
+                    g += srgb_u8_to_linear(src[i + 1]) * a;
+                    b += srgb_u8_to_linear(src[i + 2]) * a;
+                    sum_a += a;
+                }
+                let o = ((y * next_w + x) * 4) as usize;
+                if sum_a > 1e-4 {
+                    dst[o] = linear_to_srgb_u8(r / sum_a);
+                    dst[o + 1] = linear_to_srgb_u8(g / sum_a);
+                    dst[o + 2] = linear_to_srgb_u8(b / sum_a);
+                }
+                dst[o + 3] = (sum_a * 0.25 * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+            }
+        }
+        out.push((next_w, next_h, dst));
+        cur_w = next_w;
+        cur_h = next_h;
+    }
+    out
+}
 
 #[allow(dead_code)]
 pub struct DynamicTexEntry {
@@ -11,6 +95,7 @@ pub struct DynamicTexEntry {
     pub width: u32,
     pub height: u32,
     last_used_frame: u64,
+    upgraded: bool,
 }
 
 /// Bounded LRU cache for procedurally rasterized UI/label RGBA textures.
@@ -18,6 +103,8 @@ pub struct DynamicTextureCache {
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     entries: HashMap<String, DynamicTexEntry>,
+    pending_requests: Vec<TextTextureRequest>,
+    requested_keys: HashSet<String>,
 }
 
 impl DynamicTextureCache {
@@ -35,6 +122,95 @@ impl DynamicTextureCache {
             layout,
             sampler,
             entries: HashMap::new(),
+            pending_requests: Vec::new(),
+            requested_keys: HashSet::new(),
+        }
+    }
+
+    fn upload_rgba_entry(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+        frame_index: u64,
+        upgraded: bool,
+    ) -> DynamicTexEntry {
+        let w = width.max(1);
+        let h = height.max(1);
+        let mips = generate_mips_straight_alpha(w, h, rgba, MAX_DYNAMIC_MIPS);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("dynamic text texture"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: mips.len() as u32,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (mip_idx, (mw, mh, data)) in mips.iter().enumerate() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: mip_idx as u32,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(mw * 4),
+                    rows_per_image: Some(*mh),
+                },
+                wgpu::Extent3d {
+                    width: *mw,
+                    height: *mh,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("dynamic text bind group"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        });
+        DynamicTexEntry {
+            _texture: texture,
+            bind_group,
+            width: w,
+            height: h,
+            last_used_frame: frame_index,
+            upgraded,
+        }
+    }
+
+    fn evict_if_full(&mut self) {
+        if self.entries.len() >= MAX_DYNAMIC_TEXTURES
+            && let Some(victim) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, e)| e.last_used_frame)
+                .map(|(k, _)| k.clone())
+        {
+            self.entries.remove(&victim);
+            self.requested_keys.remove(&victim);
         }
     }
 
@@ -47,83 +223,117 @@ impl DynamicTextureCache {
         build: impl FnOnce() -> (u32, u32, Vec<u8>),
     ) -> &wgpu::BindGroup {
         if !self.entries.contains_key(key) {
-            if self.entries.len() >= MAX_DYNAMIC_TEXTURES
-                && let Some(victim) = self
-                    .entries
-                    .iter()
-                    .min_by_key(|(_, e)| e.last_used_frame)
-                    .map(|(k, _)| k.clone())
-            {
-                self.entries.remove(&victim);
-            }
+            self.evict_if_full();
             let (width, height, rgba) = build();
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("dynamic text texture"),
-                size: wgpu::Extent3d {
-                    width: width.max(1),
-                    height: height.max(1),
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &rgba,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width.max(1) * 4),
-                    rows_per_image: Some(height.max(1)),
-                },
-                wgpu::Extent3d {
-                    width: width.max(1),
-                    height: height.max(1),
-                    depth_or_array_layers: 1,
-                },
+            let entry = Self::upload_rgba_entry(
+                device,
+                queue,
+                &self.layout,
+                &self.sampler,
+                width,
+                height,
+                rgba,
+                frame_index,
+                false,
             );
-            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("dynamic text bind group"),
-                layout: &self.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                ],
-            });
-            self.entries.insert(
-                key.to_owned(),
-                DynamicTexEntry {
-                    _texture: texture,
-                    bind_group,
-                    width,
-                    height,
-                    last_used_frame: frame_index,
-                },
-            );
+            self.entries.insert(key.to_owned(), entry);
         }
         let entry = self.entries.get_mut(key).expect("just inserted");
         entry.last_used_frame = frame_index;
         &entry.bind_group
     }
 
+    pub fn upsert_upgraded_rgba(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: &str,
+        frame_index: u64,
+        width: u32,
+        height: u32,
+        rgba: Vec<u8>,
+    ) {
+        if !self.entries.contains_key(key) {
+            self.evict_if_full();
+        }
+        let entry = Self::upload_rgba_entry(
+            device,
+            queue,
+            &self.layout,
+            &self.sampler,
+            width,
+            height,
+            rgba,
+            frame_index,
+            true,
+        );
+        self.entries.insert(key.to_owned(), entry);
+        self.requested_keys.insert(key.to_owned());
+    }
+
+    pub fn ensure_nameplate(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: &str,
+        label: &str,
+        color: &str,
+        frame_index: u64,
+    ) -> &wgpu::BindGroup {
+        let should_request = !self.requested_keys.contains(key)
+            && !self.entries.get(key).is_some_and(|e| e.upgraded);
+        if should_request {
+            self.requested_keys.insert(key.to_owned());
+            self.pending_requests.push(TextTextureRequest::Nameplate {
+                key: key.to_owned(),
+                label: label.to_owned(),
+                color: color.to_owned(),
+            });
+        }
+        self.get_or_insert(device, queue, key, frame_index, || {
+            render_nameplate_rgba(label, color)
+        })
+    }
+
+    pub fn ensure_seat_portrait(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: &str,
+        seat: usize,
+        request_cef: bool,
+        frame_index: u64,
+    ) -> &wgpu::BindGroup {
+        if request_cef
+            && !self.requested_keys.contains(key)
+            && !self.entries.get(key).is_some_and(|e| e.upgraded)
+        {
+            self.requested_keys.insert(key.to_owned());
+            self.pending_requests
+                .push(TextTextureRequest::SeatPortrait {
+                    key: key.to_owned(),
+                    seat,
+                });
+        }
+        self.get_or_insert(device, queue, key, frame_index, || {
+            render_seat_portrait_rgba(seat)
+        })
+    }
+
+    pub fn take_pending_requests(&mut self) -> Vec<TextTextureRequest> {
+        std::mem::take(&mut self.pending_requests)
+    }
+
+    pub fn requeue_unupgraded(&mut self) {
+        self.requested_keys
+            .retain(|k| self.entries.get(k).is_some_and(|e| e.upgraded));
+    }
+
     #[allow(dead_code)]
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.pending_requests.clear();
+        self.requested_keys.clear();
     }
 }
 
@@ -309,25 +519,31 @@ fn char_strokes(ch: char) -> (f32, &'static [&'static [(f32, f32)]]) {
     }
 }
 
-fn measure_text(text: &str, tall: f32, gap: f32) -> f32 {
+fn measure_text_stretched(text: &str, tall: f32, gap: f32, x_scale: f32) -> f32 {
     let mut chars = text.chars();
     let Some(first) = chars.next() else {
         return 0.0;
     };
-    let mut w = char_strokes(first).0 * tall;
+    let mut w = char_strokes(first).0 * tall * x_scale;
     for ch in chars {
-        w += (gap + char_strokes(ch).0) * tall;
+        w += (gap + char_strokes(ch).0 * x_scale) * tall;
     }
     w
 }
 
-fn draw_text(
+fn measure_text(text: &str, tall: f32, gap: f32) -> f32 {
+    measure_text_stretched(text, tall, gap, 1.0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_text_stretched(
     canvas: &mut Canvas,
     text: &str,
     x: f32,
     y: f32,
     tall: f32,
     gap: f32,
+    x_scale: f32,
     radius: f32,
     col: [u8; 4],
     handwritten: bool,
@@ -336,7 +552,7 @@ fn draw_text(
     let len = text.chars().count() as f32;
     for (i, ch) in text.chars().enumerate() {
         let (wf, strokes) = char_strokes(ch);
-        let cw = wf * tall;
+        let cw = wf * tall * x_scale;
         let jitter_y = if handwritten {
             ((i as f32 * 2.4 + len).sin()) * tall * 0.04
         } else {
@@ -358,6 +574,21 @@ fn draw_text(
         }
         cursor += cw + gap * tall;
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_text(
+    canvas: &mut Canvas,
+    text: &str,
+    x: f32,
+    y: f32,
+    tall: f32,
+    gap: f32,
+    radius: f32,
+    col: [u8; 4],
+    handwritten: bool,
+) {
+    draw_text_stretched(canvas, text, x, y, tall, gap, 1.0, radius, col, handwritten);
 }
 
 fn draw_icon(canvas: &mut Canvas, kind: &str, x: f32, y: f32, tall: f32, radius: f32, col: [u8; 4]) {
@@ -396,29 +627,31 @@ fn draw_icon(canvas: &mut Canvas, kind: &str, x: f32, y: f32, tall: f32, radius:
     }
 }
 
-/// Dark rounded nameplate matching `client/src/figures.ts::write`.
+/// Dark rounded nameplate matching `client/src/figures.ts::write` (fallback before CEF Canvas2D upgrade).
 pub fn render_nameplate_rgba(text: &str, border_hex: &str) -> (u32, u32, Vec<u8>) {
-    let (w, h) = (512usize, 68usize);
+    let (w, h) = (768usize, 98usize);
     let mut c = Canvas::new(w, h, [0, 0, 0, 0]);
     let clean = text.trim();
-    let tall = 26.0_f32;
+    let tall = 36.0_f32;
     let gap = 0.14_f32;
-    let raw_w = measure_text(clean, tall, gap);
-    let scale = if raw_w > 430.0 { 430.0 / raw_w } else { 1.0 };
+    let x_scale = 1.30_f32;
+    let raw_w = measure_text_stretched(clean, tall, gap, x_scale);
+    let scale = if raw_w > 660.0 { 660.0 / raw_w } else { 1.0 };
     let draw_tall = tall * scale;
     let drawn_w = raw_w * scale;
-    let pill_w = (drawn_w + 54.0).clamp(110.0, 496.0);
+    let pill_w = (drawn_w + 70.0).clamp(140.0, 740.0);
     let left = (w as f32 - pill_w) * 0.5;
-    c.fill_rounded_rect(left, 6.0, pill_w, 56.0, 22.0, [18, 21, 30, 225]);
-    c.stroke_rounded_rect(left, 6.0, pill_w, 56.0, 22.0, 4.0, rgba_from_hex(border_hex, 255));
-    draw_text(
+    c.fill_rounded_rect(left, 6.0, pill_w, 86.0, 34.0, [18, 21, 30, 225]);
+    c.stroke_rounded_rect(left, 6.0, pill_w, 86.0, 34.0, 6.0, rgba_from_hex(border_hex, 255));
+    draw_text_stretched(
         &mut c,
         clean,
         (w as f32 - drawn_w) * 0.5,
         (h as f32 - draw_tall) * 0.5,
         draw_tall,
         gap,
-        (2.1 * scale).max(1.2),
+        x_scale,
+        (3.2 * scale).max(1.8),
         [255, 255, 255, 255],
         false,
     );
@@ -427,19 +660,21 @@ pub fn render_nameplate_rgba(text: &str, border_hex: &str) -> (u32, u32, Vec<u8>
 
 /// Fallback portrait showing the player's seat number on cream paper (`figures.ts::maskPicture`).
 pub fn render_seat_portrait_rgba(seat_num: usize) -> (u32, u32, Vec<u8>) {
-    let (w, h) = (256usize, 256usize);
+    let (w, h) = (512usize, 512usize);
     let mut c = Canvas::new(w, h, [251, 248, 240, 255]);
     let label = (seat_num + 1).to_string();
-    let tall = 128.0_f32;
-    let text_w = measure_text(&label, tall, 0.14);
-    draw_text(
+    let tall = 200.0_f32;
+    let x_scale = 1.25_f32;
+    let text_w = measure_text_stretched(&label, tall, 0.14, x_scale);
+    draw_text_stretched(
         &mut c,
         &label,
         (w as f32 - text_w) * 0.5,
         (h as f32 - tall) * 0.5,
         tall,
         0.14,
-        10.0,
+        x_scale,
+        16.0,
         [70, 80, 107, 255],
         false,
     );
@@ -559,6 +794,7 @@ mod tests {
     #[test]
     fn renders_non_empty_text_and_icon_textures() {
         let (nw, nh, np) = render_nameplate_rgba("Alice · Life 20", "#4875de");
+        assert_eq!((nw, nh), (768, 98));
         assert_eq!(np.len(), (nw * nh * 4) as usize);
         assert!(np.chunks_exact(4).any(|p| p[3] > 200));
 
@@ -576,6 +812,28 @@ mod tests {
         assert_eq!(cp.len(), (cw * ch * 4) as usize);
 
         let (fw, fh, fp) = render_seat_portrait_rgba(1);
+        assert_eq!((fw, fh), (512, 512));
         assert_eq!(fp.len(), (fw * fh * 4) as usize);
+    }
+
+    #[test]
+    fn straight_alpha_mipmaps_preserve_edge_color_and_npot_sizes() {
+        let dims: Vec<(u32, u32)> = generate_mips_straight_alpha(768, 98, vec![0u8; 768 * 98 * 4], 6)
+            .into_iter()
+            .map(|(w, h, _)| (w, h))
+            .collect();
+        assert_eq!(dims, vec![(768, 98), (384, 49), (192, 24), (96, 12), (48, 6), (24, 3)]);
+
+        // One opaque white pixel with three transparent black pixels must stay white, not darken.
+        let base = vec![
+            255, 255, 255, 255, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        let mips = generate_mips_straight_alpha(2, 2, base, 2);
+        assert_eq!(mips.len(), 2);
+        assert_eq!(mips[1].2[0], 255);
+        assert_eq!(mips[1].2[1], 255);
+        assert_eq!(mips[1].2[2], 255);
+        assert!(mips[1].2[3] >= 63 && mips[1].2[3] <= 65);
     }
 }

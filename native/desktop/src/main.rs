@@ -38,9 +38,11 @@ use background::SITE_COUNT;
 use cef_host::{
     AppShared, ClientShared, HostCommand, UserEvent, dispatch_clipboard_copy,
     dispatch_clipboard_paste, dispatch_clipboard_result, dispatch_host_event,
+    dispatch_render_nameplate, dispatch_render_seat_portrait,
 };
 use effects::{AuraInstance, ParticleInput};
 use input::{ClipboardShortcut, InputState, KeyIntercept};
+use text::TextTextureRequest;
 use launcher::{
     DesktopState, LauncherServer, PlayerProfileStore, build_redacted_diagnostics, discover_lan_ips,
     query_connected_players,
@@ -677,6 +679,32 @@ impl DesktopAppState {
         }
     }
 
+    fn flush_text_requests(&self) {
+        let Some(shared) = &self.client_shared else {
+            return;
+        };
+        if !shared.main_frame_loaded.lock().is_ok_and(|g| *g) {
+            return;
+        }
+        let Some(frame) = shared.main_frame() else {
+            return;
+        };
+        let requests = match shared.renderer.lock() {
+            Ok(mut r) => r.take_pending_text_requests(),
+            Err(_) => return,
+        };
+        for req in requests {
+            match req {
+                TextTextureRequest::Nameplate { key, label, color } => {
+                    dispatch_render_nameplate(&frame, &key, &label, &color);
+                }
+                TextTextureRequest::SeatPortrait { key, seat } => {
+                    dispatch_render_seat_portrait(&frame, &key, seat);
+                }
+            }
+        }
+    }
+
     fn drain_commands(&mut self) {
         let Some(shared) = self.client_shared.clone() else {
             return;
@@ -716,6 +744,7 @@ impl DesktopAppState {
                         r.textures
                             .set_origin_and_reset_scope(&r.queue, resolved_origin.clone());
                         r.clear_mat_print_sheet();
+                        r.requeue_unupgraded_text();
                     }
                     self.scene.init_room(me, back_url, zone_layouts);
                     eprintln!("[telemetry] initRoom id={room_id} me={me} origin={resolved_origin}");
@@ -1198,6 +1227,21 @@ impl DesktopAppState {
                 }
                 HostCommand::ClipboardPaste => {
                     self.spawn_clipboard_paste();
+                }
+                HostCommand::SetTextTexture {
+                    key,
+                    width: _,
+                    height: _,
+                    png_base64,
+                } => {
+                    if let Ok(mut renderer) = shared.renderer.lock()
+                        && let Some((w, h)) = renderer.set_text_texture_png(&key, &png_base64)
+                    {
+                        eprintln!("[telemetry] setTextTexture key={key} size={w}x{h}");
+                        if let Some(window) = &self.window {
+                            window.request_redraw();
+                        }
+                    }
                 }
                 HostCommand::ConfirmQuit => {
                     self.quit_confirmed = true;
@@ -1737,6 +1781,7 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
             self.push_host_state();
         }
         self.flush_ready_sprites();
+        self.flush_text_requests();
         self.maybe_fallback_to_cpu();
         self.maybe_run_eval_js();
 

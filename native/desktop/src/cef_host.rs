@@ -537,6 +537,18 @@ pub enum HostCommand {
     },
     #[serde(rename = "clipboardPaste")]
     ClipboardPaste,
+    #[serde(rename = "setTextTexture")]
+    SetTextTexture {
+        key: String,
+        #[serde(default)]
+        #[allow(dead_code)]
+        width: u32,
+        #[serde(default)]
+        #[allow(dead_code)]
+        height: u32,
+        #[serde(default, rename = "pngBase64")]
+        png_base64: String,
+    },
     #[serde(rename = "confirmQuit")]
     ConfirmQuit,
     #[serde(rename = "cancelQuit")]
@@ -1128,6 +1140,67 @@ wrap_render_process_handler! {
                     Some(&mut retval),
                     Some(&mut exc),
                 );
+
+                const TEXT_BRIDGE_JS: &str = r#"(() => {
+  if (window.__nativeText) return;
+  const send = payload => {
+    try { window.__nativeHost?.send(JSON.stringify(payload)); } catch {}
+  };
+  const emitCanvas = (key, c) => {
+    try {
+      const dataUrl = c.toDataURL('image/png');
+      const idx = dataUrl.indexOf(',');
+      if (idx < 0) return;
+      send({ op: 'setTextTexture', key, width: c.width, height: c.height, pngBase64: dataUrl.slice(idx + 1) });
+    } catch {}
+  };
+  const renderNameplate = (key, text, color) => {
+    const c = document.createElement('canvas');
+    c.width = 768;
+    c.height = 98;
+    const g = c.getContext('2d');
+    if (!g) return;
+    g.font = 'bold 44px system-ui';
+    const wide = Math.min(740, g.measureText(text).width + 70);
+    g.fillStyle = '#12151edd';
+    g.strokeStyle = color || '#4875de';
+    g.lineWidth = 6;
+    g.beginPath();
+    g.roundRect(384 - wide / 2, 6, wide, 86, 34);
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#fff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, 384, 51, 700);
+    emitCanvas(key, c);
+  };
+  const renderSeatPortrait = (key, seat) => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 512;
+    const g = c.getContext('2d');
+    if (!g) return;
+    g.fillStyle = '#fbf8f0';
+    g.fillRect(0, 0, 512, 512);
+    g.fillStyle = '#46506b';
+    g.font = 'bold 260px system-ui';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(String((seat | 0) + 1), 256, 270);
+    emitCanvas(key, c);
+  };
+  window.__nativeText = { renderNameplate, renderSeatPortrait };
+})();"#;
+                let mut t_retval = None;
+                let mut t_exc = None;
+                let _ = ctx.eval(
+                    Some(&CefString::from(TEXT_BRIDGE_JS)),
+                    Some(&CefString::from("desktop://text-bridge")),
+                    1,
+                    Some(&mut t_retval),
+                    Some(&mut t_exc),
+                );
             }
 
             // Sync cross-server player profile/portrait/mat before any page script executes.
@@ -1567,6 +1640,36 @@ pub fn dispatch_clipboard_result(
         frame.execute_java_script(
             Some(&CefString::from(js.as_str())),
             Some(&CefString::from("desktop://clipboard-result")),
+            1,
+        );
+    }
+}
+
+pub fn dispatch_render_nameplate(frame: &Frame, key: &str, label: &str, color: &str) {
+    if let (Some(k), Some(l), Some(c)) = (
+        js_json_literal(&serde_json::Value::String(key.to_owned())),
+        js_json_literal(&serde_json::Value::String(label.to_owned())),
+        js_json_literal(&serde_json::Value::String(color.to_owned())),
+    ) {
+        let js = format!(
+            "window.__nativeText && window.__nativeText.renderNameplate({k}, {l}, {c});"
+        );
+        frame.execute_java_script(
+            Some(&CefString::from(js.as_str())),
+            Some(&CefString::from("desktop://text-nameplate")),
+            1,
+        );
+    }
+}
+
+pub fn dispatch_render_seat_portrait(frame: &Frame, key: &str, seat: usize) {
+    if let Some(k) = js_json_literal(&serde_json::Value::String(key.to_owned())) {
+        let js = format!(
+            "window.__nativeText && window.__nativeText.renderSeatPortrait({k}, {seat});"
+        );
+        frame.execute_java_script(
+            Some(&CefString::from(js.as_str())),
+            Some(&CefString::from("desktop://text-seat-portrait")),
             1,
         );
     }
