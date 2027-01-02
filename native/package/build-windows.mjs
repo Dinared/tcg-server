@@ -146,8 +146,8 @@ if (!fs.existsSync(opts.bootstrapper)) {
   process.exit(1)
 }
 
-const tempStage = opts.stageDir ? null : fs.mkdtempSync(path.join(path.dirname(opts.out), '.win-stage-'))
 fs.mkdirSync(path.dirname(opts.out), { recursive: true })
+const tempStage = opts.stageDir ? null : fs.mkdtempSync(path.join(path.dirname(opts.out), '.win-stage-'))
 const stage = opts.stageDir || tempStage
 
 try {
