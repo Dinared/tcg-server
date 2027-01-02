@@ -88,6 +88,17 @@ pub struct FigureAssets {
     pub giraffe_bind_group: wgpu::BindGroup,
 }
 
+pub fn head_mesh(models: &ModelLibrary) -> Result<StaticMeshCpu> {
+    models.assemble(
+        &[
+            PlacedPart::simple("head"),
+            PlacedPart::simple("mask_back"),
+            PlacedPart::simple("string"),
+        ],
+        true,
+    )
+}
+
 impl FigureAssets {
     pub fn new(
         device: &wgpu::Device,
@@ -162,18 +173,7 @@ impl FigureAssets {
         let forearm = GpuStaticMesh::upload(device, "forearm", &models.assemble(&[PlacedPart::simple("forearm")], true)?);
         let holding = GpuStaticMesh::upload(device, "hand hold", &models.assemble(&[PlacedPart::simple("hold")], true)?);
         let resting = GpuStaticMesh::upload(device, "hand rest", &models.assemble(&[PlacedPart::simple("rest")], true)?);
-        let head = GpuStaticMesh::upload(
-            device,
-            "figure head",
-            &models.assemble(
-                &[
-                    PlacedPart::simple("head"),
-                    PlacedPart::simple("mask_back"),
-                    PlacedPart::simple("string"),
-                ],
-                true,
-            )?,
-        );
+        let head = GpuStaticMesh::upload(device, "figure head", &head_mesh(models)?);
         let mask = GpuStaticMesh::upload(device, "figure mask", &models.mask_sheet()?);
         let billboard_quad = GpuStaticMesh::upload(device, "nameplate quad", &unit_billboard_quad());
         let giraffe_rgba = paint_giraffe_patches_rgba();

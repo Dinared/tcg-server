@@ -380,6 +380,7 @@ pub struct RtFigureInstance<'a> {
 }
 
 pub struct RtEngine {
+    pub head: GpuStaticMesh,
     pub static_blas: StaticBlasSet,
     table_wood_blas: Option<StaticBlas>,
     table_inlay_blas: Option<StaticBlas>,
@@ -425,6 +426,7 @@ impl RtEngine {
         card_index_count: u32,
         dice: &DieAssets,
         figures: &FigureAssets,
+        head: GpuStaticMesh,
         bg: &BackgroundAssets,
     ) -> Self {
         let fast_trace = wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE;
@@ -520,7 +522,7 @@ impl RtEngine {
             fig_forearm: mk_static("rt fig forearm", &figures.forearm),
             fig_holding: mk_static("rt fig holding", &figures.holding),
             fig_resting: mk_static("rt fig resting", &figures.resting),
-            fig_head: mk_static("rt fig head", &figures.head),
+            fig_head: mk_static("rt fig head", &head),
             bg_furniture,
             bg_card_front: mk_static("rt bg card front", &bg.card_front_mesh),
             bg_stack: mk_static("rt bg stack", &bg.stack_mesh),
@@ -818,6 +820,7 @@ impl RtEngine {
 
         Self {
             static_blas,
+            head,
             table_wood_blas: None,
             table_inlay_blas: None,
             table_version_built: 0,
@@ -1211,7 +1214,7 @@ impl RtEngine {
                 (&self.static_blas.fig_forearm, &figures.forearm),
                 (&self.static_blas.fig_holding, &figures.holding),
                 (&self.static_blas.fig_resting, &figures.resting),
-                (&self.static_blas.fig_head, &figures.head),
+                (&self.static_blas.fig_head, &self.head),
                 (&self.static_blas.bg_card_front, &bg.card_front_mesh),
                 (&self.static_blas.bg_stack, &bg.stack_mesh),
                 (&self.static_blas.bg_limb, &bg.limb_mesh),

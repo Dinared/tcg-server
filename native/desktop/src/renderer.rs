@@ -2210,8 +2210,10 @@ impl Renderer {
                 bg_instanced: mk_bg_gb("rt gb bg inst", None),
             }
         });
-        let rt = can_init_rtx.then(|| {
-            RtEngine::new(
+        let rt = if can_init_rtx {
+            let mut head = crate::figures::head_mesh(&models)?;
+            crate::rt_face::sculpt(&mut head);
+            Some(RtEngine::new(
                 &device,
                 width,
                 height,
@@ -2224,9 +2226,12 @@ impl Renderer {
                 card_indices.len() as u32,
                 &die_assets,
                 &figure_assets,
+                GpuStaticMesh::upload(&device, "RTX figure head", &head),
                 &bg,
-            )
-        });
+            ))
+        } else {
+            None
+        };
 
         Ok(Self {
             surface,
@@ -3725,7 +3730,7 @@ impl Renderer {
                             FigureMeshRef::Forearm => &self.figure_assets.forearm,
                             FigureMeshRef::Holding => &self.figure_assets.holding,
                             FigureMeshRef::Resting => &self.figure_assets.resting,
-                            FigureMeshRef::Head => &self.figure_assets.head,
+                            FigureMeshRef::Head => &rt.head,
                             FigureMeshRef::Mask => &self.figure_assets.mask,
                             FigureMeshRef::Billboard => continue,
                             FigureMeshRef::Neck(ni) => &self.neck_meshes[ni],

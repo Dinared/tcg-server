@@ -16,6 +16,7 @@ mod post;
 mod renderer;
 mod room;
 mod rt;
+mod rt_face;
 mod scene;
 mod sprites;
 mod text;
