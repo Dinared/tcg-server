@@ -125,18 +125,20 @@ Begins at `starter`.
   - `bottom` to `bottom`; then commit the chosen order
 - `ready` All hands kept (the end)
 
-### Duel turns and priority (CR 117, 405, 500–514)
+### Magic turns and priority (CR 117, 405, 500–514, 603.3b, 800, 802)
 
 Begins at `enter`.
 
 - `enter` Check turn-based actions (goes on by itself)
-  - to `declare` if the duel continues and attackers must be declared
-  - to `block` if the duel continues and defender must declare blocks
-  - to `split` if the duel continues and damage needs dividing
-  - to `state` if the duel continues and all damage assigned; then deal damage simultaneously (510), give the active player priority (117.3a–b)
-  - to `discard` if the duel continues and cleanup requires a discard
-  - to `state` if the duel continues and cleanup needs no discard; then remove marked damage (514.2)
-  - to `state` if the duel continues and an ordinary priority window begins; then give the active player priority (117.3a–b)
+  - to `declare` if the game continues and attackers must be declared
+  - to `state` if the game continues and no active player to declare attackers (800.4j); then give the active player priority (117.3a–b, 800.4j)
+  - to `block` if the game continues and defender must declare blocks
+  - to `state` if the game continues and no defenders remain to declare blocks; then give the active player priority (117.3a–b, 800.4j)
+  - to `split` if the game continues and damage needs dividing
+  - to `state` if the game continues and all damage assigned; then deal damage simultaneously (510), give the active player priority (117.3a–b, 800.4j)
+  - to `discard` if the game continues and cleanup requires a discard
+  - to `state` if the game continues and cleanup needs no discard; then remove marked damage (514.2)
+  - to `state` if the game continues and an ordinary priority window begins; then give the active player priority (117.3a–b, 800.4j)
 - `priority` Priority (asks)
   - `land` to `state`; then play a land without using the stack (305.1)
   - `tap` to `state`; then resolve a mana ability immediately (605)
@@ -148,26 +150,35 @@ Begins at `enter`.
   - `confirm` to `state`; then pay and cast the spell (601.2h–i)
 - `check` Count consecutive passes (goes on by itself)
   - to `state` if another player can respond; then offer priority in turn order
-  - to `state` if everyone passed with a spell pending; then resolve one spell (117.4), give the active player priority (117.3a–b)
+  - to `state` if everyone passed with a spell pending; then resolve one spell (117.4), give the active player priority (117.3a–b, 800.4j)
   - to `enter` if everyone passed on an empty stack (117.4); then clear priority, advance or repeat cleanup (514.3a)
 - `declare` Declare attackers (asks)
   - `toggle` to `declare`; then change proposed attackers
-  - `attack` to `state`; then declare and tap attackers (508), give the active player priority (117.3a–b)
-  - `none` to `state`; then skip blockers and damage after this window (508.8), give the active player priority (117.3a–b)
+  - `target` to `declare`; then choose who the attacker attacks (802.3)
+  - `remove` to `declare`; then remove proposed attacker
+  - `attack` to `state`; then declare and tap attackers (508), give the active player priority (117.3a–b, 800.4j)
+  - `none` to `state`; then skip blockers and damage after this window (508.8), give the active player priority (117.3a–b, 800.4j)
 - `block` Declare blockers (asks)
   - `choose` to `block`; then choose a blocker
   - `assign` to `block`; then propose a block
   - `remove` to `block`; then withdraw a proposed block
-  - `block` to `state`; then declare blockers (509), give the active player priority (117.3a–b)
+  - `block` to `enter`; then declare blockers (509, 802.4)
 - `split` Assign combat damage (asks)
   - `point` to `enter`; then assign one point
   - `rest` to `enter`; then assign remaining power
 - `state` Check state-based actions (goes on by itself)
   - to `result`; then apply simultaneous losses and deaths until stable (704.3, 104.4a)
-- `result` Check duel result (goes on by itself)
-  - to `over` if the duel has ended
-  - to `priority` if the duel continues and a player receives priority
-  - to `enter` if the duel continues and cleanup needs no priority; then advance to the next step (500–514)
+- `result` Check game result (goes on by itself)
+  - to `over` if the game has ended
+  - to `triggers` if the game continues and triggered abilities are waiting (603.3b)
+  - to `priority` if the game continues and a player receives priority
+  - to `enter` if the game continues and cleanup needs no priority; then advance to the next step (500–514)
+- `triggers` Put waiting triggers on the stack (goes on by itself)
+  - to `triggers` if one triggered ability is next (603.3b); then put triggered ability on the stack (603.3b)
+  - to `trigger` if multiple triggered abilities need ordering (603.3b)
+  - to `state` if no triggered abilities remain
+- `trigger` Order triggered abilities (asks)
+  - `stack` to `triggers`; then put chosen triggered ability on the stack (603.3b)
 - `discard` Cleanup (asks)
   - `discard` to `state`; then discard down to seven (514.1), remove marked damage (514.2)
 - `over` Game over (the end)

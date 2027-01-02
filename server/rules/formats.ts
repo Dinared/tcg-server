@@ -36,6 +36,18 @@ export interface OpeningRules {
   answer(c: FormatConfiguration, table: OpeningTable, seat: number, answer: Extract<Command, { do: 'answer' }>): boolean
 }
 
+export interface StackItem {
+  id: string
+  controller: number
+  owner: number
+  /** Physical spell card; absent for abilities/copies not represented by a card (CR 800.4a). */
+  card?: GameCard
+  /** Display name for noncard stack objects. */
+  name?: string
+  /** Source card ID for abilities. */
+  source?: string
+}
+
 export interface TurnState extends GateState {
   label: string
   priority?: number
@@ -43,20 +55,25 @@ export interface TurnState extends GateState {
   winner?: number | null
   details?: string[]
   mana?: Record<number, string[]>
-  stack?: GameCard[]
+  stack?: StackItem[]
 }
 
 export interface TurnTable extends DecisionTable {
   field(seat: number): readonly GameCard[]
+  tableCards(): readonly GameCard[]
   print(card: GameCard): Print
   playPermanent(card: GameCard): void
   stat(seat: number, label: string): number
   adjustStat(seat: number, label: string, delta: number): number
   bury(cards: GameCard[]): void
+  exile(cards: GameCard[]): void
+  removeOwned(seat: number): void
+  setController(card: GameCard, seat: number): void
+  out(seat: number): void
   tap(card: GameCard): void
   cast(card: GameCard): void
-  resolve(card: GameCard, permanent: boolean): void
-  phase(seat: number, turn: number, phase: number, label: string): void
+  resolve(permanent: boolean): void
+  phase(seat: number | null, turn: number, phase: number, label: string): void
   untap(seat: number): void
   draw(seat: number): boolean
   discard(seat: number, ids: string[]): void
@@ -65,6 +82,7 @@ export interface TurnTable extends DecisionTable {
 
 export interface TurnRules {
   readonly manualStackSlot?: string
+  readonly exileZone?: string
   readonly gate: Gate<never>
   begin(c: FormatConfiguration, table: TurnTable, starter: number, step: number): void
   ask(c: FormatConfiguration, table: TurnTable, viewer: number | null): AskedCards | null

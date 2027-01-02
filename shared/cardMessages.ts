@@ -143,8 +143,8 @@ export interface TableInfo {
     /** Absent while playing, null for a draw. */ winner?: number | null
     details?: string[]
     mana: Record<number, string[]>
-    /** Bottom first. Only committed spells are public. */
-    stack: { id: string; name: string; controller: number; owner: number }[]
+    /** Bottom first. Only committed spells and abilities are public. */
+    stack: { id: string; name: string; controller: number; owner: number; ability?: true }[]
   }
   format?: string
   /** Public match identity for development music. A winner requires an explicit rules announcement. */

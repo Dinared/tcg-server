@@ -155,7 +155,7 @@ export class CardTableMode implements TableMode {
   onClientJoin(client: ModeClient, ctx: ModeContext) {
     this.clients.set(client, { seen: null, asked: 'null', playable: null })
     this.tellState(null, false, client, ctx)
-    ctx.send(client, { t: 'table', info: this.game.info() })
+    ctx.send(client, { t: 'table', info: this.tableInfo(ctx) })
   }
   onClientLeave(client: ModeClient) { this.clients.delete(client) }
 
@@ -197,6 +197,10 @@ export class CardTableMode implements TableMode {
     return viewer => [...fallen, ...played.filter(c => this.game.sees(viewer, c)).flatMap(of).map((n): Cry => ({ n }))]
   }
 
+  private tableInfo(ctx: ModeContext): TableInfo {
+    const info = this.game.info()
+    return info.guide?.details ? { ...info, guide: { ...info.guide, details: info.guide.details.map(d => withNames(d, ctx.name)) } } : info
+  }
   private tellState(o: Outcome | null, playing = false, joining?: ModeClient, ctx = this.ctx) {
     if (ctx.record) ctx.record.entries(this.recordState())
     this.why(ctx)
@@ -218,7 +222,7 @@ export class CardTableMode implements TableMode {
       ctx.send(c, { t: 'state', ...d, moves: o && !d.full ? this.game.moves(c.seat, o) : [], ...(o?.shuffled ? { shuffled: o.shuffled } : {}), ...(seen.length ? { played: seen } : {}), ...(heard.length ? { cries: heard } : {}), ...(cue ? { cue } : {}), ...(actions.length ? { actions } : {}) })
       state.seen = now
     }
-    const info: TableInfo = this.game.info(), text = JSON.stringify(info)
+    const info: TableInfo = this.tableInfo(ctx), text = JSON.stringify(info)
     if (text !== this.told) { this.told = text; ctx.broadcast({ t: 'table', info }) }
     ctx.refreshMusic(joining)
     for (const c of ctx.clients()) {
@@ -227,6 +231,7 @@ export class CardTableMode implements TableMode {
       const asked = now && {
         question: now.question && {
           ...now.question,
+          text: words(now.question.text),
           choices: now.question.choices.map(q => ({ ...q, label: words(q.label) })),
           cards: now.question.cards?.map(({ card, ok, on }) => ({ id: card.id, ok, front: card.zone === 'table' && !card.up ? { url: '', name: '', text: '' } : this.front(card.print), ...(on ? { on } : {}) })),
         },
@@ -293,8 +298,8 @@ export class CardTableMode implements TableMode {
     if (what !== 'new-game' || !options) return
     const { formats, hints, deckWarnings } = options
     if (client.seat === null || !this.ctx.isHost(client.seat)) throw new Refused('Only the host can start a new game')
-    const offerTurns = !!options.turns && this.game.seats.length === 2 && !!this.saved.rules.discard
-    if (message.guided === 'turns' && !offerTurns) throw new Refused('Guided turns require two players and a discard pile')
+    const offerTurns = !!options.turns && this.game.seats.length >= 2 && !!this.saved.rules.discard
+    if (message.guided === 'turns' && !offerTurns) throw new Refused('Guided turns require at least two players and a discard pile')
     const guided = message.guided === 'turns' ? 'turns' : options.opening ? message.guided === true : undefined
     const state = this.clients.get(client)!
     const pending = state.confirmation

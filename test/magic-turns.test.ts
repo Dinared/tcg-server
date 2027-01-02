@@ -158,12 +158,12 @@ test('turn practice is a duel option and survives the deck warning round trip', 
   assert.equal(room.game.data.turn.seat, 1)
 })
 
-test('multiplayer still supports guided setup but cannot submit a duel turn request', t => {
-  const { all: [a], notices, room } = table(t, 'magic', phases, ['Ann', 'Bob', 'Cara'])
+test('solo tables still offer guided setup but cannot submit a turn practice request', t => {
+  const { all: [a], notices, room } = table(t, 'magic', phases, ['Ann'])
   a.do({ do: 'propose', what: 'new-game' })
   assert.equal(a.got.findLast(m => m.t === 'chooseFormat')?.offerTurns, false)
   a.do({ do: 'propose', what: 'new-game', format: 'Standard', guided: 'turns' })
-  assert.match(notices(a).at(-1)!, /two players/)
+  assert.match(notices(a).at(-1)!, /at least two players/)
   assert.equal(room.game.guidanceActive, false)
 })
 

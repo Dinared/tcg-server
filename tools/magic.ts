@@ -175,7 +175,7 @@ export class MagicPlayer {
     const hand = views.filter(v => v.zone === HAND && v.holder === me && v.front).map(v => this.summary(v, views, false))
     const guide = this.client.info.guide
     const stack: MagicCardSummary[] = guide ? guide.stack.map(item => ({
-      id: item.id, name: item.name, owner: item.owner, holder: item.controller, zone: 'stack',
+      id: item.id, name: item.name, ...(item.ability ? { kind: 'ability' } : {}), owner: item.owner, holder: item.controller, zone: 'stack',
       faceUp: true, tapped: false, turn: 0, counters: {},
     })) : views.filter(v => v.zone === TABLE && !v.on && this.room.ours && slotForSeat(this.room.ours, SEATS[v.holder] ?? SEATS[0], v) === 'spell')
       .map(v => this.summary(v, views, false))

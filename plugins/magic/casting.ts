@@ -186,9 +186,26 @@ export function commit(s: CastSubject) {
   endPayment(s)
 }
 
+export function paymentValid({ state, table }: CastSubject) {
+  const draft = state.payment
+  if (!draft || !table.hand(draft.caster).some(c => c.id === draft.card)) return false
+  const units: Unit[] = (state.mana?.[draft.caster] ?? []).map(mana => ({ mana }))
+  for (const card of table.field(draft.caster)) {
+    const mana = basicMana(table.print(card))
+    if (!card.turn && mana) units.push({ mana, source: card.id })
+  }
+  for (const used of draft.paid) {
+    const at = units.findIndex(u => u.source === used.source && u.mana === used.mana)
+    if (at < 0) return false
+    units.splice(at, 1)
+  }
+  return true
+}
+
 export function resolve({ state, table }: CastSubject) {
-  const card = state.stack!.at(-1)!, p = table.print(card)
-  table.resolve(card, spell(p) === 'creature')
-  table.say(card.holder, `resolves ${p.name}`)
+  const item = state.stack!.at(-1)!
+  const name = item.card ? table.print(item.card).name : item.name ?? 'ability'
+  table.resolve(!!item.card && spell(table.print(item.card)) === 'creature')
+  table.say(item.controller, `resolves ${name}`)
   state.passes = 0
 }

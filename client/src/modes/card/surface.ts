@@ -142,8 +142,8 @@ export function startCardTable(
   let setting = false
   function drawTurn() {
     const { turn, hidden, out } = game.info, who = turn.seat === null ? null : game.player(turn.seat), button = (label: string, run: () => void, more: Record<string, unknown> = {}) => el('button', { textContent: label, disabled: watching, onclick: (e: Event) => { run(); (e.currentTarget as HTMLElement).blur() }, ...more })
-    const name = el('b', { textContent: `${game.info.format ? game.info.format + ' · ' : ''}Turn ${turn.n}${who ? ` · ${turn.seat === me ? 'you' : who.name}` : ''}` }); if (who) name.style.color = `color-mix(in srgb, ${who.color} 45%, #fff)`
     const guide = game.info.guide
+    const name = el('b', { textContent: `${game.info.format ? game.info.format + ' · ' : ''}Turn ${turn.n}${who ? ` · ${turn.seat === me ? 'you' : who.name}` : guide ? ' · no active player' : ''}` }); if (who) name.style.color = `color-mix(in srgb, ${who.color} 45%, #fff)`
     if (guide) {
       const whose = (seat: number) => seat === me ? 'You' : game.player(seat)?.name ?? 'Player'
       const status = guide.winner === null ? 'Game drawn'
@@ -152,7 +152,7 @@ export function startCardTable(
       const pools = Object.entries(guide.mana).flatMap(([seat, pool]) => pool.length
         ? [el('span', { className: 'manaPool', textContent: `${whose(Number(seat))} · ${pool.map(m => `{${m}}`).join(' ')}` })] : [])
       const stack = guide.stack.map((item, i) => el('li', { title: item.id },
-        el('span', { textContent: item.name }), el('small', { textContent: whose(item.controller) }),
+        el('span', { textContent: item.name }), el('small', { textContent: item.ability ? `${whose(item.controller)} · ability` : whose(item.controller) }),
         ...(i === guide.stack.length - 1 ? [el('strong', { textContent: 'Top' })] : [])))
       $('turn').replaceChildren(name, el('span', { textContent: guide.label }), el('b', { textContent: status }), ...pools,
         ...(guide.details?.length ? [el('ul', { className: 'spellStack', ariaLabel: 'Combat' },
@@ -287,7 +287,11 @@ export function startCardTable(
   const plain = info.actions.filter(a => a.kind !== 'SPAWNPLAYERICON'), act = (a: (typeof plain)[number]): MenuItem => [a.label, () => steps(action(a, context([]))), a.kind === 'DRAWCARD' ? 'D' : a.kind === 'ALLYOURCARDSMAKERIGHT0DEGREES' ? 'U' : undefined]
   const tableMenu = (): MenuItem[] => game.info.guide ? [
     ['Dice and chance…', dieMenu()],
-    ...(game.info.guide.winner === undefined ? [['Concede…', () => { if (confirm('Concede this duel? Your opponent will win.')) game.send({ do: 'out', on: true }) }] as MenuItem] : []),
+    ...(game.info.guide.winner === undefined && !game.info.out.includes(me) ? [['Concede…', () => {
+      const alive = game.players.filter(p => !game.info.out.includes(p.seat)).length
+      const prompt = alive > 2 ? 'Concede and leave this game? The remaining players will continue.' : 'Concede this duel? Your opponent will win.'
+      if (confirm(prompt)) game.send({ do: 'out', on: true })
+    }] as MenuItem] : []),
     ...(game.host === me ? [propose('New game…', 'new-game')] : []),
   ] : [
     ...(plain.some(a => a.kind === 'DRAWCARD') ? [] : [['Draw a card', () => game.draw(), 'D'] as MenuItem]), ...plain.map(act), ['Dice and chance…', dieMenu()],
@@ -378,7 +382,7 @@ export function startCardTable(
 
   function asked({ asked: a }: Extract<ToClient, { t: 'asked' }>) {
     asks = !!a?.question; if (asks) { renderer.stopPlayback(); around = null; drawAround() }
-    const box = $('asked'), byHand = $('byhand'); box.hidden = !a; byHand.hidden = !a || !!a.card || watching; setting = !!a; drawTurn(); if (!a) return
+    const box = $('asked'), byHand = $('byhand'); box.hidden = !a; byHand.hidden = !a || !!a.card || watching || (!!game.info.guide && game.info.out.includes(me)); setting = !!a; drawTurn(); if (!a) return
     byHand.textContent = game.info.guide ? 'Continue by hand' : 'Set up by hand instead'
     byHand.onclick = () => game.send({ do: 'byhand' })
     box.classList.toggle('guided', !!game.info.guide)

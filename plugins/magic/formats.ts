@@ -1,3 +1,4 @@
+import { clockwise } from '../../shared/layout.ts'
 import type { FormatLegality, FormatRules } from '../../server/rules/formats.ts'
 import { field } from '../../server/cardDb.ts'
 import { turns } from './turns.ts'
@@ -8,11 +9,12 @@ export const formats = ['Standard', 'Pioneer', 'Modern', 'Legacy', 'Vintage', 'P
 export type MagicFormat = typeof formats[number]
 
 export function configuration(format: MagicFormat, seats: number[], edition?: string) {
-  const multiplayer = seats.length > 2, commander = format === 'Commander', brawl = format === 'Brawl'
+  const ordered = clockwise(seats)
+  const multiplayer = ordered.length > 2, commander = format === 'Commander', brawl = format === 'Brawl'
   const life = commander ? 40 : brawl ? (multiplayer ? 30 : 25) : 20
   return {
-    version: 1, format, seats, edition, startingHand: 7, initialStats: { Life: life },
-    freeMulligans: multiplayer || brawl ? 1 : 0, skipFirstDraw: seats.length === 2,
+    version: 1, format, seats: ordered, edition, startingHand: 7, initialStats: { Life: life },
+    freeMulligans: multiplayer || brawl ? 1 : 0, skipFirstDraw: ordered.length === 2,
     commanderTax: commander || brawl ? 2 : 0, commanderDamage: commander ? 21 : null,
   }
 }
