@@ -82,7 +82,7 @@ export type Proposal = 'swap-clockwise' | 'swap-counterclockwise' | 'clear-table
 
 export type CardToServer =
   | Command
-  | { do: 'deck'; text?: string; file?: string; name: string; /** Refuse the deck if the game's building rules find a problem with it. */ strict?: boolean }
+  | { do: 'deck'; text?: string; pool?: string; file?: string; name: string; /** Refuse the deck if the game's building rules find a problem with it. */ strict?: boolean }
   /** Opens a booster pack into a zone. Which cards come is up to the server. */
   | { do: 'pack'; title: string; to: string }
   | { do: 'spawn'; name?: string; card?: number; at: Spot[] }
@@ -132,7 +132,7 @@ export interface ActionCue {
 export interface Cry { n: number; low?: true }
 /** A card or mechanic that a text names, from letter `at` on. */
 export type Link = MentionLink<CardFront>
-export interface RoomInfo extends RoomBaseInfo, ZoneSet { chooseFormat?: boolean; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null }
+export interface RoomInfo extends RoomBaseInfo, ZoneSet { chooseFormat?: boolean; cardPools?: boolean; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null }
 /** While a game is set up or a card is carried out: the question to this player, if there is one, and who else has to answer. */
 export interface Asked { question: { step: number; title: string; text: string; choices: { port: string; value?: number; label: string }[]
   /** What to choose from, and how many. Those that are not `ok` are only there to be seen. */ hint?: string; cards?: { id: string; ok: boolean; front: CardFront; /** The card it is on. */ on?: string }[]; least?: number; most?: number; ordered?: boolean } | null; /** The card it is about, or null while the game is set up. */ card: string | null; waiting: string[] }

@@ -21,6 +21,22 @@ type Entry = { zone: string; print: Print }
 const baseName = (name: string) => name.replace(/ \([^()]*\)$/, '')
 
 const key = (name: string) => baseName(name).toLowerCase()
+const freeLand = /^(?:plains|island|swamp|mountain|forest)$/
+
+// Subtract by English name, once per physical copy. The order of the remaining list is preserved.
+function subtract<T>(items: T[], name: (item: T) => string, used: string[]) {
+  const counts = new Map<string, number>()
+  for (const n of used) counts.set(key(n), (counts.get(key(n)) ?? 0) + 1)
+  return items.filter(item => {
+    const k = key(name(item)), n = counts.get(k) ?? 0
+    if (!n) return true
+    counts.set(k, n - 1)
+    return false
+  })
+}
+export function poolRemainder(cards: Print[], pool: Print[]) {
+  return subtract(pool, p => p.name, cards.map(p => p.name))
+}
 
 function checkLegality(format: MagicFormat, names: string[], copies: Map<string, number>, source?: FormatLegality) {
   if (!source) return ['Card legality could not be verified']
@@ -39,11 +55,20 @@ function checkLegality(format: MagicFormat, names: string[], copies: Map<string,
 }
 
 /** Only aggregate reasons leave the server. Inspect the loaded list, never the current piles. */
-export function deckWarnings(format: MagicFormat, cards: Entry[], library: string, legality?: FormatLegality): string[] {
+export function deckWarnings(format: MagicFormat, cards: Entry[], library: string, legality?: FormatLegality, pool?: string[]): string[] {
   if (!cards.length) return ['No deck loaded']
   if (format === 'Casual / Freeform') return []
   const main = cards.filter(c => c.zone === library).length
-  if (format === 'Draft' || format === 'Sealed') return main < 40 ? ['Fewer than 40 cards in the main deck'] : []
+  if (format === 'Draft' || format === 'Sealed') {
+    const issues = []
+    if (main < 40) issues.push('Fewer than 40 cards in the main deck')
+    if (cards.some(c => c.zone !== library && !/^side(board)?$/i.test(c.zone))) issues.push('Cards outside the main deck and sideboard')
+    if (!pool) issues.push('No pool submitted. Card availability could not be verified')
+    else if (subtract(cards, c => c.print.name, pool).some(c => !freeLand.test(key(c.print.name)))) {
+      issues.push('Deck and sideboard exceed the submitted pool')
+    }
+    return issues
+  }
   const command = cards.filter(c => c.zone === 'Command').length
   const side = cards.length - main - command, singleton = format === 'Commander' || format === 'Brawl'
   const issues: string[] = []
@@ -69,9 +94,9 @@ export function deckWarnings(format: MagicFormat, cards: Entry[], library: strin
   return [...issues, ...checkLegality(format, [...names], copies, legality)]
 }
 
-const limited = 'Only deck size is checked.'
+const limited = 'At least 40 main cards. Players can attach their full pool in Load a deck.'
 const commanders = 'Check commander eligibility and color identity manually.'
 export const formatRules: FormatRules = {
-  plugin: 'magic', formats, configuration, deckWarnings, opening, turns,
+  plugin: 'magic', formats, configuration, deckWarnings, poolRemainder, opening, turns,
   hints: { Draft: limited, Sealed: limited, Commander: commanders, Brawl: commanders, 'Casual / Freeform': 'No format restrictions.' },
 }

@@ -89,7 +89,7 @@ test('Magic warnings count sideboard copies, restrictions, basic lands and forma
   assert.match(check(...cards('Restricted', 2)).join(), /restricted/)
   assert.match(check(...cards('Banned', 1)).join(), /banned/)
   assert.match(check(...cards('Island', 16, 'Sideboard')).join(), /15/)
-  assert.deepEqual(deckWarnings('Draft', cards('Spell', 40), 'Library'), [])
+  assert.match(deckWarnings('Draft', cards('Spell', 40), 'Library').join(), /No pool/)
   assert.match(deckWarnings('Sealed', cards('Spell', 39), 'Library').join(), /40/)
 })
 
@@ -155,3 +155,32 @@ test('an updated legality feed expires approval and does not rewrite an earlier 
   propose(host, 'Standard')
   assert.ok(vote(other)?.ask)
 })
+
+for (const format of ['Draft', 'Sealed'] as const) {
+  test(`${format} checks individual private pools, fills the sideboard and permits an override`, t => {
+    const { all: [a, b], room, again } = table(t, 'magic')
+    a.do({ do: 'deck', name: 'A', text: '5 Spell\n35 Island\nSide:\n1 Spare', pool: '5 Spell\n19 Spare' })
+    b.do({ do: 'deck', name: 'B', text: '39 Swamp\n1 Secret', pool: '1 Other' })
+    assert.equal(room.game.data.seats[0].piles.Side.length, 19)
+    assert.equal(room.game.data.seats[1].piles.Side.length, 1)
+    const restored = again(), host = new Viewer(restored, 'Ann', a.key), guest = new Viewer(restored, 'Bob', b.key)
+    propose(host, format)
+    const warning = prompt(host)!
+    assert.equal(warning.warnings.length, 1)
+    assert.match(warning.warnings[0], /Bob.*exceed/)
+    assert.doesNotMatch(JSON.stringify(warning), /Secret|Other/)
+    assert.equal(prompt(guest), undefined)
+    propose(host, format, warning.confirmation)
+    guest.do({ do: 'agree', yes: true })
+    assert.equal(restored.game.info().format, format)
+    guest.do({ do: 'deck', name: 'New', text: '40 Plains' })
+    propose(host, format)
+    assert.match(prompt(host)!.warnings.join(), /Bob.*No pool/)
+    guest.do({ do: 'deck', name: 'New', text: '38 Plains\n1 Wastes\n1 Snow-Covered Forest', pool: '1 Wastes' })
+    propose(host, format)
+    assert.match(prompt(host)!.warnings.join(), /Bob.*exceed/)
+    guest.do({ do: 'deck', name: 'New', text: '38 Plains\n1 Wastes\n1 Snow-Covered Forest', pool: '1 Wastes\n1 Snow-Covered Forest' })
+    propose(host, format)
+    assert.ok(vote(guest)?.ask)
+  })
+}

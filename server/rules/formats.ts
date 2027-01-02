@@ -85,8 +85,9 @@ export interface FormatRules {
   opening?: OpeningRules
   turns?: TurnRules
   configuration(format: string, seats: number[], edition?: string): FormatConfiguration
+  poolRemainder?(cards: Print[], pool: Print[]): Print[]
   deckWarnings(format: string, cards: { zone: string; print: Print }[], library: string,
-    legality?: FormatLegality): string[]
+    legality?: FormatLegality, pool?: string[]): string[]
 }
 
 const all = await ownCode<FormatRules>('formats', 'formatRules')

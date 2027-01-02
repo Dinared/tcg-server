@@ -10,7 +10,7 @@ import type { FoundCard } from '../../shared/types.ts'
 import { kindOf, layOut, type Ours } from '../../shared/ours.ts'
 import { HAND, zonesOf } from '../../shared/zones.ts'
 import { type Card, type CardDb, field } from '../cardDb.ts'
-import { deckFiles, deckFolders, readDeck, readDeckFile } from '../decks.ts'
+import { deckFiles, deckFolders, LARGEST_DECK, readDeck, readDeckFile } from '../decks.ts'
 import { type Downloads, PRIORITY } from '../downloads.ts'
 import { openable, openPack } from '../editor.ts'
 import type { Fronts } from '../fronts.ts'
@@ -126,7 +126,7 @@ export class CardTableMode implements TableMode {
     return {
       id, mode: 'card', plugin: this.saved.plugin, zones, deck, discard, loads,
       stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours,
-      chooseFormat: !!formatsOf(ours?.extends), back: p ? this.s.fronts.back(p) : '/img/none', address,
+      chooseFormat: !!formatsOf(ours?.extends), cardPools: !!formatsOf(ours?.extends)?.poolRemainder, back: p ? this.s.fronts.back(p) : '/img/none', address,
     }
   }
   playerExtras(seat: number) {
@@ -317,7 +317,7 @@ export class CardTableMode implements TableMode {
     const valid = () => this.game.seats.length === players.length && players.every((s, i) => this.game.data.seats[s]?.list === lists[i]) && db.stamp?.(plugin) === edition
     const warnings = players.flatMap((s, i) => {
       const cards = lists[i].map(c => ({ print: prints[c.print], zone: c.zone }))
-      const reasons = deckWarnings(format, cards, rules.deck, legality)
+      const reasons = deckWarnings(format, cards, rules.deck, legality, seats[s].pool)
       return reasons.length ? [`${this.ctx.name(s)} — ${reasons.join('. ')}.`] : []
     })
     if (warnings.length) {
@@ -385,7 +385,24 @@ export class CardTableMode implements TableMode {
     try { d = readDeck(text, this.saved.plugin, this.s.db, this.saved.rules, code ? { deckProblems: code.deckProblems, canonicalText: code.canonicalText } : {}) } catch (e) { throw new Refused(`That deck could not be read: ${(e as Error).message}`) }
     if (!d.cards.length) throw new Refused(d.game && d.game !== this.saved.plugin ? `That is a deck for ${d.game}, and this table plays ${this.saved.plugin}` : 'None of the cards in that deck were found')
     if (m.strict === true && d.problems.length) throw new Refused(`That deck does not follow the deck-building rules: ${d.problems.slice(0, 8).join('; ')}${d.problems.length > 8 ? ` and ${d.problems.length - 8} more` : ''}`)
-    const o = this.game.load(seat, d.cards); o.log.unshift({ text: `loads a deck of ${d.cards.length} cards`, sound: 'shuffle' })
+    let pool: string[] | undefined
+    const remainder = formatsOf(this.saved.rules.ours?.extends)?.poolRemainder
+    if (remainder && typeof m.pool === 'string' && m.pool.trim()) {
+      let submitted: ReturnType<typeof readDeck>
+      try { submitted = readDeck(m.pool, this.saved.plugin, this.s.db, this.saved.rules) }
+      catch (e) { throw new Refused(`That pool could not be read: ${(e as Error).message}`) }
+      const side = this.saved.rules.zones.find(z => !z.shared && /^side(board)?$/i.test(z.key))
+      if (!side || submitted.missing.length || !submitted.cards.length) {
+        ctx.send(client, { t: 'notice', text: 'The pool could not be loaded in full. Loading the deck without a pool.' })
+      } else {
+        const prints = submitted.cards.map(c => c.print)
+        const unused = remainder(d.cards.map(c => c.print), prints)
+        if (d.cards.length + unused.length > LARGEST_DECK) throw new Refused('The deck and unused pool together are too large')
+        pool = prints.map(p => p.name)
+        for (const print of unused) d.cards.push({ print, zone: side.key })
+      }
+    }
+    const o = this.game.load(seat, d.cards, pool); o.log.unshift({ text: `loads a deck of ${d.cards.length} cards`, sound: 'shuffle' })
     if (this.game.autoNewGame) ctx.clearVote()
     this.saved.players[seat].deck = name || 'Deck'
     this.after(seat, o, ctx); ctx.tellPlayers()

@@ -58,7 +58,7 @@ export interface GameCard {
   /** Plugin-owned per-card metadata stored as plain JSON. */
   ext?: Record<string, unknown>
 }
-export interface SeatState { piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** Gets no more turns, but stays at the table. */ out?: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
+export interface SeatState { pool?: string[]; piles: Record<string, GameCard[]>; stats: number[]; list: { print: number; zone: string }[]; hidden: boolean; /** Gets no more turns, but stays at the table. */ out?: boolean; /** What `versus` of our plugin counts, by the seat it came from. */ damage?: Record<number, number> }
 
 /** Named records for pending decisions, delayed effects and per-turn history kept on `GameData`. */
 export interface CardMark {
@@ -927,8 +927,9 @@ export class Game {
     return !!this.rules.ours?.setup?.auto && this.seats.length > 1 && this.seats.every(s => this.data.seats[s].list.length > 0)
   }
   /** Replaces all cards of a player by a new deck. */
-  load(seat: number, cards: { print: Print; zone: string }[]): Outcome {
+  load(seat: number, cards: { print: Print; zone: string }[], pool?: string[]): Outcome {
     const s = this.seat(seat), index = new Map<string, number>()
+    s.pool = pool
     s.list = cards.map(c => { const k = `${c.print.plugin}\t${c.print.name}\t${c.print.set}\t${c.print.faces}`; let n = index.get(k); if (n === undefined) { index.set(k, n = this.data.prints.length); this.data.prints.push(c.print) } return { print: n, zone: c.zone } })
     if (this.autoNewGame) { this.stopSetup({ log: [], moved: [] }); this.tidy(); return this.carryOut('new-game') }
     const o = this.restart(seat); this.stopSetup(o); this.tidy(); return o

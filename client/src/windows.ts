@@ -13,8 +13,11 @@ import type { Voice } from './voice.ts'
 
 /** Load a deck at the table, or go and build one. */
 export function deckWindow(game: RemoteGame, build: () => void) {
+  const pool = el('textarea', { rows: 5, placeholder: '2 Card Name\n1 Another Card', ariaLabel: 'Full card pool' })
   const again = game.player(game.me)?.deck, d = dialog('Load a deck', el('div', { className: 'row' }, el('button', { textContent: 'Build or change a deck', onclick: () => { d.close(); build() } }), ...(again ? [el('button', { textContent: `Start again with "${again}"`, onclick: () => { game.send({ do: 'restart' }); d.close() } })] : [])),
-    deckChooser(game.room.plugin, (name, text) => { game.send({ do: 'deck', name, text }); d.close() }), el('p', { className: 'note', textContent: 'This replaces all of your cards at this table.' }))
+    ...(game.room.cardPools ? [el('details', {}, el('summary', { textContent: 'Draft or Sealed pool (optional)' }),
+      el('p', { className: 'note', textContent: 'Paste your full pool before choosing a deck. Unused cards go into your sideboard. Leave blank to load just the deck.' }), pool)] : []),
+    deckChooser(game.room.plugin, (name, text) => { game.send({ do: 'deck', name, text, pool: pool.value.trim() || undefined }); d.close() }), el('p', { className: 'note', textContent: 'This replaces all of your cards at this table.' }))
 }
 
 /** Look through a pile, or only its top. In your own you can pick cards and send them somewhere, in the order you click them. */
