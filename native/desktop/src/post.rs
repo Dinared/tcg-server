@@ -16,7 +16,7 @@ impl AaMode {
         match quality {
             "low" => Self::None,
             "medium" => Self::Fxaa,
-            "veryhigh" | "rtx" => {
+            "veryhigh" => {
                 if msaa4_supported {
                     Self::Msaa4xSmaa
                 } else {
@@ -471,8 +471,8 @@ mod tests {
         assert_eq!(AaMode::from_quality("high", false), AaMode::None);
         assert_eq!(AaMode::from_quality("veryhigh", true), AaMode::Msaa4xSmaa);
         assert_eq!(AaMode::from_quality("veryhigh", false), AaMode::Smaa);
-        assert_eq!(AaMode::from_quality("rtx", true), AaMode::Msaa4xSmaa);
-        assert_eq!(AaMode::from_quality("rtx", false), AaMode::Smaa);
+        assert_eq!(AaMode::from_quality("rtx", true), AaMode::Msaa4x);
+        assert_eq!(AaMode::from_quality("rtx", false), AaMode::None);
         assert_eq!(AaMode::from_quality("unknown", true), AaMode::Msaa4x);
         assert_eq!(AaMode::from_quality("unknown", false), AaMode::None);
         assert_eq!(AaMode::Msaa4x.as_str(), "msaa4x");
