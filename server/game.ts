@@ -415,6 +415,7 @@ export class Game {
       Object.assign(card, { id: randomUUID(), holder: card.owner, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, under: false, up: false })
       delete card.cover; delete card.since; delete card.spared; delete card.struck; delete card.was; delete card.rose; delete card.healed; delete card.grown; delete card.shrunk; delete card.worse; delete card.deep; delete card.from
     }
+    const bump = (card: GameCard) => { card.ext = { ...card.ext, gen: (typeof card.ext?.gen === 'number' ? card.ext.gen : 0) + 1 } }
     return {
       trace: this.trace, name: seatName, say: (seat, text) => o.log.push({ seat, text }),
       hand: seat => this.pile(seat, HAND),
@@ -425,6 +426,7 @@ export class Game {
         this.move([card], TABLE, (l, cards) => l.push(...cards), o, () => card.holder)
         delete card.from
         card.id = randomUUID()
+        bump(card)
         card.up = true
         this.put([card], this.homes(card.holder, [card], true, [], o))
       },
@@ -437,6 +439,7 @@ export class Game {
       bury: cards => {
         const zone = this.rules.discard!, rest: GameCard[] = []
         for (const card of cards) {
+          bump(card)
           if (card.zone === 'stack' || card.zone === 'aside') {
             detachSpecial(card)
             card.zone = zone
@@ -455,6 +458,7 @@ export class Game {
         }
         const fromTable: GameCard[] = []
         for (const card of cards) {
+          bump(card)
           if (card.zone === 'stack') {
             const idx = stack?.findIndex(item => item.card === card) ?? -1
             if (idx >= 0) stack!.splice(idx, 1)
@@ -502,6 +506,7 @@ export class Game {
         from.splice(index, 1)
         delete card.from
         Object.assign(card, { id: randomUUID(), zone: 'stack', up: true })
+        bump(card)
         const turns = this.configuration!.turns!
         ;(turns.stack ??= []).push({ id: card.id, controller: card.holder, owner: card.owner, card })
       },
@@ -515,6 +520,7 @@ export class Game {
       toCommand: card => {
         const zone = this.commandZone()
         if (!zone) throw new Refused('There is no command zone')
+        bump(card)
         if (card.zone === 'aside' || card.zone === 'stack') {
           detachSpecial(card)
           card.zone = zone
@@ -526,6 +532,7 @@ export class Game {
         card.up = true
       },
       toHand: card => {
+        bump(card)
         if (card.zone === 'aside' || card.zone === 'stack') {
           detachSpecial(card)
           card.zone = HAND
@@ -534,6 +541,7 @@ export class Game {
       },
       toLibrary: (card, at) => {
         const deck = this.rules.deck
+        bump(card)
         if (card.zone === 'aside' || card.zone === 'stack') {
           detachSpecial(card)
           card.zone = deck
@@ -551,11 +559,29 @@ export class Game {
           o.shuffled = `${card.owner}/${deck}`
         }
       },
+      toBattlefield: (card, controller) => {
+        const holder = controller ?? card.owner
+        bump(card)
+        if (card.zone === 'aside' || card.zone === 'stack') {
+          detachSpecial(card)
+          card.zone = TABLE
+          card.holder = holder
+          card.up = true
+          this.data.table.push(card)
+        } else {
+          this.move([card], TABLE, (pile, chosen) => pile.push(...chosen), o, () => holder)
+          card.id = randomUUID()
+          card.holder = holder
+          card.up = true
+        }
+        this.put([card], this.homes(holder, [card], true, [], o))
+      },
       resolve: permanent => {
         const item = this.configuration!.turns!.stack!.pop()!
         const card = item.card
         if (!card) return
         card.id = randomUUID()
+        bump(card)
         if (permanent) {
           card.zone = TABLE
           card.holder = item.controller

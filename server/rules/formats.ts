@@ -51,6 +51,8 @@ export interface StackItem {
   name?: string
   /** Source card ID for abilities. */
   source?: string
+  /** Plugin-owned metadata for targets, instructions, or resolution state. */
+  meta?: Record<string, unknown>
 }
 
 export interface TurnState extends GateState {
@@ -91,6 +93,8 @@ export interface TurnTable extends DecisionTable {
   toHand(card: GameCard): void
   /** Moves a card to its owner's library (CR 903.9b). */
   toLibrary(card: GameCard, at: 'top' | 'bottom' | 'shuffle'): void
+  /** Moves a card face up onto the table under the given controller (defaulting to its owner). */
+  toBattlefield(card: GameCard, controller?: number): void
   resolve(permanent: boolean): void
   phase(seat: number | null, turn: number, phase: number, label: string): void
   untap(seat: number): void

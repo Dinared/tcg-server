@@ -1,10 +1,10 @@
-import type { GameCard } from '../../server/game.ts'
 import type { TurnTable } from '../../server/rules/formats.ts'
-import { creatures } from './casting.ts'
+import { type Casting, creatures } from './casting.ts'
+import type { DamageEvent } from './replacements.ts'
 
 export type AttackTarget = { player: number } | { permanent: string }
 
-export interface Combat {
+export interface Combat extends Casting {
   active: number | null
   order: number[]
   ready?: string[]
@@ -19,6 +19,8 @@ export interface Combat {
   blocks?: Record<string, string>
   // Keep blocked status even when all blockers leave combat (509.1h).
   blocked?: string[]
+  // Creatures that had first strike or double strike when the first combat damage step began (510.4).
+  firstStrikers?: string[]
   choosing?: string
   assigned?: Record<string, number>
   marked?: Record<string, number>
@@ -152,64 +154,98 @@ export function block(s: Subject) {
   })
 }
 
+function strikesNow(s: Subject, c: { id: string; keywords: string[] }, step: 'firstDamage' | 'damage'): boolean {
+  if (step === 'firstDamage') return c.keywords.includes('first strike') || c.keywords.includes('double strike')
+  if (s.state.firstStrikers) return c.keywords.includes('double strike') || !s.state.firstStrikers.includes(c.id)
+  return true
+}
+
+/** CR 510.4: true iff at least one attacking or blocking creature has first strike or double strike. */
+export function hasFirstStrikeCombat(s: Subject): boolean {
+  return groups(s).some(({ a, blockers }) =>
+    a.keywords.includes('first strike') || a.keywords.includes('double strike')
+    || blockers.some(b => b.keywords.includes('first strike') || b.keywords.includes('double strike')),
+  )
+}
+
+/** Record which combatants had first strike or double strike as the first combat damage step began (510.4). */
+export function beginFirstStrike(s: Subject) {
+  const ids: string[] = []
+  for (const { a, blockers } of groups(s)) {
+    if (a.keywords.includes('first strike') || a.keywords.includes('double strike')) ids.push(a.id)
+    for (const b of blockers) {
+      if (b.keywords.includes('first strike') || b.keywords.includes('double strike')) ids.push(b.id)
+    }
+  }
+  s.state.firstStrikers = ids
+}
+
 // Each blocker can block just one creature, so its ID uniquely identifies an allocation.
-export function split(s: Subject) {
+export function split(s: Subject, step: 'firstDamage' | 'damage' = 'damage') {
   const amounts = s.state.assigned ?? {}
   for (const { a, blockers } of groups(s)) {
-    if (blockers.length < 2) continue
-    const left = a.power - blockers.reduce((n, b) => n + (amounts[b.id] ?? 0), 0)
+    if (blockers.length < 2 || !strikesNow(s, a, step)) continue
+    const power = Math.max(0, a.power)
+    const left = power - blockers.reduce((n, b) => n + (amounts[b.id] ?? 0), 0)
     if (left > 0) return { a, blockers, left, amounts }
   }
 }
-export function damageText(s: Subject) {
-  const { a, left } = split(s)!
+export function damageText(s: Subject, step: 'firstDamage' | 'damage' = 'damage') {
+  const { a, left } = split(s, step)!
   return `Assign ${left} remaining damage from ${a.label}. Damage is dealt once all points are assigned.`
 }
-export function damageChoices(s: Subject) {
-  const { blockers, left, amounts } = split(s)!
+export function damageChoices(s: Subject, step: 'firstDamage' | 'damage' = 'damage') {
+  const { blockers, left, amounts } = split(s, step)!
   return blockers.flatMap((b, value) => {
     const label = `${b.label} (${amounts[b.id] ?? 0} assigned)`
     return [{ port: 'point', value, label: `1 to ${label}` },
       ...(left > 1 ? [{ port: 'rest', value, label: `All ${left} to ${label}` }] : [])]
   })
 }
-export function allocate(s: Subject, all: boolean) {
-  const { blockers, left } = split(s)!, id = blockers[s.value!].id
+export function allocate(s: Subject, all: boolean, step: 'firstDamage' | 'damage' = 'damage') {
+  const { blockers, left } = split(s, step)!, id = blockers[s.value!].id
   const amounts = s.state.assigned ??= {}
   amounts[id] = (amounts[id] ?? 0) + (all ? left : 1)
 }
 
-/** Returns the combat damage each attacker dealt to a player, for commander damage (903.10a). */
-export function deal(s: Subject) {
-  const { state, table } = s, marked = state.marked ??= {}
-  const damage = new Map<number, number>(), hits: { card: GameCard; player: number; n: number }[] = []
-  const mark = (id: string, n: number) => { marked[id] = (marked[id] ?? 0) + n }
+/** Collects simultaneous combat damage events for CR 616 replacement processing and CR 903.10a tracking. */
+export function deal(s: Subject, step: 'firstDamage' | 'damage' = 'damage'): DamageEvent[] {
+  const { state, table } = s, events: DamageEvent[] = []
+  const genOf = (card: { ext?: Record<string, unknown> }) => typeof card.ext?.gen === 'number' ? card.ext.gen : 0
   for (const { a, target, blocked, blockers } of groups(s)) {
-    if (!blocked && 'player' in target && state.order.includes(target.player)) {
-      damage.set(target.player, (damage.get(target.player) ?? 0) + a.power)
-      hits.push({ card: a.card, player: target.player, n: a.power })
+    const aStrikes = strikesNow(s, a, step)
+    const aPower = Math.max(0, a.power)
+    const aDeathtouch = a.keywords.includes('deathtouch')
+    if (aStrikes && aPower > 0 && !blocked && 'player' in target && state.order.includes(target.player)) {
+      events.push({
+        kind: 'damage', sourceId: a.id, sourceName: table.print(a.card).name, sourceController: a.card.holder,
+        sourceDeathtouch: aDeathtouch, combat: true, target: { kind: 'player', seat: target.player }, amount: aPower, applied: [],
+      })
     }
     for (const b of blockers) {
-      mark(b.id, blockers.length === 1 ? a.power : state.assigned?.[b.id] ?? 0)
-      mark(a.id, b.power)
+      if (aStrikes) {
+        const amt = blockers.length === 1 ? aPower : (state.assigned?.[b.id] ?? 0)
+        if (amt > 0) {
+          events.push({
+            kind: 'damage', sourceId: a.id, sourceName: table.print(a.card).name, sourceController: a.card.holder,
+            sourceDeathtouch: aDeathtouch, combat: true, target: { kind: 'creature', cardId: b.id, gen: genOf(b.card) }, amount: amt, applied: [],
+          })
+        }
+      }
+      if (strikesNow(s, b, step)) {
+        const bPower = Math.max(0, b.power)
+        if (bPower > 0) {
+          events.push({
+            kind: 'damage', sourceId: b.id, sourceName: table.print(b.card).name, sourceController: b.card.holder,
+            sourceDeathtouch: b.keywords.includes('deathtouch'), combat: true, target: { kind: 'creature', cardId: a.id, gen: genOf(a.card) }, amount: bPower, applied: [],
+          })
+        }
+      }
     }
   }
   delete state.assigned
-  for (const seat of state.order) {
-    const n = damage.get(seat) ?? 0
-    if (n) {
-      const life = table.adjustStat(seat, 'Life', -n)
-      table.say(seat, `takes ${n} combat damage and has ${life} life`)
-    }
-  }
   state.details = []
-  for (const seat of state.order) {
-    for (const c of creatures(s, seat)) {
-      const n = marked[c.id]
-      if (n) table.say(seat, `— ${c.label} takes ${n} damage`)
-    }
-  }
-  return hits
+  return events
 }
 
 export function clearCombat(state: Combat) {
@@ -219,6 +255,7 @@ export function clearCombat(state: Combat) {
   delete state.blocks
   delete state.draftBlocks
   delete state.blocked
+  delete state.firstStrikers
   delete state.choosing
   delete state.assigned
 }
@@ -264,6 +301,10 @@ export function reconcileCombat(s: Subject, losers: number[], at: string) {
   }
   if (state.blocks && !Object.keys(state.blocks).length) delete state.blocks
   if (state.draftBlocks && !Object.keys(state.draftBlocks).length) delete state.draftBlocks
+  if (state.firstStrikers) {
+    state.firstStrikers = state.firstStrikers.filter(id => live.has(id))
+    if (!state.firstStrikers.length) delete state.firstStrikers
+  }
   if (state.assigned) {
     for (const id of Object.keys(state.assigned)) if (!live.has(id)) delete state.assigned[id]
     if (!Object.keys(state.assigned).length) delete state.assigned

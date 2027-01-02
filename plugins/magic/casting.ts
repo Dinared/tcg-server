@@ -1,46 +1,41 @@
-import { field } from '../../server/cardDb.ts'
-import type { GameCard, Print } from '../../server/game.ts'
-import type { TurnState, TurnTable } from '../../server/rules/formats.ts'
+import { randomUUID } from 'node:crypto'
+import type { GameCard } from '../../server/game.ts'
+import type { StackItem, TurnState, TurnTable } from '../../server/rules/formats.ts'
 import type { Choice } from '../../server/rules/gate.ts'
 import * as commander from './commander.ts'
+import { type ContinuousEffect, deriveBoard } from './layers.ts'
+import type { DamageEvent, DieEvent, EventTarget, PendingEvent, PreventionShield } from './replacements.ts'
+import { basicManaOf, type Instruction, type Keyword, readCard, type TargetSpec, targetsOf } from './text.ts'
 
-const basics = new Map([['Plains', 'W'], ['Island', 'U'], ['Swamp', 'B'], ['Mountain', 'R'], ['Forest', 'G'], ['Wastes', 'C']])
-const basicMana = (p: Print) => basics.get(p.name.replace(/^Snow-Covered /, '').replace(/ \([^()]*\)$/, ''))
+export type TargetRef = EventTarget
 
-/** Fixed mana costs only. Pay specific symbols first so generic costs never consume required mana. */
-function cost(p: Print) {
-  const raw = field(p, 'cost').trim()
-  if (!/^(?:\{(?:[0-9]{1,2}|[WUBRGC])\})+$/.test(raw)) return
-  const symbols = raw.match(/[0-9]+|[WUBRGC]/g)!
-  const generic = symbols.reduce((n, x) => n + (Number(x) || 0), 0)
-  return [...symbols.filter(x => /[WUBRGC]/.test(x)), ...Array<string>(generic).fill('*')]
+export interface PendingTrigger {
+  id: string
+  name: string
+  controller: number
+  source?: string
+  /** True for the second group of CR 603.3b (triggers of other abilities triggering). */
+  meta?: boolean
+  effects?: Instruction[]
+  targetsNeeded?: TargetSpec[]
 }
 
-const pregameLine = /^(?:Partner|Partner[-—][^|,]+|Friends forever|Choose a Background|Doctor's companion|.+ can be your commander\.?)$/i
-
-/** No card text interpreter. Only single-faced, ability-free creatures (including pregame commander text) and blank spell fixtures. */
-function spell(p: Print) {
-  const type = field(p, 'type').trim(), text = field(p, 'text').trim()
-  const lines = text ? text.split('|').map(l => l.trim()).filter(Boolean) : []
-  if (p.faces.length > 1 || field(p, 'script').trim() || lines.some(l => !pregameLine.test(l))) return
-  if (/^(?:(?:Legendary|Snow) )*(?:Artifact )?Creature(?:$| [-—] )/.test(type) &&
-    /^\d+$/.test(field(p, 'power')) && Number.isSafeInteger(Number(field(p, 'power'))) &&
-    /^-?\d+$/.test(field(p, 'toughness')) && Number.isSafeInteger(Number(field(p, 'toughness')))) return 'creature'
-  if (type === 'Instant') return 'instant'
-  if (type === 'Sorcery') return 'sorcery'
+export interface TriggerDraft {
+  trigger: PendingTrigger
+  targets: TargetRef[]
 }
 
-export function creatures({ table }: { table: TurnTable }, seat: number) {
-  return table.field(seat).flatMap((card, i) => {
-    const p = table.print(card)
-    if (spell(p) !== 'creature') return []
-    const power = Number(field(p, 'power')), toughness = Number(field(p, 'toughness'))
-    return [{ card, id: card.id, power, toughness, label: `#${i + 1} ${p.name} ${power}/${toughness}` }]
+export function creatures(s: { state: Casting; table: TurnTable }, seat: number) {
+  const board = deriveBoard(s)
+  return s.table.field(seat).flatMap(card => {
+    const p = board.get(card.id)
+    if (!p || !p.isCreature) return []
+    return [{ card, id: card.id, power: p.power, toughness: p.toughness, keywords: p.keywords, label: p.label }]
   })
 }
 
 interface Unit { mana: string; source?: string }
-/** A private draft. Until confirmation, tapping, spending and zone changes are only proposed. */
+/** A private draft. Until confirmation, targets, tapping, spending and zone changes are only proposed. */
 interface Payment {
   caster: number
   card: string
@@ -48,11 +43,24 @@ interface Payment {
   paid: Unit[]
   /** Cast from the command zone, with this much commander tax included in `cost` (903.8). */
   tax?: number
+  targetsNeeded?: TargetSpec[]
+  targets?: TargetRef[]
 }
 
 export interface Casting extends TurnState, commander.Commanders {
+  order: number[]
   landPlayed?: boolean
   payment?: Payment
+  failedDraws?: number[]
+  effects?: ContinuousEffect[]
+  preventions?: PreventionShield[]
+  pendingEvents?: PendingEvent[]
+  deathtouched?: string[]
+  marked?: Record<string, number>
+  details?: string[]
+  triggers?: PendingTrigger[]
+  triggerDraft?: TriggerDraft
+  timestamp?: number
 }
 
 export interface CastSubject {
@@ -62,10 +70,18 @@ export interface CastSubject {
   value?: number
 }
 
+export interface ResolveHooks {
+  drain(s: CastSubject): void
+  onPermanentEntered(s: CastSubject, card: GameCard): void
+  onLeaveBattlefield(s: CastSubject, cardId: string): void
+}
+
+export const nextTimestamp = (state: Casting) => state.timestamp = (state.timestamp ?? 0) + 1
+
 function resources({ state, table }: CastSubject, seat: number): Unit[] {
   const units: Unit[] = (state.mana?.[seat] ?? []).map(mana => ({ mana }))
   for (const card of table.field(seat)) {
-    const mana = basicMana(table.print(card))
+    const mana = basicManaOf(table.print(card))
     if (!card.turn && mana) units.push({ mana, source: card.id })
   }
   for (const used of state.payment?.paid ?? []) {
@@ -88,6 +104,37 @@ function canPay(cost: string[], units: Unit[]) {
   return true
 }
 
+export function legalTargets(s: CastSubject, spec: TargetSpec): TargetRef[] {
+  const out: TargetRef[] = []
+  if (spec === 'creature' || spec === 'any') {
+    for (const seat of s.state.order) {
+      for (const c of creatures(s, seat)) {
+        out.push({ kind: 'creature', cardId: c.id, gen: typeof c.card.ext?.gen === 'number' ? c.card.ext.gen : 0 })
+      }
+    }
+  }
+  if (spec === 'player' || spec === 'any') {
+    for (const seat of s.state.order) out.push({ kind: 'player', seat })
+  }
+  return out
+}
+
+export function isTargetLegal(s: CastSubject, ref: TargetRef | undefined, spec: TargetSpec | undefined): boolean {
+  if (!ref || !spec) return false
+  if (ref.kind === 'player') {
+    return (spec === 'player' || spec === 'any') && s.state.order.includes(ref.seat)
+  }
+  if (spec !== 'creature' && spec !== 'any') return false
+  const perm = deriveBoard(s).get(ref.cardId)
+  return !!perm && perm.isCreature && perm.gen === ref.gen
+}
+
+export function targetLabel(s: CastSubject, ref: TargetRef): string {
+  if (ref.kind === 'player') return s.table.name(ref.seat)
+  const perm = deriveBoard(s).get(ref.cardId)
+  return perm ? `${s.table.name(perm.controller)} · ${perm.label}` : 'a creature'
+}
+
 // Equal sources are interchangeable in the supported subset. Keep each prompt small.
 function distinct(choices: Choice[]) {
   const labels = new Set<string>()
@@ -98,30 +145,35 @@ function distinct(choices: Choice[]) {
   })
 }
 
+const formatCost = (p: ReturnType<TurnTable['print']>) => (p.fields.Cost ?? p.fields.cost ?? '').trim()
+
 export function actions(s: CastSubject, main: boolean): Choice[] {
   const { state, table } = s, seat = state.priority!
   const choices: Choice[] = [{ port: 'pass', label: 'Pass priority' }]
   const available = resources(s, seat)
   table.field(seat).forEach((card, value) => {
-    const p = table.print(card), mana = basicMana(p)
+    const p = table.print(card), mana = basicManaOf(p)
     if (mana && !card.turn) choices.push({ port: 'tap', value, label: `Tap ${p.name} for {${mana}}` })
   })
   table.hand(seat).forEach((card, value) => {
-    const p = table.print(card)
-    if (basicMana(p)) {
+    const p = table.print(card), parsed = readCard(p)
+    if (!parsed.ok) return
+    if (parsed.category === 'land') {
       if (main && !state.landPlayed) choices.push({ port: 'land', value, label: `Play ${p.name}` })
       return
     }
-    const kind = spell(p)
-    if (!kind || (!main && kind !== 'instant')) return
-    const price = cost(p)
-    if (price && canPay(price, available)) choices.push({ port: 'cast', value, label: `Cast ${p.name} ${field(p, 'cost')}` })
+    if (!main && parsed.category !== 'instant') return
+    if (!parsed.cost || !canPay(parsed.cost, available)) return
+    if (!parsed.targetsNeeded.every(spec => legalTargets(s, spec).length > 0)) return
+    choices.push({ port: 'cast', value, label: `Cast ${p.name} ${formatCost(p)}` })
   })
   commander.castable(s, seat).forEach((card, value) => {
-    const p = table.print(card), kind = spell(p), price = cost(p), tax = commander.tax(s, seat, card)
-    if (!price || !kind || (!main && kind !== 'instant')) return
-    if (canPay([...price, ...Array<string>(tax).fill('*')], available)) {
-      choices.push({ port: 'command', value, label: `Cast ${p.name} from the command zone ${field(p, 'cost')}${tax ? ` plus {${tax}} tax` : ''}` })
+    const p = table.print(card), parsed = readCard(p), tax = commander.tax(s, seat, card)
+    if (!parsed.ok || parsed.category === 'land' || !parsed.cost) return
+    if (!main && parsed.category !== 'instant') return
+    if (!parsed.targetsNeeded.every(spec => legalTargets(s, spec).length > 0)) return
+    if (canPay([...parsed.cost, ...Array<string>(tax).fill('*')], available)) {
+      choices.push({ port: 'command', value, label: `Cast ${p.name} from the command zone ${formatCost(p)}${tax ? ` plus {${tax}} tax` : ''}` })
     }
   })
   return distinct(choices)
@@ -136,7 +188,7 @@ export function playLand({ state, table, value }: CastSubject) {
 }
 
 export function tap({ state, table, value }: CastSubject) {
-  const seat = state.priority!, card = table.field(seat)[value!], p = table.print(card), mana = basicMana(p)!
+  const seat = state.priority!, card = table.field(seat)[value!], p = table.print(card), mana = basicManaOf(p)!
   table.tap(card)
   const pools = state.mana ??= {}
   ;(pools[seat] ??= []).push(mana)
@@ -145,16 +197,25 @@ export function tap({ state, table, value }: CastSubject) {
 }
 
 export function propose({ state, table, value }: CastSubject) {
-  const caster = state.priority!, card = table.hand(caster)[value!]
-  state.payment = { caster, card: card.id, cost: cost(table.print(card))!, paid: [] }
+  const caster = state.priority!, card = table.hand(caster)[value!], parsed = readCard(table.print(card))
+  if (!parsed.ok || !parsed.cost) throw new Error('Spell is not castable')
+  state.payment = {
+    caster, card: card.id, cost: parsed.cost, paid: [],
+    ...(parsed.targetsNeeded.length ? { targetsNeeded: parsed.targetsNeeded, targets: [] } : {}),
+  }
   delete state.priority
 }
 
 /** The tax is locked in with the rest of the cost (601.2f). */
 export function proposeCommander(s: CastSubject) {
   const { state, table, value } = s, caster = state.priority!, card = commander.castable(s, caster)[value!]
-  const tax = commander.tax(s, caster, card)
-  state.payment = { caster, card: card.id, cost: [...cost(table.print(card))!, ...Array<string>(tax).fill('*')], paid: [], tax }
+  const parsed = readCard(table.print(card)), tax = commander.tax(s, caster, card)
+  if (!parsed.ok || !parsed.cost) throw new Error('Commander is not castable')
+  state.payment = {
+    caster, card: card.id,
+    cost: [...parsed.cost, ...Array<string>(tax).fill('*')], paid: [], tax,
+    ...(parsed.targetsNeeded.length ? { targetsNeeded: parsed.targetsNeeded, targets: [] } : {}),
+  }
   delete state.priority
 }
 
@@ -164,16 +225,33 @@ function candidate(s: CastSubject) {
 }
 const proposed = (s: CastSubject) => candidate(s)!
 
+const needsTarget = (draft: Payment) => (draft.targets?.length ?? 0) < (draft.targetsNeeded?.length ?? 0)
+
 export function paymentText(s: CastSubject) {
-  const { cost, paid } = s.state.payment!, p = s.table.print(proposed(s))
+  const draft = s.state.payment!, p = s.table.print(proposed(s))
+  if (needsTarget(draft)) {
+    const idx = draft.targets?.length ?? 0, spec = draft.targetsNeeded![idx]
+    const what = spec === 'any' ? 'any target' : spec === 'creature' ? 'a creature' : 'a player'
+    return `Choose ${what} for ${p.name}.`
+  }
+  const { cost, paid } = draft
   const remaining = cost.slice(paid.length).map(x => x === '*' ? '{1}' : `{${x}}`).join('')
   const selected = paid.map(u => `{${u.mana}}`).join('')
-  const tax = s.state.payment!.tax ? ` plus {${s.state.payment!.tax}} commander tax` : ''
-  return `${p.name} ${field(p, 'cost')}${tax}. ${selected ? `Selected ${selected}. ` : ''}${remaining ? `Still needed ${remaining}.` : 'Ready to cast.'}`
+  const tax = draft.tax ? ` plus {${draft.tax}} commander tax` : ''
+  const chosen = draft.targets?.length ? ` Target: ${draft.targets.map(r => targetLabel(s, r)).join(', ')}.` : ''
+  return `${p.name} ${formatCost(p)}${tax}.${chosen} ${selected ? `Selected ${selected}. ` : ''}${remaining ? `Still needed ${remaining}.` : 'Ready to cast.'}`
 }
 
 export function paymentChoices(s: CastSubject): Choice[] {
-  const { caster, cost, paid } = s.state.payment!, need = cost[paid.length]
+  const draft = s.state.payment!
+  if (needsTarget(draft)) {
+    const spec = draft.targetsNeeded![draft.targets?.length ?? 0]
+    return [
+      ...legalTargets(s, spec).map((ref, value) => ({ port: 'target', value, label: targetLabel(s, ref) })),
+      { port: 'cancel', label: 'Cancel' },
+    ]
+  }
+  const { caster, cost, paid } = draft, need = cost[paid.length]
   const choices: Choice[] = []
   if (!need) choices.push({ port: 'confirm', label: 'Cast spell' })
   else resources(s, caster).forEach(({ source, mana }, value) => {
@@ -181,8 +259,13 @@ export function paymentChoices(s: CastSubject): Choice[] {
     const land = source && s.table.field(caster).find(c => c.id === source)
     choices.push({ port: 'spend', value, label: land ? `Tap ${s.table.print(land).name} for {${mana}}` : `Use {${mana}} from pool` })
   })
-  choices.push({ port: 'cancel', label: 'Cancel' })
-  return distinct(choices)
+  return [...distinct(choices), { port: 'cancel', label: 'Cancel' }]
+}
+
+export function chooseTarget(s: CastSubject) {
+  const draft = s.state.payment!, idx = draft.targets?.length ?? 0
+  const spec = draft.targetsNeeded![idx]
+  ;(draft.targets ??= []).push(legalTargets(s, spec)[s.value!])
 }
 
 export function reserve(s: CastSubject) {
@@ -196,7 +279,9 @@ export function endPayment({ state }: CastSubject) {
 }
 
 export function commit(s: CastSubject) {
-  const { state, table } = s, { caster, paid, tax } = state.payment!, card = proposed(s)
+  const { state, table } = s, draft = state.payment!, { caster, paid, tax } = draft, card = proposed(s)
+  const p = table.print(card), parsed = readCard(p)
+  const tgtText = draft.targets?.length ? ` targeting ${draft.targets.map(r => targetLabel(s, r)).join(', ')}` : ''
   for (const { source, mana } of paid) {
     if (source) table.tap(table.field(caster).find(c => c.id === source)!)
     else {
@@ -205,8 +290,17 @@ export function commit(s: CastSubject) {
     }
   }
   table.cast(card)
+  if (parsed.ok && parsed.category !== 'land') {
+    const item = state.stack!.at(-1)!
+    item.meta = {
+      category: parsed.category,
+      instructions: parsed.instructions,
+      ...(draft.targets?.length ? { targets: draft.targets, targetsNeeded: draft.targetsNeeded } : {}),
+      ...(parsed.keywords.includes('deathtouch') ? { sourceDeathtouch: true } : {}),
+    }
+  }
   state.passes = 0
-  table.say(caster, `casts ${table.print(card).name} ${field(table.print(card), 'cost')}${tax === undefined ? '' : ` from the command zone${tax ? ` with {${tax}} tax` : ''}`}`)
+  table.say(caster, `casts ${p.name} ${formatCost(p)}${tax === undefined ? '' : ` from the command zone${tax ? ` with {${tax}} tax` : ''}`}${tgtText}`)
   // A completed cast counts even if the spell is later countered (903.8).
   if (tax !== undefined) commander.recordCast(s, caster, card)
   endPayment(s)
@@ -215,9 +309,18 @@ export function commit(s: CastSubject) {
 export function paymentValid(s: CastSubject) {
   const { state, table } = s, draft = state.payment
   if (!draft || !candidate(s)) return false
+  if (draft.targets && draft.targetsNeeded) {
+    for (let i = 0; i < draft.targets.length; i++) {
+      if (!isTargetLegal(s, draft.targets[i], draft.targetsNeeded[i])) return false
+    }
+  }
+  if (needsTarget(draft)) {
+    const spec = draft.targetsNeeded![draft.targets?.length ?? 0]
+    if (!legalTargets(s, spec).length) return false
+  }
   const units: Unit[] = (state.mana?.[draft.caster] ?? []).map(mana => ({ mana }))
   for (const card of table.field(draft.caster)) {
-    const mana = basicMana(table.print(card))
+    const mana = basicManaOf(table.print(card))
     if (!card.turn && mana) units.push({ mana, source: card.id })
   }
   for (const used of draft.paid) {
@@ -228,10 +331,190 @@ export function paymentValid(s: CastSubject) {
   return true
 }
 
-export function resolve({ state, table }: CastSubject) {
+export function collectTriggers(s: CastSubject, on: 'enters' | 'dies', subjectCardId: string, isCreature: boolean, board = deriveBoard(s)) {
+  for (const seat of s.state.order) {
+    for (const perm of board.values()) {
+      if (perm.controller !== seat || !perm.triggers.length) continue
+      for (const trig of perm.triggers) {
+        if (trig.on !== on) continue
+        const matches = trig.filter === 'self'
+          ? perm.cardId === subjectCardId
+          : trig.filter === 'creature'
+            ? isCreature
+            : trig.filter === 'another creature'
+              ? isCreature && perm.cardId !== subjectCardId
+              : isCreature
+        if (!matches) continue
+        const needed = targetsOf(trig.effects)
+        ;(s.state.triggers ??= []).push({
+          id: randomUUID(),
+          name: `${perm.name} trigger`,
+          controller: perm.controller,
+          source: perm.cardId,
+          effects: trig.effects,
+          ...(needed.length ? { targetsNeeded: needed } : {}),
+        })
+      }
+    }
+  }
+}
+
+export function executeInstructions(
+  s: CastSubject,
+  item: StackItem,
+  instructions: readonly Instruction[],
+  targets: readonly TargetRef[],
+  targetsNeeded: readonly TargetSpec[],
+  hooks: ResolveHooks,
+) {
+  const { state, table } = s
+  const sourceName = item.card ? table.print(item.card).name : (item.name ?? 'ability')
+  const sourceDeathtouch = Boolean(item.meta?.sourceDeathtouch)
+  let tIdx = 0
+  for (const ins of instructions) {
+    if (ins.do === 'damage') {
+      const ref = targets[tIdx], spec = targetsNeeded[tIdx++]
+      if (!isTargetLegal(s, ref, spec)) continue
+      const ev: DamageEvent = {
+        kind: 'damage',
+        sourceId: item.source ?? item.card?.id,
+        sourceName,
+        sourceController: item.controller,
+        sourceDeathtouch,
+        target: ref,
+        amount: ins.amount,
+        applied: [],
+      }
+      ;(state.pendingEvents ??= []).push(ev)
+    } else if (ins.do === 'modify') {
+      const ref = targets[tIdx], spec = targetsNeeded[tIdx++]
+      if (!isTargetLegal(s, ref, spec) || ref.kind !== 'creature') continue
+      const effs = (state.effects ??= [])
+      if (ins.loseAll || ins.grant?.length) {
+        effs.push({
+          id: randomUUID(), timestamp: nextTimestamp(state), until: 'endOfTurn',
+          targetCardId: ref.cardId, targetGen: ref.gen, layer: 6,
+          ...(ins.loseAll ? { loseAll: true } : {}),
+          ...(ins.grant?.length ? { grant: ins.grant } : {}),
+        })
+      }
+      if (ins.setBase) {
+        effs.push({
+          id: randomUUID(), timestamp: nextTimestamp(state), until: 'endOfTurn',
+          targetCardId: ref.cardId, targetGen: ref.gen, layer: 7, sublayer: 'b',
+          power: ins.setBase[0], toughness: ins.setBase[1],
+        })
+      }
+      if (ins.power !== 0 || ins.toughness !== 0) {
+        effs.push({
+          id: randomUUID(), timestamp: nextTimestamp(state), until: 'endOfTurn',
+          targetCardId: ref.cardId, targetGen: ref.gen, layer: 7, sublayer: 'c',
+          power: ins.power, toughness: ins.toughness,
+        })
+      }
+      if (ins.switchPT) {
+        effs.push({
+          id: randomUUID(), timestamp: nextTimestamp(state), until: 'endOfTurn',
+          targetCardId: ref.cardId, targetGen: ref.gen, layer: 7, sublayer: 'd',
+          switchPT: true,
+        })
+      }
+    } else if (ins.do === 'destroy') {
+      const ref = targets[tIdx], spec = targetsNeeded[tIdx++]
+      if (!isTargetLegal(s, ref, spec) || ref.kind !== 'creature') continue
+      const perm = deriveBoard(s).get(ref.cardId)
+      if (!perm) continue
+      if (perm.keywords.includes('indestructible')) {
+        table.say(perm.controller, `— ${perm.name} is indestructible and is not destroyed`)
+        continue
+      }
+      const ev: DieEvent = {
+        kind: 'die', cardId: perm.cardId, owner: perm.owner, controller: perm.controller,
+        reason: 'destroyed', applied: [],
+      }
+      ;(state.pendingEvents ??= []).push(ev)
+    } else if (ins.do === 'bounce') {
+      const ref = targets[tIdx], spec = targetsNeeded[tIdx++]
+      if (!isTargetLegal(s, ref, spec) || ref.kind !== 'creature') continue
+      const card = table.tableCards().find(c => c.id === ref.cardId)
+      if (!card) continue
+      if (commander.isCommander(s, card)) {
+        ;(state.commanders!.pending ??= []).push({ commander: commander.commanderId(card)!, to: 'hand' })
+      } else {
+        table.toHand(card)
+        hooks.onLeaveBattlefield(s, ref.cardId)
+        table.say(card.owner, `returns ${table.print(card).name} to their hand`)
+      }
+    } else if (ins.do === 'gainLife' || ins.do === 'loseLife') {
+      let seat: number
+      if (ins.who === 'you') seat = item.controller
+      else {
+        const ref = targets[tIdx], spec = targetsNeeded[tIdx++]
+        if (!isTargetLegal(s, ref, spec) || ref.kind !== 'player') continue
+        seat = ref.seat
+      }
+      const delta = ins.do === 'gainLife' ? ins.amount : -ins.amount
+      const life = table.adjustStat(seat, 'Life', delta)
+      table.say(seat, `${delta >= 0 ? 'gains' : 'loses'} ${Math.abs(delta)} life and has ${life} life`)
+    } else if (ins.do === 'draw') {
+      for (let i = 0; i < ins.amount; i++) {
+        if (!table.draw(item.controller)) (state.failedDraws ??= []).push(item.controller)
+      }
+    } else if (ins.do === 'prevent') {
+      const ref = targets[tIdx], spec = targetsNeeded[tIdx++]
+      if (!isTargetLegal(s, ref, spec)) continue
+      ;(state.preventions ??= []).push({
+        id: randomUUID(), until: 'endOfTurn', target: ref, remaining: ins.amount, label: `Prevent ${ins.amount} (${sourceName})`,
+      })
+    }
+  }
+  hooks.drain(s)
+}
+
+export function resolve(s: CastSubject, hooks: ResolveHooks) {
+  const { state, table } = s
   const item = state.stack!.at(-1)!
   const name = item.card ? table.print(item.card).name : item.name ?? 'ability'
-  table.resolve(!!item.card && spell(table.print(item.card)) === 'creature')
+  const meta = item.meta as {
+    category?: string
+    instructions?: Instruction[]
+    targets?: TargetRef[]
+    targetsNeeded?: TargetSpec[]
+  } | undefined
+
+  const parsed = item.card ? readCard(table.print(item.card)) : undefined
+  const category = meta?.category ?? (parsed?.ok ? parsed.category : undefined)
+  const isPermanent = !!item.card && (category === 'creature' || category === 'enchantment')
+
+  if (isPermanent) {
+    const before = new Set(table.tableCards().map(c => c.id))
+    table.resolve(true)
+    const entered = table.tableCards().find(c => !before.has(c.id))
+    if (entered) {
+      entered.ext = { ...entered.ext, ts: nextTimestamp(state) }
+      hooks.onPermanentEntered(s, entered)
+    }
+    table.say(item.controller, `resolves ${name}`)
+    state.passes = 0
+    return
+  }
+
+  const instructions = meta?.instructions ?? (parsed?.ok ? parsed.instructions : [])
+  const targets = meta?.targets ?? []
+  const targetsNeeded = meta?.targetsNeeded ?? []
+
+  if (targets.length && targets.every((ref, i) => !isTargetLegal(s, ref, targetsNeeded[i]))) {
+    table.resolve(false)
+    table.say(item.controller, `${name} does not resolve because its target is illegal`)
+    state.passes = 0
+    return
+  }
+
+  // Snapshot before removing spell from stack so instructions still see item metadata.
+  table.resolve(false)
   table.say(item.controller, `resolves ${name}`)
+  if (instructions.length) {
+    executeInstructions(s, item, instructions, targets, targetsNeeded, hooks)
+  }
   state.passes = 0
 }

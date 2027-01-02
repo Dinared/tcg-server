@@ -125,7 +125,7 @@ Begins at `starter`.
   - `bottom` to `bottom`; then commit the chosen order
 - `ready` All hands kept (the end)
 
-### Magic turns and priority (CR 117, 405, 500–514, 603.3b, 800, 802, 903)
+### Magic turns and priority (CR 117, 405, 500–514, 603.3b, 613, 616, 800, 802, 903)
 
 Begins at `enter`.
 
@@ -135,9 +135,9 @@ Begins at `enter`.
   - to `block` if the game continues and defender must declare blocks
   - to `state` if the game continues and no defenders remain to declare blocks; then give the active player priority (117.3a–b, 800.4j)
   - to `split` if the game continues and damage needs dividing
-  - to `state` if the game continues and all damage assigned; then deal damage simultaneously and record commander damage (510, 903.10a), give the active player priority (117.3a–b, 800.4j)
+  - to `state` if the game continues and all damage assigned; then deal damage simultaneously through replacements (510, 616, 903.10a), give the active player priority (117.3a–b, 800.4j)
   - to `discard` if the game continues and cleanup requires a discard
-  - to `state` if the game continues and cleanup needs no discard; then remove marked damage (514.2)
+  - to `state` if the game continues and cleanup needs no discard; then remove marked damage and end-of-turn effects (514.2)
   - to `state` if the game continues and an ordinary priority window begins; then give the active player priority (117.3a–b, 800.4j)
 - `priority` Priority (asks)
   - `land` to `state`; then play a land without using the stack (305.1)
@@ -146,6 +146,7 @@ Begins at `enter`.
   - `cast` to `pay`; then propose a spell and lock its cost (601.2)
   - `pass` to `check`; then record the pass (117.3d)
 - `pay` Pay for the spell (asks)
+  - `target` to `pay`; then choose a target for the spell (601.2c)
   - `spend` to `pay`; then reserve a mana source
   - `cancel` to `state`; then abandon the uncommitted proposal
   - `confirm` to `state`; then pay and cast the spell (601.2h–i)
@@ -168,20 +169,28 @@ Begins at `enter`.
   - `point` to `enter`; then assign one point
   - `rest` to `enter`; then assign remaining power
 - `state` Check state-based actions (goes on by itself)
+  - to `eventReplace` if the game continues and a replacement or prevention choice is pending (616.1)
   - to `replace` if the game continues and a commander would go to hand or library (903.9b)
-  - to `result` if no commander replacement is pending; then apply simultaneous losses and deaths until stable (704.3, 104.4a)
+  - to `result` if no event or commander replacement is pending; then apply simultaneous losses and deaths until stable (704.3, 104.4a)
 - `result` Check game result (goes on by itself)
   - to `over` if the game has ended
+  - to `eventReplace` if the game continues and a death replacement choice is pending (616.1)
+  - to `replace` if the game continues and a commander would go to hand or library (903.9b)
   - to `commander` if the game continues and an owner may move a commander to the command zone (903.9a)
-  - to `triggers` if the game continues and no commander choice is waiting and triggered abilities are waiting (603.3b)
+  - to `triggers` if the game continues and no replacement or commander choice is waiting and triggered abilities are waiting (603.3b)
   - to `priority` if the game continues and a player receives priority
   - to `enter` if the game continues and cleanup needs no priority; then advance to the next step (500–514)
 - `triggers` Put waiting triggers on the stack (goes on by itself)
+  - to `triggerTarget` if a triggered ability needs targets (603.3d)
   - to `triggers` if one triggered ability is next (603.3b); then put triggered ability on the stack (603.3b)
   - to `trigger` if multiple triggered abilities need ordering (603.3b)
   - to `state` if no triggered abilities remain
 - `trigger` Order triggered abilities (asks)
   - `stack` to `triggers`; then put chosen triggered ability on the stack (603.3b)
+- `triggerTarget` Choose trigger target (asks)
+  - `target` to `triggers`; then choose target for triggered ability (603.3d)
+- `eventReplace` Replacement effect (asks)
+  - `apply` to `state`; then apply the chosen replacement effect (616.1)
 - `commander` Commander (asks)
   - `command` to `state`; then move the commander to the command zone (903.9a)
   - `stay` to `state`; then leave the commander where it is (903.9a)
@@ -189,7 +198,7 @@ Begins at `enter`.
   - `command` to `state`; then put the commander into the command zone instead (903.9b)
   - `proceed` to `state`; then put the commander into hand or library (903.9b)
 - `discard` Cleanup (asks)
-  - `discard` to `state`; then discard down to seven (514.1), remove marked damage (514.2)
+  - `discard` to `state`; then discard down to seven (514.1), remove marked damage and end-of-turn effects (514.2)
 - `over` Game over (the end)
 
 ### Setting up Pokémon
