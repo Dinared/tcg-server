@@ -2,8 +2,8 @@ import type { BattleAction } from './battle.ts'
 import type { Action } from './lackey/plugininfo.ts'
 import type { Button, Ours } from './ours.ts'
 import type { MentionLink, PlayerBase, RoomBaseInfo } from './platformMessages.ts'
-import type { CardFront, FoundCard } from './types.ts'
-import type { ZoneSet } from './zones.ts'
+import type { CardFront, CardView, FoundCard } from './types.ts'
+import { HAND, placeId, TABLE, type ZoneSet } from './zones.ts'
 
 type Spot = { x: number; z: number }
 /** Changes a number the way Lackey writes it: set, add, subtract or multiply. */
@@ -169,4 +169,19 @@ export function applyState(old: TableView, m: StateMessage): TableView {
   const cards = new Map((m.full ? [] : old.table).map(c => [c.id, c])); for (const c of m.table.set) cards.set(c.id, c)
   const table = m.table.order ? m.table.order.flatMap(id => cards.get(id) ?? []) : [...cards.values()]
   return { zones, table }
+}
+
+/** Every card as the table should show it. */
+export function cardViews(view: TableView, zones: RoomInfo['zones'] | undefined): CardView[] {
+  const out: CardView[] = [], still = { x: 0, z: 0, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, back: null }
+  for (const [key, cards] of Object.entries(view.zones)) {
+    const cut = key.indexOf('/'), owner = Number(key.slice(0, cut)), zone = key.slice(cut + 1)
+    if (typeof cards === 'number') { for (let i = 0; i < cards; i++) out.push({ id: placeId(owner, zone, i), owner, holder: owner, zone, index: i, faceUp: false, front: null, ...still }) } else {
+      // Only the top of a pile (or all that face up in a grid) can be seen, so only those need a picture.
+      const grid = zones?.find(z => z.key === zone)?.grid
+      cards.forEach((c, i) => c ? out.push({ id: c.id, owner: c.owner ?? owner, holder: owner, zone, index: i, faceUp: true, front: zone === HAND || grid || i >= cards.length - 3 ? c.front : null, ...still, tax: c.tax }) : out.push({ id: placeId(owner, zone, i), owner, holder: owner, zone, index: i, faceUp: false, front: null, ...still }))
+    }
+  }
+  view.table.forEach((c, index) => out.push({ id: c.id, owner: c.owner, holder: c.holder, zone: TABLE, index, faceUp: c.up, x: c.x, z: c.z, turn: c.turn, counters: c.counters ?? {}, note: c.note ?? '', hover: !!c.hover, still: !!c.still, on: c.on ?? null, under: !!c.under, front: c.front, back: c.back ?? null, tax: c.tax, token: c.token }))
+  return out
 }

@@ -25,7 +25,7 @@ import { voiceServers } from './voice.ts'
 
 const PORT = Number(process.env.PORT ?? 3000), HOST = process.env.HOST ?? '127.0.0.1'
 const production = process.env.NODE_ENV === 'production'
-const ROOT = join(import.meta.dirname, '..')
+const ROOT = process.env.APP_ROOT ?? (import.meta.dirname ? join(import.meta.dirname, '..') : process.cwd())
 const DATA = process.env.DATA_DIR ?? join(ROOT, 'data')
 /** Pictures and files that an installed LackeyCCG already has are linked instead of downloaded. LACKEY_DIR= (empty) turns that off. */
 const wanted = process.env.LACKEY_DIR ?? join(homedir(), 'Games/LackeyCCGWin'), LACKEY = wanted && existsSync(join(wanted, 'plugins')) ? wanted : null
@@ -167,13 +167,24 @@ const server = createServer(async (req, res) => {
     if (!res.headersSent) json(res, { error: 'server error' }, 500)
   }
 })
-const vite = production ? null : await (await import('vite')).createServer({ configFile: join(ROOT, 'vite.config.ts'), server: { middlewareMode: { server }, hmr: { server } }, appType: 'spa' })
+const vite = production || process.env.NO_VITE === '1' ? null : await (await import('vite')).createServer({ configFile: join(ROOT, 'vite.config.ts'), server: { middlewareMode: { server }, hmr: { server } }, appType: 'spa' })
 await plugins.open()
 connectSockets(server, rooms, sameSite)
 setInterval(() => rooms.tick(), 1000).unref()
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => { rooms.close(); process.exit(0) })
+let stopping = false
+const stop = () => { if (stopping) return; stopping = true; rooms.close(); db.close(); process.exit(0) }
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, stop)
+if (process.env.EXIT_ON_STDIN_EOF === '1') {
+  process.stdin.resume()
+  process.stdin.once('end', stop)
+  process.stdin.once('close', stop)
+}
 server.on('error', (e: NodeJS.ErrnoException) => { console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is in use already. Is the server running? Otherwise start it with PORT=3001` : e); process.exit(1) })
-server.listen(PORT, HOST, () => console.log(`Table ready: http://${HOST}:${PORT}${ADDRESS ? `\nFor friends: ${ADDRESS}` : ''}`))
+server.listen(PORT, HOST, () => {
+  const addr = server.address()
+  const port = typeof addr === 'object' && addr ? addr.port : PORT
+  console.log(`Table ready: http://${HOST}:${port}${ADDRESS ? `\nFor friends: ${ADDRESS}` : ''}`)
+})
 const gone = plugins.removed()
 for (const u of FIRST) if (!gone.includes(u) && ![...plugins.installed.values()].some(p => p.saved.url === u)) plugins.update(u).catch(() => {})
 plugins.daily(); admin.daily(); setInterval(() => { plugins.daily(); admin.daily(); sounds.forget() }, 3_600_000).unref()

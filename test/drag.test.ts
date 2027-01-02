@@ -10,7 +10,7 @@ import { HAND, TABLE, type Zone } from '../shared/zones.ts'
 // The page the mouse moves over; nobody looks at it.
 const brush: unknown = new Proxy(() => {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 1 : brush), apply: () => brush, set: () => true })
 Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => brush }), getElementById: () => brush, querySelector: () => null }, window: globalThis, innerWidth: 1600, innerHeight: 900, addEventListener: () => {}, ResizeObserver: class { observe() {} }, fetch: () => new Promise(() => {}) })
-const { CardTable } = await import('../client/src/cards.ts'), { connect } = await import('../client/src/input.ts'), { options } = await import('../client/src/options.ts')
+const { CardTable } = await import('../client/src/cards.ts'), { createCardTableTestRenderer } = await import('../client/src/threeRenderer.ts'), { connect } = await import('../client/src/input.ts'), { options } = await import('../client/src/options.ts')
 
 const pokemon = readOurs('plugins').get('pokemon') as Ours, SEATS = seats(2), LAID = [['low', -0.02], ['high', 0.19], ['host', 0.4]] as const
 /** A host with two attached cards and a loose one, and a mouse that drags them. */
@@ -22,7 +22,8 @@ function hands(me: number, ours: Ours | null) {
   const cards = new CardTable(new Scene(), SEATS, me, cam, new Texture(), 100, { zones, worth: {}, cardActions: [], ours }, () => ({ p: new Vector3(), q: new Quaternion() })); cards.sync(views, { instant: true }); cards.update(1)
   const on = new Map<string, (e: unknown) => void>(), placed: { id: string; x: number; z: number }[][] = [], steps: unknown[] = []
   const field = (): Field | null => ours && { ours, views, me, seat, lines: { room: { zones }, ids: [], me, spots: () => [] } as unknown as Field['lines'] }
-  const o = { canvas: { addEventListener: (k: string, f: (e: unknown) => void) => { on.set(k, f) }, setPointerCapture: () => {} }, camera: { cam }, cards, seats: SEATS, figures: { roots: [], heads: [] }, marks: {}, redraw: () => {}, selected: () => {}, reach: () => 90, field, steps: (s: unknown) => steps.push(s),
+  const renderer = createCardTableTestRenderer({ cards, cam, seats: SEATS, me })
+  const o = { canvas: { addEventListener: (k: string, f: (e: unknown) => void) => { on.set(k, f) }, setPointerCapture: () => {} }, renderer, seats: SEATS, selected: () => {}, field, steps: (s: unknown) => steps.push(s),
     game: { me, room: { zones, ours, discard: null, actions: [], cardActions: [], stats: [], globals: [], phases: [], chat: [] }, players: [{ seat: 0 }, { seat: 1 }], mine: (v: CardView) => v.holder === me, zone: (k: string) => zones.find(z => z.key === k), views: () => views, place: (m: typeof placed[0]) => placed.push(m) } }
   connect(o as unknown as Parameters<typeof connect>[0])
   const at = (type: string, x: number, z: number) => { const p = toTable(seat, x, z), q = new Vector3(p.x, 0.02, p.z).project(cam); on.get(type)!({ button: 0, pointerId: 1, clientX: (q.x + 1) * 800, clientY: (1 - q.y) * 450, preventDefault: () => {} }) }

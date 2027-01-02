@@ -4,8 +4,8 @@ import { HAND, sharedName, TABLE } from '../../shared/zones.ts'
 import { deckChooser } from './editor.ts'
 import type { RemoteGame } from './game.ts'
 import { cardFigure, pictureLoader } from './library.ts'
-import { options, setOption, sound } from './options.ts'
-import { fetchPicture } from './textures.ts'
+import { isNativeClient, options, setOption, sound } from './options.ts'
+import { fetchPicture } from './pictures.ts'
 import { dialog, el } from './ui.ts'
 import type { Speech } from './speech.ts'
 import type { Music } from './music.ts'
@@ -111,7 +111,7 @@ export function optionsWindow(game: RemoteGame, changed: () => void, look: () =>
   const clean = el('input', { type: 'checkbox', checked: options.clean, onchange: () => { setOption('clean', clean.checked); void voice.renew() } })
   const mic = el('select', { onchange: () => { setOption('mic', mic.value as typeof options.mic); voice.mode() } }, new Option('Always open, V mutes', 'open'), new Option('Push to talk: only while V is held', 'push')); mic.value = options.mic
   const lines = el('textarea', { rows: 10, value: canned(game).join('\n'), ariaLabel: 'Chat buttons, one per line' })
-  const quality = el('select', { onchange: () => { setOption('quality', quality.value as typeof options.quality); look() } }, new Option('Very high: the other tables move in every frame', 'veryhigh'), new Option('High', 'high'), new Option('Medium: less sharp, for slower computers', 'medium'), new Option('Low: no shadows and no other tables either', 'low')); quality.value = options.quality
+  const quality = el('select', { onchange: () => { setOption('quality', quality.value as typeof options.quality); look() } }, ...(isNativeClient() ? [new Option('RTX: Vulkan ray-traced lighting and shadows', 'rtx')] : []), new Option('Very high: the other tables move in every frame', 'veryhigh'), new Option('High', 'high'), new Option('Medium: less sharp, for slower computers', 'medium'), new Option('Low: no shadows and no other tables either', 'low')); quality.value = !isNativeClient() && options.quality === 'rtx' ? 'veryhigh' : options.quality
   const adaptive = el('input', { type: 'checkbox', checked: options.adaptive, onchange: () => { setOption('adaptive', adaptive.checked); look() } })
   const calm = el('input', { type: 'checkbox', checked: options.calm, onchange: () => { setOption('calm', calm.checked); look() } })
   const heads = el('input', { type: 'checkbox', checked: options.hideHeads, onchange: () => { setOption('hideHeads', heads.checked); look() } })

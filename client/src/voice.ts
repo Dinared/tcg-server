@@ -2,9 +2,11 @@ import { loadRnnoise, RnnoiseWorkletNode } from '@sapphi-red/web-noise-suppresso
 import plainWasm from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url'
 import fastWasm from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?url'
 import worklet from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url'
-import { type PerspectiveCamera, Vector3 } from 'three'
 import type { ToClient, ToServer, VoiceServer } from '../../shared/messages.ts'
 import { options } from './options.ts'
+
+export type Vec3 = readonly [x: number, y: number, z: number]
+export type ListenerPose = { position: Vec3; forward: Vec3; up: Vec3 }
 
 /** Full volume up to NEAR (1 unit = 10 cm); beyond that half as loud at twice the distance. Somebody opposite is about 10 away while both sit back. */
 export const NEAR = 3
@@ -99,7 +101,7 @@ export class Voice {
   /** Everyone in the voice chat, also while you are not. */
   all: Voices['voices'] = []
   private tail = 0; private starting = false; private waiting = false; private id: string | null = null
-  private mic: Mic | null = null; private ctx: AudioContext | null = null; private out: GainNode | null = null; private peers = new Map<string, Peer>(); private at = new Vector3()
+  private mic: Mic | null = null; private ctx: AudioContext | null = null; private out: GainNode | null = null; private peers = new Map<string, Peer>()
   private o: { send: (m: ToServer) => void; changed: () => void; notice: (text: string) => void; name: (seat: number) => string; /** You do not want to hear them. */ quiet: (seat: number) => boolean }
   constructor(o: Voice['o']) { this.o = o }
 
@@ -193,13 +195,13 @@ export class Voice {
   get talking() { for (const p of this.peers.values()) if (p.level > 0.05 && !this.o.quiet(p.seat)) return true; return false }
 
   /** Puts your ears where your camera is, and each voice where that player's head is. */
-  update(cam: PerspectiveCamera, head: (seat: number, to: Vector3) => Vector3) {
+  update(listener: ListenerPose, head: (seat: number) => Vec3) {
     if (!this.ctx || !this.peers.size) return
-    const l = this.ctx.listener, p = cam.position, e = cam.matrixWorld.elements
+    const l = this.ctx.listener, [px, py, pz] = listener.position, [fx, fy, fz] = listener.forward, [ux, uy, uz] = listener.up
     if (l.positionX && l.forwardX) {
-      l.positionX.value = p.x; l.positionY.value = p.y; l.positionZ.value = p.z
-      l.forwardX.value = -e[8]; l.forwardY.value = -e[9]; l.forwardZ.value = -e[10]; l.upX.value = e[4]; l.upY.value = e[5]; l.upZ.value = e[6]
-    } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(-e[8], -e[9], -e[10], e[4], e[5], e[6]) } // Older Firefox.
-    for (const q of this.peers.values()) { const h = head(q.seat, this.at); q.place.positionX.value = h.x; q.place.positionY.value = h.y; q.place.positionZ.value = h.z; q.listen() }
+      l.positionX.value = px; l.positionY.value = py; l.positionZ.value = pz
+      l.forwardX.value = fx; l.forwardY.value = fy; l.forwardZ.value = fz; l.upX.value = ux; l.upY.value = uy; l.upZ.value = uz
+    } else { l.setPosition(px, py, pz); l.setOrientation(fx, fy, fz, ux, uy, uz) } // Older Firefox.
+    for (const q of this.peers.values()) { const [hx, hy, hz] = head(q.seat); q.place.positionX.value = hx; q.place.positionY.value = hy; q.place.positionZ.value = hz; q.listen() }
   }
 }

@@ -147,7 +147,8 @@ export function createTableShell<R extends TableRoom = TableRoom, S extends Tabl
       surface.beforeDraw?.()
       room.draw(gl, surface.renderCamera?.() ?? camera.cam)
     }
-    voice.update(camera.cam, (s, to) => figures.mouth(s, to))
+    const camPos = camera.cam.position, e = camera.cam.matrixWorld.elements, mouth = new Vector3()
+    voice.update({ position: [camPos.x, camPos.y, camPos.z], forward: [-e[8], -e[9], -e[10]], up: [e[4], e[5], e[6]] }, s => { const h = figures.mouth(s, mouth); return [h.x, h.y, h.z] })
     if (t - toldAt > GAZE_MS && faced) tellGaze(t)
     if (speed && opts.fpsElement && t - speed.since > 1000) {
       const extra = surface.fpsExtra?.()

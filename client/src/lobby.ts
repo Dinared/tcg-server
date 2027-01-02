@@ -1,6 +1,8 @@
 import type { Profile } from '../../shared/messages.ts'
 import { setPassword } from './game.ts'
 import { openLibrary } from './library.ts'
+import { openNativeHostDialog } from './nativeHostUi.ts'
+import { getNativeHost } from './nativeRenderer.ts'
 import { profileForm } from './profile.ts'
 import { el } from './ui.ts'
 
@@ -27,7 +29,8 @@ export async function lobby() {
   const old = recent()
   page.replaceChildren(el('main', {}, el('h1', { textContent: 'Card table' }), form, note,
     ...(old.length ? [el('h2', { textContent: 'Your tables' }), el('ul', {}, ...old.map(t => el('li', {}, el('a', { href: `/t/${t.id}` }, title(t.plugin)), ` ${new Date(t.at).toLocaleString()}`)))] : []),
-    el('p', {}, el('button', { textContent: 'Cards and plugins', onclick: () => openLibrary(game.value) }))))
+    el('p', {}, el('button', { textContent: 'Cards and plugins', onclick: () => openLibrary(game.value) }),
+      ...(getNativeHost() ? [' ', el('button', { textContent: 'Desktop host & server', onclick: () => openNativeHostDialog() })] : []))))
   for (let last = ''; ;) {
     const games = await fetch('/api/games').then(r => r.json() as Promise<GameEntry[]>).catch(() => []), now = games.map(g => `${g.mode ?? 'card'}:${g.id}`).join()
     if (now !== last) { const was = game.value; last = now; catalog = games; game.replaceChildren(...games.map(g => new Option(g.title ?? title(g.id), g.id, false, g.id === was))) }

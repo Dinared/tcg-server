@@ -1,0 +1,223 @@
+name: Native Desktop Builds
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/rust-client-poc
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    name: Linux AppImage (x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build and AppImage tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config build-essential squashfs-tools zstd
+          sudo curl -fsSL -o /usr/local/bin/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          sudo chmod +x /usr/local/bin/appimagetool
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/cef
+          key: cef-158.0.7-linux-x86_64
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/desktop/target
+          key: linux-cargo-desktop-${{ hashFiles('native/desktop/Cargo.lock') }}
+          restore-keys: |
+            linux-cargo-desktop-
+
+      - name: Install npm dependencies and build client
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build and smoke-test sidecar
+        run: |
+          cargo build --locked --manifest-path native/Cargo.toml
+          node native/sidecar/build.mjs
+          node --test native/sidecar/smoke.test.ts
+
+      - name: Test desktop crate
+        run: |
+          mkdir -p "$HOME/.local/share/cef"
+          CEF_PATH="$HOME/.local/share/cef" cargo test --locked --manifest-path native/desktop/Cargo.toml
+
+      - name: Build release desktop binary
+        run: |
+          CEF_PATH="$HOME/.local/share/cef" cargo build --release --locked --manifest-path native/desktop/Cargo.toml
+
+      - name: Package AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: node native/package/build-appimage.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tabletop-linux-x86_64
+          path: native/target/package/Tabletop-x86_64.AppImage
+          if-no-files-found: error
+
+  windows:
+    name: Windows Portable EXE (x86_64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure zstd is installed
+        run: |
+          if (-not (Get-Command zstd -ErrorAction SilentlyContinue)) {
+            choco install -y zstd
+            Add-Content -Path $env:GITHUB_PATH -Value 'C:\ProgramData\chocolatey\bin'
+          }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: ~\AppData\Local\cef
+          key: cef-158.0.7-windows-x86_64
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~\.cargo\registry
+            ~\.cargo\git
+            native/desktop/target
+            native/bootstrapper/target
+          key: windows-cargo-desktop-${{ hashFiles('native/desktop/Cargo.lock', 'native/bootstrapper/Cargo.lock') }}
+          restore-keys: |
+            windows-cargo-desktop-
+
+      - name: Install npm dependencies and build client
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build Node SEA sidecar
+        run: node native/sidecar/build.mjs
+
+      - name: Test Rust CLI and bootstrapper crates
+        run: |
+          cargo test --locked --manifest-path native/Cargo.toml
+          cargo test --locked --manifest-path native/bootstrapper/Cargo.toml
+          cargo build --release --locked --manifest-path native/bootstrapper/Cargo.toml
+
+      - name: Test and build release desktop binary
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:LOCALAPPDATA\cef" | Out-Null
+          $env:CEF_PATH = "$env:LOCALAPPDATA\cef"
+          $env:PATH = "$PWD\native\desktop\target\debug;$env:PATH"
+          cargo test --locked --manifest-path native/desktop/Cargo.toml
+          cargo build --release --locked --manifest-path native/desktop/Cargo.toml
+
+      - name: Package portable Windows executable
+        run: node native/package/build-windows.mjs --zstd-level 15
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tabletop-windows-x86_64
+          path: native/target/package/tabletop.exe
+          if-no-files-found: error
+
+  macos:
+    name: macOS App & DMG (arm64)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ensure cmake is installed
+        run: command -v cmake || brew install cmake
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/cef
+          key: cef-158.0.7-macos-arm64
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/desktop/target
+          key: macos-cargo-desktop-${{ hashFiles('native/desktop/Cargo.lock') }}
+          restore-keys: |
+            macos-cargo-desktop-
+
+      - name: Install npm dependencies and build client
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build Node SEA sidecar
+        run: node native/sidecar/build.mjs
+
+      - name: Test Rust CLI crate
+        run: cargo test --locked --manifest-path native/Cargo.toml
+
+      - name: Test and build release desktop binary
+        run: |
+          mkdir -p "$HOME/Library/Caches/cef"
+          CEF_PATH="$HOME/Library/Caches/cef" cargo test --locked --manifest-path native/desktop/Cargo.toml
+          CEF_PATH="$HOME/Library/Caches/cef" cargo build --release --locked --manifest-path native/desktop/Cargo.toml
+
+      - name: Package macOS app bundle and DMG
+        run: CEF_PATH="$HOME/Library/Caches/cef" node native/package/build-macos.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tabletop-macos-arm64
+          path: native/target/package/Tabletop-*.dmg
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [linux, windows, macos]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" artifacts/* --generate-notes

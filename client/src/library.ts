@@ -1,7 +1,7 @@
 import type { CardFront, PluginStatus } from '../../shared/types.ts'
 import { makeServer } from './server.ts'
 import { makeEditor } from './editor.ts'
-import { fetchPicture } from './textures.ts'
+import { fetchPicture } from './pictures.ts'
 import { el } from './ui.ts'
 
 const box = document.getElementById('library') as HTMLDialogElement

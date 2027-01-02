@@ -152,3 +152,5 @@ dialog .row + div > .row:first-child { margin-top: 10px }
 @keyframes radial-in { from { opacity: 0; scale: .94 } to { opacity: 1; scale: 1 } }
 body.calm #radial { animation: none }
 body.shot #radial { display: none }
+html.native-host body.playing { background: transparent }
+html.native-host #table { background: transparent }

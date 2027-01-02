@@ -1,14 +1,15 @@
+import { opposingMatsLayout } from '../../shared/layout.ts'
 import type { Profile } from '../../shared/messages.ts'
 import { RemoteGame, savedKey } from './game.ts'
 import { remember } from './lobby.ts'
 import { spoken } from './mentions.ts'
 import { startCardTable } from './modes/card/surface.ts'
-import { loadModels } from './models.ts'
 import { tableMusicOptions } from './musicRollout.ts'
 import { MusicTrace } from './musicTrace.ts'
 import { sound, soundsOf } from './options.ts'
+import { createNativeRenderer, getNativeHost } from './nativeRenderer.ts'
 import { readPicture, sharePicture } from './profile.ts'
-import { loadTexture, paint } from './textures.ts'
+import type { RendererLoader } from './tableRenderer.ts'
 import { ask, banner, clearLog, el, log, picturesLeft, showPreview } from './ui.ts'
 import { passing, shownWindow } from './windows.ts'
 
@@ -17,11 +18,28 @@ const $ = (id: string) => document.getElementById(id)!
 /** Sends a picture of yours to the table. When that fails you are told, as nobody else sees it then. */
 const share = (id: string, kind: 'portrait' | 'mat', key = savedKey(id)!) => void sharePicture(id, key, kind).catch((e: Error) => { log(`Your ${kind === 'mat' ? 'playmat' : 'portrait'} was not changed at this table: ${e.message}. Press "Save" under "You" to send it again`); sound('error') })
 
+function defaultRendererLoader(): RendererLoader {
+  const native = getNativeHost()
+  if (native) {
+    return {
+      preload: () => Promise.resolve(),
+      create: init => Promise.resolve(createNativeRenderer(init, native)),
+    }
+  }
+  let mod: Promise<typeof import('./threeRenderer.ts')> | null = null
+  const load = () => (mod ??= import('./threeRenderer.ts'))
+  return {
+    preload: () => load().then(m => m.preloadThree()),
+    create: init => load().then(m => m.createThreeRenderer(init)),
+  }
+}
+
 /** Opens a table and stays there. With `watch` you fly around it instead of sitting down. */
-export function openTable(id: string, profile: Profile | null, watch = false) {
+export function openTable(id: string, profile: Profile | null, watch = false, loader: RendererLoader = defaultRendererLoader()) {
+  if (getNativeHost()) document.documentElement?.classList?.add('native-host')
   document.body.classList.add('playing')
   // Most of a table is made of these, so there is none without them.
-  const models = loadModels(); models.catch(e => { console.error(e); banner('The table could not be loaded. Reload the page to try again.') })
+  const models = loader.preload(); models.catch(e => { console.error(e); banner('The table could not be loaded. Reload the page to try again.') })
   let started: ReturnType<typeof startCardTable> | null = null, begun = false, seated = !!savedKey(id)
   const waiting: (() => void)[] = [], later = (f: () => void) => { if (started) f(); else waiting.push(f) }
   const query = new URLSearchParams(location.search)
@@ -46,8 +64,17 @@ export function openTable(id: string, profile: Profile | null, watch = false) {
         url.searchParams.delete('sit')
         history.replaceState(null, '', url)
       }
-      const back = await loadTexture(room.back).catch(() => paint(315, 440, g => { g.fillStyle = '#5b2333'; g.fillRect(0, 0, 315, 440) })); await models
-      started = startCardTable(game, room, back, adaptive, share, music.capture ? new MusicTrace() : undefined); for (const f of waiting.splice(0)) f()
+      await models
+      const renderer = await loader.create({
+        canvas: $('table') as HTMLCanvasElement,
+        info: room,
+        seats: opposingMatsLayout.seats(10),
+        me: game.me,
+        head: game.head,
+        showFps: query.has('fps'),
+      })
+      started = startCardTable(game, room, renderer, adaptive, share, music.capture ? new MusicTrace() : undefined)
+      for (const f of waiting.splice(0)) f()
     },
     change: c => later(() => started!.change(c)),
     players: () => later(() => started!.players()),

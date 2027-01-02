@@ -22,7 +22,7 @@ export const SITES: readonly { x: number; z: number; yaw: number }[] = [
   { x: -21, z: -27, yaw: 1.2 }, { x: 21, z: 27, yaw: 1.25 }, { x: 21.5, z: -27, yaw: -1.3 }, { x: -21.5, z: 27, yaw: -1.2 },
 ]
 /** How many tables there are and how often they move in a second. Between these steps nothing is drawn for them. At a step each millisecond they move in every frame. In low quality there are none. */
-const EFFORT = { veryhigh: { tables: SITES.length, rate: 1000 }, high: { tables: SITES.length, rate: 10 }, medium: { tables: 6, rate: 8 } }
+const EFFORT = { rtx: { tables: SITES.length, rate: 1000 }, veryhigh: { tables: SITES.length, rate: 1000 }, high: { tables: SITES.length, rate: 10 }, medium: { tables: 6, rate: 8 } }
 /** Half the length and width of a table, and where the hips of a player are. */
 const LONG = 2.75, WIDE = 2.6, BODY = 3.75
 /** How far everything at one table is from its middle at most. */

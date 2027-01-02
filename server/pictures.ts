@@ -91,7 +91,10 @@ export class Pictures {
       for (const f of faces) {
         const file = inside(folder).get(basename(f.path)); if (!file) continue
         const from = join(this.lackey, folder, file)
-        if (pictureOnDisk(from)) { link(from, join(this.dir, f.path)); this.here.add(f.path); out.linked++ } else out.bad.push(join(folder, file))
+        if (pictureOnDisk(from)) {
+          try { link(from, join(this.dir, f.path)); out.linked++ } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e }
+          this.here.add(f.path)
+        } else out.bad.push(join(folder, file))
         if (++n % 200 === 0) await new Promise(r => setImmediate(r))
       }
     }
