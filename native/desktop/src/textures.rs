@@ -19,7 +19,7 @@ pub const INITIAL_CARD_LAYERS: u32 = 64;
 pub const MAX_CARD_LAYERS: u32 = 256;
 pub const MAT_MAX_W: u32 = 1024;
 pub const MAT_MAX_H: u32 = 600;
-pub const PORTRAIT_SIZE: u32 = 256;
+pub const PORTRAIT_SIZE: u32 = 512;
 pub const ART_MAX_SIZE: u32 = 512;
 pub const MAX_MAT_TEXTURES: usize = 16;
 pub const MAX_PORTRAIT_TEXTURES: usize = 32;
@@ -1208,8 +1208,53 @@ pub fn generate_mips_rgba(
     out
 }
 
+/// Frames a portrait into a 512x512 `#fbf8f0` rounded-rect card matching `figures.ts::maskPicture`.
+pub fn frame_portrait_rgba(img: &image::DynamicImage) -> Vec<u8> {
+    const SIZE: usize = PORTRAIT_SIZE as usize;
+    const INSET: usize = 26;
+    const INNER: u32 = 460;
+    const HALF: f32 = SIZE as f32 * 0.5;
+    const RADIUS: f32 = 50.0;
+    const BOX_HALF: f32 = INNER as f32 * 0.5 - RADIUS;
+    const BG: [u8; 4] = [251, 248, 240, 255];
+
+    let cropped = img
+        .resize_to_fill(INNER, INNER, FilterType::CatmullRom)
+        .to_rgba8();
+    let mut out = vec![0u8; SIZE * SIZE * 4];
+    for px in out.chunks_exact_mut(4) {
+        px.copy_from_slice(&BG);
+    }
+
+    for py in INSET..(INSET + INNER as usize) {
+        for px in INSET..(INSET + INNER as usize) {
+            let dx = (px as f32 + 0.5 - HALF).abs() - BOX_HALF;
+            let dy = (py as f32 + 0.5 - HALF).abs() - BOX_HALF;
+            let sdf = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - RADIUS;
+            let clip = (0.5 - sdf).clamp(0.0, 1.0);
+            if clip <= 0.0 {
+                continue;
+            }
+            let src = cropped.get_pixel((px - INSET) as u32, (py - INSET) as u32).0;
+            let a = (src[3] as f32 / 255.0) * clip;
+            let dst = (py * SIZE + px) * 4;
+            for c in 0..3 {
+                let bg = BG[c] as f32;
+                let fg = src[c] as f32;
+                out[dst + c] = (fg * a + bg * (1.0 - a)).round().clamp(0.0, 255.0) as u8;
+            }
+            out[dst + 3] = 255;
+        }
+    }
+    out
+}
+
 fn decode_and_resize(bytes: &[u8], kind: TextureKind) -> Option<Vec<(u32, u32, Vec<u8>)>> {
     let img = image::load_from_memory(bytes).ok()?;
+    if kind == TextureKind::Portrait {
+        let framed = frame_portrait_rgba(&img);
+        return Some(generate_mips_rgba(PORTRAIT_SIZE, PORTRAIT_SIZE, framed, 10));
+    }
     let resized = match kind {
         TextureKind::CardFace | TextureKind::SharedBack => {
             img.resize_exact(CARD_TEX_W, CARD_TEX_H, FilterType::CatmullRom)
@@ -1221,7 +1266,6 @@ fn decode_and_resize(bytes: &[u8], kind: TextureKind) -> Option<Vec<(u32, u32, V
                 img
             }
         }
-        TextureKind::Portrait => img.resize_to_fill(PORTRAIT_SIZE, PORTRAIT_SIZE, FilterType::Triangle),
         TextureKind::Art => {
             if img.width() > ART_MAX_SIZE || img.height() > ART_MAX_SIZE {
                 img.resize(ART_MAX_SIZE, ART_MAX_SIZE, FilterType::Triangle)
@@ -1229,7 +1273,7 @@ fn decode_and_resize(bytes: &[u8], kind: TextureKind) -> Option<Vec<(u32, u32, V
                 img
             }
         }
-        TextureKind::Sprite => img,
+        TextureKind::Portrait | TextureKind::Sprite => img,
     };
     let rgba = resized.to_rgba8();
     let (w, h) = (rgba.width(), rgba.height());
@@ -1495,6 +1539,35 @@ mod tests {
         assert_eq!(decoded.len(), 2);
         assert_eq!(&decoded[0].2[0..4], &[120, 200, 0, 255]);
         assert_eq!(&decoded[1].2[0..4], &[120, 200, 0, 255]);
+    }
+
+    #[test]
+    fn frame_portrait_adds_cream_border_and_keeps_top_up() {
+        let mut src = image::RgbaImage::new(120, 60);
+        for y in 0..60 {
+            let px = if y < 30 {
+                image::Rgba([20, 80, 220, 255])
+            } else {
+                image::Rgba([30, 190, 60, 255])
+            };
+            for x in 0..120 {
+                src.put_pixel(x, y, px);
+            }
+        }
+        let framed = frame_portrait_rgba(&image::DynamicImage::ImageRgba8(src));
+        assert_eq!(framed.len(), (PORTRAIT_SIZE * PORTRAIT_SIZE * 4) as usize);
+        let at = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * PORTRAIT_SIZE as usize + x) * 4;
+            [framed[i], framed[i + 1], framed[i + 2], framed[i + 3]]
+        };
+        let cream = [251, 248, 240, 255];
+        assert_eq!(at(0, 0), cream);
+        assert_eq!(at(10, 256), cream);
+        assert_eq!(at(30, 30), cream);
+        let top = at(256, 60);
+        let bottom = at(256, 450);
+        assert!(top[2] > top[1] && top[2] > top[0], "expected blue top, got {top:?}");
+        assert!(bottom[1] > bottom[2] && bottom[1] > bottom[0], "expected green bottom, got {bottom:?}");
     }
 
     fn encode_base64_for_test(input: &[u8]) -> String {

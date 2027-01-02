@@ -281,11 +281,9 @@ impl ModelLibrary {
     }
 
     pub fn mask_sheet(&self) -> Result<StaticMeshCpu> {
-        let mut mesh = self.assemble(&[PlacedPart::simple("mask")], false)?;
-        for v in &mut mesh.vertices {
-            v.uv[1] = 1.0 - v.uv[1];
-        }
-        Ok(mesh)
+        // glTF TEXCOORD_0 is already top-down (V=0 at +Y, V=1 at -Y), matching wgpu textures.
+        // Unlike Three.js CanvasTexture (which flips Y), we must not invert V here.
+        self.assemble(&[PlacedPart::simple("mask")], false)
     }
 
     /// Builds wood (textured with `wood.jpg`) and inlay meshes matching `client/src/models.ts::table`.
@@ -482,5 +480,23 @@ mod tests {
 
         let (wood, _) = lib.build_table_meshes(12.0, 7.6, 2).unwrap();
         assert!((wood.min_y - FLOOR).abs() < 0.01, "table wood.min_y={} != FLOOR={FLOOR}", wood.min_y);
+    }
+
+    #[test]
+    fn mask_sheet_uvs_are_top_down_for_wgpu() {
+        let lib = ModelLibrary::load_embedded().expect("load embedded models");
+        let mask = lib.mask_sheet().expect("mask sheet");
+        let top = mask
+            .vertices
+            .iter()
+            .max_by(|a, b| a.pos[1].total_cmp(&b.pos[1]))
+            .expect("top vertex");
+        let bottom = mask
+            .vertices
+            .iter()
+            .min_by(|a, b| a.pos[1].total_cmp(&b.pos[1]))
+            .expect("bottom vertex");
+        assert!(top.uv[1] < 0.1, "expected top vertex V near 0, got {}", top.uv[1]);
+        assert!(bottom.uv[1] > 0.9, "expected bottom vertex V near 1, got {}", bottom.uv[1]);
     }
 }

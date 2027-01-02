@@ -1660,8 +1660,10 @@ fn fs_figure(in: FigureVertexOut) -> @location(0) vec4<f32> {
         return fig_tex_col;
     }
     if kind == 5u {
+        let n = normalize(in.world_normal);
         let dim = select(0.55, 1.0, fig_u.flags.w != 0u);
-        return vec4<f32>(fig_tex_col.rgb * dim, 1.0);
+        let lit = vec3<f32>(0.7) + vec3<f32>(0.1845) * eval_room_lighting(in.world_pos, n);
+        return vec4<f32>(fig_tex_col.rgb * lit * dim, 1.0);
     }
 
     var albedo = in.color.rgb * fig_u.color_tint.rgb;
