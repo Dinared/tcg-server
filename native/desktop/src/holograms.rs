@@ -8,6 +8,8 @@ const PAPER_HIGH: f32 = CARD_H * 0.21;
 const PAPER_LEAN: f32 = 0.6;
 const THICK: f32 = 0.005;
 const SCRAP: f32 = 0.23;
+/// Solid cream top-left margin in wgpu top-down texture coordinates (`v = 0` at top).
+const BLANK_UV: [f32; 2] = [0.01, 0.02];
 
 struct Rng(u32);
 impl Rng {
@@ -68,33 +70,72 @@ pub fn folded_paper_mesh(id: &str) -> StaticMeshCpu {
         if rng.next() < 0.4 { 0.1 + rng.next() * 0.12 } else { 0.0 },
     ];
     let curls = [0.03 + rng.next() * 0.14, 0.03 + rng.next() * 0.14];
-    let mut middle = Vec::with_capacity((nx + 1) * (ny + 1));
-    let mut normals = Vec::with_capacity((nx + 1) * (ny + 1));
-    let mut uvs = Vec::with_capacity((nx + 1) * (ny + 1));
-    let mut shades = Vec::with_capacity((nx + 1) * (ny + 1));
+    let half = ny / 2;
+    let mut front_mid = Vec::with_capacity((nx + 1) * (half + 1));
+    let mut front_norm = Vec::with_capacity((nx + 1) * (half + 1));
+    let mut front_uv = Vec::with_capacity((nx + 1) * (half + 1));
+    let mut front_shade = Vec::with_capacity((nx + 1) * (half + 1));
 
-    for j in 0..=ny {
+    let mut back_mid = Vec::with_capacity((nx + 1) * (ny - half + 1));
+    let mut back_norm = Vec::with_capacity((nx + 1) * (ny - half + 1));
+    let mut back_uv = Vec::with_capacity((nx + 1) * (ny - half + 1));
+    let mut back_shade = Vec::with_capacity((nx + 1) * (ny - half + 1));
+
+    let eval_row = |j: usize, i: usize, back: bool| {
+        let fi = i as f32 / nx as f32;
+        let a = (fi * 2.0 - 1.0) * 1.02 + left[j] * 0.09 * (1.0 - fi) - right[j] * 0.09 * fi;
+        let side = usize::from(a >= 0.0);
+        let snip = snips[(if back { 2 } else { 0 }) + side];
+        let gone = feet[usize::from(back)][i] * 0.07 + (a.abs() - 1.0 + snip).max(0.0) * 1.6;
+        let v = gone
+            + (1.0 - gone)
+                * if back {
+                    2.0 - j as f32 / ny as f32 * 2.0
+                } else {
+                    j as f32 / ny as f32 * 2.0
+                };
+        let lean = PAPER_LEAN + (1.0 - (1.0 - v) / 0.1).max(0.0) * (PI * 0.5 - PAPER_LEAN);
+        let n = [0.0, lean.sin(), if back { -lean.cos() } else { lean.cos() }];
+        let out = if back {
+            0.0
+        } else {
+            (1.0 - v).powi(2) * a.abs().powi(3) * curls[side]
+        };
+        let px = a * 0.5 * PAPER_WIDE + n[0] * out * PAPER_HIGH;
+        let py = v * PAPER_LEAN.cos() * PAPER_HIGH + n[1] * out * PAPER_HIGH;
+        let pz =
+            -(if back { 2.0 - v } else { v }) * PAPER_LEAN.sin() * PAPER_HIGH + n[2] * out * PAPER_HIGH;
+        let uv = if back {
+            BLANK_UV
+        } else {
+            [(a + 1.0) * 0.5, 1.0 - v]
+        };
+        ([px, py, pz], n, uv)
+    };
+
+    // Duplicate the fold crest row (`j == half`) so front UVs never interpolate onto the back slope.
+    for j in 0..=half {
         for i in 0..=nx {
-            let back = j > ny / 2;
-            let fi = i as f32 / nx as f32;
-            let a = (fi * 2.0 - 1.0) * 1.02 + left[j] * 0.09 * (1.0 - fi) - right[j] * 0.09 * fi;
-            let side = usize::from(a >= 0.0);
-            let snip = snips[(if back { 2 } else { 0 }) + side];
-            let gone = feet[usize::from(back)][i] * 0.07 + (a.abs() - 1.0 + snip).max(0.0) * 1.6;
-            let v = gone + (1.0 - gone) * if back { 2.0 - j as f32 / ny as f32 * 2.0 } else { j as f32 / ny as f32 * 2.0 };
-            let lean = PAPER_LEAN + (1.0 - (1.0 - v) / 0.1).max(0.0) * (PI * 0.5 - PAPER_LEAN);
-            let n = [0.0, lean.sin(), if back { -lean.cos() } else { lean.cos() }];
-            let out = if back { 0.0 } else { (1.0 - v).powi(2) * a.abs().powi(3) * curls[side] };
-            let px = a * 0.5 * PAPER_WIDE + n[0] * out * PAPER_HIGH;
-            let py = v * PAPER_LEAN.cos() * PAPER_HIGH + n[1] * out * PAPER_HIGH;
-            let pz = -(if back { 2.0 - v } else { v }) * PAPER_LEAN.sin() * PAPER_HIGH + n[2] * out * PAPER_HIGH;
-            middle.push([px, py, pz]);
-            normals.push(n);
-            uvs.push(if back { [0.01, 0.98] } else { [(a + 1.0) * 0.5, 1.0 - v] });
-            shades.push(1.0);
+            let (p, n, uv) = eval_row(j, i, false);
+            front_mid.push(p);
+            front_norm.push(n);
+            front_uv.push(uv);
+            front_shade.push(1.0);
         }
     }
-    build_shell(nx, ny, &middle, &normals, &uvs, &shades)
+    for j in half..=ny {
+        for i in 0..=nx {
+            let (p, n, uv) = eval_row(j, i, true);
+            back_mid.push(p);
+            back_norm.push(n);
+            back_uv.push(uv);
+            back_shade.push(1.0);
+        }
+    }
+
+    let front = build_shell_raw(nx, half, &front_mid, &front_norm, &front_uv, &front_shade);
+    let back = build_shell_raw(nx, ny - half, &back_mid, &back_norm, &back_uv, &back_shade);
+    merge_and_lift(vec![front, back])
 }
 
 /// Port of `paper.ts::flat`: slightly curled flat scrap mesh.
@@ -173,16 +214,25 @@ fn build_shell(
     uvs: &[[f32; 2]],
     shades: &[f32],
 ) -> StaticMeshCpu {
+    merge_and_lift(vec![build_shell_raw(nx, ny, middle, normals, uvs, shades)])
+}
+
+fn build_shell_raw(
+    nx: usize,
+    ny: usize,
+    middle: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+    shades: &[f32],
+) -> StaticMeshCpu {
     let mut vertices = Vec::with_capacity((nx + 1) * (ny + 1) * 2);
     let mut indices = Vec::with_capacity(nx * ny * 12);
     let spot = |i: usize, j: usize| j * (nx + 1) + i;
-    let mut min_y = f32::INFINITY;
 
     for face in [1.0_f32, -1.0_f32] {
         let base = vertices.len() as u32;
         for p in 0..middle.len() {
             let py = middle[p][1] + normals[p][1] * face * THICK * 0.5;
-            min_y = min_y.min(py);
             vertices.push(StaticVertex {
                 pos: [
                     middle[p][0] + normals[p][0] * face * THICK * 0.5,
@@ -190,7 +240,7 @@ fn build_shell(
                     middle[p][2] + normals[p][2] * face * THICK * 0.5,
                 ],
                 normal: [normals[p][0] * face, normals[p][1] * face, normals[p][2] * face],
-                uv: if face < 0.0 { [0.01, 0.98] } else { uvs[p] },
+                uv: if face < 0.0 { BLANK_UV } else { uvs[p] },
                 color: [shades[p], shades[p], shades[p], 1.0],
             });
         }
@@ -204,6 +254,23 @@ fn build_shell(
                     indices.extend_from_slice(&[p, q, p + 1, p + 1, q, q + 1]);
                 }
             }
+        }
+    }
+    StaticMeshCpu { vertices, indices, min_y: 0.0, max_y: 0.0 }
+}
+
+fn merge_and_lift(parts: Vec<StaticMeshCpu>) -> StaticMeshCpu {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let mut min_y = f32::INFINITY;
+    for part in parts {
+        let base = vertices.len() as u32;
+        for v in part.vertices {
+            min_y = min_y.min(v.pos[1]);
+            vertices.push(v);
+        }
+        for idx in part.indices {
+            indices.push(base + idx);
         }
     }
     let lift = if min_y.is_finite() { -min_y } else { 0.0 };
@@ -224,6 +291,28 @@ mod tests {
         let p = folded_paper_mesh("card-123");
         assert!(!p.vertices.is_empty() && p.indices.len() % 3 == 0);
         assert!(p.min_y >= -1e-4);
+
+        let fold_z = -PAPER_LEAN.sin() * PAPER_HIGH;
+        for tri in p.indices.chunks_exact(3) {
+            let verts = [
+                &p.vertices[tri[0] as usize],
+                &p.vertices[tri[1] as usize],
+                &p.vertices[tri[2] as usize],
+            ];
+            let has_back = verts.iter().any(|v| v.pos[2] < fold_z - 1e-4);
+            let has_printed_uv = verts.iter().any(|v| v.uv[1] > 0.05);
+            assert!(
+                !(has_back && has_printed_uv),
+                "back-slope triangle must never mix printed front UVs: {:?}",
+                verts.map(|v| (v.pos[2], v.uv))
+            );
+        }
+        // Every vertex strictly behind the fold crease and every inner face vertex uses BLANK_UV.
+        for v in &p.vertices {
+            if v.pos[2] < fold_z - 1e-4 {
+                assert_eq!(v.uv, BLANK_UV);
+            }
+        }
 
         let s = flat_scrap_mesh(3);
         assert!(!s.vertices.is_empty() && s.indices.len() % 3 == 0);
