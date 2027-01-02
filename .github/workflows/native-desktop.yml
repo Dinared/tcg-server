@@ -3,6 +3,8 @@ name: Native Desktop Builds
 on:
   workflow_dispatch:
   push:
+    branches:
+      - feat/rust-client-poc
     tags:
       - 'v*'
 
