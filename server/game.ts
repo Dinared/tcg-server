@@ -250,6 +250,8 @@ export class Game {
   private code: GameCode | undefined
   /** For the tests: whether a coin shows heads. */
   coin = () => randomInt(2) === 1
+  /** For the tests: roll a die with the given number of sides, returning 1..sides. */
+  die: (sides: number) => number = sides => randomInt(sides) + 1
   /** For the tests: how a pile is shuffled. */
   shuffle = (l: GameCard[]) => { for (let i = l.length - 1; i > 0; i--) { const j = randomInt(i + 1); [l[i], l[j]] = [l[j], l[i]] } }
   /** A card that is drawn by the phase that begins a turn, so that texts can tell it from other draws. */
@@ -338,7 +340,8 @@ export class Game {
         return extraHosts.length ? { ...f, extraHosts } : f
       }
       const seen = (c: GameCard): SeenCard => ({ id: c.id, front: face(c), ...(z.shared ? { owner: c.owner } : {}), ...(c.tax === undefined ? {} : { tax: c.tax }) })
-      zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) ? pile.map(seen) : pile.some(c => c.up) ? pile.map(c => (c.up ? seen(c) : null)) : pile.length
+      const secret = pile.some(c => c.ext?.hidden && !c.up)
+      zones[`${seat}/${z.key}`] = this.seesZone(viewer, seat, z) && !secret ? pile.map(seen) : pile.some(c => c.up) ? pile.map(c => (c.up ? seen(c) : null)) : pile.length
     }
     const table = this.data.table.map((c): TableCard => {
       const up = this.sees(viewer, c), print = this.data.prints[c.print], own = !up && this.rules.backs && print.faces.length > 1 ? back(print) : null
@@ -430,6 +433,7 @@ export class Game {
         card.up = true
         this.put([card], this.homes(card.holder, [card], true, [], o))
       },
+      hasStat: label => this.rules.stats.some(s => s.label === label),
       stat: (seat, label) => this.seat(seat).stats[statIndex(label)],
       adjustStat: (seat, label, delta) => {
         const index = statIndex(label)
@@ -576,6 +580,29 @@ export class Game {
         }
         this.put([card], this.homes(holder, [card], true, [], o))
       },
+      commandCards: seat => {
+        const zone = this.commandZone()
+        return zone ? this.pile(seat, zone) : []
+      },
+      setCommandFaceUp: (card, up, position) => {
+        const zone = this.commandZone()
+        if (!zone) throw new Refused('There is no command zone')
+        const pile = this.pile(card.owner, zone)
+        const idx = pile.indexOf(card)
+        if (idx < 0) return
+        card.up = up
+        if (!up) {
+          card.ext = { ...card.ext, hidden: true }
+          card.id = randomUUID()
+          bump(card)
+        }
+        if (position === 'top' || position === 'bottom') {
+          pile.splice(idx, 1)
+          if (position === 'bottom') pile.unshift(card)
+          else pile.push(card)
+        }
+      },
+      rollDie: sides => this.die(sides),
       resolve: permanent => {
         const item = this.configuration!.turns!.stack!.pop()!
         const card = item.card
@@ -615,9 +642,12 @@ export class Game {
         this.move(cards, this.rules.discard!, (pile, chosen) => pile.push(...chosen), o, () => seat)
         o.log.push({ seat, text: `discards ${this.names(cards)}` })
       },
-      finish: (losers, winner) => {
+      finish: (losers, winner, winners) => {
         for (const seat of losers) this.seat(seat).out = true
-        if (winner === null) o.log.push({ text: '— The game is a draw.' })
+        if (winners && winners.length > 1) {
+          this.victory(winner!)
+          o.log.push({ text: `— ${winners.map(seatName).join(' and ')} win the game` })
+        } else if (winner === null) o.log.push({ text: '— The game is a draw.' })
         else {
           this.victory(winner)
           o.log.push({ seat: winner, text: 'wins the game' })
@@ -656,11 +686,20 @@ export class Game {
           return { id, owner: seat, name: this.data.prints[card.print].name }
         })
       },
+      hideCommand: seat => {
+        const zone = this.commandZone()
+        if (!zone) return
+        for (const card of this.pile(seat, zone)) {
+          card.up = false
+          card.ext = { ...card.ext, hidden: true }
+        }
+      },
     }
   }
-  private resetStats(player: SeatState) {
+  private resetStats(seat: number, player: SeatState) {
     const initial = this.configuration?.initialStats
-    player.stats = this.rules.stats.map(q => initial?.[q.label] ?? q.initial)
+    const perSeat = this.configuration?.seatStats?.[seat]
+    player.stats = this.rules.stats.map(q => perSeat?.[q.label] ?? initial?.[q.label] ?? q.initial)
     player.damage = {}
   }
   private guideInfo() {
@@ -1115,7 +1154,7 @@ export class Game {
     // The first card of a list lies on top, which is the end of a pile.
     for (const l of [...s.list].reverse()) this.pile(seatOf(l.zone, seat), l.zone).push(this.create(seat, l.print, l.zone, false))
     for (const l of Object.values(this.rules.loads)) if (l.shuffle) this.mix(seatOf(l.to, seat), l.to)
-    this.resetStats(s)
+    this.resetStats(seat, s)
     return { log: [], moved: [], shuffled: `${seat}/${this.rules.deck}` }
   }
   /** Cards from outside the deck, such as a booster pack. They are gone when the player starts again. */
@@ -1153,7 +1192,7 @@ export class Game {
       const player = this.data.seats[s]
       delete player.out
       if (player.list.length) this.restart(s)
-      else if (config) this.resetStats(player)
+      else if (config) this.resetStats(s, player)
     }
     Object.assign(this.data, { turn: { n: 1, phase: 0, seat: null }, globals: this.rules.globals.map(g => g.initial), arrows: [] }); for (const k of ['played', 'allow', 'fallen', 'held', 'chooser', 'halted', 'marks', 'standing', 'lost', 'again', 'done', 'noted', 'endWait', 'extraTurn', 'endAfterDraw', 'skipDraw', 'last', 'aside', 'waiting', 'spared'] as const) delete this.data[k]
     o.shuffled = `*/${this.rules.deck}`
@@ -1167,6 +1206,8 @@ export class Game {
       if (!opening.begin(config, this.openingTable(o), chooser, step)) {
         delete config.guideTurns
         say('Set up by hand. Guided setup needs at least two players with enough cards for opening hands.')
+      } else {
+        this.data.openingStep = config.opening?.step ?? step
       }
     } else this.beginSetup(o)
     return o

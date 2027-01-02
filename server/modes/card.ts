@@ -320,11 +320,13 @@ export class CardTableMode implements TableMode {
     const lists = players.map(s => seats[s].list), edition = db.stamp?.(plugin)
     // Loading a deck replaces its list. Ordinary plays only change the piles.
     const valid = () => this.game.seats.length === players.length && players.every((s, i) => this.game.data.seats[s]?.list === lists[i]) && db.stamp?.(plugin) === edition
-    const warnings = players.flatMap((s, i) => {
+    const tableIssues = options.tableWarnings?.(format, players) ?? []
+    const playerWarnings = players.flatMap((s, i) => {
       const cards = lists[i].map(c => ({ print: prints[c.print], zone: c.zone }))
-      const reasons = deckWarnings(format, cards, rules.deck, legality, seats[s].pool)
+      const reasons = deckWarnings(format, cards, rules.deck, legality, seats[s].pool, { seat: s, seats: players })
       return reasons.length ? [`${this.ctx.name(s)} — ${reasons.join('. ')}.`] : []
     })
+    const warnings = [...tableIssues, ...playerWarnings]
     if (warnings.length) {
       const token = randomUUID()
       state.confirmation = { token, name: format, valid }
@@ -387,7 +389,8 @@ export class CardTableMode implements TableMode {
     if (!text) throw new Refused('That deck could not be read')
     let d: ReturnType<typeof readDeck>
     const code = codeOf(this.saved.rules.ours?.extends)
-    try { d = readDeck(text, this.saved.plugin, this.s.db, this.saved.rules, code ? { deckProblems: code.deckProblems, canonicalText: code.canonicalText } : {}) } catch (e) { throw new Refused(`That deck could not be read: ${(e as Error).message}`) }
+    const zoneAliases = formatsOf(this.saved.rules.ours?.extends)?.zoneAliases
+    try { d = readDeck(text, this.saved.plugin, this.s.db, this.saved.rules, { ...(code ? { deckProblems: code.deckProblems, canonicalText: code.canonicalText } : {}), ...(zoneAliases ? { zoneAliases } : {}) }) } catch (e) { throw new Refused(`That deck could not be read: ${(e as Error).message}`) }
     if (!d.cards.length) throw new Refused(d.game && d.game !== this.saved.plugin ? `That is a deck for ${d.game}, and this table plays ${this.saved.plugin}` : 'None of the cards in that deck were found')
     if (m.strict === true && d.problems.length) throw new Refused(`That deck does not follow the deck-building rules: ${d.problems.slice(0, 8).join('; ')}${d.problems.length > 8 ? ` and ${d.problems.length - 8} more` : ''}`)
     let pool: string[] | undefined

@@ -10,6 +10,7 @@ export interface FormatConfiguration {
   format: string
   seats: number[]
   initialStats: Record<string, number>
+  seatStats?: Record<number, Record<string, number>>
   opening?: GateState
   guideTurns?: boolean
   turns?: TurnState
@@ -32,6 +33,8 @@ export interface OpeningTable extends DecisionTable {
   start(seat: number): void
   /** Turns the cards of the seat's command zone face up and stamps stable designation IDs. */
   designate(seat: number): DesignatedCard[]
+  /** Marks all cards in the seat's command zone face down and hidden from views. */
+  hideCommand(seat: number): void
 }
 
 export interface OpeningRules {
@@ -60,6 +63,7 @@ export interface TurnState extends GateState {
   priority?: number
   passes: number
   winner?: number | null
+  winners?: number[]
   details?: string[]
   mana?: Record<number, string[]>
   stack?: StackItem[]
@@ -75,6 +79,7 @@ export interface TurnTable extends DecisionTable {
   tableCards(): readonly GameCard[]
   print(card: GameCard): Print
   playPermanent(card: GameCard): void
+  hasStat(label: string): boolean
   stat(seat: number, label: string): number
   adjustStat(seat: number, label: string, delta: number): number
   bury(cards: GameCard[]): void
@@ -95,12 +100,18 @@ export interface TurnTable extends DecisionTable {
   toLibrary(card: GameCard, at: 'top' | 'bottom' | 'shuffle'): void
   /** Moves a card face up onto the table under the given controller (defaulting to its owner). */
   toBattlefield(card: GameCard, controller?: number): void
+  /** Cards in the seat's command zone (index 0 = bottom, last = top). */
+  commandCards(seat: number): readonly GameCard[]
+  /** Flips a card within its owner's command zone without leaving the zone; turning face down hides it as a new object. */
+  setCommandFaceUp(card: GameCard, up: boolean, position?: 'top' | 'bottom'): void
+  /** Rolls a die with the given number of sides, returning 1..sides. */
+  rollDie(sides: number): number
   resolve(permanent: boolean): void
   phase(seat: number | null, turn: number, phase: number, label: string): void
   untap(seat: number): void
   draw(seat: number): boolean
   discard(seat: number, ids: string[]): void
-  finish(losers: number[], winner: number | null): void
+  finish(losers: number[], winner: number | null, winners?: number[]): void
 }
 
 export interface TurnRules {
@@ -123,12 +134,14 @@ export interface FormatRules {
   plugin: string
   formats: readonly string[]
   hints: Record<string, string>
+  zoneAliases?: Record<string, string>
   opening?: OpeningRules
   turns?: TurnRules
   configuration(format: string, seats: number[], edition?: string): FormatConfiguration
+  tableWarnings?(format: string, seats: number[]): string[]
   poolRemainder?(cards: Print[], pool: Print[]): Print[]
   deckWarnings(format: string, cards: { zone: string; print: Print }[], library: string,
-    legality?: FormatLegality, pool?: string[]): string[]
+    legality?: FormatLegality, pool?: string[], seatContext?: { seat: number; seats: number[] }): string[]
 }
 
 const all = await ownCode<FormatRules>('formats', 'formatRules')

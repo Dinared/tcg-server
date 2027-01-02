@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CardDb } from '../server/cardDb.ts'
-import { configuration, deckWarnings } from '../plugins/magic/formats.ts'
+import { configuration, deckWarnings, tableWarnings, zoneAliases } from '../plugins/magic/formats.ts'
+import { readDeck } from '../server/decks.ts'
 import { plugins, table } from './course.ts'
 import { setup, Viewer } from './room.ts'
 
@@ -264,4 +265,83 @@ test('Commander and Brawl check commanders, color identity, copy exceptions and 
   assert.deepEqual(deckWarnings('Brawl', [{ print: colorless, zone: 'Command' }, ...many(plainForest, 59)], 'Library', legality), ['Brawl card pool and ban list could not be verified'])
   assert.deepEqual(deckWarnings('Brawl', [{ print: colorless, zone: 'Command' }, ...many(plainForest, 30), ...many(plainIsland, 29)], 'Library', legality), ["Cards outside the commander's color identity", 'Brawl card pool and ban list could not be verified'])
   assert.deepEqual(deckWarnings('Brawl', [{ print: colorless, zone: 'Command' }, ...many(nonbasicForest, 1), ...many(wastes, 58)], 'Library', legality), ["Cards outside the commander's color identity", 'Brawl card pool and ban list could not be verified'])
+})
+
+test('Two-Headed Giant, Planechase and Archenemy configurations and table warnings', () => {
+  const thg4 = configuration('Two-Headed Giant', [0, 1, 2, 3])
+  assert.deepEqual([thg4.initialStats.Life, thg4.poisonLoss, thg4.freeMulligans, thg4.skipFirstDraw, thg4.sharedLife, thg4.sharedTeamLoss], [30, 15, 1, true, true, true])
+  assert.deepEqual(thg4.teams, [[2, 0], [1, 3]])
+  assert.equal(thg4.manualOnly, undefined)
+
+  const thg6 = configuration('Two-Headed Giant', [0, 1, 2, 3, 4, 5])
+  assert.deepEqual([thg6.initialStats.Life, thg6.poisonLoss], [45, 20])
+  assert.equal(thg6.teams?.length, 2)
+  assert.equal(thg6.teams?.[0].length, 3)
+
+  for (const count of [2, 3]) {
+    const seats = Array.from({ length: count }, (_, i) => i)
+    assert.equal(configuration('Two-Headed Giant', seats).manualOnly, true)
+    assert.match(tableWarnings('Two-Headed Giant', seats).join(), /even number of at least 4/)
+  }
+  assert.deepEqual(tableWarnings('Two-Headed Giant', [0, 1, 2, 3]), [])
+
+  const pc2 = configuration('Planechase', [0, 1])
+  assert.deepEqual([pc2.initialStats.Life, pc2.freeMulligans, pc2.skipFirstDraw, pc2.planarDecks], [20, 0, true, true])
+  const pc4 = configuration('Planechase', [0, 1, 2, 3])
+  assert.deepEqual([pc4.initialStats.Life, pc4.freeMulligans, pc4.skipFirstDraw, pc4.planarDecks], [20, 1, false, true])
+
+  const ae2 = configuration('Archenemy', [0, 1])
+  assert.deepEqual([ae2.initialStats.Life, ae2.seatStats, ae2.fixedStarter, ae2.schemeOwner, ae2.skipFirstDraw], [20, { 0: { Life: 40 } }, 0, 0, true])
+  assert.deepEqual(ae2.teams, [[0], [1]])
+  const ae3 = configuration('Archenemy', [0, 1, 2])
+  assert.deepEqual([ae3.initialStats.Life, ae3.seatStats, ae3.fixedStarter, ae3.schemeOwner, ae3.freeMulligans, ae3.skipFirstDraw], [20, { 0: { Life: 40 } }, 0, 0, 1, false])
+  assert.deepEqual(ae3.teams, [[0], [1, 2]])
+  assert.deepEqual(tableWarnings('Archenemy', [0]), ['Archenemy requires at least 2 players'])
+  assert.deepEqual(tableWarnings('Planechase', [0]), ['Planechase requires at least 2 players'])
+})
+
+test('Two-Headed Giant, Planechase and Archenemy supplementary deck validation and zone aliases', () => {
+  const card = (name: string, type: string) => ({ name, fields: { Type: type }, plugin: 'magic', set: 'S', faces: [] })
+  const forest = card('Forest', 'Basic Land - Forest')
+  const main60 = Array.from({ length: 60 }, () => ({ print: forest, zone: 'Library' }))
+  const plane = (i: number) => ({ print: card(`Plane ${i}`, 'Plane - Test'), zone: 'Command' })
+  const phenom = (i: number) => ({ print: card(`Phenom ${i}`, 'Phenomenon'), zone: 'Command' })
+  const scheme = (i: number, ongoing = false) => ({ print: card(`Scheme ${i}`, ongoing ? 'Ongoing Scheme' : 'Scheme'), zone: 'Command' })
+
+  // Two-Headed Giant uses normal 60+ main, no command zone, no feed legality check.
+  assert.deepEqual(deckWarnings('Two-Headed Giant', main60, 'Library'), [])
+  assert.match(deckWarnings('Two-Headed Giant', [...main60, plane(1)], 'Library').join(), /command zone/)
+
+  // Planechase planar deck rules (CR 901.3).
+  const validPlanar = [...Array.from({ length: 8 }, (_, i) => plane(i)), phenom(1), phenom(2)]
+  assert.deepEqual(deckWarnings('Planechase', [...main60, ...validPlanar], 'Library'), [])
+  assert.match(deckWarnings('Planechase', [...main60, ...validPlanar.slice(0, 9)], 'Library').join(), /at least 10/)
+  assert.match(deckWarnings('Planechase', [...main60, ...validPlanar, phenom(3)], 'Library').join(), /at most 2 phenomenon/)
+  assert.match(deckWarnings('Planechase', [...main60, ...validPlanar.slice(0, 9), plane(0)], 'Library').join(), /duplicate/)
+  assert.match(deckWarnings('Planechase', [...main60, ...validPlanar, { print: forest, zone: 'Command' }], 'Library').join(), /only contain plane and phenomenon/)
+
+  // Archenemy scheme deck rules (CR 904.3).
+  const validSchemes = Array.from({ length: 10 }, (_, i) => [scheme(i, i === 0), scheme(i, i === 0)]).flat()
+  assert.deepEqual(deckWarnings('Archenemy', [...main60, ...validSchemes], 'Library', undefined, undefined, { seat: 0, seats: [0, 1, 2] }), [])
+  assert.deepEqual(deckWarnings('Archenemy', main60, 'Library', undefined, undefined, { seat: 1, seats: [0, 1, 2] }), [])
+  assert.match(deckWarnings('Archenemy', [...main60, ...validSchemes.slice(0, 19)], 'Library', undefined, undefined, { seat: 0, seats: [0, 1, 2] }).join(), /at least 20/)
+  assert.match(deckWarnings('Archenemy', [...main60, ...validSchemes.slice(0, 18), scheme(0), scheme(0)], 'Library', undefined, undefined, { seat: 0, seats: [0, 1, 2] }).join(), /at most two copies/)
+  assert.match(deckWarnings('Archenemy', [...main60, ...validSchemes, { print: forest, zone: 'Command' }], 'Library', undefined, undefined, { seat: 0, seats: [0, 1, 2] }).join(), /only contain scheme/)
+  assert.match(deckWarnings('Archenemy', [...main60, scheme(1)], 'Library', undefined, undefined, { seat: 1, seats: [0, 1, 2] }).join(), /Only the archenemy/)
+
+  // Deck heading aliases map Planar: and Schemes: into Command.
+  const zones = {
+    zones: [
+      { key: 'Library', label: 'Library', owner: false, others: false, shared: false, x: 0, z: 0 },
+      { key: 'Command', label: 'Command', owner: true, others: true, shared: false, x: 0, z: 0 },
+    ],
+    deck: 'Library',
+    discard: null,
+    loads: { deck: { to: 'Library', shuffle: true }, command: { to: 'Command', shuffle: false } },
+  }
+  const db = { find: (plugin: string, want: { name: string }) => ({ id: 1, plugin, name: want.name, set: 'S', faces: [want.name], fields: {} }) }
+  const planarDeck = readDeck('Deck:\n1 Forest\nPlanar:\n1 Plane 1\nPlanar Deck:\n1 Plane 2', 'magic', db, zones, { zoneAliases })
+  assert.deepEqual(planarDeck.cards.map(c => [c.print.name, c.zone]), [['Forest', 'Library'], ['Plane 1', 'Command'], ['Plane 2', 'Command']])
+  const schemeDeck = readDeck('Deck:\n1 Forest\nSchemes:\n2 Scheme 1\nScheme Deck:\n1 Scheme 2', 'magic', db, zones, { zoneAliases })
+  assert.deepEqual(schemeDeck.cards.map(c => [c.print.name, c.zone]), [['Forest', 'Library'], ['Scheme 1', 'Command'], ['Scheme 1', 'Command'], ['Scheme 2', 'Command']])
 })

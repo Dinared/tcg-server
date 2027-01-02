@@ -23,6 +23,8 @@ export interface DeckHooks {
   deckProblems?: GameCode['deckProblems']
   /** The wording a card is played with, when the game uses newer wording than the printing shows. */
   canonicalText?: GameCode['canonicalText']
+  /** Optional lowercase deck heading aliases mapping to target zone labels. */
+  zoneAliases?: Record<string, string>
 }
 const textKey = (fields: Record<string, string>) => Object.keys(fields).find(name => name.toLowerCase() === 'text') ?? 'Text'
 
@@ -31,8 +33,10 @@ export function readDeck(text: string, plugin: string, db: Pick<CardDb, 'find'> 
   const deck = parseDeck(text), cards: { print: Print; zone: string }[] = [], missing: string[] = []
   const catalog: PrintingCatalog = { printings: name => db.printingHistory?.(plugin, name) ?? [] }
   for (const z of deck.zones) {
-    const name = deckZone(z.name, Object.keys(zones.loads)) ?? z.name
-    const to = zones.loads[name.toLowerCase()]?.to
+    const alias = hooks.zoneAliases?.[z.name.trim().toLowerCase()]
+    const name = alias ?? deckZone(z.name, Object.keys(zones.loads)) ?? z.name
+    const to = (alias ? zones.zones.find(q => q.label.toLowerCase() === alias.toLowerCase())?.key : undefined)
+      ?? zones.loads[name.toLowerCase()]?.to
       ?? zones.zones.find(q => q.label.toLowerCase() === z.name.toLowerCase())?.key
       ?? zones.zones.find(q => q.label === deckZone(z.name, zones.zones.map(x => x.label)))?.key
       ?? (deck.plain ? zones.deck : undefined)
