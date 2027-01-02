@@ -3,6 +3,7 @@ struct RtUniform {
     prev_view_proj: mat4x4<f32>,
     eye_frame: vec4<f32>,
     dims: vec4<f32>,
+    half_dims: vec4<f32>,
     flags: vec4<u32>,
 }
 
@@ -50,13 +51,15 @@ fn linear_depth_from_ndc(d: f32) -> f32 {
 
 @compute @workgroup_size(8, 8, 1)
 fn cs_rt_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let w = i32(t_rt_u.dims.x);
-    let h = i32(t_rt_u.dims.y);
-    if i32(gid.x) >= w || i32(gid.y) >= h {
+    let hw = i32(t_rt_u.half_dims.x);
+    let hh = i32(t_rt_u.half_dims.y);
+    if i32(gid.x) >= hw || i32(gid.y) >= hh {
         return;
     }
     let at = vec2<i32>(gid.xy);
-    let sd = front_sample_temporal(at);
+    let full_max = vec2<i32>(i32(t_rt_u.dims.x) - 1, i32(t_rt_u.dims.y) - 1);
+    let full_at = min(at * 2, full_max);
+    let sd = front_sample_temporal(full_at);
     let s_idx = i32(sd.x);
     let depth = sd.y;
     let cur_d = textureLoad(t_raw_direct, at, 0);
@@ -70,7 +73,7 @@ fn cs_rt_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 
-    let n = normalize(textureLoad(t_g_normal_msaa, at, s_idx).xyz);
+    let n = normalize(textureLoad(t_g_normal_msaa, full_at, s_idx).xyz);
     let lin_z = linear_depth_from_ndc(depth);
     textureStore(t_out_dn, at, vec4<f32>(n, lin_z));
 
@@ -81,7 +84,7 @@ fn cs_rt_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 
-    let world_pos = reconstruct_world_pos(at, depth, t_rt_u.dims, t_rt_u.inv_view_proj);
+    let world_pos = reconstruct_world_pos(full_at, depth, t_rt_u.dims, t_rt_u.inv_view_proj);
     let prev_clip = t_rt_u.prev_view_proj * vec4<f32>(world_pos, 1.0);
     if prev_clip.w <= 1e-4 {
         textureStore(t_out_direct, at, cur_d);
@@ -91,8 +94,8 @@ fn cs_rt_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let prev_ndc = prev_clip.xy / prev_clip.w;
     let prev_uv = vec2<f32>(prev_ndc.x * 0.5 + 0.5, 0.5 - prev_ndc.y * 0.5);
-    let prev_px = vec2<i32>(floor(prev_uv * t_rt_u.dims.xy));
-    if prev_px.x < 0 || prev_px.y < 0 || prev_px.x >= w || prev_px.y >= h {
+    let prev_px = vec2<i32>(floor(prev_uv * t_rt_u.half_dims.xy));
+    if prev_px.x < 0 || prev_px.y < 0 || prev_px.x >= hw || prev_px.y >= hh {
         textureStore(t_out_direct, at, cur_d);
         textureStore(t_out_gi, at, cur_g);
         textureStore(t_out_refl, at, cur_r);
@@ -117,7 +120,7 @@ fn cs_rt_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var r_max = cur_r.rgb;
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
-            let p = clamp(at + vec2<i32>(dx, dy), vec2<i32>(0), vec2<i32>(w - 1, h - 1));
+            let p = clamp(at + vec2<i32>(dx, dy), vec2<i32>(0), vec2<i32>(hw - 1, hh - 1));
             let nd = textureLoad(t_raw_direct, p, 0).rgb;
             let ng = textureLoad(t_raw_gi, p, 0).rgb;
             let nr = textureLoad(t_raw_refl, p, 0).rgb;
@@ -144,5 +147,5 @@ fn cs_rt_temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     let out_r = mix(prev_r, cur_r.rgb, 0.16);
     textureStore(t_out_direct, at, vec4<f32>(out_d, 1.0));
     textureStore(t_out_gi, at, vec4<f32>(out_g, out_ao));
-    textureStore(t_out_refl, at, vec4<f32>(out_r, 1.0));
+    textureStore(t_out_refl, at, vec4<f32>(out_r, cur_r.a));
 }

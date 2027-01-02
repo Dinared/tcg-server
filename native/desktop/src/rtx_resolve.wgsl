@@ -24,6 +24,7 @@ struct RtUniform {
     prev_view_proj: mat4x4<f32>,
     eye_frame: vec4<f32>,
     dims: vec4<f32>,
+    half_dims: vec4<f32>,
     flags: vec4<u32>,
 }
 
@@ -116,30 +117,13 @@ fn agx_tonemap(color_in: vec3<f32>) -> vec3<f32> {
     return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
-fn find_best_irrad_px(at: vec2<i32>, sample_n: vec3<f32>, sample_z: f32, max_c: vec2<i32>) -> vec2<i32> {
-    var best_px = at;
-    var best_score = -1.0;
-    for (var dy = -1; dy <= 1; dy++) {
-        for (var dx = -1; dx <= 1; dx++) {
-            let p = clamp(at + vec2<i32>(dx, dy), vec2<i32>(0), max_c);
-            let dn = textureLoad(r_dn, p, 0);
-            let z_w = exp(-abs(dn.w - sample_z) / max(0.02 * sample_z, 0.002));
-            let n_w = max(dot(dn.xyz, sample_n), 0.0);
-            let score = z_w * n_w * n_w;
-            if score > best_score {
-                best_score = score;
-                best_px = p;
-            }
-        }
-    }
-    return best_px;
-}
-
 @fragment
 fn fs_rt_resolve(in: RtFullscreenOut) -> @location(0) vec4<f32> {
     let at = vec2<i32>(in.clip_pos.xy);
-    let max_c = vec2<i32>(i32(r_rt_u.dims.x) - 1, i32(r_rt_u.dims.y) - 1);
-    let c_dn = textureLoad(r_dn, at, 0);
+    let max_h = vec2<i32>(i32(r_rt_u.half_dims.x) - 1, i32(r_rt_u.half_dims.y) - 1);
+    let hp = vec2<f32>(at) * 0.5 - 0.5;
+    let q0 = vec2<i32>(floor(hp));
+    let kf = fract(hp);
     let dither = (hash2(in.clip_pos.xy) - 0.5) / 255.0;
     let _keep_lighting = r_lighting.sun_dir.w;
 
@@ -161,15 +145,38 @@ fn fs_rt_resolve(in: RtFullscreenOut) -> @location(0) vec4<f32> {
 
         let n = normalize(n_rough.xyz);
         let sample_z = linear_depth_from_ndc(depth);
-        let z_rel = abs(sample_z - c_dn.w) / max(sample_z, 0.1);
-        let n_sim = dot(n, c_dn.xyz);
-        var src_px = at;
-        if z_rel > 0.03 || n_sim < 0.85 {
-            src_px = find_best_irrad_px(at, n, sample_z, max_c);
-        }
+        let z_sigma = max(0.02 * sample_z, 0.002);
+        let is_refl = mat_kind == 1 || mat_kind == 2 || mat_kind == 3;
 
-        let lit = textureLoad(r_direct, src_px, 0).rgb + textureLoad(r_gi, src_px, 0).rgb;
-        let refl = textureLoad(r_refl, src_px, 0).rgb;
+        // 2x2 bilateral upsample from half-resolution RT buffers.
+        var lit_sum = vec3<f32>(0.0);
+        var w_sum = 0.0;
+        var refl_sum = vec3<f32>(0.0);
+        var wr_sum = 0.0;
+        var refl_fallback = vec3<f32>(0.0);
+        for (var dy = 0; dy <= 1; dy++) {
+            for (var dx = 0; dx <= 1; dx++) {
+                let p = clamp(q0 + vec2<i32>(dx, dy), vec2<i32>(0), max_h);
+                let near_w = mix(1.0 - kf, kf, vec2<f32>(f32(dx), f32(dy)));
+                let dn = textureLoad(r_dn, p, 0);
+                let z_w = exp(-abs(dn.w - sample_z) / z_sigma);
+                let n_w = pow(max(dot(dn.xyz, n), 0.0), 16.0);
+                let w = near_w.x * near_w.y * z_w * n_w + 1e-5;
+                lit_sum += (textureLoad(r_direct, p, 0).rgb + textureLoad(r_gi, p, 0).rgb) * w;
+                w_sum += w;
+                if is_refl {
+                    let r_tex = textureLoad(r_refl, p, 0);
+                    if dx == 0 && dy == 0 {
+                        refl_fallback = r_tex.rgb;
+                    }
+                    let wr = w * r_tex.a;
+                    refl_sum += r_tex.rgb * wr;
+                    wr_sum += wr;
+                }
+            }
+        }
+        let lit = lit_sum / max(w_sum, 1e-5);
+        let refl = select(refl_fallback, refl_sum / max(wr_sum, 1e-5), wr_sum > 1e-5);
 
         if mat_kind == 4 {
             accum += alb * (vec3<f32>(0.7) + vec3<f32>(0.1845) * lit);

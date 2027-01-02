@@ -37,7 +37,77 @@ pub struct RtUniform {
     pub prev_view_proj: [[f32; 4]; 4],
     pub eye_frame: [f32; 4],
     pub dims: [f32; 4],
+    pub half_dims: [f32; 4],
     pub flags: [u32; 4],
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CardStackBox {
+    pub center: [f32; 3],
+    pub yaw: f32,
+    pub half_extents: [f32; 3],
+    pub albedo: [f32; 3],
+}
+
+fn quat_rotate_vec(v: [f32; 3], q: [f32; 4]) -> [f32; 3] {
+    let [qx, qy, qz, qw] = q;
+    let tx = 2.0 * (qy * v[2] - qz * v[1]);
+    let ty = 2.0 * (qz * v[0] - qx * v[2]);
+    let tz = 2.0 * (qx * v[1] - qy * v[0]);
+    [
+        v[0] + qw * tx + (qy * tz - qz * ty),
+        v[1] + qw * ty + (qz * tx - qx * tz),
+        v[2] + qw * tz + (qx * ty - qy * tx),
+    ]
+}
+
+/// Collapses flat stacked cards sharing a quantized (x, z) cell into single stack boxes
+/// so decks and discard piles do not create 60-deep overlapping BLAS instances in the TLAS.
+pub fn collapse_card_stacks(cards: &[CardInstance]) -> (Vec<&CardInstance>, Vec<CardStackBox>) {
+    let mut singles: Vec<&CardInstance> = Vec::new();
+    let mut buckets: HashMap<(i32, i32), Vec<&CardInstance>> = HashMap::new();
+    for card in cards {
+        let up = quat_rotate_vec([0.0, 1.0, 0.0], card.quat);
+        if up[1].abs() > 0.96 {
+            let key = ((card.pos[0] * 10.0).round() as i32, (card.pos[2] * 10.0).round() as i32);
+            buckets.entry(key).or_default().push(card);
+        } else {
+            singles.push(card);
+        }
+    }
+    let mut stacks: Vec<CardStackBox> = Vec::new();
+    for group in buckets.into_values() {
+        if group.len() < 2 {
+            singles.extend(group);
+            continue;
+        }
+        let mut sum_x = 0.0_f32;
+        let mut sum_z = 0.0_f32;
+        let mut min_y = f32::INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        let mut top = group[0];
+        for c in &group {
+            sum_x += c.pos[0];
+            sum_z += c.pos[2];
+            min_y = min_y.min(c.pos[1]);
+            max_y = max_y.max(c.pos[1]);
+            if c.pos[1] >= top.pos[1] {
+                top = c;
+            }
+        }
+        let inv_n = 1.0 / group.len() as f32;
+        let fwd = quat_rotate_vec([0.0, 0.0, 1.0], top.quat);
+        let yaw = fwd[0].atan2(fwd[2]);
+        let face_up = (top.flags & 1) != 0;
+        let albedo = if face_up { [0.58, 0.54, 0.48] } else { [0.18, 0.24, 0.44] };
+        stacks.push(CardStackBox {
+            center: [sum_x * inv_n, (min_y + max_y) * 0.5, sum_z * inv_n],
+            yaw,
+            half_extents: [0.315 * top.scale, ((max_y - min_y) + 0.006) * 0.5, 0.44 * top.scale],
+            albedo,
+        });
+    }
+    (singles, stacks)
 }
 
 #[repr(C)]
@@ -248,6 +318,8 @@ pub struct StaticBlasSet {
 pub struct RtTargets {
     pub width: u32,
     pub height: u32,
+    pub half_width: u32,
+    pub half_height: u32,
     pub _g_albedo_msaa: wgpu::Texture,
     pub g_albedo_msaa_view: wgpu::TextureView,
     pub _g_normal_msaa: wgpu::Texture,
@@ -263,10 +335,9 @@ pub struct RtTargets {
     pub temporal_g1_bg: [wgpu::BindGroup; 2],
     pub atrous_p1_g0_bg: [wgpu::BindGroup; 2], // hist_idx -> reads hist[hist_idx]
     pub atrous_p2_g0_bg: [wgpu::BindGroup; 2], // hist_idx -> reads denoise_a
-    pub atrous_p3_g0_bg: [wgpu::BindGroup; 2], // hist_idx -> reads denoise_b
     pub atrous_out_a_bg: wgpu::BindGroup,
     pub atrous_out_b_bg: wgpu::BindGroup,
-    pub resolve_bg: [wgpu::BindGroup; 2], // hist_idx -> reads denoise_a + hist_dn[hist_idx]
+    pub resolve_bg: [wgpu::BindGroup; 2], // hist_idx -> reads denoise_b + hist_dn[hist_idx]
 }
 
 pub struct RtxGBufferPipelines {
@@ -462,7 +533,7 @@ impl RtEngine {
         let tlas = device.create_tlas(&wgpu::CreateTlasDescriptor {
             label: Some("rt scene tlas"),
             max_instances: max_tlas_instances as u32,
-            flags: wgpu::AccelerationStructureFlags::PREFER_FAST_BUILD,
+            flags: wgpu::AccelerationStructureFlags::PREFER_FAST_TRACE,
             update_mode: wgpu::AccelerationStructureUpdateMode::Build,
         });
 
@@ -617,7 +688,6 @@ impl RtEngine {
                 unfilter_tex(2, wgpu::ShaderStages::COMPUTE),
                 unfilter_tex(3, wgpu::ShaderStages::COMPUTE),
                 unfilter_tex(4, wgpu::ShaderStages::COMPUTE),
-                msaa_tex(5, wgpu::ShaderStages::COMPUTE),
             ],
         });
         let atrous_g1_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -784,6 +854,8 @@ impl RtEngine {
     ) -> RtTargets {
         let w = width.max(1);
         let h = height.max(1);
+        let hw = w.div_ceil(2).max(1);
+        let hh = h.div_ceil(2).max(1);
         let mk_msaa = |label: &str| {
             let tex = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -801,7 +873,7 @@ impl RtEngine {
         let mk_stor = |label: &str| {
             let tex = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
-                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d { width: hw, height: hh, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -905,7 +977,6 @@ impl RtEngine {
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(g) },
                     wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(r) },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(dn) },
-                    wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&g_emissive_msaa_view) },
                 ],
             })
         };
@@ -914,9 +985,6 @@ impl RtEngine {
         });
         let atrous_p2_g0_bg = std::array::from_fn(|cur| {
             mk_atrous_g0(&atrous_step_buffers[1], &denoise_direct_a_view, &denoise_gi_a_view, &denoise_refl_a_view, &hist_dn_view[cur])
-        });
-        let atrous_p3_g0_bg = std::array::from_fn(|cur| {
-            mk_atrous_g0(&atrous_step_buffers[2], &denoise_direct_b_view, &denoise_gi_b_view, &denoise_refl_b_view, &hist_dn_view[cur])
         });
         let atrous_out_a_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rt atrous out a bg"),
@@ -944,9 +1012,9 @@ impl RtEngine {
                 entries: &[
                     wgpu::BindGroupEntry { binding: 0, resource: rt_uniform_buffer.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: lighting_buffer.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&denoise_direct_a_view) },
-                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&denoise_gi_a_view) },
-                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&denoise_refl_a_view) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&denoise_direct_b_view) },
+                    wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&denoise_gi_b_view) },
+                    wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&denoise_refl_b_view) },
                     wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&hist_dn_view[cur]) },
                     wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&g_albedo_msaa_view) },
                     wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&g_normal_msaa_view) },
@@ -964,6 +1032,8 @@ impl RtEngine {
         RtTargets {
             width: w,
             height: h,
+            half_width: hw,
+            half_height: hh,
             _g_albedo_msaa: g_albedo_msaa,
             g_albedo_msaa_view,
             _g_normal_msaa: g_normal_msaa,
@@ -988,7 +1058,6 @@ impl RtEngine {
             temporal_g1_bg,
             atrous_p1_g0_bg,
             atrous_p2_g0_bg,
-            atrous_p3_g0_bg,
             atrous_out_a_bg,
             atrous_out_b_bg,
             resolve_bg,
@@ -1060,6 +1129,12 @@ impl RtEngine {
                 self.targets.height as f32,
                 1.0 / self.targets.width.max(1) as f32,
                 1.0 / self.targets.height.max(1) as f32,
+            ],
+            half_dims: [
+                self.targets.half_width as f32,
+                self.targets.half_height as f32,
+                1.0 / self.targets.half_width.max(1) as f32,
+                1.0 / self.targets.half_height.max(1) as f32,
             ],
             flags: [u32::from(self.history_reset), frame_index as u32, 0, 0],
         };
@@ -1368,7 +1443,20 @@ impl RtEngine {
             }
         }
 
-        for card in world_cards.iter().take(1500) {
+        let (single_cards, card_stacks) = collapse_card_stacks(world_cards);
+        for stack in card_stacks {
+            push_inst(
+                &mut self.tlas,
+                &self.static_blas.cube.blas,
+                yaw_pos_3x4(stack.center, stack.yaw, stack.half_extents),
+                MASK_CASTER,
+                RtInstanceInfo {
+                    albedo_rough: [stack.albedo[0], stack.albedo[1], stack.albedo[2], 0.72],
+                    emissive_hint: [0.0, 0.0, 0.0, 1.0],
+                },
+            );
+        }
+        for card in single_cards.into_iter().take(1500) {
             let face_up = (card.flags & 1) != 0;
             let albedo = if face_up { [0.58, 0.54, 0.48] } else { [0.18, 0.24, 0.44] };
             push_inst(
@@ -1444,12 +1532,10 @@ impl RtEngine {
                 );
             }
             for (sb, (start, cnt)) in [
-                (&self.static_blas.bg_card_front, bg_batch.card_fronts),
                 (&self.static_blas.bg_stack, bg_batch.stacks),
                 (&self.static_blas.bg_limb, bg_batch.limbs),
                 (&self.static_blas.bg_hand, bg_batch.hands),
                 (&self.static_blas.bg_head, bg_batch.heads),
-                (&self.static_blas.bg_mask, bg_batch.masks),
             ] {
                 let end = (start + cnt) as usize;
                 for inst in &bg_batch.instances[(start as usize).min(bg_batch.instances.len())..end.min(bg_batch.instances.len())] {
@@ -1496,8 +1582,8 @@ impl RtEngine {
     }
 
     pub fn encode_passes(&mut self, encoder: &mut wgpu::CommandEncoder, scene_color_view: &wgpu::TextureView) {
-        let gx = self.targets.width.div_ceil(8);
-        let gy = self.targets.height.div_ceil(8);
+        let gx = self.targets.half_width.div_ceil(8);
+        let gy = self.targets.half_height.div_ceil(8);
         let cur = self.hist_idx;
 
         {
@@ -1523,7 +1609,6 @@ impl RtEngine {
         for (g0, g1) in [
             (&self.targets.atrous_p1_g0_bg[cur], &self.targets.atrous_out_a_bg),
             (&self.targets.atrous_p2_g0_bg[cur], &self.targets.atrous_out_b_bg),
-            (&self.targets.atrous_p3_g0_bg[cur], &self.targets.atrous_out_a_bg),
         ] {
             let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("rt atrous pass"),
@@ -1653,5 +1738,40 @@ mod tests {
         for i in 0..3 {
             assert!((got_fig[i] - exp_fig[i]).abs() < 1e-5);
         }
+    }
+
+    #[test]
+    fn collapses_flat_stacked_cards_into_single_box() {
+        let mk_card = |pos: [f32; 3], quat: [f32; 4], flags: u32| CardInstance {
+            pos,
+            scale: 1.0,
+            quat,
+            front_layer: -1,
+            back_layer: -1,
+            flags,
+            _pad: 0,
+            aura: [0.0; 4],
+        };
+        let mut cards = Vec::with_capacity(62);
+        for i in 0..60 {
+            cards.push(mk_card([2.0, 0.01 + i as f32 * 0.006, 1.5], [0.0, 0.0, 1.0, 0.0], 0));
+        }
+        // One separate flat card
+        cards.push(mk_card([-1.0, 0.01, 0.5], [0.0, 0.0, 0.0, 1.0], 1));
+        // One tilted card at the deck coordinates (must not merge)
+        let s = (0.7_f32 * 0.5).sin();
+        let c = (0.7_f32 * 0.5).cos();
+        cards.push(mk_card([2.0, 0.5, 1.5], [s, 0.0, 0.0, c], 1));
+
+        let (singles, stacks) = collapse_card_stacks(&cards);
+        assert_eq!(stacks.len(), 1);
+        assert_eq!(singles.len(), 2);
+        let st = &stacks[0];
+        assert!((st.center[0] - 2.0).abs() < 1e-4);
+        assert!((st.center[2] - 1.5).abs() < 1e-4);
+        assert!((st.half_extents[0] - 0.315).abs() < 1e-4);
+        assert!((st.half_extents[2] - 0.44).abs() < 1e-4);
+        assert!(st.half_extents[1] > 0.17);
+        assert_eq!(st.albedo, [0.18, 0.24, 0.44]);
     }
 }
