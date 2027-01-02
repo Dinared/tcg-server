@@ -305,7 +305,8 @@ test('createNativeRenderer sends setOptions, animated auras, dice, bursts, and c
       { send: json => { sent.push(JSON.parse(json) as Record<string, unknown>) } },
     )
     assert.equal(sent[0]?.op, 'initRoom')
-    assert.equal(sent[1]?.op, 'setOptions')
+    assert.equal(sent[1]?.op, 'setMatPrint')
+    assert.equal(sent[2]?.op, 'setOptions')
 
     const c1 = makeCard('attacker', { x: 0, z: 0.9 })
     const c2 = makeCard('defender', { x: 0, z: -0.9, holder: 1, owner: 1 })

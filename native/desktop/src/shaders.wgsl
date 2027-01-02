@@ -1203,7 +1203,7 @@ fn fs_table_inlay(in: TableVertexOut) -> @location(0) vec4<f32> {
     return vec4<f32>(in.color.rgb * eval_room_lighting(in.world_pos, n), 1.0);
 }
 
-// ---- Cloth playmats (rounded stitched hem + woven threads) ----
+// ---- Cloth playmats (client/src/mat.ts printing + client/src/cloth.ts weave/hem/stitching) ----
 
 struct ClothVertexIn {
     @location(0) pos: vec3<f32>,
@@ -1214,12 +1214,142 @@ struct ClothVertexIn {
 
 struct ClothUniform {
     center_yaw: vec4<f32>,
-    color_flags: vec4<f32>, // rgb, w = has_tex (0/1)
+    shade0_has_tex: vec4<f32>, // rgb = sRGB shades[0], w = has_tex (0/1)
+    shade1_seat: vec4<f32>,    // rgb = sRGB shades[1], w = seat_index
+    hem_rgb: vec4<f32>,        // rgb = linear(color) * 0.3
+    crop: vec4<f32>,           // xy = aspect crop
+}
+
+struct MatPrintUniform {
+    marks: array<vec4<f32>, 64>,
+    looks: array<vec4<f32>, 64>,
+    words: array<vec4<f32>, 64>,
+    cells: array<vec4<f32>, 64>,
+    counts: vec4<u32>,         // x = mark_count, y = word_count
+}
+
+struct SharedZoneUniform {
+    pos_y: vec4<f32>,
+    print_size: vec4<f32>,
+    mark: vec4<f32>,
+    look: vec4<f32>,
+    words: array<vec4<f32>, 4>,
+    cells: array<vec4<f32>, 4>,
+    counts: vec4<u32>,
 }
 
 @group(1) @binding(0) var cloth_tex: texture_2d<f32>;
 @group(1) @binding(1) var cloth_sampler: sampler;
 @group(2) @binding(0) var<uniform> cloth_u: ClothUniform;
+@group(3) @binding(0) var<uniform> mat_print_u: MatPrintUniform;
+@group(3) @binding(1) var mat_sheet_tex: texture_2d<f32>;
+@group(3) @binding(2) var mat_sheet_sampler: sampler;
+
+@group(1) @binding(0) var shared_sheet_tex: texture_2d<f32>;
+@group(1) @binding(1) var shared_sheet_sampler: sampler;
+@group(2) @binding(0) var<uniform> shared_u: SharedZoneUniform;
+
+fn srgb_to_linear_vec3(c: vec3<f32>) -> vec3<f32> {
+    let v = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec3<f32>(
+        srgb_channel_to_linear(v.r),
+        srgb_channel_to_linear(v.g),
+        srgb_channel_to_linear(v.b),
+    );
+}
+
+fn linear_to_srgb_channel(c: f32) -> f32 {
+    let v = clamp(c, 0.0, 1.0);
+    return select(1.055 * pow(v, 1.0 / 2.4) - 0.055, v * 12.92, v <= 0.0031308);
+}
+
+fn linear_to_srgb_vec3(c: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        linear_to_srgb_channel(c.r),
+        linear_to_srgb_channel(c.g),
+        linear_to_srgb_channel(c.b),
+    );
+}
+
+fn mat_lay(ink: vec4<f32>, color: vec3<f32>, a: f32) -> vec4<f32> {
+    return ink * (1.0 - a) + vec4<f32>(color, 1.0) * a;
+}
+
+fn mat_below(d: f32, wide: f32) -> f32 {
+    return clamp(0.5 - d / wide, 0.0, 1.0);
+}
+
+fn mat_wide_across(n: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>) -> f32 {
+    return max(length(vec2<f32>(dot(n, dx), dot(n, dy))), 1e-6);
+}
+
+fn mat_dash_sum(x: f32) -> f32 {
+    return floor(x) * 0.6 + min(fract(x), 0.6);
+}
+
+fn print_mark(
+    ink_in: vec4<f32>,
+    p: vec2<f32>,
+    dx: vec2<f32>,
+    dy: vec2<f32>,
+    size: vec2<f32>,
+    look: vec4<f32>,
+) -> vec4<f32> {
+    let r = look.x;
+    let line = abs(look.y);
+    let a = abs(p);
+    let q = a - size + r;
+    if max(q.x, q.y) - r > line + max(length(dx), length(dy)) {
+        return ink_in;
+    }
+    let corner = min(q.x, q.y) > 0.0;
+    var n_base: vec2<f32>;
+    if corner {
+        n_base = normalize(q);
+    } else if q.x > q.y {
+        n_base = vec2<f32>(1.0, 0.0);
+    } else {
+        n_base = vec2<f32>(0.0, 1.0);
+    }
+    let n = n_base * vec2<f32>(select(1.0, -1.0, p.x < 0.0), select(1.0, -1.0, p.y < 0.0));
+    let d = select(max(q.x, q.y), length(q), corner) - r;
+    let wide = mat_wide_across(n, dx, dy);
+    var ink = mat_lay(ink_in, vec3<f32>(0.0), look.w * mat_below(d, wide));
+    var on = mat_below(d - line * 0.5, wide) - mat_below(d + line * 0.5, wide);
+    if look.y < 0.0 && on > 0.0 {
+        let flat_s = size - r;
+        let bend = r * 1.5707963;
+        let all_len = flat_s.x + bend + flat_s.y;
+        let s_pos = select(select(all_len - a.y, a.x, q.y > q.x), flat_s.x + r * atan2(q.x, q.y), corner);
+        let period = all_len / floor(all_len / 0.075 + 0.5);
+        let span = max(mat_wide_across(vec2<f32>(-n.y, n.x), dx, dy) / period, 0.02);
+        let x = s_pos / period + 0.3;
+        on *= (mat_dash_sum(x + span * 0.5) - mat_dash_sum(x - span * 0.5)) / span;
+    }
+    return mat_lay(ink, vec3<f32>(1.0), look.z * on);
+}
+
+fn cloth_hash(p: vec2<i32>) -> f32 {
+    let q = bitcast<vec2<u32>>(p) * vec2<u32>(1597334673u, 3812015801u);
+    var n = (q.x ^ q.y) * 1597334673u;
+    n = (n ^ (n >> 15u)) * 2246822519u;
+    return f32((n ^ (n >> 13u)) >> 8u) / 16777215.0;
+}
+
+fn cloth_noise(p: vec2<f32>) -> f32 {
+    let i = vec2<i32>(floor(p));
+    var k = fract(p);
+    k = k * k * (3.0 - 2.0 * k);
+    return mix(
+        mix(cloth_hash(i), cloth_hash(i + vec2<i32>(1, 0)), k.x),
+        mix(cloth_hash(i + vec2<i32>(0, 1)), cloth_hash(i + vec2<i32>(1, 1)), k.x),
+        k.y,
+    ) - 0.5;
+}
+
+fn cloth_seen(w: vec2<f32>) -> vec2<f32> {
+    return 1.0 - smoothstep(vec2<f32>(0.2), vec2<f32>(0.5), w);
+}
 
 struct ClothVertexOut {
     @builtin(position) clip_pos: vec4<f32>,
@@ -1228,6 +1358,8 @@ struct ClothVertexOut {
     @location(2) local_pos: vec3<f32>,
     @location(3) uv: vec2<f32>,
     @location(4) stitch: f32,
+    @location(5) cloth_x: vec3<f32>,
+    @location(6) cloth_z: vec3<f32>,
 }
 
 @vertex
@@ -1251,46 +1383,196 @@ fn vs_cloth(v: ClothVertexIn) -> ClothVertexOut {
     out.local_pos = v.pos;
     out.uv = v.uv;
     out.stitch = v.stitch;
+    out.cloth_x = vec3<f32>(c, 0.0, -s);
+    out.cloth_z = vec3<f32>(s, 0.0, c);
     return out;
 }
 
 @fragment
 fn fs_cloth(in: ClothVertexOut) -> @location(0) vec4<f32> {
-    let cloth_tex_col = textureSample(cloth_tex, cloth_sampler, vec2<f32>(in.uv.x, 1.0 - in.uv.y)).rgb;
-    var albedo = cloth_u.color_flags.rgb;
-    if cloth_u.color_flags.w > 0.5 {
-        albedo = cloth_tex_col;
+    let print_size = vec2<f32>(6.1, 3.56);
+    let density = 900.0;
+    let reach = 4.0;
+    let at = (in.uv - vec2<f32>(0.5)) * vec2<f32>(1.0, -1.0) * print_size;
+    let dx = dpdx(at);
+    let dy = dpdy(at);
+
+    // Precompute all cloth derivatives in uniform control flow.
+    let q = abs(in.local_pos.xz) - vec2<f32>(3.05 - 0.11, 1.78 - 0.11);
+    let side = vec2<f32>(select(1.0, -1.0, in.local_pos.x < 0.0), select(1.0, -1.0, in.local_pos.z < 0.0));
+    let corner = q.x > 0.0 && q.y > 0.0;
+    let inset = 0.11 - select(max(q.x, q.y), length(q), corner);
+    var outward_base: vec2<f32>;
+    if corner {
+        outward_base = normalize(q);
+    } else if q.x > q.y {
+        outward_base = vec2<f32>(1.0, 0.0);
     } else {
-        let g = (in.uv.x + in.uv.y) * 0.5;
-        albedo = mix(albedo * 0.80, albedo * 1.15, g);
+        outward_base = vec2<f32>(0.0, 1.0);
+    }
+    let outward = outward_base * side;
+    let t = in.local_pos.xz / 0.0075;
+    let t_dx = dpdx(t);
+    let t_dy = dpdy(t);
+    let w = sqrt(t_dx * t_dx + t_dy * t_dy);
+    let s = in.stitch + inset * 14.0;
+    let sw = length(vec2<f32>(dpdx(s), dpdy(s)));
+    let px = max(length(vec2<f32>(dpdx(inset), dpdy(inset))), 1e-5);
+
+    // ---- Print stage (sRGB compositing matching client/src/mat.ts) ----
+    var ink = vec4<f32>(0.0);
+    let grad_t = dot(at + print_size * 0.5, print_size) / dot(print_size, print_size);
+    ink = mat_lay(ink, mix(cloth_u.shade0_has_tex.rgb, cloth_u.shade1_seat.rgb, grad_t), 1.0);
+
+    let has_tex = cloth_u.shade0_has_tex.w > 0.5;
+    if !has_tex {
+        let seat = u32(max(cloth_u.shade1_seat.w, 0.0) + 0.5);
+        for (var bi = 0u; bi < 16u; bi++) {
+            let bx = f32((bi * 263u + seat * 90u) % 1220u) / 200.0 - 3.05;
+            let bz = f32((bi * 181u + seat * 50u) % 712u) / 200.0 - 1.78;
+            let br = f32(30u + (bi * 37u) % 110u) / 200.0;
+            let bp = at - vec2<f32>(bx, bz);
+            let bl = length(bp);
+            ink = mat_lay(ink, vec3<f32>(1.0), 0.13 * mat_below(bl - br, mat_wide_across(bp / max(bl, 1e-6), dx, dy)));
+        }
+        ink = print_mark(ink, at, dx, dy, vec2<f32>((6.1 - 0.116) * 0.5, (3.56 - 0.116) * 0.5), vec4<f32>(0.05, 0.014, 0.6, 0.0));
+    } else {
+        let crop = cloth_u.crop.xy;
+        let pic_uv = at / print_size * crop + vec2<f32>(0.5);
+        let pic_dx = dx / print_size * crop;
+        let pic_dy = dy / print_size * crop;
+        let shown_lin = textureSampleGrad(cloth_tex, cloth_sampler, pic_uv, pic_dx, pic_dy);
+        ink = mat_lay(ink, linear_to_srgb_vec3(shown_lin.rgb), shown_lin.a);
     }
 
+    let mark_count = min(mat_print_u.counts.x, 64u);
+    for (var i = 0u; i < mark_count; i++) {
+        let m = mat_print_u.marks[i];
+        ink = print_mark(ink, at - m.xy, dx, dy, m.zw, mat_print_u.looks[i]);
+    }
+
+    let whole = vec2<f32>(textureDimensions(mat_sheet_tex, 0));
+    let tx = dx * density;
+    let ty = dy * density;
+    let word_wide = max(max(length(tx), length(ty)), 1e-6);
+    let word_count = min(mat_print_u.counts.y, 64u);
+    for (var i = 0u; i < word_count; i++) {
+        let wd = mat_print_u.words[i];
+        let p = at - wd.xy;
+        if abs(p.x) > wd.z || abs(p.y) > wd.w {
+            continue;
+        }
+        let cell = mat_print_u.cells[i];
+        let uv = ((p + wd.zw) * density + cell.xy) / whole;
+        let got = textureSampleGrad(mat_sheet_tex, mat_sheet_sampler, uv, tx / whole, ty / whole).rg;
+        let cov = mix(mat_below((0.5 - got.r) * reach * 2.0, word_wide), got.g, smoothstep(0.5, 1.0, word_wide));
+        ink = mat_lay(ink, vec3<f32>(1.0), cell.z * cov);
+    }
+
+    var albedo = srgb_to_linear_vec3(ink.rgb / max(ink.a, 1e-4));
+
+    // ---- Cloth weave, hem groove, slanted stitches, foot darkening, grazing sheen (client/src/cloth.ts) ----
     let fine = lighting.hemi_ground.w;
-    let q = abs(in.local_pos.xz) - vec2<f32>(3.05 - 0.11, 1.78 - 0.11);
-    let inset = 0.11 - (select(max(q.x, q.y), length(q), q.x > 0.0 && q.y > 0.0));
-    let hem = 1.0 - smoothstep(0.036, 0.046, inset);
+    let hem = 1.0 - smoothstep(-0.75, 0.75, (inset - 0.042) / px);
+    var cloth_bend = vec2<f32>(0.0);
 
     if fine > 0.5 && hem < 1.0 {
-        let t = in.local_pos.xz / 0.0075;
-        let cell = floor(t);
+        let seen_w = cloth_seen(w);
+        let both = seen_w.x * seen_w.y;
+        let cell = vec2<i32>(floor(t));
         let k = fract(t) * 2.0 - 1.0;
-        let along = glsl_mod(cell.x + cell.y, 2.0) < 0.5;
-        let weave = select(1.0 / 3.0 - dot(k * k, vec2<f32>(0.3, 0.7)), 1.0 / 3.0 - dot(k * k, vec2<f32>(0.7, 0.3)), along);
-        albedo *= 1.0 + weave * 0.14 * (1.0 - hem);
-    }
-    let hem_col = cloth_u.color_flags.rgb * 0.32 * (1.0 + 0.25 * sin(in.stitch * 6.2832) * fine);
-    albedo = mix(albedo, hem_col, hem);
-    if cloth_u.color_flags.w < 0.5 && abs(inset - 0.062) < 0.008 && hem < 0.5 {
-        albedo = mix(albedo, vec3<f32>(0.92, 0.90, 0.86), 0.55);
+        let along = ((cell.x + cell.y) & 1) == 0;
+        let steep = select(vec2<f32>(0.3, 0.75), vec2<f32>(0.75, 0.3), along);
+        let axis_w = select(vec2<f32>(0.3, 0.7), vec2<f32>(0.7, 0.3), along);
+        let hash_coord = select(vec2<i32>(9, cell.y), vec2<i32>(cell.x, 7), along);
+        let tone = 0.32 * (1.0 / 3.0 - dot(k * k, axis_w))
+            + 0.1 * (cloth_hash(hash_coord) - 0.5)
+            + select(-0.03, 0.03, along);
+        let slubs = 1.0 - smoothstep(vec2<f32>(0.7), vec2<f32>(2.0), w);
+        let slub = cloth_noise(in.local_pos.xz * vec2<f32>(60.0, 5.0)) * slubs.x
+            + cloth_noise(in.local_pos.zx * vec2<f32>(60.0, 5.0) + 40.0) * slubs.y;
+        albedo *= 1.0 + (tone * both + 0.09 * slub + 0.05 * cloth_noise(in.local_pos.xz * 2.3 + 90.0)) * (1.0 - hem);
+        cloth_bend = k * steep * both * (1.0 - hem);
     }
 
-    let n = normalize(in.world_normal);
-    var col = albedo * eval_room_lighting(in.world_pos, n);
+    let pull = smoothstep(0.056, 0.042, inset) * (1.0 - hem);
+    albedo *= 1.0 - 0.3 * pull;
+    cloth_bend += outward * 0.35 * pull;
+
+    let stitch_seen = cloth_seen(vec2<f32>(sw)).x * fine;
+    let sk = fract(s) * 2.0 - 1.0;
+    let up = inset / 0.042 * 2.0 - 1.0;
+    let thread = cloth_u.hem_rgb.rgb * (1.0 + (0.7 * (1.0 / 3.0 - sk * sk) + 0.16 * (cloth_hash(vec2<i32>(i32(floor(s)), 3)) - 0.5)) * stitch_seen);
+    albedo = mix(albedo, thread, hem);
+    cloth_bend += (vec2<f32>(-outward.y, outward.x) * sk * 0.7 * stitch_seen - outward * 0.7 * max(up, 0.0)) * hem;
+
+    albedo *= mix(0.5, 1.0, smoothstep(-0.034, -0.008, in.local_pos.y));
+
+    let n = normalize(normalize(in.world_normal) + in.cloth_x * cloth_bend.x + in.cloth_z * cloth_bend.y);
     if fine > 0.5 {
         let view_dir = normalize(camera.eye.xyz - in.world_pos);
-        col += vec3<f32>(0.03) * pow(1.0 - clamp(dot(view_dir, n), 0.0, 1.0), 3.0);
+        albedo += vec3<f32>(0.03) * pow(1.0 - clamp(dot(view_dir, n), 0.0, 1.0), 3.0);
     }
-    return vec4<f32>(col, 1.0);
+    return vec4<f32>(albedo * eval_room_lighting(in.world_pos, n), 1.0);
+}
+
+struct SharedZoneVertexOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) at: vec2<f32>,
+}
+
+@vertex
+fn vs_shared_zone(@builtin(vertex_index) vid: u32) -> SharedZoneVertexOut {
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(-0.5, -0.5),
+        vec2<f32>(0.5, -0.5),
+        vec2<f32>(0.5, 0.5),
+        vec2<f32>(-0.5, -0.5),
+        vec2<f32>(0.5, 0.5),
+        vec2<f32>(-0.5, 0.5),
+    );
+    let at = corners[vid] * shared_u.print_size.xy;
+    let wp = vec3<f32>(shared_u.pos_y.x + at.x, shared_u.pos_y.y, shared_u.pos_y.z + at.y);
+    var out: SharedZoneVertexOut;
+    out.clip_pos = camera.view_proj * vec4<f32>(wp, 1.0);
+    out.world_pos = wp;
+    out.at = at;
+    return out;
+}
+
+@fragment
+fn fs_shared_zone(in: SharedZoneVertexOut) -> @location(0) vec4<f32> {
+    let density = 900.0;
+    let reach = 4.0;
+    let dx = dpdx(in.at);
+    let dy = dpdy(in.at);
+    var ink = print_mark(vec4<f32>(0.0), in.at - shared_u.mark.xy, dx, dy, shared_u.mark.zw, shared_u.look);
+
+    let whole = vec2<f32>(textureDimensions(shared_sheet_tex, 0));
+    let tx = dx * density;
+    let ty = dy * density;
+    let word_wide = max(max(length(tx), length(ty)), 1e-6);
+    let word_count = min(shared_u.counts.x, 4u);
+    for (var i = 0u; i < word_count; i++) {
+        let wd = shared_u.words[i];
+        let p = in.at - wd.xy;
+        if abs(p.x) > wd.z || abs(p.y) > wd.w {
+            continue;
+        }
+        let cell = shared_u.cells[i];
+        let uv = ((p + wd.zw) * density + cell.xy) / whole;
+        let got = textureSampleGrad(shared_sheet_tex, shared_sheet_sampler, uv, tx / whole, ty / whole).rg;
+        let cov = mix(mat_below((0.5 - got.r) * reach * 2.0, word_wide), got.g, smoothstep(0.5, 1.0, word_wide));
+        ink = mat_lay(ink, vec3<f32>(1.0), cell.z * cov);
+    }
+
+    if ink.a <= 1e-4 {
+        discard;
+    }
+    let albedo = srgb_to_linear_vec3(ink.rgb / ink.a);
+    let lit = albedo * eval_room_lighting(in.world_pos, vec3<f32>(0.0, 1.0, 0.0));
+    return vec4<f32>(lit, clamp(ink.a, 0.0, 1.0));
 }
 
 // ---- Jointed Figures (porcelain, upholstery, green strain + muscles, portrait mask, nameplates) ----

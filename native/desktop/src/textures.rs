@@ -400,6 +400,8 @@ enum FetchOutcome {
 pub struct MatTexture {
     pub _texture: wgpu::Texture,
     pub bind_group: wgpu::BindGroup,
+    width: u32,
+    height: u32,
     last_used_frame: u64,
 }
 
@@ -662,6 +664,16 @@ impl TextureCache {
         self.mat_textures.get(url).map(|m| &m.bind_group)
     }
 
+    pub fn mat_bind_group_and_size(&self, url: &str) -> Option<(&wgpu::BindGroup, u32, u32)> {
+        self.mat_textures
+            .get(url)
+            .map(|m| (&m.bind_group, m.width, m.height))
+    }
+
+    pub fn linear_aniso_sampler(&self) -> &wgpu::Sampler {
+        &self.card_sampler
+    }
+
     pub fn drain_uploads(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame_index: u64) {
         let current_epoch = self.scope_epoch.load(AtomicOrdering::Acquire);
         let mut uploaded = 0usize;
@@ -716,7 +728,7 @@ impl TextureCache {
                     if kind == TextureKind::Art && !self.active_art_urls.contains(&url) {
                         continue;
                     }
-                    let Some((width, height, rgba)) = mips.first() else {
+                    let Some((width, height, _rgba)) = mips.first() else {
                         continue;
                     };
                     let (width, height) = (*width, *height);
@@ -787,7 +799,7 @@ impl TextureCache {
                                     height,
                                     depth_or_array_layers: 1,
                                 },
-                                mip_level_count: 1,
+                                mip_level_count: mips.len() as u32,
                                 sample_count: 1,
                                 dimension: wgpu::TextureDimension::D2,
                                 format: wgpu::TextureFormat::Rgba8UnormSrgb,
@@ -795,25 +807,27 @@ impl TextureCache {
                                     | wgpu::TextureUsages::COPY_DST,
                                 view_formats: &[],
                             });
-                            queue.write_texture(
-                                wgpu::TexelCopyTextureInfo {
-                                    texture: &tex,
-                                    mip_level: 0,
-                                    origin: wgpu::Origin3d::ZERO,
-                                    aspect: wgpu::TextureAspect::All,
-                                },
-                                rgba,
-                                wgpu::TexelCopyBufferLayout {
-                                    offset: 0,
-                                    bytes_per_row: Some(width * 4),
-                                    rows_per_image: Some(height),
-                                },
-                                wgpu::Extent3d {
-                                    width,
-                                    height,
-                                    depth_or_array_layers: 1,
-                                },
-                            );
+                            for (mip_idx, (mw, mh, data)) in mips.iter().enumerate() {
+                                queue.write_texture(
+                                    wgpu::TexelCopyTextureInfo {
+                                        texture: &tex,
+                                        mip_level: mip_idx as u32,
+                                        origin: wgpu::Origin3d::ZERO,
+                                        aspect: wgpu::TextureAspect::All,
+                                    },
+                                    data,
+                                    wgpu::TexelCopyBufferLayout {
+                                        offset: 0,
+                                        bytes_per_row: Some(mw * 4),
+                                        rows_per_image: Some(*mh),
+                                    },
+                                    wgpu::Extent3d {
+                                        width: *mw,
+                                        height: *mh,
+                                        depth_or_array_layers: 1,
+                                    },
+                                );
+                            }
                             let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
                             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                                 label: Some(label),
@@ -834,6 +848,8 @@ impl TextureCache {
                                 MatTexture {
                                     _texture: tex,
                                     bind_group,
+                                    width,
+                                    height,
                                     last_used_frame: frame_index,
                                 },
                             );
@@ -1220,9 +1236,104 @@ fn decode_and_resize(bytes: &[u8], kind: TextureKind) -> Option<Vec<(u32, u32, V
     let raw = rgba.into_raw();
     if matches!(kind, TextureKind::CardFace | TextureKind::SharedBack) {
         Some(generate_mips_rgba(w, h, raw, CARD_MIP_LEVELS))
+    } else if kind == TextureKind::Playmat {
+        let levels = (w.max(h).ilog2() + 1).min(10);
+        Some(generate_mips_rgba(w, h, raw, levels))
     } else {
         Some(vec![(w, h, raw)])
     }
+}
+
+pub fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf = 0u32;
+    let mut bits = 0u32;
+    let mut seen_pad = false;
+    for b in input.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            seen_pad = true;
+            continue;
+        }
+        if seen_pad {
+            return None;
+        }
+        let val = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    Some(out)
+}
+
+pub fn generate_mips_linear_rgba(
+    width: u32,
+    height: u32,
+    base_rgba: Vec<u8>,
+) -> Vec<(u32, u32, Vec<u8>)> {
+    let levels = (width.max(height).ilog2() + 1) as usize;
+    let mut out = Vec::with_capacity(levels);
+    out.push((width, height, base_rgba));
+    let mut cur_w = width;
+    let mut cur_h = height;
+    while cur_w > 1 || cur_h > 1 {
+        let next_w = (cur_w / 2).max(1);
+        let next_h = (cur_h / 2).max(1);
+        let src = &out.last().unwrap().2;
+        let mut dst = vec![0u8; (next_w * next_h * 4) as usize];
+        for y in 0..next_h {
+            let sy0 = (y * 2).min(cur_h - 1);
+            let sy1 = (sy0 + 1).min(cur_h - 1);
+            for x in 0..next_w {
+                let sx0 = (x * 2).min(cur_w - 1);
+                let sx1 = (sx0 + 1).min(cur_w - 1);
+                let coords = [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)];
+                let (mut r, mut g, mut b, mut a) = (0u32, 0u32, 0u32, 0u32);
+                for (sx, sy) in coords {
+                    let i = ((sy * cur_w + sx) * 4) as usize;
+                    r += src[i] as u32;
+                    g += src[i + 1] as u32;
+                    b += src[i + 2] as u32;
+                    a += src[i + 3] as u32;
+                }
+                let o = ((y * next_w + x) * 4) as usize;
+                dst[o] = ((r + 2) / 4) as u8;
+                dst[o + 1] = ((g + 2) / 4) as u8;
+                dst[o + 2] = ((b + 2) / 4) as u8;
+                dst[o + 3] = ((a + 2) / 4) as u8;
+            }
+        }
+        out.push((next_w, next_h, dst));
+        cur_w = next_w;
+        cur_h = next_h;
+    }
+    out
+}
+
+pub fn decode_png_linear_sheet(png_base64: &str) -> Option<Vec<(u32, u32, Vec<u8>)>> {
+    if png_base64.is_empty() {
+        return None;
+    }
+    let bytes = decode_base64(png_base64)?;
+    let img = image::load_from_memory(&bytes).ok()?;
+    let rgba = img.to_rgba8();
+    let (w, h) = (rgba.width(), rgba.height());
+    if w == 0 || h == 0 {
+        return None;
+    }
+    Some(generate_mips_linear_rgba(w, h, rgba.into_raw()))
 }
 
 #[cfg(test)]
@@ -1351,5 +1462,54 @@ mod tests {
             assert!((data[0] as i32 - 200).abs() <= 2);
             assert!((data[3] as i32 - 128).abs() <= 2);
         }
+    }
+
+    #[test]
+    fn decode_base64_linear_mips_and_png_sheet() {
+        assert_eq!(decode_base64("SGVsbG8=").as_deref(), Some(b"Hello".as_slice()));
+        assert_eq!(decode_base64("YQ==\n").as_deref(), Some(b"a".as_slice()));
+        assert!(decode_base64("!!!").is_none());
+
+        // 4x2 linear box filter preserves exact arithmetic mean (no sRGB gamma).
+        let base = vec![
+            0, 0, 0, 255, 200, 100, 0, 255, 40, 80, 0, 255, 160, 200, 0, 255,
+            0, 0, 0, 255, 200, 100, 0, 255, 40, 80, 0, 255, 160, 200, 0, 255,
+        ];
+        let mips = generate_mips_linear_rgba(4, 2, base);
+        assert_eq!(mips.len(), 3);
+        assert_eq!((mips[0].0, mips[0].1), (4, 2));
+        assert_eq!((mips[1].0, mips[1].1), (2, 1));
+        assert_eq!(&mips[1].2[0..4], &[100, 50, 0, 255]);
+        assert_eq!(&mips[1].2[4..8], &[100, 140, 0, 255]);
+        assert_eq!((mips[2].0, mips[2].1), (1, 1));
+        assert_eq!(&mips[2].2[0..4], &[100, 95, 0, 255]);
+
+        // Round-trip a tiny 2x2 PNG encoded with the image crate.
+        let mut buf = Vec::new();
+        let img = image::RgbaImage::from_raw(2, 2, vec![120, 200, 0, 255, 120, 200, 0, 255, 120, 200, 0, 255, 120, 200, 0, 255]).unwrap();
+        image::DynamicImage::ImageRgba8(img)
+            .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+            .unwrap();
+        let b64 = encode_base64_for_test(&buf);
+        let decoded = decode_png_linear_sheet(&b64).expect("decode png sheet");
+        assert_eq!(decoded.len(), 2);
+        assert_eq!(&decoded[0].2[0..4], &[120, 200, 0, 255]);
+        assert_eq!(&decoded[1].2[0..4], &[120, 200, 0, 255]);
+    }
+
+    fn encode_base64_for_test(input: &[u8]) -> String {
+        const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in input.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+            let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+            let n = (b0 << 16) | (b1 << 8) | b2;
+            out.push(TABLE[((n >> 18) & 63) as usize] as char);
+            out.push(TABLE[((n >> 12) & 63) as usize] as char);
+            out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+            out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+        }
+        out
     }
 }

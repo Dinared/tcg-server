@@ -47,6 +47,7 @@ pub struct MarkVertex {
 
 #[derive(Clone, Debug)]
 pub struct SeatLayout {
+    pub index: usize,
     pub x: f32,
     pub z: f32,
     pub yaw: f32,
@@ -70,6 +71,7 @@ pub struct FigureLayout {
 pub struct ZoneLayout {
     pub shared: bool,
     pub x: f32,
+    #[allow(dead_code)]
     pub z: f32,
 }
 
@@ -258,10 +260,49 @@ impl Default for DaylightState {
 
 #[derive(Clone, Debug)]
 pub struct ClothMatDraw {
+    pub seat_index: usize,
     pub center: [f32; 3],
     pub yaw: f32,
     pub color: [f32; 4],
     pub url: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PrintMarkLayout {
+    pub x: f32,
+    pub z: f32,
+    pub half_w: f32,
+    pub half_h: f32,
+    pub radius: f32,
+    pub line: f32,
+    pub line_alpha: f32,
+    pub fill_alpha: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PrintWordLayout {
+    pub x: f32,
+    pub z: f32,
+    pub half_w: f32,
+    pub half_h: f32,
+    pub cell_x: f32,
+    pub cell_y: f32,
+    pub alpha: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SharedZonePrintLayout {
+    pub x: f32,
+    pub z: f32,
+    pub mark: PrintMarkLayout,
+    pub words: Vec<PrintWordLayout>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct MatPrintState {
+    pub marks: Vec<PrintMarkLayout>,
+    pub words: Vec<PrintWordLayout>,
+    pub shared: Vec<SharedZonePrintLayout>,
 }
 
 #[derive(Clone, Debug)]
@@ -522,6 +563,7 @@ pub struct TableScene {
     pub daylight: DaylightState,
     pub table_bounds: (f32, f32, f32), // center_x, width, depth
     pub cloth_mats: Vec<ClothMatDraw>,
+    pub mat_print: MatPrintState,
     pub particles: ParticlePool,
     pub options: RenderOptions,
     pub marks: Vec<ResolvedMark>,
@@ -562,6 +604,7 @@ impl TableScene {
             daylight: DaylightState::default(),
             table_bounds: (0.0, 10.5, 7.6),
             cloth_mats: Vec::new(),
+            mat_print: MatPrintState::default(),
             particles: ParticlePool::new(),
             options: RenderOptions::default(),
             marks: Vec::new(),
@@ -587,6 +630,7 @@ impl TableScene {
         self.room_me = me;
         self.room_back_url = back_url;
         self.room_zones = zones;
+        self.mat_print = MatPrintState::default();
         self.frame_cards.clear();
         self.frame_auras.clear();
         self.frame_props.clear();
@@ -609,6 +653,7 @@ impl TableScene {
     pub fn clear_room(&mut self) {
         self.room_back_url.clear();
         self.room_zones.clear();
+        self.mat_print = MatPrintState::default();
         self.live_seats.clear();
         self.live_mats.clear();
         self.live_figures.clear();
@@ -702,6 +747,11 @@ impl TableScene {
         }
         self.env_dirty = true;
         self.cards_dirty = true;
+    }
+
+    pub fn set_mat_print(&mut self, state: MatPrintState) {
+        self.mat_print = state;
+        self.env_dirty = true;
     }
 
     pub fn set_players(
@@ -806,22 +856,18 @@ impl TableScene {
             self.table_bounds = ((left + right) * 0.5, right - left, depth);
             self.cloth_mats.clear();
 
-            // Shared zone pads beside the mats.
-            for z in self.room_zones.iter().filter(|z| z.shared) {
-                out.push(BoxInstance {
-                    center: [self.room_edge + z.x, 0.003, z.z],
-                    yaw: 0.0,
-                    half_extents: [CARD_W * 0.56, 0.003, CARD_H * 0.56],
-                    kind: 4,
-                    color: [0.34, 0.36, 0.42, 1.0],
-                });
-            }
-
-            // Personal cloth playmats and subtle zone outline pads.
+            // Default empty-seat mat color matches `client/src/mat.ts` (#4a5063).
+            let default_mat_color = [
+                0x4a as f32 / 255.0,
+                0x50 as f32 / 255.0,
+                0x63 as f32 / 255.0,
+                1.0,
+            ];
             for (i, seat) in self.live_seats.iter().enumerate() {
                 let mat = self.live_mats.get(i).and_then(Option::as_ref);
-                let mat_color = mat.map_or(palette[i % palette.len()], |m| m.color);
+                let mat_color = mat.map_or(default_mat_color, |m| m.color);
                 self.cloth_mats.push(ClothMatDraw {
+                    seat_index: seat.index,
                     center: [seat.x, 0.0, seat.z],
                     yaw: seat.yaw,
                     color: mat_color,
@@ -832,18 +878,6 @@ impl TableScene {
                         center: [seat.x, 0.010, seat.z],
                         yaw: seat.yaw,
                         url,
-                    });
-                }
-                let (cy, sy) = (seat.yaw.cos(), seat.yaw.sin());
-                for z in self.room_zones.iter().filter(|z| !z.shared && (z.x != 0.0 || z.z != 0.0)) {
-                    let wx = seat.x + z.x * cy + z.z * sy;
-                    let wz = seat.z - z.x * sy + z.z * cy;
-                    out.push(BoxInstance {
-                        center: [wx, 0.003, wz],
-                        yaw: seat.yaw,
-                        half_extents: [CARD_W * 0.54, 0.0015, CARD_H * 0.54],
-                        kind: 4,
-                        color: [0.18, 0.20, 0.24, 1.0],
                     });
                 }
             }
@@ -1259,6 +1293,96 @@ fn perspective_rh_zo(fov_y: f32, aspect: f32, near: f32, far: f32) -> [[f32; 4];
     ]
 }
 
+pub fn srgb_to_linear_channel(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+pub fn linear_to_srgb_channel(c: f32) -> f32 {
+    let v = c.clamp(0.0, 1.0);
+    if v <= 0.0031308 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+pub fn srgb_to_linear_rgb(srgb: [f32; 3]) -> [f32; 3] {
+    [
+        srgb_to_linear_channel(srgb[0]),
+        srgb_to_linear_channel(srgb[1]),
+        srgb_to_linear_channel(srgb[2]),
+    ]
+}
+
+fn hue_to_rgb(p: f32, q: f32, mut t: f32) -> f32 {
+    if t < 0.0 {
+        t += 1.0;
+    }
+    if t > 1.0 {
+        t -= 1.0;
+    }
+    if t < 1.0 / 6.0 {
+        p + (q - p) * 6.0 * t
+    } else if t < 0.5 {
+        q
+    } else if t < 2.0 / 3.0 {
+        p + (q - p) * (2.0 / 3.0 - t) * 6.0
+    } else {
+        p
+    }
+}
+
+/// Exact match to Three.js `new Color(hex).offsetHSL(0, 0, dl).getRGB(..., SRGBColorSpace)`.
+pub fn offset_hsl_srgb(srgb: [f32; 3], dl: f32) -> [f32; 3] {
+    let [r, g, b] = srgb_to_linear_rgb(srgb);
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let mut h = 0.0_f32;
+    let mut s = 0.0_f32;
+    let l = (min + max) * 0.5;
+    if min != max {
+        let d = max - min;
+        s = if l <= 0.5 {
+            d / (max + min)
+        } else {
+            d / (2.0 - max - min)
+        };
+        if max == r {
+            h = (g - b) / d + if g < b { 6.0 } else { 0.0 };
+        } else if max == g {
+            h = (b - r) / d + 2.0;
+        } else {
+            h = (r - g) / d + 4.0;
+        }
+        h /= 6.0;
+    }
+    let l_out = (l + dl).clamp(0.0, 1.0);
+    let lin_out = if s == 0.0 {
+        [l_out, l_out, l_out]
+    } else {
+        let q = if l_out <= 0.5 {
+            l_out * (1.0 + s)
+        } else {
+            l_out + s - l_out * s
+        };
+        let p = 2.0 * l_out - q;
+        [
+            hue_to_rgb(p, q, h + 1.0 / 3.0),
+            hue_to_rgb(p, q, h),
+            hue_to_rgb(p, q, h - 1.0 / 3.0),
+        ]
+    };
+    [
+        linear_to_srgb_channel(lin_out[0]),
+        linear_to_srgb_channel(lin_out[1]),
+        linear_to_srgb_channel(lin_out[2]),
+    ]
+}
+
 fn mat4_mul(a: [[f32; 4]; 4], b: [[f32; 4]; 4]) -> [[f32; 4]; 4] {
     let mut out = [[0.0; 4]; 4];
     for col in 0..4 {
@@ -1333,5 +1457,58 @@ mod tests {
         assert!(parse_hex_color("#ff0080").is_some());
         assert!(parse_hex_color("ff0080").is_none());
         assert!(parse_hex_color("#12345z").is_none());
+    }
+
+    #[test]
+    fn offset_hsl_srgb_matches_threejs() {
+        let cases: &[(&str, f32, [f32; 3])] = &[
+            ("#4a5063", -0.1, [0.0, 0.0, 0.0]),
+            ("#4a5063", 0.12, [0.4282, 0.4612, 0.5655]),
+            ("#e88ba8", -0.1, [0.8470, 0.4597, 0.5857]),
+            ("#e88ba8", 0.12, [0.9341, 0.7004, 0.7660]),
+            ("#c85046", -0.1, [0.6627, 0.2603, 0.2268]),
+            ("#c85046", 0.12, [0.9036, 0.3661, 0.3214]),
+            ("#4d82d9", -0.1, [0.2598, 0.4431, 0.7440]),
+            ("#4d82d9", 0.12, [0.3557, 0.5806, 0.9566]),
+        ];
+        for &(hex, dl, want) in cases {
+            let c = parse_hex_color(hex).unwrap();
+            let got = offset_hsl_srgb([c[0], c[1], c[2]], dl);
+            for i in 0..3 {
+                assert!(
+                    (got[i] - want[i]).abs() < 0.002,
+                    "{hex} dl={dl} ch={i}: got={} want={}",
+                    got[i],
+                    want[i]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn live_environment_omits_grey_zone_boxes() {
+        let mut scene = TableScene::new(false);
+        scene.init_room(
+            0,
+            String::new(),
+            vec![
+                ZoneLayout { shared: false, x: 2.65, z: -0.24 },
+                ZoneLayout { shared: true, x: 0.4, z: 0.0 },
+            ],
+        );
+        scene.set_players(
+            vec![
+                SeatLayout { index: 0, x: 0.0, z: 1.88, yaw: 0.0 },
+                SeatLayout { index: 1, x: 0.0, z: -1.88, yaw: PI },
+            ],
+            vec![None, None],
+            vec![],
+            3.05,
+        );
+        let (boxes, _) = scene.build_environment();
+        assert!(boxes.is_empty(), "live seats must not emit BoxInstance zone slabs");
+        assert_eq!(scene.cloth_mats.len(), 2);
+        assert_eq!(scene.cloth_mats[0].seat_index, 0);
+        assert_eq!(scene.cloth_mats[1].seat_index, 1);
     }
 }

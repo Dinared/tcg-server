@@ -230,6 +230,46 @@ pub struct ZoneSpec {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct PrintMarkSpec {
+    pub x: f32,
+    pub z: f32,
+    #[serde(rename = "halfW")]
+    pub half_w: f32,
+    #[serde(rename = "halfH")]
+    pub half_h: f32,
+    pub radius: f32,
+    pub line: f32,
+    #[serde(rename = "lineAlpha")]
+    pub line_alpha: f32,
+    #[serde(rename = "fillAlpha")]
+    pub fill_alpha: f32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PrintWordSpec {
+    pub x: f32,
+    pub z: f32,
+    #[serde(rename = "halfW")]
+    pub half_w: f32,
+    #[serde(rename = "halfH")]
+    pub half_h: f32,
+    #[serde(rename = "cellX")]
+    pub cell_x: f32,
+    #[serde(rename = "cellY")]
+    pub cell_y: f32,
+    pub alpha: f32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SharedZonePrintSpec {
+    pub x: f32,
+    pub z: f32,
+    pub mark: PrintMarkSpec,
+    #[serde(default)]
+    pub words: Vec<PrintWordSpec>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct MarkSpec {
     pub from: [f32; 2],
     pub to: [f32; 2],
@@ -372,6 +412,21 @@ pub enum HostCommand {
         back_url: String,
         #[serde(default)]
         zones: Vec<ZoneSpec>,
+    },
+    #[serde(rename = "setMatPrint")]
+    SetMatPrint {
+        #[serde(default)]
+        marks: Vec<PrintMarkSpec>,
+        #[serde(default)]
+        words: Vec<PrintWordSpec>,
+        #[serde(default)]
+        shared: Vec<SharedZonePrintSpec>,
+        #[serde(default, rename = "sheetWidth")]
+        sheet_width: u32,
+        #[serde(default, rename = "sheetHeight")]
+        sheet_height: u32,
+        #[serde(default, rename = "sheetPngBase64")]
+        sheet_png_base64: String,
     },
     #[serde(rename = "sceneMode")]
     SceneMode { playing: bool },

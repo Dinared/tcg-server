@@ -43,7 +43,8 @@ use renderer::Renderer;
 use scene::{
     DaylightState, FigureLayout, FrameArm, FrameAura, FrameCard, FrameDie, FrameFigure,
     FrameHologram, FramePaper, FrameProp, FrameScrap, FrameSprite, LiveCard, MatLayout,
-    RenderOptions, ResolvedMark, SeatLayout, TableScene, ZoneLayout, parse_hex_color,
+    MatPrintState, PrintMarkLayout, PrintWordLayout, RenderOptions, ResolvedMark, SeatLayout,
+    SharedZonePrintLayout, TableScene, ZoneLayout, parse_hex_color,
 };
 use serde_json::json;
 use tabletop_client::connection::Destination;
@@ -601,9 +602,65 @@ impl DesktopAppState {
                         let r = &mut *renderer;
                         r.textures
                             .set_origin_and_reset_scope(&r.queue, resolved_origin.clone());
+                        r.clear_mat_print_sheet();
                     }
                     self.scene.init_room(me, back_url, zone_layouts);
                     eprintln!("[telemetry] initRoom id={room_id} me={me} origin={resolved_origin}");
+                }
+                HostCommand::SetMatPrint {
+                    marks,
+                    words,
+                    shared: shared_zones,
+                    sheet_width,
+                    sheet_height,
+                    sheet_png_base64,
+                } => {
+                    let mark_count = marks.len();
+                    let word_count = words.len();
+                    let shared_count = shared_zones.len();
+                    let to_mark = |m: cef_host::PrintMarkSpec| PrintMarkLayout {
+                        x: m.x,
+                        z: m.z,
+                        half_w: m.half_w,
+                        half_h: m.half_h,
+                        radius: m.radius,
+                        line: m.line,
+                        line_alpha: m.line_alpha,
+                        fill_alpha: m.fill_alpha,
+                    };
+                    let to_word = |w: cef_host::PrintWordSpec| PrintWordLayout {
+                        x: w.x,
+                        z: w.z,
+                        half_w: w.half_w,
+                        half_h: w.half_h,
+                        cell_x: w.cell_x,
+                        cell_y: w.cell_y,
+                        alpha: w.alpha,
+                    };
+                    self.scene.set_mat_print(MatPrintState {
+                        marks: marks.into_iter().map(to_mark).collect(),
+                        words: words.into_iter().map(to_word).collect(),
+                        shared: shared_zones
+                            .into_iter()
+                            .map(|s| SharedZonePrintLayout {
+                                x: s.x,
+                                z: s.z,
+                                mark: to_mark(s.mark),
+                                words: s.words.into_iter().map(to_word).collect(),
+                            })
+                            .collect(),
+                    });
+                    if let Ok(mut renderer) = shared.renderer.lock() {
+                        if sheet_png_base64.is_empty() {
+                            renderer.clear_mat_print_sheet();
+                        } else {
+                            renderer.set_mat_print_sheet(&sheet_png_base64);
+                        }
+                    }
+                    eprintln!(
+                        "[telemetry] setMatPrint marks={mark_count} words={word_count} shared={shared_count} sheet={}x{}",
+                        sheet_width, sheet_height
+                    );
                 }
                 HostCommand::SceneMode { playing } => {
                     eprintln!("[telemetry] sceneMode playing={playing}");
@@ -611,6 +668,7 @@ impl DesktopAppState {
                         if let Ok(mut renderer) = shared.renderer.lock() {
                             let r = &mut *renderer;
                             r.textures.clear_scope(&r.queue);
+                            r.clear_mat_print_sheet();
                         }
                         self.scene.clear_room();
                     }
@@ -625,6 +683,7 @@ impl DesktopAppState {
                     let seat_layouts = seats
                         .into_iter()
                         .map(|s| SeatLayout {
+                            index: s.index,
                             x: s.x,
                             z: s.z,
                             yaw: s.yaw,

@@ -15,6 +15,7 @@ import { dayAt, hourNow } from './nativeDaytime.ts'
 import { NativeDice } from './nativeDice.ts'
 import { NativeBumps, NativeFigures } from './nativeFigures.ts'
 import { NativeHolograms } from './nativeHolograms.ts'
+import { buildMatPrintPayload } from './nativeMat.ts'
 import {
   applyQuat, clamp, intersectPlaneY, ndcToScreen, projectPoint,
   quatFromAxisAngle, quatInvert, quatMul, quatSlerp, unprojectRay,
@@ -303,6 +304,10 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     backUrl: info?.back ?? '',
     zones: info?.zones ?? [],
     slots,
+  })
+  send({
+    op: 'setMatPrint',
+    ...buildMatPrintPayload(info?.zones ?? [], slots),
   })
   sendOptions()
   sendDaylight()

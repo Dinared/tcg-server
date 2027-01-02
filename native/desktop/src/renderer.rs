@@ -21,15 +21,18 @@ use crate::models::{ModelLibrary, StaticVertex};
 use crate::post::{HDR_FORMAT, PostTargets, PostUniform};
 use crate::room::{ClothVertex, LightingUniform, RoomAssets, SHADOW_LAYERS, ShadowPassUniform};
 use crate::scene::{
-    BoxInstance, CardInstance, FrameDie, FrameProp, MAT_D, MAT_W, MarkVertex, TableScene,
-    TexturedMatDraw, parse_hex_color,
+    BoxInstance, CARD_H, CARD_W, CardInstance, FrameDie, FrameProp, MAT_D, MAT_W, MarkVertex,
+    TableScene, TexturedMatDraw, offset_hsl_srgb, parse_hex_color, srgb_to_linear_rgb,
 };
 use crate::sprites::SpriteVertex;
 use crate::text::{
     DynamicTextureCache, render_card_note_rgba, render_nameplate_rgba, render_paper_note_rgba,
     render_scrap_rgba, render_seat_portrait_rgba, render_vitals_badge_rgba,
 };
-use crate::textures::{TextureCache, TextureKind, TexturePriority};
+use crate::textures::{TextureCache, TextureKind, TexturePriority, decode_png_linear_sheet};
+
+const MAX_MAT_MARKS: usize = 64;
+const MAX_MAT_WORDS: usize = 64;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
@@ -42,7 +45,32 @@ struct RoomUniform {
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
 struct ClothUniform {
     center_yaw: [f32; 4],
-    color_flags: [f32; 4],
+    shade0_has_tex: [f32; 4],
+    shade1_seat: [f32; 4],
+    hem_rgb: [f32; 4],
+    crop: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Pod, Zeroable)]
+struct MatPrintUniform {
+    marks: [[f32; 4]; MAX_MAT_MARKS],
+    looks: [[f32; 4]; MAX_MAT_MARKS],
+    words: [[f32; 4]; MAX_MAT_WORDS],
+    cells: [[f32; 4]; MAX_MAT_WORDS],
+    counts: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Pod, Zeroable)]
+struct SharedZoneUniform {
+    pos_y: [f32; 4],
+    print_size: [f32; 4],
+    mark: [f32; 4],
+    look: [f32; 4],
+    words: [[f32; 4]; 4],
+    cells: [[f32; 4]; 4],
+    counts: [u32; 4],
 }
 
 #[repr(C)]
@@ -398,6 +426,16 @@ pub struct Renderer {
     cloth_pipeline: wgpu::RenderPipeline,
     cloth_uniform_layout: wgpu::BindGroupLayout,
     cloth_slots: Vec<UniformSlot>,
+    mat_print_buffer: wgpu::Buffer,
+    mat_print_layout: wgpu::BindGroupLayout,
+    mat_print_bind_group: wgpu::BindGroup,
+    mat_sheet_bind_group: wgpu::BindGroup,
+    #[allow(dead_code)]
+    mat_sheet_texture: wgpu::Texture,
+    shared_zone_pipeline: wgpu::RenderPipeline,
+    shared_zone_uniform_layout: wgpu::BindGroupLayout,
+    shared_zone_slots: Vec<UniformSlot>,
+    shared_zone_count: usize,
 
     figure_assets: FigureAssets,
     figure_pipeline: wgpu::RenderPipeline,
@@ -1781,10 +1819,76 @@ impl Renderer {
         let table_wood_pipeline = mk_table_pipe("table wood pipeline", "fs_table_wood");
         let table_inlay_pipeline = mk_table_pipe("table inlay pipeline", "fs_table_inlay");
 
+        let mat_print_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("mat print uniform"),
+            contents: bytemuck::bytes_of(&MatPrintUniform::zeroed()),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let mat_sheet_texture = create_mat_sheet_texture(
+            &device,
+            &queue,
+            &[(1, 1, vec![0, 0, 0, 255])],
+        );
+        let mat_sheet_view = mat_sheet_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mat_sheet_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("mat sheet shared bind group"),
+            layout: &textures.mat_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&mat_sheet_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(textures.linear_aniso_sampler()) },
+            ],
+        });
+        let mat_print_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("mat print layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let mat_print_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("mat print bind group"),
+            layout: &mat_print_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: mat_print_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&mat_sheet_view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(textures.linear_aniso_sampler()) },
+            ],
+        });
+        let shared_zone_uniform_layout = uniform_only_layout("shared zone uniform layout");
+
         let cloth_pipeline = {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("cloth pipeline layout"),
-                bind_group_layouts: &[Some(&camera_layout), Some(&textures.mat_layout), Some(&cloth_uniform_layout)],
+                bind_group_layouts: &[
+                    Some(&camera_layout),
+                    Some(&textures.mat_layout),
+                    Some(&cloth_uniform_layout),
+                    Some(&mat_print_layout),
+                ],
                 immediate_size: 0,
             });
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1804,6 +1908,43 @@ impl Renderer {
                 depth_stencil: main_depth(true),
                 multisample: wgpu::MultisampleState::default(),
                 fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_cloth"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+
+        let shared_zone_pipeline = {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("shared zone pipeline layout"),
+                bind_group_layouts: &[
+                    Some(&camera_layout),
+                    Some(&textures.mat_layout),
+                    Some(&shared_zone_uniform_layout),
+                ],
+                immediate_size: 0,
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("shared zone pipeline"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_shared_zone"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                depth_stencil: main_depth(false),
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs_shared_zone"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: HDR_FORMAT,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
                 multiview_mask: None,
                 cache: None,
             })
@@ -2070,6 +2211,15 @@ impl Renderer {
             cloth_pipeline,
             cloth_uniform_layout,
             cloth_slots: Vec::new(),
+            mat_print_buffer,
+            mat_print_layout,
+            mat_print_bind_group,
+            mat_sheet_bind_group,
+            mat_sheet_texture,
+            shared_zone_pipeline,
+            shared_zone_uniform_layout,
+            shared_zone_slots: Vec::new(),
+            shared_zone_count: 0,
             figure_assets,
             figure_pipeline,
             figure_billboard_pipeline,
@@ -2262,18 +2412,119 @@ impl Renderer {
         }
     }
 
+    pub fn clear_mat_print_sheet(&mut self) {
+        self.apply_mat_print_mips(&[(1, 1, vec![0, 0, 0, 255])]);
+    }
+
+    pub fn set_mat_print_sheet(&mut self, png_base64: &str) {
+        if let Some(mips) = decode_png_linear_sheet(png_base64) {
+            self.apply_mat_print_mips(&mips);
+        } else {
+            self.clear_mat_print_sheet();
+        }
+    }
+
+    fn apply_mat_print_mips(&mut self, mips: &[(u32, u32, Vec<u8>)]) {
+        let tex = create_mat_sheet_texture(&self.device, &self.queue, mips);
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        self.mat_sheet_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("mat sheet shared bind group"),
+            layout: &self.textures.mat_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(self.textures.linear_aniso_sampler()) },
+            ],
+        });
+        self.mat_print_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("mat print bind group"),
+            layout: &self.mat_print_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: self.mat_print_buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(self.textures.linear_aniso_sampler()) },
+            ],
+        });
+        self.mat_sheet_texture = tex;
+    }
+
     fn upload_m4_frame(&mut self, scene: &TableScene) {
+        // 0. Shared playmat print marks & SDF word descriptors
+        let mut mp = MatPrintUniform::zeroed();
+        let mark_count = scene.mat_print.marks.len().min(MAX_MAT_MARKS);
+        for (i, m) in scene.mat_print.marks.iter().take(mark_count).enumerate() {
+            mp.marks[i] = [m.x, m.z, m.half_w, m.half_h];
+            mp.looks[i] = [m.radius, m.line, m.line_alpha, m.fill_alpha];
+        }
+        let word_count = scene.mat_print.words.len().min(MAX_MAT_WORDS);
+        for (i, w) in scene.mat_print.words.iter().take(word_count).enumerate() {
+            mp.words[i] = [w.x, w.z, w.half_w, w.half_h];
+            mp.cells[i] = [w.cell_x, w.cell_y, w.alpha, 0.0];
+        }
+        mp.counts = [mark_count as u32, word_count as u32, 0, 0];
+        self.queue
+            .write_buffer(&self.mat_print_buffer, 0, bytemuck::bytes_of(&mp));
+
         // 1. Cloth mats
         Self::ensure_uniform_slots(&self.device, &self.cloth_uniform_layout, &mut self.cloth_slots, scene.cloth_mats.len(), size_of::<ClothUniform>(), "cloth uniform");
         for (i, mat) in scene.cloth_mats.iter().enumerate() {
-            let has_tex = mat.url.as_deref().is_some_and(|u| self.textures.mat_bind_group(u).is_some());
+            let pic_size = mat
+                .url
+                .as_deref()
+                .and_then(|u| self.textures.mat_bind_group_and_size(u))
+                .map(|(_, w, h)| (w, h));
+            let has_tex = pic_size.is_some();
+            let crop = if let Some((pw, ph)) = pic_size {
+                let wide = (pw.max(1) as f32 / ph.max(1) as f32) / (MAT_W / MAT_D);
+                [(1.0 / wide).min(1.0), wide.min(1.0)]
+            } else {
+                [1.0, 1.0]
+            };
+            let srgb = [mat.color[0], mat.color[1], mat.color[2]];
+            let shade0 = offset_hsl_srgb(srgb, -0.1);
+            let shade1 = offset_hsl_srgb(srgb, 0.12);
+            let lin = srgb_to_linear_rgb(srgb);
             self.queue.write_buffer(
                 &self.cloth_slots[i].buffer,
                 0,
                 bytemuck::bytes_of(&ClothUniform {
                     center_yaw: [mat.center[0], mat.center[1], mat.center[2], mat.yaw],
-                    color_flags: [mat.color[0], mat.color[1], mat.color[2], f32::from(has_tex)],
+                    shade0_has_tex: [shade0[0], shade0[1], shade0[2], f32::from(has_tex)],
+                    shade1_seat: [shade1[0], shade1[1], shade1[2], mat.seat_index as f32],
+                    hem_rgb: [lin[0] * 0.3, lin[1] * 0.3, lin[2] * 0.3, 0.0],
+                    crop: [crop[0], crop[1], 0.0, 0.0],
                 }),
+            );
+        }
+
+        // 1b. Shared zone printed quads beside the mats on the wood tabletop
+        let shared_len = scene.mat_print.shared.len();
+        Self::ensure_uniform_slots(
+            &self.device,
+            &self.shared_zone_uniform_layout,
+            &mut self.shared_zone_slots,
+            shared_len,
+            size_of::<SharedZoneUniform>(),
+            "shared zone uniform",
+        );
+        self.shared_zone_count = shared_len;
+        let shared_w = CARD_W + 0.06;
+        let shared_h = CARD_H + 0.06;
+        for (i, sz) in scene.mat_print.shared.iter().enumerate() {
+            let mut su = SharedZoneUniform::zeroed();
+            su.pos_y = [scene.room_edge + sz.x, -0.028, sz.z, 0.0];
+            su.print_size = [shared_w, shared_h, 0.0, 0.0];
+            su.mark = [sz.mark.x, sz.mark.z, sz.mark.half_w, sz.mark.half_h];
+            su.look = [sz.mark.radius, sz.mark.line, sz.mark.line_alpha, sz.mark.fill_alpha];
+            let wc = sz.words.len().min(4);
+            for (wi, w) in sz.words.iter().take(wc).enumerate() {
+                su.words[wi] = [w.x, w.z, w.half_w, w.half_h];
+                su.cells[wi] = [w.cell_x, w.cell_y, w.alpha, 0.0];
+            }
+            su.counts = [wc as u32, 0, 0, 0];
+            self.queue.write_buffer(
+                &self.shared_zone_slots[i].buffer,
+                0,
+                bytemuck::bytes_of(&su),
             );
         }
 
@@ -3278,6 +3529,15 @@ impl Renderer {
                     pass.set_index_buffer(inlay.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..inlay.index_count, 0, 0..1);
                 }
+                if self.shared_zone_count > 0 {
+                    pass.set_pipeline(&self.shared_zone_pipeline);
+                    pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                    pass.set_bind_group(1, &self.mat_sheet_bind_group, &[]);
+                    for i in 0..self.shared_zone_count {
+                        pass.set_bind_group(2, &self.shared_zone_slots[i].bind_group, &[]);
+                        pass.draw(0..6, 0..1);
+                    }
+                }
             }
 
             if self.box_instance_count > 0 {
@@ -3292,6 +3552,7 @@ impl Renderer {
             if !scene.cloth_mats.is_empty() {
                 pass.set_pipeline(&self.cloth_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                pass.set_bind_group(3, &self.mat_print_bind_group, &[]);
                 pass.set_vertex_buffer(0, self.room.cloth_mesh.vertex_buffer.slice(..));
                 pass.set_index_buffer(self.room.cloth_mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 for (i, mat) in scene.cloth_mats.iter().enumerate() {
@@ -3773,6 +4034,50 @@ fn build_rounded_card_mesh() -> (Vec<CubeVertex>, Vec<u16>) {
     }
 
     (verts, indices)
+}
+
+fn create_mat_sheet_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mips: &[(u32, u32, Vec<u8>)],
+) -> wgpu::Texture {
+    let (width, height) = (mips[0].0.max(1), mips[0].1.max(1));
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("mat lettering SDF sheet"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: mips.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (mip_idx, (mw, mh, data)) in mips.iter().enumerate() {
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: mip_idx as u32,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            data,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(mw * 4),
+                rows_per_image: Some(*mh),
+            },
+            wgpu::Extent3d {
+                width: *mw,
+                height: *mh,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+    tex
 }
 
 fn unit_cube() -> (Vec<CubeVertex>, Vec<u16>) {
