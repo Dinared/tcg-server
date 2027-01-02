@@ -87,6 +87,15 @@ export const opening: OpeningRules = {
     if (c.seats.length < 2 || c.seats.some(s => table.size(s) < rules.startingHand)) return false
     const state: Opening = { ...gate.begin(), step, chooser, order: clockwise(c.seats), kept: [], counts: {}, redraw: [], bottom: [] }
     c.opening = state
+    // Designated commanders start face up in the command zone, never in the library (103.2c, 903.6).
+    if (rules.commanderTax) {
+      const commanders = state.order.flatMap(seat => {
+        const mine = table.designate(seat)
+        if (mine.length) table.say(seat, `puts ${mine.map(x => x.name).join(' and ')} face up in the command zone`)
+        return mine
+      })
+      if (commanders.length) Object.assign(c, { commanders })
+    }
     table.say(chooser, 'was picked at random to choose who plays first')
     return true
   },

@@ -125,7 +125,7 @@ Begins at `starter`.
   - `bottom` to `bottom`; then commit the chosen order
 - `ready` All hands kept (the end)
 
-### Magic turns and priority (CR 117, 405, 500–514, 603.3b, 800, 802)
+### Magic turns and priority (CR 117, 405, 500–514, 603.3b, 800, 802, 903)
 
 Begins at `enter`.
 
@@ -135,13 +135,14 @@ Begins at `enter`.
   - to `block` if the game continues and defender must declare blocks
   - to `state` if the game continues and no defenders remain to declare blocks; then give the active player priority (117.3a–b, 800.4j)
   - to `split` if the game continues and damage needs dividing
-  - to `state` if the game continues and all damage assigned; then deal damage simultaneously (510), give the active player priority (117.3a–b, 800.4j)
+  - to `state` if the game continues and all damage assigned; then deal damage simultaneously and record commander damage (510, 903.10a), give the active player priority (117.3a–b, 800.4j)
   - to `discard` if the game continues and cleanup requires a discard
   - to `state` if the game continues and cleanup needs no discard; then remove marked damage (514.2)
   - to `state` if the game continues and an ordinary priority window begins; then give the active player priority (117.3a–b, 800.4j)
 - `priority` Priority (asks)
   - `land` to `state`; then play a land without using the stack (305.1)
   - `tap` to `state`; then resolve a mana ability immediately (605)
+  - `command` to `pay`; then propose a commander from the command zone with tax (601.2, 903.8)
   - `cast` to `pay`; then propose a spell and lock its cost (601.2)
   - `pass` to `check`; then record the pass (117.3d)
 - `pay` Pay for the spell (asks)
@@ -167,10 +168,12 @@ Begins at `enter`.
   - `point` to `enter`; then assign one point
   - `rest` to `enter`; then assign remaining power
 - `state` Check state-based actions (goes on by itself)
-  - to `result`; then apply simultaneous losses and deaths until stable (704.3, 104.4a)
+  - to `replace` if the game continues and a commander would go to hand or library (903.9b)
+  - to `result` if no commander replacement is pending; then apply simultaneous losses and deaths until stable (704.3, 104.4a)
 - `result` Check game result (goes on by itself)
   - to `over` if the game has ended
-  - to `triggers` if the game continues and triggered abilities are waiting (603.3b)
+  - to `commander` if the game continues and an owner may move a commander to the command zone (903.9a)
+  - to `triggers` if the game continues and no commander choice is waiting and triggered abilities are waiting (603.3b)
   - to `priority` if the game continues and a player receives priority
   - to `enter` if the game continues and cleanup needs no priority; then advance to the next step (500–514)
 - `triggers` Put waiting triggers on the stack (goes on by itself)
@@ -179,6 +182,12 @@ Begins at `enter`.
   - to `state` if no triggered abilities remain
 - `trigger` Order triggered abilities (asks)
   - `stack` to `triggers`; then put chosen triggered ability on the stack (603.3b)
+- `commander` Commander (asks)
+  - `command` to `state`; then move the commander to the command zone (903.9a)
+  - `stay` to `state`; then leave the commander where it is (903.9a)
+- `replace` Commander replacement (asks)
+  - `command` to `state`; then put the commander into the command zone instead (903.9b)
+  - `proceed` to `state`; then put the commander into hand or library (903.9b)
 - `discard` Cleanup (asks)
   - `discard` to `state`; then discard down to seven (514.1), remove marked damage (514.2)
 - `over` Game over (the end)

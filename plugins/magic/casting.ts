@@ -2,6 +2,7 @@ import { field } from '../../server/cardDb.ts'
 import type { GameCard, Print } from '../../server/game.ts'
 import type { TurnState, TurnTable } from '../../server/rules/formats.ts'
 import type { Choice } from '../../server/rules/gate.ts'
+import * as commander from './commander.ts'
 
 const basics = new Map([['Plains', 'W'], ['Island', 'U'], ['Swamp', 'B'], ['Mountain', 'R'], ['Forest', 'G'], ['Wastes', 'C']])
 const basicMana = (p: Print) => basics.get(p.name.replace(/^Snow-Covered /, '').replace(/ \([^()]*\)$/, ''))
@@ -15,11 +16,14 @@ function cost(p: Print) {
   return [...symbols.filter(x => /[WUBRGC]/.test(x)), ...Array<string>(generic).fill('*')]
 }
 
-/** No card text interpreter. Only single-faced, ability-free creatures and blank spell fixtures. */
+const pregameLine = /^(?:Partner|Partner[-—][^|,]+|Friends forever|Choose a Background|Doctor's companion|.+ can be your commander\.?)$/i
+
+/** No card text interpreter. Only single-faced, ability-free creatures (including pregame commander text) and blank spell fixtures. */
 function spell(p: Print) {
-  const type = field(p, 'type').trim()
-  if (p.faces.length > 1 || field(p, 'text').trim() || field(p, 'script').trim()) return
-  if (/^(?:Artifact )?Creature(?:$| [-—] )/.test(type) &&
+  const type = field(p, 'type').trim(), text = field(p, 'text').trim()
+  const lines = text ? text.split('|').map(l => l.trim()).filter(Boolean) : []
+  if (p.faces.length > 1 || field(p, 'script').trim() || lines.some(l => !pregameLine.test(l))) return
+  if (/^(?:(?:Legendary|Snow) )*(?:Artifact )?Creature(?:$| [-—] )/.test(type) &&
     /^\d+$/.test(field(p, 'power')) && Number.isSafeInteger(Number(field(p, 'power'))) &&
     /^-?\d+$/.test(field(p, 'toughness')) && Number.isSafeInteger(Number(field(p, 'toughness')))) return 'creature'
   if (type === 'Instant') return 'instant'
@@ -42,9 +46,11 @@ interface Payment {
   card: string
   cost: string[]
   paid: Unit[]
+  /** Cast from the command zone, with this much commander tax included in `cost` (903.8). */
+  tax?: number
 }
 
-export interface Casting extends TurnState {
+export interface Casting extends TurnState, commander.Commanders {
   landPlayed?: boolean
   payment?: Payment
 }
@@ -52,6 +58,7 @@ export interface Casting extends TurnState {
 export interface CastSubject {
   state: Casting
   table: TurnTable
+  rules: { commanderTax: number; commanderDamage: number | null }
   value?: number
 }
 
@@ -110,6 +117,13 @@ export function actions(s: CastSubject, main: boolean): Choice[] {
     const price = cost(p)
     if (price && canPay(price, available)) choices.push({ port: 'cast', value, label: `Cast ${p.name} ${field(p, 'cost')}` })
   })
+  commander.castable(s, seat).forEach((card, value) => {
+    const p = table.print(card), kind = spell(p), price = cost(p), tax = commander.tax(s, seat, card)
+    if (!price || !kind || (!main && kind !== 'instant')) return
+    if (canPay([...price, ...Array<string>(tax).fill('*')], available)) {
+      choices.push({ port: 'command', value, label: `Cast ${p.name} from the command zone ${field(p, 'cost')}${tax ? ` plus {${tax}} tax` : ''}` })
+    }
+  })
   return distinct(choices)
 }
 
@@ -136,16 +150,26 @@ export function propose({ state, table, value }: CastSubject) {
   delete state.priority
 }
 
-function proposed({ state, table }: CastSubject) {
-  const { caster, card } = state.payment!
-  return table.hand(caster).find(c => c.id === card)!
+/** The tax is locked in with the rest of the cost (601.2f). */
+export function proposeCommander(s: CastSubject) {
+  const { state, table, value } = s, caster = state.priority!, card = commander.castable(s, caster)[value!]
+  const tax = commander.tax(s, caster, card)
+  state.payment = { caster, card: card.id, cost: [...cost(table.print(card))!, ...Array<string>(tax).fill('*')], paid: [], tax }
+  delete state.priority
 }
+
+function candidate(s: CastSubject) {
+  const { caster, card, tax } = s.state.payment!
+  return (tax === undefined ? s.table.hand(caster) : commander.castable(s, caster)).find(c => c.id === card)
+}
+const proposed = (s: CastSubject) => candidate(s)!
 
 export function paymentText(s: CastSubject) {
   const { cost, paid } = s.state.payment!, p = s.table.print(proposed(s))
   const remaining = cost.slice(paid.length).map(x => x === '*' ? '{1}' : `{${x}}`).join('')
   const selected = paid.map(u => `{${u.mana}}`).join('')
-  return `${p.name} ${field(p, 'cost')}. ${selected ? `Selected ${selected}. ` : ''}${remaining ? `Still needed ${remaining}.` : 'Ready to cast.'}`
+  const tax = s.state.payment!.tax ? ` plus {${s.state.payment!.tax}} commander tax` : ''
+  return `${p.name} ${field(p, 'cost')}${tax}. ${selected ? `Selected ${selected}. ` : ''}${remaining ? `Still needed ${remaining}.` : 'Ready to cast.'}`
 }
 
 export function paymentChoices(s: CastSubject): Choice[] {
@@ -172,7 +196,7 @@ export function endPayment({ state }: CastSubject) {
 }
 
 export function commit(s: CastSubject) {
-  const { state, table } = s, { caster, paid } = state.payment!, card = proposed(s)
+  const { state, table } = s, { caster, paid, tax } = state.payment!, card = proposed(s)
   for (const { source, mana } of paid) {
     if (source) table.tap(table.field(caster).find(c => c.id === source)!)
     else {
@@ -182,13 +206,15 @@ export function commit(s: CastSubject) {
   }
   table.cast(card)
   state.passes = 0
-  table.say(caster, `casts ${table.print(card).name} ${field(table.print(card), 'cost')}`)
+  table.say(caster, `casts ${table.print(card).name} ${field(table.print(card), 'cost')}${tax === undefined ? '' : ` from the command zone${tax ? ` with {${tax}} tax` : ''}`}`)
+  // A completed cast counts even if the spell is later countered (903.8).
+  if (tax !== undefined) commander.recordCast(s, caster, card)
   endPayment(s)
 }
 
-export function paymentValid({ state, table }: CastSubject) {
-  const draft = state.payment
-  if (!draft || !table.hand(draft.caster).some(c => c.id === draft.card)) return false
+export function paymentValid(s: CastSubject) {
+  const { state, table } = s, draft = state.payment
+  if (!draft || !candidate(s)) return false
   const units: Unit[] = (state.mana?.[draft.caster] ?? []).map(mana => ({ mana }))
   for (const card of table.field(draft.caster)) {
     const mana = basicMana(table.print(card))

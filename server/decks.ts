@@ -32,7 +32,10 @@ export function readDeck(text: string, plugin: string, db: Pick<CardDb, 'find'> 
   const catalog: PrintingCatalog = { printings: name => db.printingHistory?.(plugin, name) ?? [] }
   for (const z of deck.zones) {
     const name = deckZone(z.name, Object.keys(zones.loads)) ?? z.name
-    const to = zones.loads[name.toLowerCase()]?.to ?? zones.zones.find(q => q.label.toLowerCase() === z.name.toLowerCase())?.key ?? (deck.plain ? zones.deck : undefined)
+    const to = zones.loads[name.toLowerCase()]?.to
+      ?? zones.zones.find(q => q.label.toLowerCase() === z.name.toLowerCase())?.key
+      ?? zones.zones.find(q => q.label === deckZone(z.name, zones.zones.map(x => x.label)))?.key
+      ?? (deck.plain ? zones.deck : undefined)
     if (!to) { missing.push(`everything in "${z.name}"`); continue }
     for (const c of z.cards) {
       const got = db.find(plugin, c); if (!got) { missing.push(c.name); continue }

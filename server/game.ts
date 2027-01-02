@@ -9,7 +9,7 @@ import { type Button, homeOf, homePlaces, kindOf, type Ours, slotOf } from '../s
 import type { CardFront, CardView } from '../shared/types.ts'
 import { typeOf, typesOf } from './themes.ts'
 import { clean, Refused, withNames } from './mode.ts'
-import { type FormatConfiguration, formatsOf, type OpeningTable, type TurnTable } from './rules/formats.ts'
+import { type FormatConfiguration, formatsOf, type OpeningTable, type TurnTable, type Whereabouts } from './rules/formats.ts'
 import { Trace } from './rules/rulebook.ts'
 import { type CardOption, type CardTable, type Carried, codeOf, type GameCode, type Setup, type SetupSubject } from './rules/code.ts'
 import type { CardPlayed } from './rules/limits.ts'
@@ -390,11 +390,30 @@ export class Game {
     }
     stack.length = 0
   }
+  private exileZone() {
+    const key = formatsOf(this.rules.ours?.extends)?.turns?.exileZone
+    return (key && this.rules.zones.find(z => !z.shared && z.key === key)?.key)
+      ?? this.rules.zones.find(z => !z.shared && /exil/i.test(z.label))?.key
+  }
+  private commandZone() { return this.rules.zones.find(z => !z.shared && /^command/i.test(z.label))?.key }
   private turnTable(o: Outcome): TurnTable {
     const statIndex = (label: string) => {
       const index = this.rules.stats.findIndex(s => s.label === label)
       if (index < 0) throw new Refused(`Missing counter: ${label}`)
       return index
+    }
+    const detachSpecial = (card: GameCard) => {
+      if (card.zone === 'stack') {
+        const stack = this.configuration?.turns?.stack
+        const i = stack?.findIndex(item => item.card === card) ?? -1
+        if (i >= 0) stack!.splice(i, 1)
+      } else if (card.zone === 'aside') {
+        const aside = this.data.aside?.[card.owner]
+        if (aside?.includes(card)) aside.splice(aside.indexOf(card), 1)
+        if (aside && !aside.length) delete this.data.aside![card.owner]
+      }
+      Object.assign(card, { id: randomUUID(), holder: card.owner, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, under: false, up: false })
+      delete card.cover; delete card.since; delete card.spared; delete card.struck; delete card.was; delete card.rose; delete card.healed; delete card.grown; delete card.shrunk; delete card.worse; delete card.deep; delete card.from
     }
     return {
       trace: this.trace, name: seatName, say: (seat, text) => o.log.push({ seat, text }),
@@ -415,11 +434,19 @@ export class Game {
         o.statsChanged = true
         return this.seat(seat).stats[index] += delta
       },
-      bury: cards => this.move(cards, this.rules.discard!, (pile, chosen) => pile.push(...chosen), o, card => card.owner),
+      bury: cards => {
+        const zone = this.rules.discard!, rest: GameCard[] = []
+        for (const card of cards) {
+          if (card.zone === 'stack' || card.zone === 'aside') {
+            detachSpecial(card)
+            card.zone = zone
+            this.pile(card.owner, zone).push(card)
+          } else rest.push(card)
+        }
+        if (rest.length) this.move(rest, zone, (pile, chosen) => pile.push(...chosen), o, card => card.owner)
+      },
       exile: cards => {
-        const key = formatsOf(this.rules.ours?.extends)?.turns?.exileZone
-        const zone = (key && this.rules.zones.find(z => !z.shared && z.key === key)?.key)
-          ?? this.rules.zones.find(z => !z.shared && /exil/i.test(z.label))?.key
+        const zone = this.exileZone()
         const stack = this.configuration?.turns?.stack
         const aside = (card: GameCard) => {
           Object.assign(card, { zone: 'aside', holder: card.owner, turn: 0, counters: {}, note: '', hover: false, still: false, on: null, under: false, up: false })
@@ -469,14 +496,60 @@ export class Game {
       },
       tap: card => { card.turn = 1 },
       cast: card => {
-        const hand = this.pile(card.holder, HAND)
-        const index = hand.indexOf(card)
-        if (index < 0) throw new Refused('That card is no longer in hand')
-        hand.splice(index, 1)
+        const from = card.zone === HAND || card.zone === this.commandZone() ? this.pile(card.holder, card.zone) : []
+        const index = from.indexOf(card)
+        if (index < 0) throw new Refused('That card is no longer available to cast')
+        from.splice(index, 1)
         delete card.from
         Object.assign(card, { id: randomUUID(), zone: 'stack', up: true })
         const turns = this.configuration!.turns!
         ;(turns.stack ??= []).push({ id: card.id, controller: card.holder, owner: card.owner, card })
+      },
+      locate: designatedId => {
+        const exile = this.exileZone(), where = (zone: string): Whereabouts => zone === TABLE ? 'battlefield' : zone === 'stack' ? 'stack'
+          : zone === HAND ? 'hand' : zone === this.rules.deck ? 'library' : zone === this.rules.discard ? 'graveyard'
+          : zone === exile || zone === 'aside' ? 'exile' : zone === this.commandZone() ? 'command' : 'other'
+        const card = this.cards().find(c => c.ext?.designated === designatedId)
+        return card && { card, where: where(card.zone) }
+      },
+      toCommand: card => {
+        const zone = this.commandZone()
+        if (!zone) throw new Refused('There is no command zone')
+        if (card.zone === 'aside' || card.zone === 'stack') {
+          detachSpecial(card)
+          card.zone = zone
+          this.pile(card.owner, zone).push(card)
+        } else {
+          this.move([card], zone, (pile, chosen) => pile.push(...chosen), o, c => c.owner)
+          card.id = randomUUID()
+        }
+        card.up = true
+      },
+      toHand: card => {
+        if (card.zone === 'aside' || card.zone === 'stack') {
+          detachSpecial(card)
+          card.zone = HAND
+          this.pile(card.owner, HAND).push(card)
+        } else this.move([card], HAND, (pile, chosen) => pile.push(...chosen), o, c => c.owner)
+      },
+      toLibrary: (card, at) => {
+        const deck = this.rules.deck
+        if (card.zone === 'aside' || card.zone === 'stack') {
+          detachSpecial(card)
+          card.zone = deck
+          const pile = this.pile(card.owner, deck)
+          if (at === 'bottom') pile.unshift(card)
+          else pile.push(card)
+        } else {
+          this.move([card], deck, (pile, chosen) => {
+            if (at === 'bottom') pile.unshift(...chosen)
+            else pile.push(...chosen)
+          }, o, c => c.owner)
+        }
+        if (at === 'shuffle') {
+          this.mix(card.owner, deck)
+          o.shuffled = `${card.owner}/${deck}`
+        }
       },
       resolve: permanent => {
         const item = this.configuration!.turns!.stack!.pop()!
@@ -548,6 +621,15 @@ export class Game {
         o.moved = []
       },
       start: seat => this.startTurn(o, seat),
+      designate: seat => {
+        const zone = this.commandZone(), cards = zone ? this.pile(seat, zone) : []
+        return cards.map((card, i) => {
+          card.up = true
+          const id = `${seat}:${i}`
+          card.ext = { ...card.ext, designated: id }
+          return { id, owner: seat, name: this.data.prints[card.print].name }
+        })
+      },
     }
   }
   private resetStats(player: SeatState) {
@@ -566,7 +648,8 @@ export class Game {
       owner: item.owner,
       ...(item.card ? {} : { ability: true as const }),
     }))
-    return { guide: { label, priority, passes, winner, details: state.details, mana: state.mana ?? {}, stack } }
+    const details = state.board?.length ? [...state.details ?? [], ...state.board] : state.details
+    return { guide: { label, priority, passes, winner, details, mana: state.mana ?? {}, stack } }
   }
   info(): TableInfo { const types = this.types(); return { ...this.guideInfo(), ...(this.configuration && { format: this.configuration.format }), ...(types ? { types } : {}), ...(this.data.music && { music: { ...this.data.music } }), turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out), attacks: (this.data.attacks ?? 0) + (this.data.effect?.attacked ? 1 : 0), ...(this.data.effect?.attacked ? { attacking: true as const } : {}) } }
   private victory(seat: number) {
@@ -1792,6 +1875,7 @@ export class Game {
         for (const [s, pool] of Object.entries(config.turns.mana ?? {})) {
           if (pool.length) o.log.push({ seat: Number(s), text: `has ${pool.map(x => `{${x}}`).join('')} to track by hand` })
         }
+        for (const line of config.turns.board ?? []) o.log.push({ text: `— ${line} (track by hand)` })
         delete config.turns
         delete config.guideTurns
         o.log.push({ text: 'continues the game by hand' })

@@ -1,3 +1,4 @@
+import type { GameCard } from '../../server/game.ts'
 import type { TurnTable } from '../../server/rules/formats.ts'
 import { creatures } from './casting.ts'
 
@@ -178,13 +179,15 @@ export function allocate(s: Subject, all: boolean) {
   amounts[id] = (amounts[id] ?? 0) + (all ? left : 1)
 }
 
+/** Returns the combat damage each attacker dealt to a player, for commander damage (903.10a). */
 export function deal(s: Subject) {
   const { state, table } = s, marked = state.marked ??= {}
-  const damage = new Map<number, number>()
+  const damage = new Map<number, number>(), hits: { card: GameCard; player: number; n: number }[] = []
   const mark = (id: string, n: number) => { marked[id] = (marked[id] ?? 0) + n }
   for (const { a, target, blocked, blockers } of groups(s)) {
     if (!blocked && 'player' in target && state.order.includes(target.player)) {
       damage.set(target.player, (damage.get(target.player) ?? 0) + a.power)
+      hits.push({ card: a.card, player: target.player, n: a.power })
     }
     for (const b of blockers) {
       mark(b.id, blockers.length === 1 ? a.power : state.assigned?.[b.id] ?? 0)
@@ -206,6 +209,7 @@ export function deal(s: Subject) {
       if (n) table.say(seat, `— ${c.label} takes ${n} damage`)
     }
   }
+  return hits
 }
 
 export function clearCombat(state: Combat) {

@@ -22,11 +22,16 @@ interface DecisionTable {
   hand(seat: number): readonly GameCard[]
 }
 
+/** A card designated in the command zone when a guided game begins. */
+export interface DesignatedCard { id: string; owner: number; name: string }
+
 export interface OpeningTable extends DecisionTable {
   size(seat: number): number
   deal(seat: number, count: number): void
   bottom(seat: number, ids: string[]): void
   start(seat: number): void
+  /** Turns the cards of the seat's command zone face up and stamps stable designation IDs. */
+  designate(seat: number): DesignatedCard[]
 }
 
 export interface OpeningRules {
@@ -56,7 +61,12 @@ export interface TurnState extends GateState {
   details?: string[]
   mana?: Record<number, string[]>
   stack?: StackItem[]
+  /** Public lines that stay on show, such as format-specific tax and damage. */
+  board?: string[]
 }
+
+/** Where a card is, in rules terms. Exile includes cards set aside when the plugin has no exile zone. */
+export type Whereabouts = 'battlefield' | 'stack' | 'hand' | 'library' | 'graveyard' | 'exile' | 'command' | 'other'
 
 export interface TurnTable extends DecisionTable {
   field(seat: number): readonly GameCard[]
@@ -71,7 +81,16 @@ export interface TurnTable extends DecisionTable {
   setController(card: GameCard, seat: number): void
   out(seat: number): void
   tap(card: GameCard): void
+  /** Puts a card from its owner's hand or command zone onto the stack. */
   cast(card: GameCard): void
+  /** The card with this designated ID, wherever it is. */
+  locate(designatedId: string): { card: GameCard; where: Whereabouts } | undefined
+  /** Moves a card face up to its owner's command zone (CR 903.9). */
+  toCommand(card: GameCard): void
+  /** Moves a card to its owner's hand (CR 903.9b). */
+  toHand(card: GameCard): void
+  /** Moves a card to its owner's library (CR 903.9b). */
+  toLibrary(card: GameCard, at: 'top' | 'bottom' | 'shuffle'): void
   resolve(permanent: boolean): void
   phase(seat: number | null, turn: number, phase: number, label: string): void
   untap(seat: number): void

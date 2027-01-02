@@ -1,8 +1,9 @@
 import * as combat from './combat.ts'
+import * as commander from './commander.ts'
 import { clockwise } from '../../shared/layout.ts'
 import { Gate, type Guard } from '../../server/rules/gate.ts'
-import { actions, type Casting, commit, creatures, endPayment, paymentChoices, paymentText, paymentValid, playLand, propose, reserve, resolve, tap } from './casting.ts'
-import type { FormatConfiguration, TurnRules, TurnTable } from '../../server/rules/formats.ts'
+import { actions, type Casting, commit, creatures, endPayment, paymentChoices, paymentText, paymentValid, playLand, propose, proposeCommander, reserve, resolve, tap } from './casting.ts'
+import type { DesignatedCard, FormatConfiguration, TurnRules, TurnTable } from '../../server/rules/formats.ts'
 import type { configuration } from './formats.ts'
 
 // The numeric phase is only a projection onto the eight buttons of the table.
@@ -247,6 +248,7 @@ function eliminate(s: Subject, rawLosers: number[], fromConcede: boolean) {
       return n ? [`${table.name(c.card.holder)} · ${c.label} · ${n} damage`] : []
     })
   }
+  commander.prune(s, losers)
 
   if (!fromConcede) {
     if (state.priority !== undefined && losers.includes(state.priority)) {
@@ -326,7 +328,17 @@ function eliminate(s: Subject, rawLosers: number[], fromConcede: boolean) {
       } else state.step++
       break
     case 'trigger':
+      if (state.priority !== undefined && losers.includes(state.priority)) {
+        state.priority = nextAfter(oldOrder, state.priority, surviving)
+      }
       settleAt('triggers')
+      break
+    case 'commander':
+    case 'replace':
+      if (state.priority !== undefined && losers.includes(state.priority)) {
+        state.priority = nextAfter(oldOrder, state.priority, surviving)
+      }
+      settleAt('state')
       break
   }
 }
@@ -339,16 +351,20 @@ function checkState(s: Subject) {
       state.triggers = state.triggers.filter(t => state.order.includes(t.controller))
       if (!state.triggers.length) delete state.triggers
     }
+    const damaged = commander.damageLosses(s)
     const losses = state.order.flatMap(seat => {
       const reasons = []
       if (table.stat(seat, 'Life') <= 0) reasons.push('has no life remaining')
       if (state.failedDraws?.includes(seat)) reasons.push('cannot draw from an empty library')
+      for (const d of damaged) if (d.seat === seat) reasons.push(d.reason)
       return reasons.length ? [{ seat, reason: reasons.join(' and ') }] : []
     })
     const field = state.order.flatMap(seat => creatures(s, seat))
     const dead = field.filter(c => c.toughness <= 0 || (state.marked?.[c.id] ?? 0) >= c.toughness)
     delete state.failedDraws
     if (!dead.length && !losses.length) {
+      commander.forget(s)
+      commander.show(s)
       const marked = state.marked
       if (marked) state.details = field.flatMap(c => {
         const n = marked[c.id]
@@ -371,6 +387,35 @@ function checkState(s: Subject) {
   }
 }
 
+function applyReplace(s: Subject, toCommand: boolean) {
+  const { state, table } = s
+  const { cardId, leftBattlefield } = commander.replace(s, toCommand)
+  if (!leftBattlefield) return
+  combat.removeFromCombat(state, cardId)
+  if (state.ready) {
+    const i = state.ready.indexOf(cardId)
+    if (i >= 0) state.ready.splice(i, 1)
+  }
+  if (state.marked) {
+    delete state.marked[cardId]
+    if (!Object.keys(state.marked).length) delete state.marked
+    const field = state.order.flatMap(seat => creatures(s, seat))
+    state.details = field.flatMap(c => {
+      const n = state.marked?.[c.id]
+      return n ? [`${table.name(c.card.holder)} · ${c.label} · ${n} damage`] : []
+    })
+    if (!state.details.length) delete state.details
+  }
+  if (state.controls) {
+    state.controls = state.controls.filter(e => e.card !== cardId)
+    if (!state.controls.length) delete state.controls
+  }
+  if (state.defaultController) {
+    delete state.defaultController[cardId]
+    if (!Object.keys(state.defaultController).length) delete state.defaultController
+  }
+}
+
 const cleanup = { name: 'remove marked damage (514.2)', run({ state }: Subject) {
   delete state.marked
   delete state.details
@@ -382,7 +427,7 @@ const live = guard('the game continues', s => s.state.winner === undefined)
 const give = { name: 'give the active player priority (117.3a–b, 800.4j)', run({ state }: Subject) { state.priority = state.order[0] } }
 const complete = { name: 'advance to the next step (500–514)', run: advance }
 
-const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514, 603.3b, 800, 802)', 'enter', [
+const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514, 603.3b, 800, 802, 903)', 'enter', [
   { id: 'enter', kind: 'pass', title: 'Check turn-based actions' },
   { id: 'priority', kind: 'ask', title: 'Priority', text: ({ state }) => {
     const last = state.passes === state.order.length - 1
@@ -399,15 +444,23 @@ const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514
   { id: 'triggers', kind: 'pass', title: 'Put waiting triggers on the stack' },
   { id: 'trigger', kind: 'ask', title: 'Order triggered abilities', text: () => 'Choose which triggered ability to put on the stack next.',
     choices: s => pendingGroup(s)!.items.map((t, value) => ({ port: 'stack', value, label: t.name })) },
+  { id: 'commander', kind: 'ask', title: 'Commander', text: commander.choiceText, choices: commander.choices },
+  { id: 'replace', kind: 'ask', title: 'Commander replacement', text: commander.replaceText, choices: commander.replaceChoices },
   { id: 'discard', kind: 'ask', title: 'Cleanup', text: s => `Discard ${excess(s)} to keep seven cards.`,
     choices: () => [{ port: 'discard', label: 'Discard' }] },
   { id: 'over', kind: 'end', title: 'Game over' },
 ], [
-  { from: 'state', port: 'on', to: 'result', then: [{ name: 'apply simultaneous losses and deaths until stable (704.3, 104.4a)', run: checkState }] },
+  { from: 'state', port: 'on', to: 'replace', when: [live, guard('a commander would go to hand or library (903.9b)', s => !!commander.replacement(s))] },
+  { from: 'state', port: 'on', to: 'result', when: [guard('no commander replacement is pending', s => !commander.replacement(s))], then: [{ name: 'apply simultaneous losses and deaths until stable (704.3, 104.4a)', run: checkState }] },
+  { from: 'replace', port: 'command', to: 'state', then: [{ name: 'put the commander into the command zone instead (903.9b)', run: s => applyReplace(s, true) }] },
+  { from: 'replace', port: 'proceed', to: 'state', then: [{ name: 'put the commander into hand or library (903.9b)', run: s => applyReplace(s, false) }] },
   { from: 'result', port: 'on', to: 'over', when: [guard('the game has ended', s => s.state.winner !== undefined)] },
-  { from: 'result', port: 'on', to: 'triggers', when: [live, guard('triggered abilities are waiting (603.3b)', s => !!pendingGroup(s))] },
-  { from: 'result', port: 'on', to: 'priority', when: [live, guard('a player receives priority', s => !pendingGroup(s) && s.state.priority !== undefined)] },
-  { from: 'result', port: 'on', to: 'enter', when: [live, guard('cleanup needs no priority', s => !pendingGroup(s) && s.state.priority === undefined)], then: [complete] },
+  { from: 'result', port: 'on', to: 'commander', when: [live, guard('an owner may move a commander to the command zone (903.9a)', s => !!commander.waiting(s))] },
+  { from: 'commander', port: 'command', to: 'state', then: [{ name: 'move the commander to the command zone (903.9a)', run: s => commander.choose(s, true) }] },
+  { from: 'commander', port: 'stay', to: 'state', then: [{ name: 'leave the commander where it is (903.9a)', run: s => commander.choose(s, false) }] },
+  { from: 'result', port: 'on', to: 'triggers', when: [live, guard('no commander choice is waiting', s => !commander.waiting(s)), guard('triggered abilities are waiting (603.3b)', s => !!pendingGroup(s))] },
+  { from: 'result', port: 'on', to: 'priority', when: [live, guard('a player receives priority', s => !commander.waiting(s) && !pendingGroup(s) && s.state.priority !== undefined)] },
+  { from: 'result', port: 'on', to: 'enter', when: [live, guard('cleanup needs no priority', s => !commander.waiting(s) && !pendingGroup(s) && s.state.priority === undefined)], then: [complete] },
   { from: 'triggers', port: 'on', to: 'triggers', when: [guard('one triggered ability is next (603.3b)', s => pendingGroup(s)?.items.length === 1)],
     then: [{ name: 'put triggered ability on the stack (603.3b)', run: s => placeTrigger(s, pendingGroup(s)!.items[0]) }] },
   { from: 'triggers', port: 'on', to: 'trigger', when: [guard('multiple triggered abilities need ordering (603.3b)', s => (pendingGroup(s)?.items.length ?? 0) > 1)] },
@@ -429,7 +482,9 @@ const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514
   { from: 'split', port: 'point', to: 'enter', then: [{ name: 'assign one point', run: s => combat.allocate(s, false) }] },
   { from: 'split', port: 'rest', to: 'enter', then: [{ name: 'assign remaining power', run: s => combat.allocate(s, true) }] },
   { from: 'enter', port: 'on', to: 'state', when: [live, guard('all damage assigned', s => s.state.current === 'damage' && !combat.split(s))],
-    then: [{ name: 'deal damage simultaneously (510)', run: combat.deal }, give] },
+    then: [{ name: 'deal damage simultaneously and record commander damage (510, 903.10a)', run: s => {
+      for (const hit of combat.deal(s)) commander.recordDamage(s, hit.card, hit.player, hit.n)
+    } }, give] },
   { from: 'declare', port: 'none', to: 'state', then: [{ name: 'skip blockers and damage after this window (508.8)', run: s => s.table.say(s.state.active!, 'declares no attackers') }, give] },
   { from: 'enter', port: 'on', to: 'discard', when: [live, guard('cleanup requires a discard', s => s.state.current === 'cleanup' && excess(s) > 0)] },
   { from: 'discard', port: 'discard', to: 'state', then: [{ name: 'discard down to seven (514.1)', run: s => s.table.discard(s.state.active!, s.ids!) }, cleanup] },
@@ -437,6 +492,7 @@ const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514
   { from: 'enter', port: 'on', to: 'state', when: [live, guard('an ordinary priority window begins', s => !['attackers', 'blockers', 'damage', 'cleanup'].includes(s.state.current))], then: [give] },
   { from: 'priority', port: 'land', to: 'state', then: [{ name: 'play a land without using the stack (305.1)', run: playLand }] },
   { from: 'priority', port: 'tap', to: 'state', then: [{ name: 'resolve a mana ability immediately (605)', run: tap }] },
+  { from: 'priority', port: 'command', to: 'pay', then: [{ name: 'propose a commander from the command zone with tax (601.2, 903.8)', run: proposeCommander }] },
   { from: 'priority', port: 'cast', to: 'pay', then: [{ name: 'propose a spell and lock its cost (601.2)', run: propose }] },
   { from: 'pay', port: 'spend', to: 'pay', then: [{ name: 'reserve a mana source', run: reserve }] },
   { from: 'pay', port: 'cancel', to: 'state', then: [{ name: 'abandon the uncommitted proposal', run: endPayment }] },
@@ -458,6 +514,7 @@ export const turns: TurnRules = {
     const order = [...ring.slice(at), ...ring.slice(0, at)]
     const state: State = { ...gate.begin(), step, current: 'untap', label: '', active: starter, number: 0, passes: 0, order }
     c.turns = state
+    commander.designate(state, (c as { commanders?: DesignatedCard[] }).commanders)
     const s = subject(c, table)
     beginTurn(s)
     gate.settle(state, s, table.trace, () => table.name(starter))
@@ -468,6 +525,8 @@ export const turns: TurnRules = {
     const seat = place.id === 'block' ? state.defenders![0]
       : place.id === 'pay' ? state.payment!.caster
       : place.id === 'trigger' ? pendingGroup(s)!.seat
+      : place.id === 'commander' ? commander.waiting(s)!.owner
+      : place.id === 'replace' ? commander.replacement(s)!.commander.owner
       : place.id === 'priority' ? state.priority!
       : state.active!
     if (viewer !== seat) return { card: null, waiting: [table.name(seat)], question: null }
