@@ -9,7 +9,7 @@ use crate::scene::parse_hex_color;
 
 pub const WOOD_JPG_BYTES: &[u8] = include_bytes!("../../../client/src/wood.jpg");
 
-pub const FLOOR: f32 = -2.15;
+pub const FLOOR: f32 = -2.4;
 pub const TOP: f32 = -0.03;
 pub const UNDER: f32 = -0.38;
 const FRAME: f32 = 0.3;
@@ -443,5 +443,44 @@ mod tests {
         assert!(!wood.vertices.is_empty() && !wood.indices.is_empty());
         assert!(!inlay.vertices.is_empty() && !inlay.indices.is_empty());
         assert!(!WOOD_JPG_BYTES.is_empty());
+    }
+
+    #[test]
+    fn floor_aligns_figure_shoes_chair_cushion_and_table_legs() {
+        assert_eq!(FLOOR, -2.4);
+        let lib = ModelLibrary::load_embedded().expect("load embedded models");
+        let hips = crate::figures::HIPS;
+        let chair_at = [0.0, FLOOR, hips[2]];
+
+        let body = lib
+            .assemble(
+                &[
+                    PlacedPart { part: "chair", pos: chair_at, only: Some("metal"), ..PlacedPart::simple("chair") },
+                    PlacedPart { part: "legs", pos: hips, ..PlacedPart::simple("legs") },
+                    PlacedPart { part: "pelvis", pos: hips, ..PlacedPart::simple("pelvis") },
+                    PlacedPart { part: "spine", pos: hips, ..PlacedPart::simple("spine") },
+                ],
+                true,
+            )
+            .unwrap();
+        assert!((body.min_y - FLOOR).abs() < 0.01, "body.min_y={} != FLOOR={FLOOR}", body.min_y);
+
+        let shoes = lib
+            .assemble(&[PlacedPart { part: "legs", pos: hips, only: Some("shoe"), ..PlacedPart::simple("legs") }], true)
+            .unwrap();
+        assert!(!shoes.vertices.is_empty(), "shoe geometry must be present");
+        assert!(shoes.min_y >= -2.405 && shoes.max_y <= -2.25, "shoes y={}..{}", shoes.min_y, shoes.max_y);
+
+        let cushion = lib
+            .assemble(&[PlacedPart { part: "chair", pos: chair_at, only: Some("cushion"), ..PlacedPart::simple("chair") }], true)
+            .unwrap();
+        let pelvis = lib
+            .assemble(&[PlacedPart { part: "pelvis", pos: hips, ..PlacedPart::simple("pelvis") }], true)
+            .unwrap();
+        assert!(cushion.max_y < -1.03, "cushion.max_y={} should sit under the seated figure", cushion.max_y);
+        assert!(pelvis.max_y > cushion.max_y, "pelvis.max_y={} must clear cushion.max_y={}", pelvis.max_y, cushion.max_y);
+
+        let (wood, _) = lib.build_table_meshes(12.0, 7.6, 2).unwrap();
+        assert!((wood.min_y - FLOOR).abs() < 0.01, "table wood.min_y={} != FLOOR={FLOOR}", wood.min_y);
     }
 }

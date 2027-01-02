@@ -1173,7 +1173,7 @@ fn vs_shadow_static(v: StaticVertexIn) -> @builtin(position) vec4<f32> {
 
 @vertex
 fn vs_shadow_room(v: StaticVertexIn) -> @builtin(position) vec4<f32> {
-    let wp = vec3<f32>(v.pos.x * 3.75, -2.15 + v.pos.y * 3.75, v.pos.z * 3.75);
+    let wp = vec3<f32>(v.pos.x * 3.75, -2.4 + v.pos.y * 3.75, v.pos.z * 3.75);
     return shadow_pass.light_view_proj * vec4<f32>(wp, 1.0);
 }
 
