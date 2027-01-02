@@ -2451,11 +2451,7 @@ impl Renderer {
             }
         }
         for holo in &scene.frame_holograms {
-            if let Some(url) = &holo.art_url {
-                active_art_urls.insert(url.clone());
-                requests.push((url.clone(), TexturePriority::TableFace, TextureKind::Art));
-            }
-            if let Some(url) = &holo.card_front_url {
+            if let Some(url) = holo.art_url.as_ref().or(holo.card_front_url.as_ref()) {
                 active_art_urls.insert(url.clone());
                 requests.push((url.clone(), TexturePriority::TableFace, TextureKind::Art));
             }

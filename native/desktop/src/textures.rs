@@ -23,7 +23,7 @@ pub const PORTRAIT_SIZE: u32 = 512;
 pub const ART_MAX_SIZE: u32 = 512;
 pub const MAX_MAT_TEXTURES: usize = 16;
 pub const MAX_PORTRAIT_TEXTURES: usize = 32;
-pub const MAX_ART_TEXTURES: usize = 32;
+pub const MAX_ART_TEXTURES: usize = 128;
 pub const MAX_UPLOADS_PER_FRAME: usize = 4;
 const WORKER_COUNT: usize = 3;
 const MAX_FETCH_BYTES: u64 = 12 * 1024 * 1024;
@@ -257,7 +257,7 @@ impl Ord for FetchJob {
 struct FetchQueueState {
     heap: BinaryHeap<FetchJob>,
     delayed: Vec<FetchJob>,
-    pending_urls: HashMap<String, TextureKind>,
+    pending_urls: HashSet<(TextureKind, String)>,
     active_card_urls: HashSet<String>,
     active_art_urls: HashSet<String>,
     active_sprite_urls: HashSet<String>,
@@ -270,7 +270,7 @@ impl FetchQueueState {
         Self {
             heap: BinaryHeap::new(),
             delayed: Vec::new(),
-            pending_urls: HashMap::new(),
+            pending_urls: HashSet::new(),
             active_card_urls: HashSet::new(),
             active_art_urls: HashSet::new(),
             active_sprite_urls: HashSet::new(),
@@ -296,12 +296,13 @@ impl FetchQueueState {
         priority: TexturePriority,
         kind: TextureKind,
     ) -> bool {
-        if url.is_empty() || url == "/img/none" || self.pending_urls.contains_key(&url) {
+        let key = (kind, url.clone());
+        if url.is_empty() || url == "/img/none" || self.pending_urls.contains(&key) {
             return false;
         }
         let seq = self.next_seq;
         self.next_seq += 1;
-        self.pending_urls.insert(url.clone(), kind);
+        self.pending_urls.insert(key);
         self.heap.push(FetchJob {
             priority,
             seq,
@@ -320,7 +321,7 @@ impl FetchQueueState {
         let mut still_waiting = Vec::new();
         for job in std::mem::take(&mut self.delayed) {
             if job.scope_epoch != current_epoch || !self.is_url_still_active(job.kind, &job.url) {
-                self.pending_urls.remove(&job.url);
+                self.pending_urls.remove(&(job.kind, job.url));
             } else if job.ready_at <= now {
                 self.heap.push(job);
             } else {
@@ -331,7 +332,7 @@ impl FetchQueueState {
 
         while let Some(job) = self.heap.pop() {
             if job.scope_epoch != current_epoch || !self.is_url_still_active(job.kind, &job.url) {
-                self.pending_urls.remove(&job.url);
+                self.pending_urls.remove(&(job.kind, job.url));
                 continue;
             }
             return Some(job);
@@ -365,7 +366,7 @@ impl FetchQueueState {
         self.active_card_urls = active_cards.clone();
         self.active_art_urls = active_arts.clone();
         self.active_sprite_urls = active_sprites.clone();
-        self.pending_urls.retain(|url, kind| match kind {
+        self.pending_urls.retain(|(kind, url)| match kind {
             TextureKind::CardFace => active_cards.contains(url),
             TextureKind::Art => active_arts.contains(url),
             TextureKind::Sprite => active_sprites.contains(url),
@@ -394,6 +395,7 @@ enum FetchOutcome {
     Failed {
         scope_epoch: u64,
         url: String,
+        kind: TextureKind,
     },
 }
 
@@ -682,12 +684,16 @@ impl TextureCache {
                 break;
             };
             match outcome {
-                FetchOutcome::Failed { scope_epoch, url } => {
+                FetchOutcome::Failed {
+                    scope_epoch,
+                    url,
+                    kind,
+                } => {
                     if scope_epoch != current_epoch {
                         continue;
                     }
                     if let Ok(mut q) = self.queue_pair.0.lock() {
-                        q.pending_urls.remove(&url);
+                        q.pending_urls.remove(&(kind, url.clone()));
                     }
                     self.failed_urls.insert(url);
                 }
@@ -700,7 +706,7 @@ impl TextureCache {
                         continue;
                     }
                     if let Ok(mut q) = self.queue_pair.0.lock() {
-                        q.pending_urls.remove(&url);
+                        q.pending_urls.remove(&(TextureKind::Sprite, url.clone()));
                     }
                     if !self.active_sprite_urls.contains(&url) {
                         continue;
@@ -720,7 +726,7 @@ impl TextureCache {
                         continue;
                     }
                     if let Ok(mut q) = self.queue_pair.0.lock() {
-                        q.pending_urls.remove(&url);
+                        q.pending_urls.remove(&(kind, url.clone()));
                     }
                     if kind == TextureKind::CardFace && !self.active_card_urls.contains(&url) {
                         continue;
@@ -1048,14 +1054,14 @@ fn worker_loop(
 
         if scope_epoch.load(AtomicOrdering::Acquire) != job.scope_epoch {
             if let Ok(mut g) = pair.0.lock() {
-                g.pending_urls.remove(&job.url);
+                g.pending_urls.remove(&(job.kind, job.url));
             }
             continue;
         }
 
         let Some(full_url) = resolve_url(&job.origin, &job.url) else {
             if let Ok(mut g) = pair.0.lock() {
-                g.pending_urls.remove(&job.url);
+                g.pending_urls.remove(&(job.kind, job.url));
             }
             continue;
         };
@@ -1097,7 +1103,7 @@ fn worker_loop(
                 if !g.shutdown && g.is_url_still_active(next.kind, &next.url) {
                     g.delayed.push(next);
                 } else {
-                    g.pending_urls.remove(&next.url);
+                    g.pending_urls.remove(&(next.kind, next.url));
                 }
             }
             continue;
@@ -1108,7 +1114,7 @@ fn worker_loop(
                 let valid = scope_epoch.load(AtomicOrdering::Acquire) == job.scope_epoch
                     && g.is_url_still_active(job.kind, &job.url);
                 if !valid {
-                    g.pending_urls.remove(&job.url);
+                    g.pending_urls.remove(&(job.kind, job.url.clone()));
                 }
                 valid
             } else {
@@ -1134,6 +1140,7 @@ fn worker_loop(
                 FetchOutcome::Failed {
                     scope_epoch: job.scope_epoch,
                     url: job.url,
+                    kind: job.kind,
                 }
             };
             let _ = tx.send(outcome);
@@ -1483,8 +1490,41 @@ mod tests {
             TextureKind::SharedBack,
         ));
         // Absent CardFace was evicted from pending_urls.
-        assert!(!q.pending_urls.contains_key("/img/face"));
-        assert!(q.pending_urls.contains_key("/img/back"));
+        assert!(!q.pending_urls.contains(&(TextureKind::CardFace, "/img/face".to_owned())));
+        assert!(q.pending_urls.contains(&(TextureKind::SharedBack, "/img/back".to_owned())));
+    }
+
+    #[test]
+    fn pending_urls_keyed_by_kind_and_url() {
+        let mut q = FetchQueueState::new();
+        assert!(q.enqueue(
+            1,
+            "http://127.0.0.1:3000",
+            "/img/card".into(),
+            TexturePriority::TableFace,
+            TextureKind::CardFace,
+        ));
+        assert!(q.enqueue(
+            1,
+            "http://127.0.0.1:3000",
+            "/img/card".into(),
+            TexturePriority::TableFace,
+            TextureKind::Art,
+        ));
+        assert!(!q.enqueue(
+            1,
+            "http://127.0.0.1:3000",
+            "/img/card".into(),
+            TexturePriority::TableFace,
+            TextureKind::Art,
+        ));
+        assert!(!q.enqueue(
+            1,
+            "http://127.0.0.1:3000",
+            "/img/card".into(),
+            TexturePriority::HandOrHover,
+            TextureKind::CardFace,
+        ));
     }
 
     #[test]
