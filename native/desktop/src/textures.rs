@@ -10,13 +10,19 @@ use image::imageops::FilterType;
 use ureq::Agent;
 use url::Url;
 
+use crate::sprites::{DecodedSprite, SpriteCache, decode_sprite_bytes};
+
 pub const CARD_TEX_W: u32 = 320;
 pub const CARD_TEX_H: u32 = 448;
 pub const INITIAL_CARD_LAYERS: u32 = 64;
 pub const MAX_CARD_LAYERS: u32 = 256;
 pub const MAT_MAX_W: u32 = 1024;
 pub const MAT_MAX_H: u32 = 600;
+pub const PORTRAIT_SIZE: u32 = 256;
+pub const ART_MAX_SIZE: u32 = 512;
 pub const MAX_MAT_TEXTURES: usize = 16;
+pub const MAX_PORTRAIT_TEXTURES: usize = 32;
+pub const MAX_ART_TEXTURES: usize = 32;
 pub const MAX_UPLOADS_PER_FRAME: usize = 4;
 const WORKER_COUNT: usize = 3;
 const MAX_FETCH_BYTES: u64 = 12 * 1024 * 1024;
@@ -34,6 +40,9 @@ pub enum TextureKind {
     CardFace,
     SharedBack,
     Playmat,
+    Portrait,
+    Art,
+    Sprite,
 }
 
 #[derive(Clone, Debug)]
@@ -249,6 +258,8 @@ struct FetchQueueState {
     delayed: Vec<FetchJob>,
     pending_urls: HashMap<String, TextureKind>,
     active_card_urls: HashSet<String>,
+    active_art_urls: HashSet<String>,
+    active_sprite_urls: HashSet<String>,
     next_seq: u64,
     shutdown: bool,
 }
@@ -260,8 +271,19 @@ impl FetchQueueState {
             delayed: Vec::new(),
             pending_urls: HashMap::new(),
             active_card_urls: HashSet::new(),
+            active_art_urls: HashSet::new(),
+            active_sprite_urls: HashSet::new(),
             next_seq: 0,
             shutdown: false,
+        }
+    }
+
+    fn is_url_still_active(&self, kind: TextureKind, url: &str) -> bool {
+        match kind {
+            TextureKind::CardFace => self.active_card_urls.contains(url),
+            TextureKind::Art => self.active_art_urls.contains(url),
+            TextureKind::Sprite => self.active_sprite_urls.contains(url),
+            TextureKind::SharedBack | TextureKind::Playmat | TextureKind::Portrait => true,
         }
     }
 
@@ -295,10 +317,8 @@ impl FetchQueueState {
     fn pop_ready(&mut self, current_epoch: u64) -> Option<FetchJob> {
         let now = Instant::now();
         let mut still_waiting = Vec::new();
-        for job in self.delayed.drain(..) {
-            if job.scope_epoch != current_epoch
-                || (job.kind == TextureKind::CardFace && !self.active_card_urls.contains(&job.url))
-            {
+        for job in std::mem::take(&mut self.delayed) {
+            if job.scope_epoch != current_epoch || !self.is_url_still_active(job.kind, &job.url) {
                 self.pending_urls.remove(&job.url);
             } else if job.ready_at <= now {
                 self.heap.push(job);
@@ -309,9 +329,7 @@ impl FetchQueueState {
         self.delayed = still_waiting;
 
         while let Some(job) = self.heap.pop() {
-            if job.scope_epoch != current_epoch
-                || (job.kind == TextureKind::CardFace && !self.active_card_urls.contains(&job.url))
-            {
+            if job.scope_epoch != current_epoch || !self.is_url_still_active(job.kind, &job.url) {
                 self.pending_urls.remove(&job.url);
                 continue;
             }
@@ -333,12 +351,30 @@ impl FetchQueueState {
         self.delayed.clear();
         self.pending_urls.clear();
         self.active_card_urls.clear();
+        self.active_art_urls.clear();
+        self.active_sprite_urls.clear();
     }
 
+    fn revoke_absent_scoped(
+        &mut self,
+        active_cards: &HashSet<String>,
+        active_arts: &HashSet<String>,
+        active_sprites: &HashSet<String>,
+    ) {
+        self.active_card_urls = active_cards.clone();
+        self.active_art_urls = active_arts.clone();
+        self.active_sprite_urls = active_sprites.clone();
+        self.pending_urls.retain(|url, kind| match kind {
+            TextureKind::CardFace => active_cards.contains(url),
+            TextureKind::Art => active_arts.contains(url),
+            TextureKind::Sprite => active_sprites.contains(url),
+            TextureKind::SharedBack | TextureKind::Playmat | TextureKind::Portrait => true,
+        });
+    }
+
+    #[cfg(test)]
     fn revoke_absent(&mut self, active: &HashSet<String>) {
-        self.active_card_urls = active.clone();
-        self.pending_urls
-            .retain(|url, kind| *kind != TextureKind::CardFace || active.contains(url));
+        self.revoke_absent_scoped(active, &HashSet::new(), &HashSet::new());
     }
 }
 
@@ -350,6 +386,11 @@ enum FetchOutcome {
         width: u32,
         height: u32,
         rgba: Vec<u8>,
+    },
+    DecodedSprite {
+        scope_epoch: u64,
+        url: String,
+        sprite: DecodedSprite,
     },
     Failed {
         scope_epoch: u64,
@@ -374,6 +415,10 @@ pub struct TextureCache {
 
     pub mat_layout: wgpu::BindGroupLayout,
     mat_textures: HashMap<String, MatTexture>,
+    portrait_textures: HashMap<String, MatTexture>,
+    art_textures: HashMap<String, MatTexture>,
+    pub sprites: SpriteCache,
+    newly_ready_sprite_urls: Vec<String>,
 
     origin: String,
     scope_epoch: Arc<AtomicU64>,
@@ -381,6 +426,8 @@ pub struct TextureCache {
     decoded_rx: mpsc::Receiver<FetchOutcome>,
     workers: Vec<JoinHandle<()>>,
     active_card_urls: HashSet<String>,
+    active_art_urls: HashSet<String>,
+    active_sprite_urls: HashSet<String>,
     failed_urls: HashSet<String>,
     pub loaded_count: u64,
 }
@@ -459,6 +506,7 @@ impl TextureCache {
             workers.push(handle);
         }
 
+        let sprites = SpriteCache::new(device, mat_layout.clone());
         Self {
             pool: TexturePoolIndex::new(INITIAL_CARD_LAYERS, MAX_CARD_LAYERS),
             card_array,
@@ -469,12 +517,18 @@ impl TextureCache {
             zero_card_buf: vec![0u8; (CARD_TEX_W * CARD_TEX_H * 4) as usize],
             mat_layout,
             mat_textures: HashMap::new(),
+            portrait_textures: HashMap::new(),
+            art_textures: HashMap::new(),
+            sprites,
+            newly_ready_sprite_urls: Vec::new(),
             origin: String::new(),
             scope_epoch,
             queue_pair,
             decoded_rx,
             workers,
             active_card_urls: HashSet::new(),
+            active_art_urls: HashSet::new(),
+            active_sprite_urls: HashSet::new(),
             failed_urls: HashSet::new(),
             loaded_count: 0,
         }
@@ -496,32 +550,49 @@ impl TextureCache {
             self.zero_layer(queue, layer);
         }
         self.mat_textures.clear();
+        self.portrait_textures.clear();
+        self.art_textures.clear();
+        self.sprites.clear();
+        self.newly_ready_sprite_urls.clear();
         self.active_card_urls.clear();
+        self.active_art_urls.clear();
+        self.active_sprite_urls.clear();
         self.failed_urls.clear();
         // Drop any stale decoded frames waiting in the channel.
         while self.decoded_rx.try_recv().is_ok() {}
     }
 
-    pub fn sync_active_urls(
+    pub fn sync_active_urls_with_extras(
         &mut self,
         queue: &wgpu::Queue,
         active_card_urls: &HashSet<String>,
+        active_art_urls: &HashSet<String>,
+        active_sprite_urls: &HashSet<String>,
         requests: &[(String, TexturePriority, TextureKind)],
         frame_index: u64,
     ) {
         self.active_card_urls = active_card_urls.clone();
+        self.active_art_urls = active_art_urls.clone();
+        self.active_sprite_urls = active_sprite_urls.clone();
         let freed = self.pool.revoke_absent_card_faces(active_card_urls);
         for layer in freed {
             self.zero_layer(queue, layer);
         }
+        self.art_textures.retain(|k, _| active_art_urls.contains(k));
+        self.sprites.retain_active(active_sprite_urls);
+
         // Retry failed URLs only if evicted by scope change; prune stale failures.
-        self.failed_urls
-            .retain(|u| active_card_urls.contains(u) || requests.iter().any(|(r, _, _)| r == u));
+        self.failed_urls.retain(|u| {
+            active_card_urls.contains(u)
+                || active_art_urls.contains(u)
+                || active_sprite_urls.contains(u)
+                || requests.iter().any(|(r, _, _)| r == u)
+        });
 
         let epoch = self.scope_epoch.load(AtomicOrdering::Acquire);
         let mut pushed = false;
         if let Ok(mut q) = self.queue_pair.0.lock() {
-            q.revoke_absent(active_card_urls);
+            q.revoke_absent_scoped(active_card_urls, active_art_urls, active_sprite_urls);
             if !self.origin.is_empty() {
                 for (url, priority, kind) in requests {
                     if url.is_empty() || url == "/img/none" || self.failed_urls.contains(url) {
@@ -536,6 +607,23 @@ impl TextureCache {
                                 false
                             }
                         }
+                        TextureKind::Portrait => {
+                            if let Some(p) = self.portrait_textures.get_mut(url) {
+                                p.last_used_frame = frame_index;
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        TextureKind::Art => {
+                            if let Some(a) = self.art_textures.get_mut(url) {
+                                a.last_used_frame = frame_index;
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        TextureKind::Sprite => self.sprites.contains(url),
                         TextureKind::CardFace | TextureKind::SharedBack => {
                             self.pool.touch(url, frame_index).is_some()
                         }
@@ -550,6 +638,18 @@ impl TextureCache {
         if pushed {
             self.queue_pair.1.notify_all();
         }
+    }
+
+    pub fn portrait_bind_group(&self, url: &str) -> Option<&wgpu::BindGroup> {
+        self.portrait_textures.get(url).map(|m| &m.bind_group)
+    }
+
+    pub fn art_bind_group(&self, url: &str) -> Option<&wgpu::BindGroup> {
+        self.art_textures.get(url).map(|m| &m.bind_group)
+    }
+
+    pub fn take_ready_sprite_urls(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.newly_ready_sprite_urls)
     }
 
     pub fn card_layer(&mut self, url: &str, frame_index: u64) -> i32 {
@@ -579,6 +679,25 @@ impl TextureCache {
                     }
                     self.failed_urls.insert(url);
                 }
+                FetchOutcome::DecodedSprite {
+                    scope_epoch,
+                    url,
+                    sprite,
+                } => {
+                    if scope_epoch != current_epoch {
+                        continue;
+                    }
+                    if let Ok(mut q) = self.queue_pair.0.lock() {
+                        q.pending_urls.remove(&url);
+                    }
+                    if !self.active_sprite_urls.contains(&url) {
+                        continue;
+                    }
+                    self.sprites.insert(device, queue, url.clone(), sprite, frame_index);
+                    self.newly_ready_sprite_urls.push(url);
+                    self.loaded_count += 1;
+                    uploaded += 1;
+                }
                 FetchOutcome::Decoded {
                     scope_epoch,
                     url,
@@ -594,6 +713,9 @@ impl TextureCache {
                         q.pending_urls.remove(&url);
                     }
                     if kind == TextureKind::CardFace && !self.active_card_urls.contains(&url) {
+                        continue;
+                    }
+                    if kind == TextureKind::Art && !self.active_art_urls.contains(&url) {
                         continue;
                     }
                     match kind {
@@ -633,21 +755,26 @@ impl TextureCache {
                             self.loaded_count += 1;
                             uploaded += 1;
                         }
-                        TextureKind::Playmat => {
-                            if self.mat_textures.contains_key(&url) {
+                        TextureKind::Playmat | TextureKind::Portrait | TextureKind::Art => {
+                            let (map, cap, label) = match kind {
+                                TextureKind::Playmat => (&mut self.mat_textures, MAX_MAT_TEXTURES, "playmat texture"),
+                                TextureKind::Portrait => (&mut self.portrait_textures, MAX_PORTRAIT_TEXTURES, "portrait texture"),
+                                TextureKind::Art => (&mut self.art_textures, MAX_ART_TEXTURES, "hologram art texture"),
+                                _ => unreachable!(),
+                            };
+                            if map.contains_key(&url) {
                                 continue;
                             }
-                            if self.mat_textures.len() >= MAX_MAT_TEXTURES
-                                && let Some(victim) = self
-                                    .mat_textures
+                            if map.len() >= cap
+                                && let Some(victim) = map
                                     .iter()
                                     .min_by_key(|(_, m)| m.last_used_frame)
                                     .map(|(k, _)| k.clone())
                             {
-                                self.mat_textures.remove(&victim);
+                                map.remove(&victim);
                             }
                             let tex = device.create_texture(&wgpu::TextureDescriptor {
-                                label: Some("playmat texture"),
+                                label: Some(label),
                                 size: wgpu::Extent3d {
                                     width,
                                     height,
@@ -682,7 +809,7 @@ impl TextureCache {
                             );
                             let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
                             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                                label: Some("playmat bind group"),
+                                label: Some(label),
                                 layout: &self.mat_layout,
                                 entries: &[
                                     wgpu::BindGroupEntry {
@@ -695,7 +822,7 @@ impl TextureCache {
                                     },
                                 ],
                             });
-                            self.mat_textures.insert(
+                            map.insert(
                                 url,
                                 MatTexture {
                                     _texture: tex,
@@ -706,6 +833,7 @@ impl TextureCache {
                             self.loaded_count += 1;
                             uploaded += 1;
                         }
+                        TextureKind::Sprite => {}
                     }
                 }
             }
@@ -897,6 +1025,7 @@ fn worker_loop(
         };
 
         let mut retry_after = false;
+        let mut sprite_decoded: Option<DecodedSprite> = None;
         let result = match agent.get(full_url.as_str()).call() {
             Ok(resp) if resp.status() == 202 => {
                 retry_after = job.retries < MAX_RETRIES_202;
@@ -911,7 +1040,12 @@ fn worker_loop(
                     .read_to_end(&mut body)
                     .is_ok();
                 if read_ok && (body.len() as u64) <= MAX_FETCH_BYTES {
-                    decode_and_resize(&body, job.kind)
+                    if job.kind == TextureKind::Sprite {
+                        sprite_decoded = decode_sprite_bytes(&body);
+                        None
+                    } else {
+                        decode_and_resize(&body, job.kind)
+                    }
                 } else {
                     None
                 }
@@ -924,9 +1058,7 @@ fn worker_loop(
             next.retries += 1;
             next.ready_at = Instant::now() + Duration::from_secs(1);
             if let Ok(mut g) = pair.0.lock() {
-                if !g.shutdown
-                    && (next.kind != TextureKind::CardFace || g.active_card_urls.contains(&next.url))
-                {
+                if !g.shutdown && g.is_url_still_active(next.kind, &next.url) {
                     g.delayed.push(next);
                 } else {
                     g.pending_urls.remove(&next.url);
@@ -938,7 +1070,7 @@ fn worker_loop(
         let still_valid = {
             if let Ok(mut g) = pair.0.lock() {
                 let valid = scope_epoch.load(AtomicOrdering::Acquire) == job.scope_epoch
-                    && (job.kind != TextureKind::CardFace || g.active_card_urls.contains(&job.url));
+                    && g.is_url_still_active(job.kind, &job.url);
                 if !valid {
                     g.pending_urls.remove(&job.url);
                 }
@@ -949,19 +1081,26 @@ fn worker_loop(
         };
 
         if still_valid {
-            let outcome = match result {
-                Some((width, height, rgba)) => FetchOutcome::Decoded {
+            let outcome = if let Some(sprite) = sprite_decoded {
+                FetchOutcome::DecodedSprite {
+                    scope_epoch: job.scope_epoch,
+                    url: job.url,
+                    sprite,
+                }
+            } else if let Some((width, height, rgba)) = result {
+                FetchOutcome::Decoded {
                     scope_epoch: job.scope_epoch,
                     url: job.url,
                     kind: job.kind,
                     width,
                     height,
                     rgba,
-                },
-                None => FetchOutcome::Failed {
+                }
+            } else {
+                FetchOutcome::Failed {
                     scope_epoch: job.scope_epoch,
                     url: job.url,
-                },
+                }
             };
             let _ = tx.send(outcome);
         }
@@ -981,6 +1120,15 @@ fn decode_and_resize(bytes: &[u8], kind: TextureKind) -> Option<(u32, u32, Vec<u
                 img
             }
         }
+        TextureKind::Portrait => img.resize_to_fill(PORTRAIT_SIZE, PORTRAIT_SIZE, FilterType::Triangle),
+        TextureKind::Art => {
+            if img.width() > ART_MAX_SIZE || img.height() > ART_MAX_SIZE {
+                img.resize(ART_MAX_SIZE, ART_MAX_SIZE, FilterType::Triangle)
+            } else {
+                img
+            }
+        }
+        TextureKind::Sprite => img,
     };
     let rgba = resized.to_rgba8();
     Some((rgba.width(), rgba.height(), rgba.into_raw()))

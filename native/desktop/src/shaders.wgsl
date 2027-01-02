@@ -5,7 +5,73 @@ struct CameraUniform {
     up: vec4<f32>,
 }
 
+struct LightingUniform {
+    sun_dir: vec4<f32>,       // xyz, w = sun intensity
+    sun_color: vec4<f32>,     // rgb, w = daylight
+    hemi_sky: vec4<f32>,      // rgb, w = lamps
+    hemi_ground: vec4<f32>,   // rgb, w = cloth_fine
+    sky_high: vec4<f32>,      // rgb, w = shadows_on
+    sky_low: vec4<f32>,       // rgb, w = room_unit
+    outside: vec4<f32>,       // rgb, w = floor_y
+    gleam_windows: vec4<f32>, // rgb, w = lamps
+    light_view_proj: mat4x4<f32>,
+}
+
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
+@group(0) @binding(1) var<uniform> lighting: LightingUniform;
+@group(0) @binding(2) var shadow_map: texture_depth_2d;
+@group(0) @binding(3) var shadow_sampler: sampler_comparison;
+
+fn sample_shadow(world_pos: vec3<f32>) -> f32 {
+    let clip = lighting.light_view_proj * vec4<f32>(world_pos, 1.0);
+    let ndc = clip.xyz / max(clip.w, 1e-5);
+    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+    let in_bounds = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0 && ndc.z >= 0.0 && ndc.z <= 1.0;
+    let clamped_uv = clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0));
+    let bias = 0.0025;
+    let texel = 1.0 / 2048.0;
+    var sum = 0.0;
+    sum += textureSampleCompareLevel(shadow_map, shadow_sampler, clamp(clamped_uv + vec2<f32>(-texel, -texel), vec2<f32>(0.0), vec2<f32>(1.0)), ndc.z - bias);
+    sum += textureSampleCompareLevel(shadow_map, shadow_sampler, clamp(clamped_uv + vec2<f32>(texel, -texel), vec2<f32>(0.0), vec2<f32>(1.0)), ndc.z - bias);
+    sum += textureSampleCompareLevel(shadow_map, shadow_sampler, clamp(clamped_uv + vec2<f32>(-texel, texel), vec2<f32>(0.0), vec2<f32>(1.0)), ndc.z - bias);
+    sum += textureSampleCompareLevel(shadow_map, shadow_sampler, clamp(clamped_uv + vec2<f32>(texel, texel), vec2<f32>(0.0), vec2<f32>(1.0)), ndc.z - bias);
+    return select(1.0, 0.45 + 0.55 * (sum * 0.25), in_bounds && lighting.sky_high.w >= 0.5);
+}
+
+fn gleam_box(p: vec2<f32>, size: vec2<f32>, soft: f32) -> f32 {
+    let d = smoothstep(size + vec2<f32>(soft), size - vec2<f32>(soft), abs(p));
+    return d.x * d.y;
+}
+
+fn gleam_room(origin: vec3<f32>, to: vec3<f32>, blur: f32) -> vec3<f32> {
+    let room = vec3<f32>(9.0, 1.75, 9.0);
+    let sgn = select(vec3<f32>(1.0), vec3<f32>(-1.0), to < vec3<f32>(0.0));
+    let way = 1.0 / (sgn * max(abs(to), vec3<f32>(1e-4)));
+    let far = (sign(way) * room - (origin - vec3<f32>(0.0, 1.75, 0.0))) * way;
+    let t = min(far.x, min(far.y, far.z));
+    let soft = 0.02 + blur * max(t, 0.0);
+    let p = origin + to * t;
+    let lamps = lighting.gleam_windows.w;
+    let gw = lighting.gleam_windows.rgb;
+    var c = mix(vec3<f32>(0.07, 0.06, 0.05), vec3<f32>(0.32, 0.31, 0.29), smoothstep(-0.5, 0.7, to.y))
+        * (0.5 + 0.5 * lamps + dot(gw, vec3<f32>(0.05)));
+    if to.x < 0.0 {
+        let q = vec2<f32>(abs(abs(p.z) - 4.2) - 2.1, p.y - 1.925);
+        let bars = max(smoothstep(0.035 + soft, 0.035, abs(q.x)), smoothstep(0.035 + soft, 0.035, abs(q.y))) / (1.0 + soft * 12.0);
+        c += gw * gleam_box(q, vec2<f32>(0.85, 0.925), soft) * (1.0 - bars) * smoothstep(0.3, 0.0, p.x + 9.0);
+    }
+    if to.y > 0.0 {
+        let q = vec2<f32>(abs(p.x), abs(p.z));
+        let on = max(gleam_box(q - vec2<f32>(1.25, 0.0), vec2<f32>(0.42), soft), gleam_box(q - vec2<f32>(3.75, 4.6), vec2<f32>(0.42), soft));
+        c += vec3<f32>(1.0, 0.88, 0.72) * 14.0 * lamps * on * smoothstep(3.2, 3.5, p.y);
+    }
+    return c;
+}
+
+fn agx_tonemap(color: vec3<f32>) -> vec3<f32> {
+    let c = max(color, vec3<f32>(0.0));
+    return c / (vec3<f32>(1.0) + c * 0.65);
+}
 
 fn quat_rotate(v: vec3<f32>, q: vec4<f32>) -> vec3<f32> {
     let t = 2.0 * cross(q.xyz, v);
@@ -906,4 +972,589 @@ fn fs_overlay(in: OverlayVertexOut) -> @location(0) vec4<f32> {
         c = vec4<f32>(linear * c.a, c.a);
     }
     return c;
+}
+
+// ---- M4: Room surroundings, dynamic wood table, cloth playmats, figures, holograms, sprites, background ----
+
+struct StaticVertexIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) color: vec4<f32>,
+}
+
+struct RoomUniform {
+    kind: u32,
+    _pad0: u32,
+    _pad1: u32,
+    _pad2: u32,
+}
+
+@group(1) @binding(0) var<uniform> room_u: RoomUniform;
+
+struct RoomVertexOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_normal: vec3<f32>,
+    @location(2) room_at: vec3<f32>,
+    @location(3) color: vec4<f32>,
+}
+
+@vertex
+fn vs_room(v: StaticVertexIn) -> RoomVertexOut {
+    let unit = lighting.sky_low.w;
+    let floor_y = lighting.outside.w;
+    let world_pos = vec3<f32>(v.pos.x * unit, floor_y + v.pos.y * unit, v.pos.z * unit);
+    var out: RoomVertexOut;
+    out.clip_pos = camera.view_proj * vec4<f32>(world_pos, 1.0);
+    out.world_pos = world_pos;
+    out.world_normal = normalize(v.normal);
+    out.room_at = v.pos;
+    out.color = v.color;
+    return out;
+}
+
+@fragment
+fn fs_room(in: RoomVertexOut) -> @location(0) vec4<f32> {
+    let kind = room_u.kind;
+    let at = in.room_at;
+    var c = in.color.rgb;
+    if kind == 1u {
+        let p = at.xz / 0.6;
+        let seam = abs(fract(p + 0.5) - 0.5);
+        let tile = 0.98 + 0.07 * hash2(floor(p));
+        let line = (1.0 - smoothstep(vec2<f32>(0.006), vec2<f32>(0.02), seam));
+        c *= tile * (1.0 - 0.16 * max(line.x, line.y));
+        c *= 1.0 + 0.12 * (noise2(at.xz * 45.0) - 0.5);
+    } else if kind == 2u {
+        let p = vec2<f32>((at.x + at.z) * 2.5, at.y * 45.0);
+        c *= 1.0 + 0.35 * (noise2(p) * 0.65 + noise2(p * vec2<f32>(2.0, 2.7)) * 0.35 - 0.5);
+    } else if kind == 4u {
+        return vec4<f32>(agx_tonemap(mix(lighting.sky_low.rgb, lighting.sky_high.rgb, smoothstep(1.0, 2.85, at.y))), 1.0);
+    } else if kind == 5u {
+        return vec4<f32>(agx_tonemap(c * lighting.outside.rgb), 1.0);
+    }
+
+    let n = normalize(in.world_normal);
+    let light_dir = normalize(lighting.sun_dir.xyz);
+    let shadow = sample_shadow(in.world_pos);
+    let diff = max(dot(n, light_dir), 0.0) * lighting.sun_dir.w * shadow;
+    let hemi = mix(lighting.hemi_ground.rgb, lighting.hemi_sky.rgb, 0.5 + 0.5 * n.y);
+    let lamps = 0.12 * lighting.sun_color.w + lighting.hemi_sky.w;
+    let emissive = select(c * in.color.a * 4.0, c * in.color.a * 4.0 * lamps, kind == 3u);
+    let col = c * (hemi + diff * lighting.sun_color.rgb) + emissive;
+    let dither = (hash2(in.clip_pos.xy) - 0.5) / 255.0;
+    return vec4<f32>(agx_tonemap(col) + vec3<f32>(dither), 1.0);
+}
+
+// ---- Dynamic lacquered wood table & inlay ----
+
+@group(1) @binding(0) var table_tex: texture_2d<f32>;
+@group(1) @binding(1) var table_sampler: sampler;
+
+struct TableVertexOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) color: vec4<f32>,
+}
+
+@vertex
+fn vs_table(v: StaticVertexIn) -> TableVertexOut {
+    var out: TableVertexOut;
+    out.clip_pos = camera.view_proj * vec4<f32>(v.pos, 1.0);
+    out.world_pos = v.pos;
+    out.world_normal = normalize(v.normal);
+    out.uv = v.uv;
+    out.color = v.color;
+    return out;
+}
+
+@vertex
+fn vs_shadow_static(v: StaticVertexIn) -> @builtin(position) vec4<f32> {
+    return lighting.light_view_proj * vec4<f32>(v.pos, 1.0);
+}
+
+@vertex
+fn vs_shadow_card(vert: BoxVertexIn, inst: CardInstanceIn) -> @builtin(position) vec4<f32> {
+    let half_card = vec3<f32>(0.315, 0.003, 0.44);
+    let world_pos = inst.pos + quat_rotate(vert.pos * half_card * inst.scale, inst.quat);
+    return lighting.light_view_proj * vec4<f32>(world_pos, 1.0);
+}
+
+@fragment
+fn fs_table_wood(in: TableVertexOut) -> @location(0) vec4<f32> {
+    let grain = textureSample(table_tex, table_sampler, in.uv).rgb;
+    let albedo = grain * vec3<f32>(0.40, 0.40, 0.40) * in.color.rgb;
+    let n = normalize(in.world_normal);
+    let l = normalize(lighting.sun_dir.xyz);
+    let sh = sample_shadow(in.world_pos);
+    let diff = max(dot(n, l), 0.0) * lighting.sun_dir.w * sh;
+    let hemi = mix(lighting.hemi_ground.rgb, lighting.hemi_sky.rgb, 0.5 + 0.5 * n.y);
+    var col = albedo * (hemi + diff * lighting.sun_color.rgb);
+    let view_dir = normalize(camera.eye.xyz - in.world_pos);
+    let facing = clamp(dot(view_dir, n), 0.0, 1.0);
+    let mirror = 0.005 + 0.35 * pow(1.0 - facing, 5.0);
+    let origin = (in.world_pos - vec3<f32>(0.0, lighting.outside.w, 0.0)) / lighting.sky_low.w;
+    col = col * (1.0 - mirror) + gleam_room(origin, reflect(-view_dir, n), 0.05) * mirror;
+    return vec4<f32>(col, 1.0);
+}
+
+@fragment
+fn fs_table_inlay(in: TableVertexOut) -> @location(0) vec4<f32> {
+    let n = normalize(in.world_normal);
+    let l = normalize(lighting.sun_dir.xyz);
+    let sh = sample_shadow(in.world_pos);
+    let diff = max(dot(n, l), 0.0) * lighting.sun_dir.w * sh;
+    let hemi = mix(lighting.hemi_ground.rgb, lighting.hemi_sky.rgb, 0.5 + 0.5 * n.y);
+    return vec4<f32>(in.color.rgb * (hemi + diff * lighting.sun_color.rgb), 1.0);
+}
+
+// ---- Cloth playmats (rounded stitched hem + woven threads) ----
+
+struct ClothVertexIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) stitch: f32,
+}
+
+struct ClothUniform {
+    center_yaw: vec4<f32>,
+    color_flags: vec4<f32>, // rgb, w = has_tex (0/1)
+}
+
+@group(1) @binding(0) var cloth_tex: texture_2d<f32>;
+@group(1) @binding(1) var cloth_sampler: sampler;
+@group(2) @binding(0) var<uniform> cloth_u: ClothUniform;
+
+struct ClothVertexOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_normal: vec3<f32>,
+    @location(2) local_pos: vec3<f32>,
+    @location(3) uv: vec2<f32>,
+    @location(4) stitch: f32,
+}
+
+@vertex
+fn vs_cloth(v: ClothVertexIn) -> ClothVertexOut {
+    let c = cos(cloth_u.center_yaw.w);
+    let s = sin(cloth_u.center_yaw.w);
+    let wp = vec3<f32>(
+        cloth_u.center_yaw.x + v.pos.x * c + v.pos.z * s,
+        cloth_u.center_yaw.y + v.pos.y,
+        cloth_u.center_yaw.z - v.pos.x * s + v.pos.z * c,
+    );
+    let wn = normalize(vec3<f32>(
+        v.normal.x * c + v.normal.z * s,
+        v.normal.y,
+        -v.normal.x * s + v.normal.z * c,
+    ));
+    var out: ClothVertexOut;
+    out.clip_pos = camera.view_proj * vec4<f32>(wp, 1.0);
+    out.world_pos = wp;
+    out.world_normal = wn;
+    out.local_pos = v.pos;
+    out.uv = v.uv;
+    out.stitch = v.stitch;
+    return out;
+}
+
+@fragment
+fn fs_cloth(in: ClothVertexOut) -> @location(0) vec4<f32> {
+    var albedo = cloth_u.color_flags.rgb;
+    if cloth_u.color_flags.w > 0.5 {
+        albedo = textureSample(cloth_tex, cloth_sampler, vec2<f32>(in.uv.x, 1.0 - in.uv.y)).rgb;
+    } else {
+        let g = (in.uv.x + in.uv.y) * 0.5;
+        albedo = mix(albedo * 0.80, albedo * 1.15, g);
+    }
+
+    let fine = lighting.hemi_ground.w;
+    let q = abs(in.local_pos.xz) - vec2<f32>(3.05 - 0.11, 1.78 - 0.11);
+    let inset = 0.11 - (select(max(q.x, q.y), length(q), q.x > 0.0 && q.y > 0.0));
+    let hem = 1.0 - smoothstep(0.036, 0.046, inset);
+
+    if fine > 0.5 && hem < 1.0 {
+        let t = in.local_pos.xz / 0.0075;
+        let cell = floor(t);
+        let k = fract(t) * 2.0 - 1.0;
+        let along = glsl_mod(cell.x + cell.y, 2.0) < 0.5;
+        let weave = select(1.0 / 3.0 - dot(k * k, vec2<f32>(0.3, 0.7)), 1.0 / 3.0 - dot(k * k, vec2<f32>(0.7, 0.3)), along);
+        albedo *= 1.0 + weave * 0.14 * (1.0 - hem);
+    }
+    let hem_col = cloth_u.color_flags.rgb * 0.32 * (1.0 + 0.25 * sin(in.stitch * 6.2832) * fine);
+    albedo = mix(albedo, hem_col, hem);
+    if cloth_u.color_flags.w < 0.5 && abs(inset - 0.062) < 0.008 && hem < 0.5 {
+        albedo = mix(albedo, vec3<f32>(0.92, 0.90, 0.86), 0.55);
+    }
+
+    let n = normalize(in.world_normal);
+    let l = normalize(lighting.sun_dir.xyz);
+    let sh = sample_shadow(in.world_pos);
+    let diff = max(dot(n, l), 0.0) * lighting.sun_dir.w * sh;
+    let hemi = mix(lighting.hemi_ground.rgb, lighting.hemi_sky.rgb, 0.5 + 0.5 * n.y);
+    var col = albedo * (hemi + diff * lighting.sun_color.rgb);
+    if fine > 0.5 {
+        let view_dir = normalize(camera.eye.xyz - in.world_pos);
+        col += vec3<f32>(0.03) * pow(1.0 - clamp(dot(view_dir, n), 0.0, 1.0), 3.0);
+    }
+    return vec4<f32>(col, 1.0);
+}
+
+// ---- Jointed Figures (porcelain, upholstery, green strain + muscles, portrait mask, nameplates) ----
+
+struct FigureUniform {
+    seat_pos_yaw: vec4<f32>,   // x, y, z, yaw
+    part_pos_scale: vec4<f32>, // x, y, z, scale_y
+    part_quat: vec4<f32>,
+    color_tint: vec4<f32>,
+    flags: vec4<u32>,          // x: kind, y: green bits, z: scale_x bits, w: online
+}
+
+@group(1) @binding(0) var fig_tex: texture_2d<f32>;
+@group(1) @binding(1) var fig_sampler: sampler;
+@group(2) @binding(0) var<uniform> fig_u: FigureUniform;
+
+struct FigureVertexOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) color: vec4<f32>,
+    @location(4) local_pos: vec3<f32>,
+}
+
+fn figure_world(pos: vec3<f32>) -> vec3<f32> {
+    let kind = fig_u.flags.x;
+    if kind == 6u {
+        // Billboarded nameplate facing camera.
+        let sx = bitcast<f32>(fig_u.flags.z);
+        let sy = fig_u.part_pos_scale.w;
+        let seat_c = cos(fig_u.seat_pos_yaw.w);
+        let seat_s = sin(fig_u.seat_pos_yaw.w);
+        let base_local = fig_u.part_pos_scale.xyz;
+        let anchor = vec3<f32>(
+            fig_u.seat_pos_yaw.x + base_local.x * seat_c + base_local.z * seat_s,
+            fig_u.seat_pos_yaw.y + base_local.y,
+            fig_u.seat_pos_yaw.z - base_local.x * seat_s + base_local.z * seat_c,
+        );
+        return anchor + camera.right.xyz * (pos.x * sx) + camera.up.xyz * (pos.y * sy);
+    }
+    let sx = bitcast<f32>(fig_u.flags.z);
+    let sy = fig_u.part_pos_scale.w;
+    let scaled = vec3<f32>(pos.x * sx, pos.y * sy, pos.z);
+    let local = fig_u.part_pos_scale.xyz + quat_rotate(scaled, fig_u.part_quat);
+    let c = cos(fig_u.seat_pos_yaw.w);
+    let s = sin(fig_u.seat_pos_yaw.w);
+    return vec3<f32>(
+        fig_u.seat_pos_yaw.x + local.x * c + local.z * s,
+        fig_u.seat_pos_yaw.y + local.y,
+        fig_u.seat_pos_yaw.z - local.x * s + local.z * c,
+    );
+}
+
+@vertex
+fn vs_figure(v: StaticVertexIn) -> FigureVertexOut {
+    let wp = figure_world(v.pos);
+    let c = cos(fig_u.seat_pos_yaw.w);
+    let s = sin(fig_u.seat_pos_yaw.w);
+    let rn = quat_rotate(v.normal, fig_u.part_quat);
+    let wn = normalize(vec3<f32>(rn.x * c + rn.z * s, rn.y, -rn.x * s + rn.z * c));
+    var out: FigureVertexOut;
+    out.clip_pos = camera.view_proj * vec4<f32>(wp, 1.0);
+    out.world_pos = wp;
+    out.world_normal = wn;
+    out.uv = v.uv;
+    out.color = v.color;
+    out.local_pos = v.pos;
+    return out;
+}
+
+@vertex
+fn vs_shadow_figure(v: StaticVertexIn) -> @builtin(position) vec4<f32> {
+    return lighting.light_view_proj * vec4<f32>(figure_world(v.pos), 1.0);
+}
+
+@fragment
+fn fs_figure(in: FigureVertexOut) -> @location(0) vec4<f32> {
+    let kind = fig_u.flags.x;
+    if kind == 6u {
+        let c = textureSample(fig_tex, fig_sampler, in.uv);
+        if c.a < 0.02 {
+            discard;
+        }
+        return c;
+    }
+    if kind == 5u {
+        let pic = textureSample(fig_tex, fig_sampler, in.uv).rgb;
+        let dim = select(0.55, 1.0, fig_u.flags.w != 0u);
+        return vec4<f32>(pic * dim, 1.0);
+    }
+
+    var albedo = in.color.rgb * fig_u.color_tint.rgb;
+    if kind == 1u {
+        albedo = textureSample(fig_tex, fig_sampler, in.uv).rgb * vec3<f32>(0.42, 0.42, 0.42);
+    } else if kind == 3u || kind == 4u {
+        let green = bitcast<f32>(fig_u.flags.y);
+        let lum = dot(albedo, vec3<f32>(0.333));
+        var skin = vec3<f32>(0.09, 0.42, 0.07) * (0.35 + 0.75 * lum);
+        if kind == 3u && green > 0.35 {
+            let k = in.local_pos.y / 0.36 * fig_u.part_pos_scale.w;
+            let y = (fract(k) - 0.5) * 2.0;
+            let ang = atan2(in.local_pos.z, in.local_pos.x);
+            let x = abs(glsl_mod(ang + glsl_mod(floor(k), 2.0) * 1.5708, 3.14159) - 1.5708) / 1.05;
+            let r = length(vec2<f32>(x, y / 0.8));
+            let muscle = 1.0 - smoothstep(0.80, 0.88, r);
+            let edge = 1.0 - smoothstep(0.98, 1.06, r);
+            let pink = vec3<f32>(0.86, 0.3, 0.33);
+            skin = mix(skin, mix(vec3<f32>(0.02, 0.09, 0.02), pink, muscle), edge * smoothstep(0.35, 0.9, green));
+        }
+        albedo = mix(albedo, skin, green);
+    } else if kind == 2u {
+        let weave = 0.92 + 0.08 * sin(in.uv.x * 160.0 + in.uv.y * 160.0);
+        albedo *= weave;
+    }
+
+    let n = normalize(in.world_normal);
+    let l = normalize(lighting.sun_dir.xyz);
+    let sh = sample_shadow(in.world_pos);
+    let diff = max(dot(n, l), 0.0) * lighting.sun_dir.w * sh;
+    let hemi = mix(lighting.hemi_ground.rgb, lighting.hemi_sky.rgb, 0.5 + 0.5 * n.y);
+    var out_col = albedo * (hemi + diff * lighting.sun_color.rgb) * select(0.55, 1.0, fig_u.flags.w != 0u);
+
+    // Porcelain glaze on body/arms/head.
+    if kind == 0u || kind == 3u || kind == 4u {
+        out_col *= 1.25;
+        let most = max(out_col.r, max(out_col.g, out_col.b));
+        let kept = select(0.4 + 0.46 * (1.0 - exp(-(most - 0.4) / 0.9)), most, most < 0.4);
+        out_col *= kept / max(most, 1e-4);
+        let view_dir = normalize(camera.eye.xyz - in.world_pos);
+        let facing = clamp(dot(view_dir, n), 0.0, 1.0);
+        let mirror = 0.06 + 0.45 * pow(1.0 - facing, 5.0);
+        let origin = (in.world_pos - vec3<f32>(0.0, lighting.outside.w, 0.0)) / lighting.sky_low.w;
+        out_col = out_col * (1.0 - mirror) + gleam_room(origin, reflect(-view_dir, n), 0.04) * mirror;
+    }
+    return vec4<f32>(out_col, 1.0);
+}
+
+// ---- Holograms (cone of light + rising scanlines) ----
+
+struct HoloUniform {
+    pos_yaw: vec4<f32>,
+    size_foot: vec4<f32>,   // w, h, foot, power
+    uv_box: vec4<f32>,      // l, t, r, b
+    params: vec4<f32>,      // light, time, plain (0/1), layer (-1 = standalone tex)
+}
+
+@group(1) @binding(0) var holo_tex: texture_2d<f32>;
+@group(1) @binding(1) var holo_sampler: sampler;
+@group(2) @binding(0) var<uniform> holo_u: HoloUniform;
+
+struct HoloVertexOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+}
+
+@vertex
+fn vs_hologram(@builtin(vertex_index) idx: u32) -> HoloVertexOut {
+    var corners = array<vec2<f32>, 6>(
+        vec2<f32>(-0.5, 0.0), vec2<f32>(0.5, 0.0), vec2<f32>(0.5, 1.0),
+        vec2<f32>(-0.5, 0.0), vec2<f32>(0.5, 1.0), vec2<f32>(-0.5, 1.0),
+    );
+    let c = corners[idx];
+    let local = vec3<f32>(c.x * holo_u.size_foot.x, c.y * holo_u.size_foot.y, 0.0);
+    let cy = cos(holo_u.pos_yaw.w);
+    let sy = sin(holo_u.pos_yaw.w);
+    let wp = vec3<f32>(
+        holo_u.pos_yaw.x + local.x * cy + local.z * sy,
+        holo_u.pos_yaw.y + local.y,
+        holo_u.pos_yaw.z - local.x * sy + local.z * cy,
+    );
+    var out: HoloVertexOut;
+    out.clip_pos = camera.view_proj * vec4<f32>(wp, 1.0);
+    out.uv = vec2<f32>(c.x + 0.5, c.y);
+    return out;
+}
+
+@fragment
+fn fs_hologram(in: HoloVertexOut) -> @location(0) vec4<f32> {
+    let foot = holo_u.size_foot.z;
+    let power = holo_u.size_foot.w;
+    let light = holo_u.params.x;
+    let time = holo_u.params.y;
+    let plain = holo_u.params.z > 0.5;
+    let y = (in.uv.y - foot) / max(0.01, 1.0 - foot);
+    let tint = vec3<f32>(0.25, 0.75, 1.0);
+    if plain {
+        if y < 0.0 {
+            discard;
+        }
+        let u = mix(holo_u.uv_box.xy, holo_u.uv_box.zw, vec2<f32>(in.uv.x, 1.0 - y));
+        let col = textureSampleLevel(holo_tex, holo_sampler, u, 0.0).rgb;
+        return vec4<f32>(col, power * light * 0.94);
+    }
+    if y < 0.0 {
+        let up = in.uv.y / max(foot, 0.01);
+        let side = abs(in.uv.x - 0.5) / mix(0.22, 0.48, up);
+        let a = power * mix(0.5, 0.16, up) * smoothstep(1.0, 0.55, side) * light;
+        return vec4<f32>(tint, a);
+    }
+    let edge = power * 1.12 - y;
+    let slip = (1.0 - power) * 0.05 * sin(y * 40.0 + time * 9.0);
+    let sample_uv = mix(holo_u.uv_box.xy, holo_u.uv_box.zw, vec2<f32>(clamp(in.uv.x + slip, 0.0, 1.0), 1.0 - y));
+    var art = textureSampleLevel(holo_tex, holo_sampler, sample_uv, 0.0).rgb;
+    let scan = 1.08 - 0.16 * (0.5 + 0.5 * sin(y * 46.0 * 6.2832 - time * 1.5));
+    let rim = min(in.uv.x, 1.0 - in.uv.x) * 1.4;
+    let ends = min(y, 1.0 - y);
+    art = mix(art, tint * dot(art, vec3<f32>(0.3, 0.6, 0.1)) * 1.5, 0.16) * scan;
+    art += tint * (0.25 * smoothstep(0.06, 0.0, min(rim, ends)) + 0.9 * (1.0 - power) * smoothstep(0.08, 0.0, edge));
+    let a = 0.94 * light * smoothstep(0.0, 0.03, edge) * smoothstep(0.0, 0.07, rim) * smoothstep(0.0, 0.07, ends);
+    return vec4<f32>(art, a);
+}
+
+// ---- Papers, Scraps, Notes ----
+
+struct PaperUniform {
+    pos_scale: vec4<f32>,
+    quat: vec4<f32>,
+    tint_alpha: vec4<f32>,
+}
+
+@group(1) @binding(0) var paper_tex: texture_2d<f32>;
+@group(1) @binding(1) var paper_sampler: sampler;
+@group(2) @binding(0) var<uniform> paper_u: PaperUniform;
+
+struct PaperVertexOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) world_normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) color: vec4<f32>,
+}
+
+@vertex
+fn vs_paper(v: StaticVertexIn) -> PaperVertexOut {
+    let wp = paper_u.pos_scale.xyz + quat_rotate(v.pos * paper_u.pos_scale.w, paper_u.quat);
+    var out: PaperVertexOut;
+    out.clip_pos = camera.view_proj * vec4<f32>(wp, 1.0);
+    out.world_pos = wp;
+    out.world_normal = normalize(quat_rotate(v.normal, paper_u.quat));
+    out.uv = v.uv;
+    out.color = v.color;
+    return out;
+}
+
+@fragment
+fn fs_paper(in: PaperVertexOut) -> @location(0) vec4<f32> {
+    if paper_u.tint_alpha.a < 0.99 {
+        return paper_u.tint_alpha;
+    }
+    let tex = textureSample(paper_tex, paper_sampler, in.uv);
+    let n = normalize(in.world_normal);
+    let l = normalize(lighting.sun_dir.xyz);
+    let diff = max(dot(n, l), 0.0) * lighting.sun_dir.w * sample_shadow(in.world_pos);
+    let hemi = mix(lighting.hemi_ground.rgb, lighting.hemi_sky.rgb, 0.5 + 0.5 * n.y);
+    return vec4<f32>(tex.rgb * in.color.rgb * (hemi + diff * lighting.sun_color.rgb), tex.a);
+}
+
+// ---- 3D Voxel Card Sprites ----
+
+struct SpriteVertexIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) shade: f32,
+}
+
+struct SpriteUniform {
+    anchor_yaw: vec4<f32>,
+    scale_opacity: vec4<f32>, // scale_x, scale_y, scale_z, opacity
+    offset: vec4<f32>,        // ox, oy, 0, 0
+}
+
+@group(1) @binding(0) var sprite_tex: texture_2d<f32>;
+@group(1) @binding(1) var sprite_sampler: sampler;
+@group(2) @binding(0) var<uniform> sprite_u: SpriteUniform;
+
+struct SpriteVertexOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) shade: f32,
+}
+
+fn sprite_world(pos: vec3<f32>) -> vec3<f32> {
+    let lx = pos.x * sprite_u.scale_opacity.x + sprite_u.offset.x;
+    let ly = pos.y * sprite_u.scale_opacity.y + sprite_u.offset.y;
+    let lz = pos.z * sprite_u.scale_opacity.z;
+    let c = cos(sprite_u.anchor_yaw.w);
+    let s = sin(sprite_u.anchor_yaw.w);
+    return vec3<f32>(
+        sprite_u.anchor_yaw.x + lx * c + lz * s,
+        sprite_u.anchor_yaw.y + ly,
+        sprite_u.anchor_yaw.z - lx * s + lz * c,
+    );
+}
+
+@vertex
+fn vs_sprite(v: SpriteVertexIn) -> SpriteVertexOut {
+    var out: SpriteVertexOut;
+    out.clip_pos = camera.view_proj * vec4<f32>(sprite_world(v.pos), 1.0);
+    out.uv = v.uv;
+    out.shade = v.shade;
+    return out;
+}
+
+@vertex
+fn vs_shadow_sprite(v: SpriteVertexIn) -> @builtin(position) vec4<f32> {
+    return lighting.light_view_proj * vec4<f32>(sprite_world(v.pos), 1.0);
+}
+
+@fragment
+fn fs_sprite(in: SpriteVertexOut) -> @location(0) vec4<f32> {
+    let c = textureSample(sprite_tex, sprite_sampler, in.uv).rgb;
+    return vec4<f32>(c * in.shade, sprite_u.scale_opacity.w);
+}
+
+// ---- Background Replay Tables ----
+
+struct BgInstanceIn {
+    @location(4) pos_scale: vec4<f32>,
+    @location(5) quat: vec4<f32>,
+    @location(6) color: vec4<f32>,
+}
+
+struct BgVertexOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_normal: vec3<f32>,
+    @location(1) color: vec4<f32>,
+}
+
+@vertex
+fn vs_bg_static(v: StaticVertexIn) -> BgVertexOut {
+    var out: BgVertexOut;
+    out.clip_pos = camera.view_proj * vec4<f32>(v.pos, 1.0);
+    out.world_normal = normalize(v.normal);
+    out.color = v.color;
+    return out;
+}
+
+@vertex
+fn vs_bg_card(v: StaticVertexIn, inst: BgInstanceIn) -> BgVertexOut {
+    let wp = inst.pos_scale.xyz + quat_rotate(v.pos * inst.pos_scale.w, inst.quat);
+    var out: BgVertexOut;
+    out.clip_pos = camera.view_proj * vec4<f32>(wp, 1.0);
+    out.world_normal = normalize(quat_rotate(v.normal, inst.quat));
+    out.color = inst.color;
+    return out;
+}
+
+@fragment
+fn fs_bg(in: BgVertexOut) -> @location(0) vec4<f32> {
+    let n = normalize(in.world_normal);
+    let l = normalize(lighting.sun_dir.xyz);
+    let diff = max(dot(n, l), 0.0) * lighting.sun_dir.w * 0.65;
+    let hemi = mix(lighting.hemi_ground.rgb, lighting.hemi_sky.rgb, 0.5 + 0.5 * n.y);
+    return vec4<f32>(in.color.rgb * (hemi + diff * lighting.sun_color.rgb), 1.0);
 }

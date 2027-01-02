@@ -1,10 +1,19 @@
+mod background;
 mod cef_host;
 mod dice;
 mod effects;
+mod figures;
+mod glb;
+mod holograms;
 mod input;
+mod launcher;
 mod metrics;
+mod models;
 mod renderer;
+mod room;
 mod scene;
+mod sprites;
+mod text;
 mod textures;
 
 use std::collections::VecDeque;
@@ -19,15 +28,21 @@ use cef::{
     BrowserSettings, CefString, ImplBrowser, ImplBrowserHost, ImplFrame, RuntimeStyle, Settings,
     WindowInfo,
 };
-use cef_host::{AppShared, ClientShared, HostCommand, UserEvent};
+use background::{BackgroundInstance, SITE_COUNT, site_world_pos, site_world_quat};
+use cef_host::{AppShared, ClientShared, HostCommand, UserEvent, dispatch_host_event};
 use effects::{AuraInstance, ParticleInput};
 use input::InputState;
+use launcher::{
+    LauncherServer, build_redacted_diagnostics, discover_lan_ips, query_connected_players,
+};
 use metrics::Metrics;
 use renderer::Renderer;
 use scene::{
-    FigureLayout, FrameAura, FrameCard, FrameDie, FrameProp, LiveCard, MatLayout, RenderOptions,
-    ResolvedMark, SeatLayout, TableScene, ZoneLayout, parse_hex_color,
+    DaylightState, FigureLayout, FrameArm, FrameAura, FrameCard, FrameDie, FrameFigure,
+    FrameHologram, FramePaper, FrameProp, FrameScrap, FrameSprite, LiveCard, MatLayout,
+    RenderOptions, ResolvedMark, SeatLayout, TableScene, ZoneLayout, parse_hex_color,
 };
+use serde_json::json;
 use tabletop_client::connection::Destination;
 use tabletop_client::server_config::discover_server_txt;
 use tabletop_client::sidecar::{Sidecar, SidecarConfig, default_data_dir};
@@ -41,7 +56,9 @@ use winit::window::{Fullscreen, Window, WindowId};
 
 const USAGE: &str = "Usage: tabletop-desktop [URL] [OPTIONS]
   --server-bin PATH       Path to bundled tabletop-server sidecar binary
+  --runtime-dir PATH      Directory containing bundled CEF runtime resources/locales
   --data-dir PATH         Data directory for local sidecar and CEF cache
+  --auto-host             Start a local loopback sidecar immediately instead of the launcher
   --temp-profile          Use a temporary CEF profile removed on exit
   --osr-mode MODE         auto | gpu | cpu (default: auto)
   --stress                Start in 6-seat / 300-visible-card stress scene
@@ -60,10 +77,22 @@ enum OsrModeArg {
     Cpu,
 }
 
+impl OsrModeArg {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Gpu => "gpu",
+            Self::Cpu => "cpu",
+        }
+    }
+}
+
 struct Options {
     url: Option<String>,
     server_bin: Option<PathBuf>,
+    runtime_dir: Option<PathBuf>,
     data_dir: PathBuf,
+    auto_host: bool,
     temp_profile: bool,
     osr_mode: OsrModeArg,
     stress: bool,
@@ -79,7 +108,9 @@ impl Options {
         let mut args = env::args().skip(1);
         let mut url = None;
         let mut server_bin = None;
+        let mut runtime_dir = env::var_os("TABLETOP_RUNTIME_DIR").map(PathBuf::from);
         let mut data_dir = default_data_dir();
+        let mut auto_host = false;
         let mut temp_profile = false;
         let mut osr_mode = OsrModeArg::Auto;
         let mut stress = false;
@@ -97,9 +128,15 @@ impl Options {
                         args.next().context("--server-bin requires a path")?,
                     ));
                 }
+                "--runtime-dir" => {
+                    runtime_dir = Some(PathBuf::from(
+                        args.next().context("--runtime-dir requires a path")?,
+                    ));
+                }
                 "--data-dir" => {
                     data_dir = PathBuf::from(args.next().context("--data-dir requires a path")?);
                 }
+                "--auto-host" => auto_host = true,
                 "--temp-profile" => temp_profile = true,
                 "--osr-mode" => {
                     let val = args.next().context("--osr-mode requires auto|gpu|cpu")?;
@@ -148,7 +185,9 @@ impl Options {
         Ok(Some(Self {
             url,
             server_bin,
+            runtime_dir,
             data_dir,
+            auto_host,
             temp_profile,
             osr_mode,
             stress,
@@ -193,37 +232,133 @@ fn find_sidecar_binary(explicit: Option<PathBuf>) -> Result<PathBuf> {
         .with_context(|| format!("Could not find bundled sidecar binary {bin_name}; pass --server-bin or build native/sidecar"))
 }
 
-fn resolve_target_url(options: &Options) -> Result<(Url, Option<Sidecar>)> {
-    if let Some(raw) = &options.url {
-        let dest = Destination::parse(raw)?;
-        let url = match dest.room {
-            Some(room) => dest.base.join(&format!("/t/{room}"))?,
-            None => dest.base,
-        };
-        return Ok((url, None));
+struct InitialTarget {
+    target_url: Url,
+    sidecar: Option<Sidecar>,
+    launcher: Option<LauncherServer>,
+    last_retry_url: Option<Url>,
+    launcher_error: Option<String>,
+}
+
+fn destination_url(dest: Destination) -> Result<Url> {
+    match dest.room {
+        Some(room) => dest
+            .base
+            .join(&format!("/t/{room}"))
+            .context("Could not build room URL"),
+        None => Ok(dest.base),
     }
-    if let Some((path, dest)) = discover_server_txt()? {
-        eprintln!("[desktop] Using server.txt from {}", path.display());
-        let url = match dest.room {
-            Some(room) => dest.base.join(&format!("/t/{room}"))?,
-            None => dest.base,
-        };
-        return Ok((url, None));
-    }
+}
+
+fn spawn_local_sidecar(
+    options: &Options,
+    lan: bool,
+    public_url: Option<String>,
+) -> Result<Sidecar> {
     let sidecar_bin = find_sidecar_binary(options.server_bin.clone())?;
     let mut config = SidecarConfig::new(&sidecar_bin, &options.data_dir);
-    config.host = "127.0.0.1".into();
+    config.host = if lan {
+        "0.0.0.0".into()
+    } else {
+        "127.0.0.1".into()
+    };
     config.port = 0;
-    eprintln!("[desktop] Spawning bundled sidecar {}", sidecar_bin.display());
+    config.public_url = public_url.filter(|s| !s.trim().is_empty());
+    eprintln!(
+        "[desktop] Spawning bundled sidecar {} (host={})",
+        sidecar_bin.display(),
+        config.host
+    );
     let sidecar = Sidecar::spawn(config)?;
-    let url = sidecar.url().clone();
-    eprintln!("[desktop] Sidecar ready at {url} (pid {})", sidecar.pid());
-    Ok((url, Some(sidecar)))
+    eprintln!(
+        "[desktop] Sidecar ready at {} (pid {})",
+        sidecar.url(),
+        sidecar.pid()
+    );
+    Ok(sidecar)
+}
+
+fn open_launcher_target(error: Option<String>, retry_url: Option<Url>) -> Result<InitialTarget> {
+    let launcher = LauncherServer::start().context("Could not start local launcher HTTP server")?;
+    let target_url = launcher.url().clone();
+    if let Some(err) = &error {
+        eprintln!("[desktop] Opening launcher recovery: {err}");
+    }
+    Ok(InitialTarget {
+        target_url,
+        sidecar: None,
+        launcher: Some(launcher),
+        last_retry_url: retry_url,
+        launcher_error: error,
+    })
+}
+
+fn resolve_initial_target(options: &Options) -> Result<InitialTarget> {
+    if let Some(raw) = &options.url {
+        return match Destination::parse(raw).and_then(destination_url) {
+            Ok(url) => Ok(InitialTarget {
+                target_url: url.clone(),
+                sidecar: None,
+                launcher: None,
+                last_retry_url: Some(url),
+                launcher_error: None,
+            }),
+            Err(err) => open_launcher_target(Some(format!("Invalid server URL '{raw}': {err}")), None),
+        };
+    }
+    match discover_server_txt() {
+        Ok(Some((path, dest))) => {
+            eprintln!("[desktop] Using server.txt from {}", path.display());
+            match destination_url(dest) {
+                Ok(url) => {
+                    return Ok(InitialTarget {
+                        target_url: url.clone(),
+                        sidecar: None,
+                        launcher: None,
+                        last_retry_url: Some(url),
+                        launcher_error: None,
+                    });
+                }
+                Err(err) => {
+                    return open_launcher_target(
+                        Some(format!("Invalid URL in {}: {err}", path.display())),
+                        None,
+                    );
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(err) => {
+            return open_launcher_target(Some(format!("Invalid server.txt: {err}")), None);
+        }
+    }
+    if options.auto_host {
+        let sidecar = spawn_local_sidecar(options, false, None)?;
+        let url = sidecar.url().clone();
+        return Ok(InitialTarget {
+            target_url: url.clone(),
+            sidecar: Some(sidecar),
+            launcher: None,
+            last_retry_url: Some(url),
+            launcher_error: None,
+        });
+    }
+    open_launcher_target(None, None)
 }
 
 struct DesktopAppState {
     options: Options,
     target_url: Url,
+    sidecar: Option<Sidecar>,
+    launcher: Option<LauncherServer>,
+    last_retry_url: Option<Url>,
+    launcher_error: Option<String>,
+    pending_host_state_push: bool,
+    local_lan: bool,
+    local_public_url: Option<String>,
+    quit_confirmed: bool,
+    quit_prompt_active: bool,
+    force_close_pending: bool,
     app_shared: Arc<AppShared>,
     proxy: winit::event_loop::EventLoopProxy<UserEvent>,
     window: Option<Arc<Window>>,
@@ -275,8 +410,157 @@ impl DesktopAppState {
         }
     }
 
-    fn drain_commands(&mut self) {
+    fn ensure_launcher(&mut self) -> Option<Url> {
+        if self.launcher.is_none() {
+            match LauncherServer::start() {
+                Ok(server) => self.launcher = Some(server),
+                Err(err) => {
+                    eprintln!("[desktop] Failed to start launcher server: {err}");
+                    return None;
+                }
+            }
+        }
+        self.launcher.as_ref().map(|s| s.url().clone())
+    }
+
+    fn navigate_to(&mut self, url: &Url) {
+        self.target_url = url.clone();
+        if let Some(shared) = &self.client_shared {
+            if let Ok(mut loaded) = shared.main_frame_loaded.lock() {
+                *loaded = false;
+            }
+            if let Ok(mut err) = shared.load_error.lock() {
+                *err = None;
+            }
+            if let Some(frame) = shared.main_frame() {
+                frame.load_url(Some(&CefString::from(url.as_str())));
+            }
+        }
+    }
+
+    fn push_host_state(&mut self) {
+        let Some(frame) = self.client_shared.as_ref().and_then(|s| s.main_frame()) else {
+            return;
+        };
+        let running = self.sidecar.as_mut().is_some_and(Sidecar::is_running);
+        let url = self.sidecar.as_ref().map(|s| s.url().to_string());
+        let (connected_players, active_tables) = if running {
+            self.sidecar
+                .as_ref()
+                .and_then(|s| query_connected_players(s.url()))
+                .unwrap_or((0, 0))
+        } else {
+            (0, 0)
+        };
+        let logs = self
+            .sidecar
+            .as_ref()
+            .map(Sidecar::logs)
+            .unwrap_or_default();
+        let lan_ips = if self.local_lan {
+            discover_lan_ips()
+        } else {
+            Vec::new()
+        };
+        let payload = json!({
+            "type": "hostState",
+            "running": running,
+            "lan": self.local_lan,
+            "url": url,
+            "publicUrl": self.local_public_url,
+            "dataDir": self.options.data_dir.display().to_string(),
+            "lanIps": lan_ips,
+            "connectedPlayers": connected_players,
+            "activeTables": active_tables,
+            "logs": logs,
+            "error": self.launcher_error,
+            "retryUrl": self.last_retry_url.as_ref().map(Url::as_str),
+        });
+        dispatch_host_event(&frame, &payload);
+    }
+
+    fn metrics_summary_json(&self) -> serde_json::Value {
+        let (width, height, adapter, supports_dmabuf, present_mode) = self
+            .client_shared
+            .as_ref()
+            .and_then(|s| s.renderer.lock().ok())
+            .map(|r| {
+                (
+                    r.logical_size[0],
+                    r.logical_size[1],
+                    r.adapter_info.clone(),
+                    r.supports_dmabuf,
+                    r.present_mode_name.clone(),
+                )
+            })
+            .unwrap_or((
+                self.options.width,
+                self.options.height,
+                "unknown".into(),
+                false,
+                "unknown".into(),
+            ));
+        self.metrics
+            .lock()
+            .ok()
+            .map(|m| {
+                m.summary_json(
+                    width,
+                    height,
+                    self.scene.last_card_count,
+                    self.scene.last_seat_count,
+                    &adapter,
+                    supports_dmabuf,
+                    &present_mode,
+                )
+            })
+            .unwrap_or_else(|| json!({}))
+    }
+
+    fn maybe_handle_load_error(&mut self) {
+        let err = self
+            .client_shared
+            .as_ref()
+            .and_then(|s| s.load_error.lock().ok().and_then(|mut g| g.take()));
+        let Some((failed_url, code, text)) = err else {
+            return;
+        };
+        if self
+            .launcher
+            .as_ref()
+            .is_some_and(|l| failed_url.starts_with(l.url().as_str()))
+        {
+            eprintln!("[desktop] Launcher page load error ({code}): {text}");
+            return;
+        }
+        eprintln!("[desktop] Failed to load {failed_url} ({code}): {text}");
+        if let Ok(parsed) = Url::parse(&failed_url) {
+            self.last_retry_url = Some(parsed);
+        }
+        self.launcher_error = Some(format!("Could not reach {failed_url}: {text} (code {code})"));
+        self.pending_host_state_push = true;
+        if let Some(launcher_url) = self.ensure_launcher() {
+            self.navigate_to(&launcher_url);
+        }
+    }
+
+    fn flush_ready_sprites(&self) {
         let Some(shared) = &self.client_shared else {
+            return;
+        };
+        let urls = match shared.renderer.lock() {
+            Ok(mut r) => r.textures.take_ready_sprite_urls(),
+            Err(_) => return,
+        };
+        if !urls.is_empty()
+            && let Some(frame) = shared.main_frame()
+        {
+            dispatch_host_event(&frame, &json!({ "type": "spriteReady", "urls": urls }));
+        }
+    }
+
+    fn drain_commands(&mut self) {
+        let Some(shared) = self.client_shared.clone() else {
             return;
         };
         let pending: Vec<HostCommand> = match shared.commands.lock() {
@@ -393,6 +677,11 @@ impl DesktopAppState {
                     auras,
                     props,
                     dice,
+                    figures,
+                    holograms,
+                    papers,
+                    scraps,
+                    sprites,
                 } => {
                     self.scene.camera.sync_external(
                         camera.eye,
@@ -461,11 +750,272 @@ impl DesktopAppState {
                             }
                         })
                         .collect();
+                    let frame_figures = figures
+                        .into_iter()
+                        .filter(|f| f.visible)
+                        .map(|f| {
+                            let _ = f.neck_spots;
+                            let _ = f.chest_yaw;
+                            FrameFigure {
+                                seat: f.seat,
+                                kind: f.kind,
+                                online: f.online,
+                                label: f.label,
+                                color: f.color,
+                                portrait_url: f.portrait_url,
+                                seat_pos: f.seat_pos,
+                                seat_yaw: f.seat_yaw,
+                                head_pos: f.head_pos,
+                                head_quat: f.head_quat,
+                                head_scale_y: f.head_scale_y,
+                                chest_yaw: f.chest_yaw,
+                                neck: f.neck,
+                                arms: [
+                                    FrameArm {
+                                        shoulder: f.arms[0].shoulder,
+                                        elbow: f.arms[0].elbow,
+                                        hand: f.arms[0].hand,
+                                        hand_quat: f.arms[0].hand_quat,
+                                        holding: f.arms[0].holding,
+                                        green: f.arms[0].green,
+                                    },
+                                    FrameArm {
+                                        shoulder: f.arms[1].shoulder,
+                                        elbow: f.arms[1].elbow,
+                                        hand: f.arms[1].hand,
+                                        hand_quat: f.arms[1].hand_quat,
+                                        holding: f.arms[1].holding,
+                                        green: f.arms[1].green,
+                                    },
+                                ],
+                                label_pos: f.label_pos,
+                            }
+                        })
+                        .collect();
+                    let frame_holograms = holograms
+                        .into_iter()
+                        .map(|h| {
+                            let _ = &h.id;
+                            FrameHologram {
+                                pos: h.pos,
+                                yaw: h.yaw,
+                                w: h.w,
+                                h: h.h,
+                                foot: h.foot,
+                                art_url: h.art_url,
+                                card_front_url: h.card_front_url,
+                                box_uv: h.box_uv,
+                                power: h.power,
+                                light: h.light,
+                                time: h.time,
+                                plain: h.plain,
+                                vitals_text: h.vitals_text,
+                                vitals_hurt: h.vitals_hurt,
+                            }
+                        })
+                        .collect();
+                    let frame_papers = papers
+                        .into_iter()
+                        .map(|p| FramePaper {
+                            id: p.id,
+                            pos: p.pos,
+                            yaw: p.yaw,
+                            scale: p.scale,
+                            text: p.text,
+                            hurt: p.hurt,
+                        })
+                        .collect();
+                    let frame_scraps = scraps
+                        .into_iter()
+                        .map(|s| {
+                            let _ = &s.id;
+                            FrameScrap {
+                                pos: s.pos,
+                                quat: s.quat,
+                                scale: s.scale,
+                                kind: s.kind,
+                                text: s.text,
+                                draw: s.draw,
+                                tint: s.tint,
+                                ink: s.ink,
+                            }
+                        })
+                        .collect();
+                    let frame_sprites = sprites
+                        .into_iter()
+                        .map(|s| FrameSprite {
+                            front_url: s.front_url,
+                            back_url: s.back_url,
+                            side: s.side,
+                            anchor: s.anchor,
+                            yaw: s.yaw,
+                            scale: s.scale,
+                            height: s.height,
+                            front_offset: s.front_offset,
+                            back_offset: s.back_offset,
+                            time_ms: s.time_ms.max(0.0) as u32,
+                            opacity: s.opacity.clamp(0.0, 1.0),
+                        })
+                        .collect();
                     self.scene.set_frame_cards(frame_cards);
-                    self.scene.set_frame_extras(frame_auras, frame_props, frame_dice);
+                    self.scene.set_frame_extras(
+                        frame_auras,
+                        frame_props,
+                        frame_dice,
+                        frame_figures,
+                        frame_holograms,
+                        frame_papers,
+                        frame_scraps,
+                        frame_sprites,
+                    );
                     if let Ok(mut renderer) = shared.renderer.lock() {
                         renderer.sync_textures_for_scene(&self.scene);
                     }
+                }
+                HostCommand::SetDaylight {
+                    to,
+                    light,
+                    sun,
+                    lamps,
+                    shine,
+                    high,
+                    low,
+                    outside,
+                } => {
+                    self.scene.daylight = DaylightState {
+                        to,
+                        light,
+                        sun,
+                        lamps,
+                        shine,
+                        high,
+                        low,
+                        outside,
+                    };
+                }
+                HostCommand::SetBackground {
+                    enabled,
+                    table_count,
+                    updates,
+                } => {
+                    if let Ok(mut renderer) = shared.renderer.lock() {
+                        renderer.bg.enabled = enabled;
+                        renderer.bg.table_count = table_count.min(SITE_COUNT);
+                        for u in updates {
+                            if u.site >= SITE_COUNT {
+                                continue;
+                            }
+                            let mut list = Vec::with_capacity(u.cards.len() + u.stacks.len());
+                            for c in u.cards {
+                                let wp = site_world_pos(u.site, c.p);
+                                let wq = site_world_quat(u.site, c.q);
+                                let col =
+                                    parse_hex_color(&c.color).unwrap_or([0.24, 0.28, 0.36, 1.0]);
+                                list.push(BackgroundInstance {
+                                    pos_scale: [wp[0], wp[1], wp[2], 1.0],
+                                    quat: wq,
+                                    color: col,
+                                });
+                            }
+                            for st in u.stacks {
+                                let wp = site_world_pos(u.site, [st.p[0], st.p[1] + st.height * 0.5, st.p[2]]);
+                                let half = st.yaw * 0.5;
+                                let wq = site_world_quat(u.site, [0.0, half.sin(), 0.0, half.cos()]);
+                                list.push(BackgroundInstance {
+                                    pos_scale: [wp[0], wp[1], wp[2], 1.0],
+                                    quat: wq,
+                                    color: [0.22, 0.25, 0.32, 1.0],
+                                });
+                            }
+                            renderer.bg.site_cards[u.site] = list;
+                        }
+                        renderer.sync_background_instances();
+                    }
+                }
+                HostCommand::HostGetState => {
+                    self.push_host_state();
+                }
+                HostCommand::HostStartLocal { lan, public_url } => {
+                    if let Some(mut old) = self.sidecar.take() {
+                        let _ = old.stop();
+                    }
+                    self.local_lan = lan;
+                    self.local_public_url = public_url.clone().filter(|s| !s.trim().is_empty());
+                    match spawn_local_sidecar(&self.options, lan, self.local_public_url.clone()) {
+                        Ok(sidecar) => {
+                            self.last_retry_url = Some(sidecar.url().clone());
+                            self.launcher_error = None;
+                            self.sidecar = Some(sidecar);
+                            self.quit_confirmed = false;
+                        }
+                        Err(err) => {
+                            self.launcher_error = Some(format!("Could not start local server: {err:#}"));
+                        }
+                    }
+                    self.push_host_state();
+                }
+                HostCommand::HostStopLocal => {
+                    if let Some(mut old) = self.sidecar.take() {
+                        let _ = old.stop();
+                    }
+                    self.local_lan = false;
+                    self.quit_confirmed = false;
+                    self.quit_prompt_active = false;
+                    self.push_host_state();
+                }
+                HostCommand::HostConnect { url } => {
+                    match Destination::parse(&url).and_then(destination_url) {
+                        Ok(resolved) => {
+                            self.launcher_error = None;
+                            self.last_retry_url = Some(resolved.clone());
+                            self.navigate_to(&resolved);
+                        }
+                        Err(err) => {
+                            self.launcher_error = Some(format!("Invalid server URL '{url}': {err}"));
+                            self.push_host_state();
+                        }
+                    }
+                }
+                HostCommand::HostRetry => {
+                    if let Some(retry) = self.last_retry_url.clone() {
+                        self.launcher_error = None;
+                        self.navigate_to(&retry);
+                    }
+                }
+                HostCommand::HostOpenLauncher => {
+                    self.pending_host_state_push = true;
+                    if let Some(launcher_url) = self.ensure_launcher() {
+                        self.navigate_to(&launcher_url);
+                    }
+                }
+                HostCommand::HostExportDiagnostics => {
+                    let adapter = shared
+                        .renderer
+                        .lock()
+                        .map(|r| r.adapter_info.clone())
+                        .unwrap_or_else(|_| "unknown".into());
+                    let summary = self.metrics_summary_json();
+                    let logs = self.sidecar.as_ref().map(Sidecar::logs).unwrap_or_default();
+                    let report = build_redacted_diagnostics(
+                        &adapter,
+                        self.options.osr_mode.as_str(),
+                        summary,
+                        &logs,
+                    );
+                    if let Some(frame) = shared.main_frame() {
+                        dispatch_host_event(
+                            &frame,
+                            &json!({ "type": "diagnostics", "report": report }),
+                        );
+                    }
+                }
+                HostCommand::ConfirmQuit => {
+                    self.quit_confirmed = true;
+                    self.quit_prompt_active = false;
+                    self.force_close_pending = true;
+                }
+                HostCommand::CancelQuit => {
+                    self.quit_prompt_active = false;
                 }
                 HostCommand::SetOptions {
                     quality,
@@ -749,6 +1299,7 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
             commands: Mutex::new(VecDeque::new()),
             fallback_to_cpu_requested: Mutex::new(false),
             main_frame_loaded: Mutex::new(false),
+            load_error: Mutex::new(None),
         });
 
         self.create_browser(Arc::clone(&shared), self.use_shared_texture);
@@ -784,7 +1335,30 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
         let host = self.client_shared.as_ref().and_then(|s| s.browser_host());
 
         match event {
-            WindowEvent::CloseRequested => self.begin_close(event_loop),
+            WindowEvent::CloseRequested => {
+                if self.sidecar.as_mut().is_some_and(Sidecar::is_running)
+                    && !self.quit_confirmed
+                    && self.options.benchmark_secs.is_none()
+                    && let Some(sidecar) = &self.sidecar
+                    && let Some((players, tables)) = query_connected_players(sidecar.url())
+                    && players > 0
+                    && let Some(frame) = self.client_shared.as_ref().and_then(|s| s.main_frame())
+                {
+                    if !self.quit_prompt_active {
+                        self.quit_prompt_active = true;
+                        dispatch_host_event(
+                            &frame,
+                            &json!({
+                                "type": "quitConfirm",
+                                "players": players,
+                                "tables": tables,
+                            }),
+                        );
+                    }
+                    return;
+                }
+                self.begin_close(event_loop);
+            }
             WindowEvent::Resized(physical) => {
                 if let Some(shared) = &self.client_shared {
                     let scale = self
@@ -913,6 +1487,22 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
             cef::do_message_loop_work();
         }
         self.drain_commands();
+        if self.force_close_pending {
+            self.force_close_pending = false;
+            self.begin_close(event_loop);
+            return;
+        }
+        self.maybe_handle_load_error();
+        if self.pending_host_state_push
+            && self
+                .client_shared
+                .as_ref()
+                .is_some_and(|s| s.main_frame_loaded.lock().is_ok_and(|g| *g))
+        {
+            self.pending_host_state_push = false;
+            self.push_host_state();
+        }
+        self.flush_ready_sprites();
         self.maybe_fallback_to_cpu();
         self.maybe_run_eval_js();
 
@@ -961,8 +1551,8 @@ fn main() -> Result<()> {
     };
 
     let mut metrics = Metrics::new(start_instant, "pending");
-    let (target_url, mut sidecar) = resolve_target_url(&options)?;
-    if sidecar.is_some() {
+    let mut initial = resolve_initial_target(&options)?;
+    if initial.sidecar.is_some() {
         metrics.sidecar_ready_ms = Some(start_instant.elapsed().as_secs_f64() * 1000.0);
     }
 
@@ -982,7 +1572,19 @@ fn main() -> Result<()> {
         .ok()
         .and_then(|p| p.parent().map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("."));
-    let locales_dir = exe_dir.join("locales");
+    let runtime_dir = options.runtime_dir.clone().unwrap_or_else(|| exe_dir.clone());
+    let locales_dir = runtime_dir.join("locales");
+    let subprocess_name = if cfg!(windows) {
+        "tabletop-desktop.exe"
+    } else {
+        "tabletop-desktop"
+    };
+    let subprocess_candidate = runtime_dir.join(subprocess_name);
+    let browser_subprocess_path = if options.runtime_dir.is_some() && subprocess_candidate.is_file() {
+        CefString::from(subprocess_candidate.to_string_lossy().as_ref())
+    } else {
+        CefString::default()
+    };
 
     let settings = Settings {
         no_sandbox: 1,
@@ -992,8 +1594,9 @@ fn main() -> Result<()> {
         disable_signal_handlers: 1,
         background_color: 0x0000_0000,
         root_cache_path: CefString::from(cache_dir.to_string_lossy().as_ref()),
-        resources_dir_path: CefString::from(exe_dir.to_string_lossy().as_ref()),
+        resources_dir_path: CefString::from(runtime_dir.to_string_lossy().as_ref()),
         locales_dir_path: CefString::from(locales_dir.to_string_lossy().as_ref()),
+        browser_subprocess_path,
         ..Default::default()
     };
 
@@ -1004,7 +1607,7 @@ fn main() -> Result<()> {
         std::ptr::null_mut(),
     );
     if initialized == 0 {
-        if let Some(sidecar) = sidecar.as_mut() {
+        if let Some(sidecar) = initial.sidecar.as_mut() {
             let _ = sidecar.stop();
         }
         bail!("cef_initialize failed (exit code {})", cef::get_exit_code());
@@ -1018,11 +1621,22 @@ fn main() -> Result<()> {
     app_shared.set_proxy(proxy.clone());
 
     let metrics = Arc::new(Mutex::new(metrics));
+    let pending_host_state_push = initial.launcher.is_some() && initial.launcher_error.is_some();
     let mut state = DesktopAppState {
         scene: TableScene::new(options.stress),
         input: InputState::new(1.0),
         options,
-        target_url,
+        target_url: initial.target_url,
+        sidecar: initial.sidecar,
+        launcher: initial.launcher,
+        last_retry_url: initial.last_retry_url,
+        launcher_error: initial.launcher_error,
+        pending_host_state_push,
+        local_lan: false,
+        local_public_url: None,
+        quit_confirmed: false,
+        quit_prompt_active: false,
+        force_close_pending: false,
         app_shared,
         proxy,
         window: None,
@@ -1045,9 +1659,10 @@ fn main() -> Result<()> {
 
     drop(state.client_shared.take());
     drop(state.window.take());
+    drop(state.launcher.take());
     cef::shutdown();
 
-    if let Some(mut sidecar) = sidecar.take() {
+    if let Some(mut sidecar) = state.sidecar.take() {
         sidecar.stop()?;
     }
     if let Some(dir) = temp_profile_dir {

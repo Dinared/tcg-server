@@ -59,6 +59,7 @@ pub struct MatLayout {
 }
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub struct FigureLayout {
     pub seat: usize,
     pub color: [f32; 4],
@@ -141,6 +142,125 @@ pub struct FrameDie {
     pub pos: [f32; 3],
     pub quat: [f32; 4],
     pub scale: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct FrameArm {
+    pub shoulder: [f32; 3],
+    pub elbow: [f32; 3],
+    pub hand: [f32; 3],
+    pub hand_quat: [f32; 4],
+    pub holding: bool,
+    pub green: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct FrameFigure {
+    pub seat: usize,
+    pub kind: String,
+    pub online: bool,
+    pub label: String,
+    pub color: String,
+    pub portrait_url: String,
+    pub seat_pos: [f32; 3],
+    pub seat_yaw: f32,
+    pub head_pos: [f32; 3],
+    pub head_quat: [f32; 4],
+    pub head_scale_y: f32,
+    pub chest_yaw: f32,
+    pub neck: [[f32; 3]; 4],
+    pub arms: [FrameArm; 2],
+    pub label_pos: [f32; 3],
+}
+
+#[derive(Clone, Debug)]
+pub struct FrameHologram {
+    pub pos: [f32; 3],
+    pub yaw: f32,
+    pub w: f32,
+    pub h: f32,
+    pub foot: f32,
+    pub art_url: Option<String>,
+    pub card_front_url: Option<String>,
+    pub box_uv: [f32; 4],
+    pub power: f32,
+    pub light: f32,
+    pub time: f32,
+    pub plain: bool,
+    pub vitals_text: Option<String>,
+    pub vitals_hurt: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct FramePaper {
+    pub id: String,
+    pub pos: [f32; 3],
+    pub yaw: f32,
+    pub scale: f32,
+    pub text: String,
+    pub hurt: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct FrameScrap {
+    pub pos: [f32; 3],
+    pub quat: [f32; 4],
+    pub scale: f32,
+    pub kind: String,
+    pub text: String,
+    pub draw: String,
+    pub tint: String,
+    pub ink: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct FrameSprite {
+    pub front_url: String,
+    pub back_url: String,
+    pub side: String,
+    pub anchor: [f32; 3],
+    pub yaw: f32,
+    pub scale: f32,
+    pub height: f32,
+    pub front_offset: [f32; 2],
+    pub back_offset: [f32; 2],
+    pub time_ms: u32,
+    pub opacity: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct DaylightState {
+    pub to: [f32; 3],
+    pub light: f32,
+    pub sun: f32,
+    pub lamps: f32,
+    pub shine: [f32; 3],
+    pub high: [f32; 3],
+    pub low: [f32; 3],
+    pub outside: [f32; 3],
+}
+
+impl Default for DaylightState {
+    fn default() -> Self {
+        Self {
+            to: [-0.7, 0.55, 0.45],
+            light: 0.85,
+            sun: 0.8,
+            lamps: 0.15,
+            shine: [1.0, 0.94, 0.84],
+            high: [0.33, 0.55, 0.80],
+            low: [0.78, 0.86, 0.88],
+            outside: [0.85, 0.88, 0.90],
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ClothMatDraw {
+    pub center: [f32; 3],
+    pub yaw: f32,
+    pub color: [f32; 4],
+    pub url: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -384,6 +504,14 @@ pub struct TableScene {
     pub frame_auras: Vec<FrameAura>,
     pub frame_props: Vec<FrameProp>,
     pub frame_dice: Vec<FrameDie>,
+    pub frame_figures: Vec<FrameFigure>,
+    pub frame_holograms: Vec<FrameHologram>,
+    pub frame_papers: Vec<FramePaper>,
+    pub frame_scraps: Vec<FrameScrap>,
+    pub frame_sprites: Vec<FrameSprite>,
+    pub daylight: DaylightState,
+    pub table_bounds: (f32, f32, f32), // center_x, width, depth
+    pub cloth_mats: Vec<ClothMatDraw>,
     pub particles: ParticlePool,
     pub options: RenderOptions,
     pub marks: Vec<ResolvedMark>,
@@ -416,6 +544,14 @@ impl TableScene {
             frame_auras: Vec::new(),
             frame_props: Vec::new(),
             frame_dice: Vec::new(),
+            frame_figures: Vec::new(),
+            frame_holograms: Vec::new(),
+            frame_papers: Vec::new(),
+            frame_scraps: Vec::new(),
+            frame_sprites: Vec::new(),
+            daylight: DaylightState::default(),
+            table_bounds: (0.0, 10.5, 7.6),
+            cloth_mats: Vec::new(),
             particles: ParticlePool::new(),
             options: RenderOptions::default(),
             marks: Vec::new(),
@@ -445,6 +581,11 @@ impl TableScene {
         self.frame_auras.clear();
         self.frame_props.clear();
         self.frame_dice.clear();
+        self.frame_figures.clear();
+        self.frame_holograms.clear();
+        self.frame_papers.clear();
+        self.frame_scraps.clear();
+        self.frame_sprites.clear();
         self.particles.clear();
         self.marks.clear();
         self.sketch = None;
@@ -466,6 +607,11 @@ impl TableScene {
         self.frame_auras.clear();
         self.frame_props.clear();
         self.frame_dice.clear();
+        self.frame_figures.clear();
+        self.frame_holograms.clear();
+        self.frame_papers.clear();
+        self.frame_scraps.clear();
+        self.frame_sprites.clear();
         self.particles.clear();
         self.marks.clear();
         self.sketch = None;
@@ -498,10 +644,20 @@ impl TableScene {
         auras: Vec<FrameAura>,
         props: Vec<FrameProp>,
         dice: Vec<FrameDie>,
+        figures: Vec<FrameFigure>,
+        holograms: Vec<FrameHologram>,
+        papers: Vec<FramePaper>,
+        scraps: Vec<FrameScrap>,
+        sprites: Vec<FrameSprite>,
     ) {
         self.frame_auras = auras;
         self.frame_props = props;
         self.frame_dice = dice;
+        self.frame_figures = figures;
+        self.frame_holograms = holograms;
+        self.frame_papers = papers;
+        self.frame_scraps = scraps;
+        self.frame_sprites = sprites;
         self.auras_dirty = true;
     }
 
@@ -602,6 +758,8 @@ impl TableScene {
 
         if self.stress_mode {
             self.last_seat_count = 6;
+            self.table_bounds = (0.0, 19.0, 9.6);
+            self.cloth_mats.clear();
             let (table_w, table_d) = (19.0_f32, 9.6_f32);
             push_table_slab(&mut out, 0.0, table_w, table_d);
             let xs = [-5.8, 0.0, 5.8];
@@ -635,7 +793,8 @@ impl TableScene {
             let left = min_x - MAT_W * 0.5 - 0.55;
             let right = mats_right + shared_extra;
             let depth = 2.0 * MAT_D + MAT_GAP + 0.9;
-            push_table_slab(&mut out, (left + right) * 0.5, right - left, depth);
+            self.table_bounds = ((left + right) * 0.5, right - left, depth);
+            self.cloth_mats.clear();
 
             // Shared zone pads beside the mats.
             for z in self.room_zones.iter().filter(|z| z.shared) {
@@ -648,16 +807,15 @@ impl TableScene {
                 });
             }
 
-            // Personal playmats and subtle zone outline pads.
+            // Personal cloth playmats and subtle zone outline pads.
             for (i, seat) in self.live_seats.iter().enumerate() {
                 let mat = self.live_mats.get(i).and_then(Option::as_ref);
                 let mat_color = mat.map_or(palette[i % palette.len()], |m| m.color);
-                out.push(BoxInstance {
-                    center: [seat.x, 0.004, seat.z],
+                self.cloth_mats.push(ClothMatDraw {
+                    center: [seat.x, 0.0, seat.z],
                     yaw: seat.yaw,
-                    half_extents: [MAT_W * 0.5, 0.004, MAT_D * 0.5],
-                    kind: 1,
                     color: mat_color,
+                    url: mat.and_then(|m| m.picture_url.clone()),
                 });
                 if let Some(url) = mat.and_then(|m| m.picture_url.clone()) {
                     textured_mats.push(TexturedMatDraw {
@@ -671,7 +829,7 @@ impl TableScene {
                     let wx = seat.x + z.x * cy + z.z * sy;
                     let wz = seat.z - z.x * sy + z.z * cy;
                     out.push(BoxInstance {
-                        center: [wx, 0.009, wz],
+                        center: [wx, 0.003, wz],
                         yaw: seat.yaw,
                         half_extents: [CARD_W * 0.54, 0.0015, CARD_H * 0.54],
                         kind: 4,
@@ -680,37 +838,13 @@ impl TableScene {
                 }
             }
 
-            // Seated opponent bust placeholders for spatial orientation and voice anchors.
-            for fig in &self.live_figures {
-                if let Some(seat) = self.live_seats.get(fig.seat) {
-                    let dir = if seat.yaw != 0.0 { -1.0 } else { 1.0 };
-                    let color = if fig.online {
-                        fig.color
-                    } else {
-                        [fig.color[0] * 0.45, fig.color[1] * 0.45, fig.color[2] * 0.45, 1.0]
-                    };
-                    // Torso + head.
-                    out.push(BoxInstance {
-                        center: [seat.x, 0.65, seat.z + dir * 2.25],
-                        yaw: seat.yaw,
-                        half_extents: [0.42, 0.55, 0.22],
-                        kind: 5,
-                        color,
-                    });
-                    out.push(BoxInstance {
-                        center: [seat.x, 1.50, seat.z + dir * 2.20],
-                        yaw: seat.yaw,
-                        half_extents: [0.24, 0.26, 0.24],
-                        kind: 5,
-                        color: [0.88, 0.78, 0.68, 1.0],
-                    });
-                }
-            }
             return (out, textured_mats);
         }
 
         // Default 2-player placeholder table.
         self.last_seat_count = 2;
+        self.table_bounds = (0.0, 10.5, 7.6);
+        self.cloth_mats.clear();
         push_table_slab(&mut out, 0.0, 10.5, 7.6);
         for (s, (sz, yaw)) in [(1.95_f32, 0.0_f32), (-1.95_f32, PI)].into_iter().enumerate() {
             out.push(BoxInstance {

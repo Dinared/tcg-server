@@ -54,8 +54,156 @@ pub struct FigureSpec {
     #[serde(default)]
     pub label: String,
     pub color: String,
+    #[allow(dead_code)]
+    #[serde(default, rename = "portraitUrl")]
+    pub portrait_url: String,
     #[serde(default)]
     pub online: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ArmSpec {
+    pub shoulder: [f32; 3],
+    pub elbow: [f32; 3],
+    pub hand: [f32; 3],
+    #[serde(rename = "handQuat")]
+    pub hand_quat: [f32; 4],
+    #[serde(default)]
+    pub holding: bool,
+    #[serde(default)]
+    pub green: f32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FrameFigureSpec {
+    pub seat: usize,
+    pub kind: String,
+    pub visible: bool,
+    #[serde(default)]
+    pub online: bool,
+    #[serde(default)]
+    pub label: String,
+    pub color: String,
+    #[allow(dead_code)]
+    #[serde(default, rename = "portraitUrl")]
+    pub portrait_url: String,
+    #[serde(rename = "seatPos")]
+    pub seat_pos: [f32; 3],
+    #[serde(rename = "seatYaw")]
+    pub seat_yaw: f32,
+    #[serde(rename = "headPos")]
+    pub head_pos: [f32; 3],
+    #[serde(rename = "headQuat")]
+    pub head_quat: [f32; 4],
+    #[serde(default = "default_one", rename = "headScaleY")]
+    pub head_scale_y: f32,
+    #[serde(default, rename = "chestYaw")]
+    pub chest_yaw: f32,
+    pub neck: [[f32; 3]; 4],
+    #[serde(default, rename = "neckSpots")]
+    pub neck_spots: f32,
+    pub arms: [ArmSpec; 2],
+    #[serde(rename = "labelPos")]
+    pub label_pos: [f32; 3],
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FrameHologramSpec {
+    pub id: String,
+    pub pos: [f32; 3],
+    pub yaw: f32,
+    pub w: f32,
+    pub h: f32,
+    pub foot: f32,
+    #[serde(default, rename = "artUrl")]
+    pub art_url: Option<String>,
+    #[serde(default, rename = "cardFrontUrl")]
+    pub card_front_url: Option<String>,
+    #[serde(rename = "box")]
+    pub box_uv: [f32; 4],
+    pub power: f32,
+    pub light: f32,
+    pub time: f32,
+    #[serde(default)]
+    pub plain: bool,
+    #[serde(default, rename = "vitalsText")]
+    pub vitals_text: Option<String>,
+    #[serde(default, rename = "vitalsHurt")]
+    pub vitals_hurt: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FramePaperSpec {
+    pub id: String,
+    pub pos: [f32; 3],
+    pub yaw: f32,
+    pub scale: f32,
+    pub text: String,
+    #[serde(default)]
+    pub hurt: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FrameScrapSpec {
+    pub id: String,
+    pub pos: [f32; 3],
+    pub quat: [f32; 4],
+    pub scale: f32,
+    pub kind: String,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub draw: String,
+    #[serde(default)]
+    pub tint: String,
+    #[serde(default)]
+    pub ink: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct FrameSpriteSpec {
+    #[allow(dead_code)]
+    pub id: String,
+    #[serde(rename = "frontUrl")]
+    pub front_url: String,
+    #[serde(rename = "backUrl")]
+    pub back_url: String,
+    pub side: String,
+    pub anchor: [f32; 3],
+    pub yaw: f32,
+    pub scale: f32,
+    pub height: f32,
+    #[serde(default, rename = "frontOffset")]
+    pub front_offset: [f32; 2],
+    #[serde(default, rename = "backOffset")]
+    pub back_offset: [f32; 2],
+    #[serde(default, rename = "timeMs")]
+    pub time_ms: f32,
+    #[serde(default = "default_one")]
+    pub opacity: f32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BgCardSpec {
+    pub p: [f32; 3],
+    pub q: [f32; 4],
+    pub color: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BgStackSpec {
+    pub p: [f32; 3],
+    pub yaw: f32,
+    pub height: f32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BgSiteUpdateSpec {
+    pub site: usize,
+    #[serde(default)]
+    pub cards: Vec<BgCardSpec>,
+    #[serde(default)]
+    pub stacks: Vec<BgStackSpec>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -243,7 +391,59 @@ pub enum HostCommand {
         props: Vec<PropSpec>,
         #[serde(default)]
         dice: Vec<DieSpec>,
+        #[serde(default)]
+        figures: Vec<FrameFigureSpec>,
+        #[serde(default)]
+        holograms: Vec<FrameHologramSpec>,
+        #[serde(default)]
+        papers: Vec<FramePaperSpec>,
+        #[serde(default)]
+        scraps: Vec<FrameScrapSpec>,
+        #[serde(default)]
+        sprites: Vec<FrameSpriteSpec>,
     },
+    #[serde(rename = "setDaylight")]
+    SetDaylight {
+        to: [f32; 3],
+        light: f32,
+        sun: f32,
+        lamps: f32,
+        shine: [f32; 3],
+        high: [f32; 3],
+        low: [f32; 3],
+        outside: [f32; 3],
+    },
+    #[serde(rename = "setBackground")]
+    SetBackground {
+        enabled: bool,
+        #[serde(default, rename = "tableCount")]
+        table_count: usize,
+        #[serde(default)]
+        updates: Vec<BgSiteUpdateSpec>,
+    },
+    #[serde(rename = "hostGetState")]
+    HostGetState,
+    #[serde(rename = "hostStartLocal")]
+    HostStartLocal {
+        #[serde(default)]
+        lan: bool,
+        #[serde(default, rename = "publicUrl")]
+        public_url: Option<String>,
+    },
+    #[serde(rename = "hostStopLocal")]
+    HostStopLocal,
+    #[serde(rename = "hostConnect")]
+    HostConnect { url: String },
+    #[serde(rename = "hostRetry")]
+    HostRetry,
+    #[serde(rename = "hostOpenLauncher")]
+    HostOpenLauncher,
+    #[serde(rename = "hostExportDiagnostics")]
+    HostExportDiagnostics,
+    #[serde(rename = "confirmQuit")]
+    ConfirmQuit,
+    #[serde(rename = "cancelQuit")]
+    CancelQuit,
     #[serde(rename = "setOptions")]
     SetOptions {
         #[serde(default)]
@@ -376,6 +576,7 @@ pub struct ClientShared {
     pub commands: Mutex<VecDeque<HostCommand>>,
     pub fallback_to_cpu_requested: Mutex<bool>,
     pub main_frame_loaded: Mutex<bool>,
+    pub load_error: Mutex<Option<(String, i32, String)>>,
 }
 
 impl ClientShared {
@@ -807,6 +1008,40 @@ wrap_load_handler! {
                 *loaded = true;
             }
         }
+
+        fn on_load_error(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            error_code: cef::Errorcode,
+            error_text: Option<&CefString>,
+            failed_url: Option<&CefString>,
+        ) {
+            let code = error_code.as_ref().clone() as i32;
+            if code == crate::launcher::ERR_ABORTED {
+                return;
+            }
+            if let Some(frame) = frame
+                && frame.is_main() != 0
+            {
+                let url = failed_url.map(ToString::to_string).unwrap_or_default();
+                let text = error_text.map(ToString::to_string).unwrap_or_else(|| format!("Error {code}"));
+                if let Ok(mut err) = self.shared.load_error.lock() {
+                    *err = Some((url, code, text));
+                }
+            }
+        }
+    }
+}
+
+pub fn dispatch_host_event(frame: &Frame, event: &serde_json::Value) {
+    if let Ok(payload) = serde_json::to_string(event) {
+        let js = format!("window.__nativeHostDispatch && window.__nativeHostDispatch({payload});");
+        frame.execute_java_script(
+            Some(&CefString::from(js.as_str())),
+            Some(&CefString::from("desktop://event")),
+            1,
+        );
     }
 }
 

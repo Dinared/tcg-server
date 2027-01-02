@@ -23,6 +23,10 @@ pub struct Metrics {
     pub auras_rendered: usize,
     pub props_rendered: usize,
     pub particles_active: usize,
+    pub figures_rendered: usize,
+    pub holograms_rendered: usize,
+    pub sprites_rendered: usize,
+    pub background_tables_rendered: usize,
     pub quality: String,
     pub eval_js_done: bool,
 }
@@ -50,6 +54,10 @@ impl Metrics {
             auras_rendered: 0,
             props_rendered: 0,
             particles_active: 0,
+            figures_rendered: 0,
+            holograms_rendered: 0,
+            sprites_rendered: 0,
+            background_tables_rendered: 0,
             quality: "high".to_owned(),
             eval_js_done: false,
         }
@@ -121,6 +129,10 @@ impl Metrics {
             "auras_rendered": self.auras_rendered,
             "props_rendered": self.props_rendered,
             "particles_active": self.particles_active,
+            "figures_rendered": self.figures_rendered,
+            "holograms_rendered": self.holograms_rendered,
+            "sprites_rendered": self.sprites_rendered,
+            "background_tables_rendered": self.background_tables_rendered,
             "quality": self.quality,
             "rss_mb": current_rss_mb().map(round2),
         })
