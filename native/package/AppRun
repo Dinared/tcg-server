@@ -5,7 +5,7 @@ case "$SCRIPT" in
   /*) ;;
   *) SCRIPT="$PWD/$SCRIPT" ;;
 esac
-HERE="${SCRIPT%/*}"
+HERE="${APPDIR:-${SCRIPT%/*}}"
 export TABLETOP_SERVER_BIN="$HERE/usr/bin/tabletop-server"
 export TABLETOP_RUNTIME_DIR="$HERE/usr/bin"
 export LD_LIBRARY_PATH="$HERE/usr/bin${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
