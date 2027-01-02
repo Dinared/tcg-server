@@ -4,9 +4,10 @@ import {
   onNativeHostEvent,
   type NativeHostBridge,
   type NativeHostEvent,
+  type NativeTunnelState,
 } from './nativeRenderer.ts'
 
-export { onNativeHostEvent, type NativeHostEvent }
+export { onNativeHostEvent, type NativeHostEvent, type NativeTunnelState }
 
 let installed = false
 let lastState: Extract<NativeHostEvent, { type: 'hostState' }> | null = null
@@ -78,6 +79,24 @@ export function showQuitConfirmation(players: number, tables: number, host: Nati
   dlg.showModal()
 }
 
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function formatTunnelStatus(tunnel: NativeTunnelState | undefined): string {
+  const state = tunnel?.state ?? 'stopped'
+  if (state === 'downloading') {
+    const progress = tunnel?.totalBytes
+      ? `${formatMb(tunnel.downloadedBytes)} / ${formatMb(tunnel.totalBytes)}`
+      : formatMb(tunnel?.downloadedBytes ?? 0)
+    return `Downloading cloudflared (${progress})…`
+  }
+  if (state === 'starting') return 'Starting Cloudflare tunnel…'
+  if (state === 'running' && tunnel?.url) return `Public link: ${tunnel.url}`
+  if (state === 'error' && tunnel?.error) return `Tunnel error: ${tunnel.error}`
+  return 'Tunnel: stopped'
+}
+
 function renderHostDialog(host: NativeHostBridge | null) {
   const dlg = activeHostDialog
   if (!dlg || !dlg.open) return
@@ -99,6 +118,23 @@ function renderHostDialog(host: NativeHostBridge | null) {
   }
   const statusEl = body.querySelector('.native-host-status') as HTMLElement | null
   if (statusEl) statusEl.textContent = lines.join('\n')
+  const tunnelStatusEl = body.querySelector('.native-host-tunnel-status') as HTMLElement | null
+  if (tunnelStatusEl) tunnelStatusEl.textContent = formatTunnelStatus(st?.tunnel)
+  const tunnel = st?.tunnel
+  const tState = tunnel?.state ?? 'stopped'
+  const tunnelBusy = tState === 'downloading' || tState === 'starting' || tState === 'running'
+  const tunnelStartBtn = body.querySelector('.native-host-tunnel-start') as HTMLButtonElement | null
+  if (tunnelStartBtn) {
+    tunnelStartBtn.disabled = !st?.running || tunnelBusy
+    tunnelStartBtn.hidden = tunnelBusy
+    tunnelStartBtn.textContent = tunnel?.cached
+      ? 'Share via Cloudflare'
+      : 'Share via Cloudflare (~38 MB download)'
+  }
+  const tunnelCopyBtn = body.querySelector('.native-host-tunnel-copy') as HTMLButtonElement | null
+  if (tunnelCopyBtn) tunnelCopyBtn.hidden = tState !== 'running' || !tunnel?.url
+  const tunnelStopBtn = body.querySelector('.native-host-tunnel-stop') as HTMLButtonElement | null
+  if (tunnelStopBtn) tunnelStopBtn.hidden = !tunnelBusy
   const logEl = body.querySelector('pre.native-host-logs') as HTMLElement | null
   if (logEl) logEl.textContent = st?.logs?.length ? st.logs.slice(-60).join('\n') : '(no server logs yet)'
   const diagEl = body.querySelector('pre.native-host-diag') as HTMLElement | null
@@ -166,7 +202,7 @@ export function openNativeHostDialog(host: NativeHostBridge | null = getNativeHo
   })
   const refreshBtn = mkBtn('Refresh', () => send(host, { op: 'hostGetState' }))
   const copyInviteBtn = mkBtn('Copy local URL', () => {
-    const url = lastState?.publicUrl || lastState?.url
+    const url = lastState?.tunnel?.url || lastState?.publicUrl || lastState?.url
     if (url && navigator.clipboard?.writeText) void navigator.clipboard.writeText(url).catch(() => {})
   })
   const diagBtn = mkBtn('Copy redacted diagnostics', () => {
@@ -176,13 +212,37 @@ export function openNativeHostDialog(host: NativeHostBridge | null = getNativeHo
 
   row.append(startBtn, stopBtn, copyInviteBtn, refreshBtn, launcherBtn, diagBtn, closeBtn)
 
+  const tunnelBox = document.createElement('div')
+  tunnelBox.className = 'native-host-tunnel'
+  const tunnelStatus = document.createElement('div')
+  tunnelStatus.className = 'native-host-tunnel-status'
+  const tunnelRow = document.createElement('div')
+  tunnelRow.className = 'row'
+  const tunnelStartBtn = mkBtn('Share via Cloudflare (~38 MB download)', () => {
+    send(host, { op: 'hostStartTunnel' })
+  })
+  tunnelStartBtn.className = 'native-host-tunnel-start'
+  const tunnelCopyBtn = mkBtn('Copy public URL', () => {
+    const url = lastState?.tunnel?.url
+    if (url && navigator.clipboard?.writeText) void navigator.clipboard.writeText(url).catch(() => {})
+  })
+  tunnelCopyBtn.className = 'native-host-tunnel-copy'
+  tunnelCopyBtn.hidden = true
+  const tunnelStopBtn = mkBtn('Stop tunnel', () => {
+    send(host, { op: 'hostStopTunnel' })
+  })
+  tunnelStopBtn.className = 'native-host-tunnel-stop'
+  tunnelStopBtn.hidden = true
+  tunnelRow.append(tunnelStartBtn, tunnelCopyBtn, tunnelStopBtn)
+  tunnelBox.append(tunnelStatus, tunnelRow)
+
   const logs = document.createElement('pre')
   logs.className = 'native-host-logs'
   const diag = document.createElement('pre')
   diag.className = 'native-host-diag'
   diag.hidden = true
 
-  body.append(status, lanLabel, pubLabel, row, logs, diag)
+  body.append(status, lanLabel, pubLabel, row, tunnelBox, logs, diag)
   dlg.append(heading, body)
   dlg.addEventListener('close', () => {
     dlg.remove()

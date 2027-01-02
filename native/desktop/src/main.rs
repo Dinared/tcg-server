@@ -59,7 +59,11 @@ use scene::{
 use serde_json::json;
 use tabletop_client::connection::Destination;
 use tabletop_client::server_config::discover_server_txt;
-use tabletop_client::sidecar::{Sidecar, SidecarConfig, default_data_dir};
+use tabletop_client::sidecar::{Sidecar, SidecarConfig, default_data_dir, set_sidecar_public_url};
+use tabletop_client::tunnel::{
+    CloudflareTunnel, CloudflareTunnelConfig, cloudflared_cache_root, ensure_cloudflared_binary,
+    is_cloudflared_cached,
+};
 use url::Url;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -367,10 +371,101 @@ fn resolve_initial_target(options: &Options) -> Result<InitialTarget> {
     open_launcher_target(None, None)
 }
 
+#[derive(Clone, Debug)]
+enum TunnelPhase {
+    Stopped,
+    Downloading {
+        downloaded: u64,
+        total: Option<u64>,
+    },
+    Starting,
+    Running {
+        url: String,
+    },
+    Error(String),
+}
+
+struct TunnelController {
+    generation: u64,
+    cancel: Arc<AtomicBool>,
+    phase: TunnelPhase,
+    active: Option<CloudflareTunnel>,
+    last_logs: Vec<String>,
+}
+
+impl Default for TunnelController {
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            cancel: Arc::new(AtomicBool::new(false)),
+            phase: TunnelPhase::Stopped,
+            active: None,
+            last_logs: Vec::new(),
+        }
+    }
+}
+
+impl TunnelController {
+    fn snapshot_json(&self) -> serde_json::Value {
+        let cached = is_cloudflared_cached(&cloudflared_cache_root());
+        match &self.phase {
+            TunnelPhase::Stopped => json!({
+                "state": "stopped",
+                "url": null,
+                "error": null,
+                "downloadedBytes": 0,
+                "totalBytes": null,
+                "cached": cached,
+            }),
+            TunnelPhase::Downloading { downloaded, total } => json!({
+                "state": "downloading",
+                "url": null,
+                "error": null,
+                "downloadedBytes": downloaded,
+                "totalBytes": total,
+                "cached": cached,
+            }),
+            TunnelPhase::Starting => json!({
+                "state": "starting",
+                "url": null,
+                "error": null,
+                "downloadedBytes": 0,
+                "totalBytes": null,
+                "cached": cached,
+            }),
+            TunnelPhase::Running { url } => json!({
+                "state": "running",
+                "url": url,
+                "error": null,
+                "downloadedBytes": 0,
+                "totalBytes": null,
+                "cached": cached,
+            }),
+            TunnelPhase::Error(err) => json!({
+                "state": "error",
+                "url": null,
+                "error": err,
+                "downloadedBytes": 0,
+                "totalBytes": null,
+                "cached": cached,
+            }),
+        }
+    }
+
+    fn logs(&self) -> Vec<String> {
+        if let Some(active) = &self.active {
+            active.logs()
+        } else {
+            self.last_logs.clone()
+        }
+    }
+}
+
 struct DesktopAppState {
     options: Options,
     target_url: Url,
     sidecar: Option<Sidecar>,
+    tunnel: Arc<Mutex<TunnelController>>,
     launcher: Option<LauncherServer>,
     last_retry_url: Option<Url>,
     launcher_error: Option<String>,
@@ -557,6 +652,198 @@ impl DesktopAppState {
         }
     }
 
+    fn restore_sidecar_public_url(&mut self) {
+        if let Some(sidecar_url) = self
+            .sidecar
+            .as_mut()
+            .and_then(|s| s.is_running().then(|| s.url().clone()))
+        {
+            let manual = self.local_public_url.clone();
+            let _ = thread::Builder::new()
+                .name("sidecar-public-url".into())
+                .spawn(move || {
+                    if let Err(err) = set_sidecar_public_url(&sidecar_url, manual.as_deref()) {
+                        eprintln!("[tunnel] Could not restore sidecar PUBLIC_URL: {err:#}");
+                    }
+                });
+        }
+    }
+
+    fn stop_tunnel(&mut self, restore_sidecar_url: bool) {
+        let old = {
+            let mut ctrl = match self.tunnel.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            ctrl.cancel.store(true, Ordering::Release);
+            ctrl.generation = ctrl.generation.wrapping_add(1);
+            ctrl.phase = TunnelPhase::Stopped;
+            let active = ctrl.active.take();
+            if let Some(t) = &active {
+                ctrl.last_logs = t.logs();
+            }
+            active
+        };
+        if let Some(mut tunnel) = old {
+            let _ = tunnel.stop();
+        }
+        if restore_sidecar_url {
+            self.restore_sidecar_public_url();
+        }
+        self.push_host_state();
+    }
+
+    fn start_tunnel(&mut self) {
+        let Some(sidecar_url) = self
+            .sidecar
+            .as_mut()
+            .and_then(|s| s.is_running().then(|| s.url().clone()))
+        else {
+            if let Ok(mut ctrl) = self.tunnel.lock() {
+                ctrl.phase = TunnelPhase::Error("Start the local server first".into());
+            }
+            self.push_host_state();
+            return;
+        };
+
+        let cache_root = cloudflared_cache_root();
+        let cached = is_cloudflared_cached(&cache_root);
+        let (generation, cancel, old) = {
+            let mut ctrl = match self.tunnel.lock() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            ctrl.cancel.store(true, Ordering::Release);
+            ctrl.generation = ctrl.generation.wrapping_add(1);
+            let generation = ctrl.generation;
+            let cancel = Arc::new(AtomicBool::new(false));
+            ctrl.cancel = Arc::clone(&cancel);
+            ctrl.phase = if cached {
+                TunnelPhase::Starting
+            } else {
+                TunnelPhase::Downloading {
+                    downloaded: 0,
+                    total: None,
+                }
+            };
+            ctrl.last_logs.clear();
+            let old = ctrl.active.take();
+            (generation, cancel, old)
+        };
+        if let Some(mut prev) = old {
+            let _ = prev.stop();
+        }
+        self.push_host_state();
+
+        let tunnel_slot = Arc::clone(&self.tunnel);
+        let proxy = self.proxy.clone();
+        let spawned = thread::Builder::new()
+            .name("tunnel-worker".into())
+            .spawn(move || {
+                let mut last_notify = Instant::now() - Duration::from_secs(1);
+                let bin_res = ensure_cloudflared_binary(&cache_root, &cancel, |downloaded, total| {
+                    let is_done = total.is_some_and(|t| downloaded >= t);
+                    if !is_done && last_notify.elapsed() < Duration::from_millis(200) {
+                        return;
+                    }
+                    last_notify = Instant::now();
+                    let updated = if let Ok(mut ctrl) = tunnel_slot.lock() {
+                        if ctrl.generation == generation && !cancel.load(Ordering::Acquire) {
+                            ctrl.phase = TunnelPhase::Downloading { downloaded, total };
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    };
+                    if updated {
+                        let _ = proxy.send_event(UserEvent::TunnelChanged);
+                    }
+                });
+
+                let binary = match bin_res {
+                    Ok(path) => path,
+                    Err(err) => {
+                        if !cancel.load(Ordering::Acquire)
+                            && let Ok(mut ctrl) = tunnel_slot.lock()
+                            && ctrl.generation == generation
+                        {
+                            ctrl.phase = TunnelPhase::Error(format!("{err:#}"));
+                            drop(ctrl);
+                            let _ = proxy.send_event(UserEvent::TunnelChanged);
+                        }
+                        return;
+                    }
+                };
+
+                {
+                    if let Ok(mut ctrl) = tunnel_slot.lock() {
+                        if ctrl.generation != generation || cancel.load(Ordering::Acquire) {
+                            return;
+                        }
+                        ctrl.phase = TunnelPhase::Starting;
+                    }
+                    let _ = proxy.send_event(UserEvent::TunnelChanged);
+                }
+
+                let exit_proxy = proxy.clone();
+                let mut cfg = CloudflareTunnelConfig::new(binary, sidecar_url.clone());
+                cfg.cancel = Arc::clone(&cancel);
+                cfg.on_exit = Some(Arc::new(move || {
+                    let _ = exit_proxy.send_event(UserEvent::TunnelChanged);
+                }));
+
+                let tunnel = match CloudflareTunnel::spawn(cfg) {
+                    Ok(t) => t,
+                    Err(err) => {
+                        if !cancel.load(Ordering::Acquire)
+                            && let Ok(mut ctrl) = tunnel_slot.lock()
+                            && ctrl.generation == generation
+                        {
+                            ctrl.phase = TunnelPhase::Error(format!("{err:#}"));
+                            drop(ctrl);
+                            let _ = proxy.send_event(UserEvent::TunnelChanged);
+                        }
+                        return;
+                    }
+                };
+
+                let public_url = tunnel.public_url().to_owned();
+                let should_sync = {
+                    let mut ctrl = match tunnel_slot.lock() {
+                        Ok(g) => g,
+                        Err(e) => e.into_inner(),
+                    };
+                    if ctrl.generation != generation || cancel.load(Ordering::Acquire) {
+                        false
+                    } else {
+                        ctrl.active = Some(tunnel);
+                        ctrl.phase = TunnelPhase::Running {
+                            url: public_url.clone(),
+                        };
+                        true
+                    }
+                };
+                if !should_sync {
+                    return;
+                }
+                if let Err(err) = set_sidecar_public_url(&sidecar_url, Some(&public_url)) {
+                    eprintln!("[tunnel] Could not update sidecar PUBLIC_URL: {err:#}");
+                }
+                let _ = proxy.send_event(UserEvent::TunnelChanged);
+            });
+
+        if let Err(err) = spawned {
+            if let Ok(mut ctrl) = self.tunnel.lock()
+                && ctrl.generation == generation
+            {
+                ctrl.phase = TunnelPhase::Error(format!("Could not start tunnel thread: {err}"));
+            }
+            self.push_host_state();
+        }
+    }
+
     fn push_host_state(&mut self) {
         let Some(frame) = self.client_shared.as_ref().and_then(|s| s.main_frame()) else {
             return;
@@ -581,12 +868,18 @@ impl DesktopAppState {
         } else {
             Vec::new()
         };
+        let tunnel = self
+            .tunnel
+            .lock()
+            .map(|c| c.snapshot_json())
+            .unwrap_or_else(|e| e.into_inner().snapshot_json());
         let payload = json!({
             "type": "hostState",
             "running": running,
             "lan": self.local_lan,
             "url": url,
             "publicUrl": self.local_public_url,
+            "tunnel": tunnel,
             "lastRemoteUrl": self.desktop_state.last_remote_url,
             "recentServers": self.desktop_state.recent_servers,
             "dataDir": self.options.data_dir.display().to_string(),
@@ -1132,7 +1425,12 @@ impl DesktopAppState {
                 HostCommand::HostGetState => {
                     self.push_host_state();
                 }
-                HostCommand::HostStartLocal { lan, public_url } => {
+                HostCommand::HostStartLocal {
+                    lan,
+                    public_url,
+                    tunnel,
+                } => {
+                    self.stop_tunnel(false);
                     if let Some(mut old) = self.sidecar.take() {
                         let _ = old.stop();
                     }
@@ -1151,6 +1449,9 @@ impl DesktopAppState {
                             self.sidecar = Some(sidecar);
                             self.quit_confirmed = false;
                             self.pending_host_state_push = true;
+                            if tunnel {
+                                self.start_tunnel();
+                            }
                             self.navigate_to(&url);
                         }
                         Err(err) => {
@@ -1160,6 +1461,7 @@ impl DesktopAppState {
                     }
                 }
                 HostCommand::HostStopLocal => {
+                    self.stop_tunnel(false);
                     if let Some(mut old) = self.sidecar.take() {
                         let _ = old.stop();
                     }
@@ -1167,6 +1469,12 @@ impl DesktopAppState {
                     self.quit_confirmed = false;
                     self.quit_prompt_active = false;
                     self.push_host_state();
+                }
+                HostCommand::HostStartTunnel => {
+                    self.start_tunnel();
+                }
+                HostCommand::HostStopTunnel => {
+                    self.stop_tunnel(true);
                 }
                 HostCommand::HostConnect { url } => {
                     match Destination::parse(&url).and_then(destination_url) {
@@ -1208,7 +1516,15 @@ impl DesktopAppState {
                         .map(|r| r.adapter_info.clone())
                         .unwrap_or_else(|_| "unknown".into());
                     let summary = self.metrics_summary_json();
-                    let logs = self.sidecar.as_ref().map(Sidecar::logs).unwrap_or_default();
+                    let mut logs = self.sidecar.as_ref().map(Sidecar::logs).unwrap_or_default();
+                    let tunnel_logs = self
+                        .tunnel
+                        .lock()
+                        .map(|c| c.logs())
+                        .unwrap_or_else(|e| e.into_inner().logs());
+                    for line in tunnel_logs {
+                        logs.push(format!("[cloudflared] {line}"));
+                    }
                     let report = build_redacted_diagnostics(
                         &adapter,
                         self.options.osr_mode.as_str(),
@@ -1594,6 +1910,27 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
                     dispatch_clipboard_result(&frame, id, ok, text.as_deref(), error.as_deref());
                 }
             }
+            UserEvent::TunnelChanged => {
+                let crashed = {
+                    let mut ctrl = match self.tunnel.lock() {
+                        Ok(g) => g,
+                        Err(e) => e.into_inner(),
+                    };
+                    let dead = matches!(ctrl.phase, TunnelPhase::Running { .. })
+                        && ctrl.active.as_mut().is_some_and(|t| !t.is_running());
+                    if dead {
+                        if let Some(old) = ctrl.active.take() {
+                            ctrl.last_logs = old.logs();
+                        }
+                        ctrl.phase = TunnelPhase::Error("Cloudflare tunnel exited unexpectedly".into());
+                    }
+                    dead
+                };
+                if crashed {
+                    self.restore_sidecar_public_url();
+                }
+                self.push_host_state();
+            }
         }
     }
 
@@ -1977,6 +2314,7 @@ fn main() -> Result<()> {
         options,
         target_url: initial.target_url,
         sidecar: initial.sidecar,
+        tunnel: Arc::new(Mutex::new(TunnelController::default())),
         launcher: initial.launcher,
         last_retry_url: initial.last_retry_url,
         launcher_error: initial.launcher_error,
@@ -2016,6 +2354,7 @@ fn main() -> Result<()> {
     drop(state.launcher.take());
     cef::shutdown();
 
+    state.stop_tunnel(false);
     if let Some(mut sidecar) = state.sidecar.take() {
         sidecar.stop()?;
     }
