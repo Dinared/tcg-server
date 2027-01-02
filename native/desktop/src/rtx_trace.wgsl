@@ -55,16 +55,15 @@ struct RtInstanceInfo {
 @group(1) @binding(1) var out_gi: texture_storage_2d<rgba16float, write>;
 @group(1) @binding(2) var out_refl: texture_storage_2d<rgba16float, write>;
 
-fn hash_u32(x_in: u32) -> u32 {
-    var x = x_in;
-    x = ((x >> 16u) ^ x) * 0x45d9f3bu;
-    x = ((x >> 16u) ^ x) * 0x45d9f3bu;
-    x = (x >> 16u) ^ x;
-    return x;
+fn ign(p: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
 }
 
-fn rand01(seed: u32) -> f32 {
-    return f32(hash_u32(seed) & 0x00ffffffu) / 16777216.0;
+fn blue_rand2(at: vec2<i32>, frame: u32, salt: u32) -> vec2<f32> {
+    let p = vec2<f32>(at) + vec2<f32>(f32(salt) * 19.19, f32(salt) * 47.37);
+    let r = vec2<f32>(ign(p), ign(p + vec2<f32>(11.73, 29.41)));
+    let f = f32(frame & 1023u);
+    return fract(r + f * vec2<f32>(0.7548776662, 0.5698402910));
 }
 
 fn build_basis(n: vec3<f32>) -> mat3x3<f32> {
@@ -100,7 +99,12 @@ fn reconstruct_world_pos(at: vec2<i32>, depth: f32, dims: vec4<f32>, inv_vp: mat
     return h.xyz / max(abs(h.w), 1e-5) * sign(select(1.0, h.w, h.w != 0.0));
 }
 
-fn eval_rt_sky(dir: vec3<f32>) -> vec3<f32> {
+fn eval_rt_sky_gi(dir: vec3<f32>) -> vec3<f32> {
+    let t = smoothstep(-0.15, 0.65, dir.y);
+    return min(mix(lighting.sky_low.rgb, lighting.sky_high.rgb, t), vec3<f32>(2.2));
+}
+
+fn eval_rt_sky_refl(dir: vec3<f32>) -> vec3<f32> {
     let t = smoothstep(-0.15, 0.65, dir.y);
     var sky = mix(lighting.sky_low.rgb, lighting.sky_high.rgb, t);
     if lighting.sun_dir.w > 0.001 {
@@ -268,7 +272,7 @@ fn cs_rt_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     let view_dir = normalize(rt_u.eye_frame.xyz - world_pos);
     let origin = world_pos + n * 0.025;
 
-    let base_seed = hash_u32(gid.x * 1973u + gid.y * 9277u + rt_u.flags.y * 26699u + 1u);
+    let frame = rt_u.flags.y;
 
     // 1. Direct sun lighting with 1 jittered soft cone area shadow ray.
     var direct = vec3<f32>(0.0);
@@ -276,9 +280,8 @@ fn cs_rt_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
         let sun_l = normalize(lighting.sun_dir.xyz);
         let ndl = max(dot(n, sun_l), 0.0);
         if ndl > 0.0 {
-            let u1 = rand01(base_seed + 3u);
-            let u2 = rand01(base_seed + 7u);
-            let ray_l = sample_cone(sun_l, 0.038, u1, u2);
+            let su = blue_rand2(at, frame, 0u);
+            let ray_l = sample_cone(sun_l, 0.038, su.x, su.y);
             if dot(n, ray_l) > 0.0 {
                 let blocked = trace_occluded(origin, ray_l, 0.015, 180.0, MASK_CASTER | MASK_WINDOW_WALL);
                 if !blocked {
@@ -306,9 +309,8 @@ fn cs_rt_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
             if contrib <= 0.02 {
                 continue;
             }
-            let u1 = rand01(base_seed + u32(i) * 47u + 19u);
-            let u2 = rand01(base_seed + u32(i) * 47u + 23u);
-            let d2 = sample_disk(u1, u2);
+            let spu = blue_rand2(at, frame, u32(i) + 1u);
+            let d2 = sample_disk(spu.x, spu.y);
             var target_pos = sp.pos_intensity.xyz;
             if sp.dir_decay.w > 1.5 {
                 target_pos += vec3<f32>(d2.x * 0.85, 0.0, d2.y * 0.85);
@@ -326,31 +328,44 @@ fn cs_rt_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     direct *= INV_PI;
 
-    // 3. 1-Bounce Indirect Diffuse GI + 3D RTAO (1 cosine-weighted hemisphere ray, no nested shadow ray).
-    let gu1 = rand01(base_seed + 107u);
-    let gu2 = rand01(base_seed + 113u);
-    let gi_dir = sample_cosine_hemisphere(n, gu1, gu2);
-    let gi_hit = trace_closest(origin, gi_dir, 0.02, 45.0, MASK_CASTER | MASK_FLOOR_LAMP);
-    var bounce_col = vec3<f32>(0.0);
-    var ao = 1.0;
-    if gi_hit.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
-        let hit_pos = origin + gi_dir * gi_hit.t;
-        bounce_col = shade_gi_hit(hit_pos, gi_dir, gi_hit.instance_custom_data);
-        ao = smoothstep(0.05, 1.8, gi_hit.t);
+    // 3. 1-Bounce Indirect Diffuse GI + 3D RTAO (2 antithetic cosine-weighted hemisphere rays).
+    let gu0 = blue_rand2(at, frame, 10u);
+    let gu1 = fract(gu0 + vec2<f32>(0.5, 0.5));
+    let gi_dir0 = sample_cosine_hemisphere(n, gu0.x, gu0.y);
+    let gi_dir1 = sample_cosine_hemisphere(n, gu1.x, gu1.y);
+    let gi_hit0 = trace_closest(origin, gi_dir0, 0.02, 45.0, MASK_CASTER | MASK_FLOOR_LAMP);
+    let gi_hit1 = trace_closest(origin, gi_dir1, 0.02, 45.0, MASK_CASTER | MASK_FLOOR_LAMP);
+    var b0 = vec3<f32>(0.0);
+    var ao0 = 1.0;
+    if gi_hit0.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
+        let hit_pos = origin + gi_dir0 * gi_hit0.t;
+        b0 = min(shade_gi_hit(hit_pos, gi_dir0, gi_hit0.instance_custom_data), vec3<f32>(2.5));
+        ao0 = smoothstep(0.05, 1.8, gi_hit0.t);
     } else {
-        bounce_col = eval_rt_sky(gi_dir);
-        ao = 1.0;
+        b0 = eval_rt_sky_gi(gi_dir0);
+        ao0 = 1.0;
     }
+    var b1 = vec3<f32>(0.0);
+    var ao1 = 1.0;
+    if gi_hit1.kind == RAY_QUERY_INTERSECTION_TRIANGLE {
+        let hit_pos = origin + gi_dir1 * gi_hit1.t;
+        b1 = min(shade_gi_hit(hit_pos, gi_dir1, gi_hit1.instance_custom_data), vec3<f32>(2.5));
+        ao1 = smoothstep(0.05, 1.8, gi_hit1.t);
+    } else {
+        b1 = eval_rt_sky_gi(gi_dir1);
+        ao1 = 1.0;
+    }
+    let bounce_avg = (b0 + b1) * 0.5;
+    let ao = (ao0 + ao1) * 0.5;
     let hemi = mix(lighting.hemi_ground.rgb, lighting.hemi_sky.rgb, 0.5 + 0.5 * n.y);
-    let gi = min(bounce_col, vec3<f32>(12.0)) * 0.85 + hemi * (0.28 * ao * INV_PI);
+    let gi = bounce_avg * 0.85 + hemi * (0.28 * ao * INV_PI);
 
     // 4. Ray-traced glossy reflections for table wood (1), porcelain (2), and dice (3).
     var refl_out = vec4<f32>(0.0, 0.0, 0.0, 0.0);
     if mat_kind == 1 || mat_kind == 2 || mat_kind == 3 {
         let base_r = reflect(-view_dir, n);
-        let u1 = rand01(base_seed + 211u);
-        let u2 = rand01(base_seed + 223u);
-        let r_dir = sample_cone(base_r, roughness * 0.25, u1, u2);
+        let ru = blue_rand2(at, frame, 20u);
+        let r_dir = sample_cone(base_r, roughness * 0.25, ru.x, ru.y);
         let safe_r = select(base_r, r_dir, dot(n, r_dir) > 0.0);
         let hit = trace_closest(origin, safe_r, 0.02, 60.0, MASK_CASTER | MASK_FLOOR_LAMP);
         var refl = vec3<f32>(0.0);
@@ -358,7 +373,7 @@ fn cs_rt_trace(@builtin(global_invocation_id) gid: vec3<u32>) {
             let hit_pos = origin + safe_r * hit.t;
             refl = min(shade_refl_hit(hit_pos, safe_r, hit.instance_custom_data), vec3<f32>(18.0));
         } else {
-            refl = min(eval_rt_sky(safe_r), vec3<f32>(18.0));
+            refl = min(eval_rt_sky_refl(safe_r), vec3<f32>(18.0));
         }
         refl_out = vec4<f32>(refl, 1.0);
     }

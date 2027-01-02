@@ -145,10 +145,12 @@ fn fs_rt_resolve(in: RtFullscreenOut) -> @location(0) vec4<f32> {
 
         let n = normalize(n_rough.xyz);
         let sample_z = linear_depth_from_ndc(depth);
-        let z_sigma = max(0.02 * sample_z, 0.002);
+        let sample_wp = reconstruct_world_pos(at, depth, r_rt_u.dims, r_rt_u.inv_view_proj);
+        let full_max = vec2<i32>(i32(r_rt_u.dims.x) - 1, i32(r_rt_u.dims.y) - 1);
+        let plane_sigma = max(0.025 * sample_z, 0.015);
         let is_refl = mat_kind == 1 || mat_kind == 2 || mat_kind == 3;
 
-        // 2x2 bilateral upsample from half-resolution RT buffers.
+        // 2x2 plane-aware bilateral upsample from half-resolution RT buffers.
         var lit_sum = vec3<f32>(0.0);
         var w_sum = 0.0;
         var refl_sum = vec3<f32>(0.0);
@@ -157,9 +159,15 @@ fn fs_rt_resolve(in: RtFullscreenOut) -> @location(0) vec4<f32> {
         for (var dy = 0; dy <= 1; dy++) {
             for (var dx = 0; dx <= 1; dx++) {
                 let p = clamp(q0 + vec2<i32>(dx, dy), vec2<i32>(0), max_h);
-                let near_w = mix(1.0 - kf, kf, vec2<f32>(f32(dx), f32(dy)));
                 let dn = textureLoad(r_dn, p, 0);
-                let z_w = exp(-abs(dn.w - sample_z) / z_sigma);
+                if dn.w >= 0.99999 {
+                    continue;
+                }
+                let near_w = mix(1.0 - kf, kf, vec2<f32>(f32(dx), f32(dy)));
+                let q_full = min(p * 2, full_max);
+                let q_wp = reconstruct_world_pos(q_full, dn.w, r_rt_u.dims, r_rt_u.inv_view_proj);
+                let plane_dist = abs(dot(q_wp - sample_wp, n));
+                let z_w = exp(-plane_dist / plane_sigma);
                 let n_w = pow(max(dot(dn.xyz, n), 0.0), 16.0);
                 let w = near_w.x * near_w.y * z_w * n_w + 1e-5;
                 lit_sum += (textureLoad(r_direct, p, 0).rgb + textureLoad(r_gi, p, 0).rgb) * w;
@@ -175,7 +183,9 @@ fn fs_rt_resolve(in: RtFullscreenOut) -> @location(0) vec4<f32> {
                 }
             }
         }
-        let lit = lit_sum / max(w_sum, 1e-5);
+        let fb_p = clamp(at / 2, vec2<i32>(0), max_h);
+        let lit_fallback = textureLoad(r_direct, fb_p, 0).rgb + textureLoad(r_gi, fb_p, 0).rgb;
+        let lit = select(lit_fallback, lit_sum / max(w_sum, 1e-5), w_sum > 1e-6);
         let refl = select(refl_fallback, refl_sum / max(wr_sum, 1e-5), wr_sum > 1e-5);
 
         if mat_kind == 4 {
@@ -189,8 +199,7 @@ fn fs_rt_resolve(in: RtFullscreenOut) -> @location(0) vec4<f32> {
 
         var out_col = alb * lit + em_kind.rgb;
         if mat_kind == 1 {
-            let wp = reconstruct_world_pos(at, depth, r_rt_u.dims, r_rt_u.inv_view_proj);
-            let view_dir = normalize(r_rt_u.eye_frame.xyz - wp);
+            let view_dir = normalize(r_rt_u.eye_frame.xyz - sample_wp);
             let facing = clamp(dot(view_dir, n), 0.0, 1.0);
             let mirror = 0.005 + 0.35 * pow(1.0 - facing, 5.0);
             out_col = out_col * (1.0 - mirror) + refl * mirror;
@@ -199,14 +208,12 @@ fn fs_rt_resolve(in: RtFullscreenOut) -> @location(0) vec4<f32> {
             let most = max(out_col.r, max(out_col.g, out_col.b));
             let kept = select(0.4 + 0.46 * (1.0 - exp(-(most - 0.4) / 0.9)), most, most < 0.4);
             out_col *= kept / max(most, 1e-4);
-            let wp = reconstruct_world_pos(at, depth, r_rt_u.dims, r_rt_u.inv_view_proj);
-            let view_dir = normalize(r_rt_u.eye_frame.xyz - wp);
+            let view_dir = normalize(r_rt_u.eye_frame.xyz - sample_wp);
             let facing = clamp(dot(view_dir, n), 0.0, 1.0);
             let mirror = 0.06 + 0.45 * pow(1.0 - facing, 5.0);
             out_col = out_col * (1.0 - mirror) + refl * mirror;
         } else if mat_kind == 3 {
-            let wp = reconstruct_world_pos(at, depth, r_rt_u.dims, r_rt_u.inv_view_proj);
-            let view_dir = normalize(r_rt_u.eye_frame.xyz - wp);
+            let view_dir = normalize(r_rt_u.eye_frame.xyz - sample_wp);
             let facing = clamp(dot(view_dir, n), 0.0, 1.0);
             let mirror = 0.04 + 0.18 * pow(1.0 - facing, 5.0);
             out_col = out_col * (1.0 - mirror) + refl * mirror;

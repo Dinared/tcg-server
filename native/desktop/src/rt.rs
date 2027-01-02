@@ -333,8 +333,10 @@ pub struct RtTargets {
     pub trace_g1_bg: wgpu::BindGroup,
     pub temporal_g0_bg: [wgpu::BindGroup; 2],
     pub temporal_g1_bg: [wgpu::BindGroup; 2],
-    pub atrous_p1_g0_bg: [wgpu::BindGroup; 2], // hist_idx -> reads hist[hist_idx]
-    pub atrous_p2_g0_bg: [wgpu::BindGroup; 2], // hist_idx -> reads denoise_a
+    pub atrous_p1_g0_bg: [wgpu::BindGroup; 2], // hist_idx -> reads hist[hist_idx] (step=1)
+    pub atrous_p2_g0_bg: [wgpu::BindGroup; 2], // hist_idx -> reads denoise_a (step=2)
+    pub atrous_p3_g0_bg: [wgpu::BindGroup; 2], // hist_idx -> reads denoise_b (step=4)
+    pub atrous_p4_g0_bg: [wgpu::BindGroup; 2], // hist_idx -> reads denoise_a (step=8)
     pub atrous_out_a_bg: wgpu::BindGroup,
     pub atrous_out_b_bg: wgpu::BindGroup,
     pub resolve_bg: [wgpu::BindGroup; 2], // hist_idx -> reads denoise_b + hist_dn[hist_idx]
@@ -389,7 +391,7 @@ pub struct RtEngine {
     rt_instances_buffer: wgpu::Buffer,
     rt_instances_cpu: Vec<RtInstanceInfo>,
     pub rt_uniform_buffer: wgpu::Buffer,
-    atrous_step_buffers: [wgpu::Buffer; 3],
+    atrous_step_buffers: [wgpu::Buffer; 4],
     pub hist_idx: usize,
     pub history_reset: bool,
 
@@ -550,7 +552,7 @@ impl RtEngine {
             mapped_at_creation: false,
         });
         use wgpu::util::DeviceExt;
-        let atrous_step_buffers = [1i32, 2, 4].map(|step| {
+        let atrous_step_buffers = [1i32, 2, 4, 8].map(|step| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("rt atrous step uniform"),
                 contents: bytemuck::bytes_of(&AtrousUniform {
@@ -617,6 +619,16 @@ impl RtEngine {
             },
             count: None,
         };
+        let storage_rw_f32 = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty: wgpu::BindingType::StorageTexture {
+                access: wgpu::StorageTextureAccess::WriteOnly,
+                format: wgpu::TextureFormat::Rgba32Float,
+                view_dimension: wgpu::TextureViewDimension::D2,
+            },
+            count: None,
+        };
         let uniform_e = |binding: u32, vis: wgpu::ShaderStages| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: vis,
@@ -678,7 +690,7 @@ impl RtEngine {
         });
         let temporal_g1_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rt temporal g1 layout"),
-            entries: &[storage_rw(0), storage_rw(1), storage_rw(2), storage_rw(3)],
+            entries: &[storage_rw(0), storage_rw(1), storage_rw(2), storage_rw_f32(3)],
         });
         let atrous_g0_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rt atrous g0 layout"),
@@ -688,6 +700,7 @@ impl RtEngine {
                 unfilter_tex(2, wgpu::ShaderStages::COMPUTE),
                 unfilter_tex(3, wgpu::ShaderStages::COMPUTE),
                 unfilter_tex(4, wgpu::ShaderStages::COMPUTE),
+                uniform_e(5, wgpu::ShaderStages::COMPUTE),
             ],
         });
         let atrous_g1_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -842,7 +855,7 @@ impl RtEngine {
         lighting_buffer: &wgpu::Buffer,
         rt_instances_buffer: &wgpu::Buffer,
         tlas: &wgpu::Tlas,
-        atrous_step_buffers: &[wgpu::Buffer; 3],
+        atrous_step_buffers: &[wgpu::Buffer; 4],
         depth_msaa_view: &wgpu::TextureView,
         trace_g0_layout: &wgpu::BindGroupLayout,
         trace_g1_layout: &wgpu::BindGroupLayout,
@@ -884,6 +897,20 @@ impl RtEngine {
             let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
             (tex, view)
         };
+        let mk_stor_f32 = |label: &str| {
+            let tex = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: hw, height: hh, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba32Float,
+                usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+            (tex, view)
+        };
 
         let (g_albedo_msaa, g_albedo_msaa_view) = mk_msaa("rt g albedo msaa4");
         let (g_normal_msaa, g_normal_msaa_view) = mk_msaa("rt g normal msaa4");
@@ -897,8 +924,8 @@ impl RtEngine {
         let (hg1, hgv1) = mk_stor("rt hist gi 1");
         let (hr0, hrv0) = mk_stor("rt hist refl 0");
         let (hr1, hrv1) = mk_stor("rt hist refl 1");
-        let (hdn0, hdnv0) = mk_stor("rt hist dn 0");
-        let (hdn1, hdnv1) = mk_stor("rt hist dn 1");
+        let (hdn0, hdnv0) = mk_stor_f32("rt hist dn 0");
+        let (hdn1, hdnv1) = mk_stor_f32("rt hist dn 1");
         let (denoise_direct_a, denoise_direct_a_view) = mk_stor("rt denoise direct a");
         let (denoise_gi_a, denoise_gi_a_view) = mk_stor("rt denoise gi a");
         let (denoise_refl_a, denoise_refl_a_view) = mk_stor("rt denoise refl a");
@@ -977,6 +1004,7 @@ impl RtEngine {
                     wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(g) },
                     wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(r) },
                     wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(dn) },
+                    wgpu::BindGroupEntry { binding: 5, resource: rt_uniform_buffer.as_entire_binding() },
                 ],
             })
         };
@@ -985,6 +1013,12 @@ impl RtEngine {
         });
         let atrous_p2_g0_bg = std::array::from_fn(|cur| {
             mk_atrous_g0(&atrous_step_buffers[1], &denoise_direct_a_view, &denoise_gi_a_view, &denoise_refl_a_view, &hist_dn_view[cur])
+        });
+        let atrous_p3_g0_bg = std::array::from_fn(|cur| {
+            mk_atrous_g0(&atrous_step_buffers[2], &denoise_direct_b_view, &denoise_gi_b_view, &denoise_refl_b_view, &hist_dn_view[cur])
+        });
+        let atrous_p4_g0_bg = std::array::from_fn(|cur| {
+            mk_atrous_g0(&atrous_step_buffers[3], &denoise_direct_a_view, &denoise_gi_a_view, &denoise_refl_a_view, &hist_dn_view[cur])
         });
         let atrous_out_a_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("rt atrous out a bg"),
@@ -1058,6 +1092,8 @@ impl RtEngine {
             temporal_g1_bg,
             atrous_p1_g0_bg,
             atrous_p2_g0_bg,
+            atrous_p3_g0_bg,
+            atrous_p4_g0_bg,
             atrous_out_a_bg,
             atrous_out_b_bg,
             resolve_bg,
@@ -1609,6 +1645,8 @@ impl RtEngine {
         for (g0, g1) in [
             (&self.targets.atrous_p1_g0_bg[cur], &self.targets.atrous_out_a_bg),
             (&self.targets.atrous_p2_g0_bg[cur], &self.targets.atrous_out_b_bg),
+            (&self.targets.atrous_p3_g0_bg[cur], &self.targets.atrous_out_a_bg),
+            (&self.targets.atrous_p4_g0_bg[cur], &self.targets.atrous_out_b_bg),
         ] {
             let mut cpass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("rt atrous pass"),
