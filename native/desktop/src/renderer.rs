@@ -2694,13 +2694,24 @@ impl Renderer {
         self.sprite_draws.clear();
         Self::ensure_uniform_slots(&self.device, &self.sprite_uniform_layout, &mut self.sprite_slots, scene.frame_sprites.len(), size_of::<SpriteUniform>(), "sprite uniform");
         for (i, sp) in scene.frame_sprites.iter().enumerate() {
-            let url = if sp.side == "front" { &sp.front_url } else { &sp.back_url };
-            let Some(gpu_sp) = self.textures.sprites.get(url, self.frame_index) else {
+            // Keep both front and back entries warm so swapping sides never evicts or rescales.
+            let _ = self.textures.sprites.get(&sp.front_url, self.frame_index);
+            let _ = self.textures.sprites.get(&sp.back_url, self.frame_index);
+            let (url, other_url) = if sp.side == "front" {
+                (&sp.front_url, &sp.back_url)
+            } else {
+                (&sp.back_url, &sp.front_url)
+            };
+            let Some(gpu_sp) = self.textures.sprites.peek(url) else {
                 continue;
             };
-            let box_w = (gpu_sp.box_bounds[2].saturating_sub(gpu_sp.box_bounds[0])).max(1) as f32;
-            let box_h = (gpu_sp.box_bounds[3].saturating_sub(gpu_sp.box_bounds[1])).max(1) as f32;
-            let fit = (1.6 * 0.63 / box_w).min(1.1 * 0.88 / box_h) * sp.height.min(1.0);
+            let fit_of = |s: &crate::sprites::GpuSprite| {
+                let bw = (s.box_bounds[2].saturating_sub(s.box_bounds[0])).max(1) as f32;
+                let bh = (s.box_bounds[3].saturating_sub(s.box_bounds[1])).max(1) as f32;
+                (1.6 * 0.63 / bw).min(1.1 * 0.88 / bh)
+            };
+            let other_fit = self.textures.sprites.peek(other_url).map_or(f32::INFINITY, fit_of);
+            let fit = fit_of(gpu_sp).min(other_fit) * sp.height.min(1.0);
             let w_scale = gpu_sp.width as f32 * fit * sp.scale;
             let h_scale = gpu_sp.height as f32 * fit * sp.scale;
             let foot_x = (gpu_sp.box_bounds[0] + gpu_sp.box_bounds[2]) as f32 * 0.5 / gpu_sp.width.max(1) as f32;

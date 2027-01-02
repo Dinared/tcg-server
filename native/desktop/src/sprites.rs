@@ -13,9 +13,10 @@ const SHADE_TOP: f32 = 1.0;
 const SHADE_SIDE: f32 = 0.74;
 const SHADE_UNDER: f32 = 0.5;
 const DIM: f32 = 0.06;
-const CELLS: usize = 96;
+const CELLS: usize = 256;
 const PACE: u32 = 3;
-const SPARE_SPRITES: usize = 16;
+const SPARE_SPRITES: usize = 64;
+const MOST_GIF_PIXELS: usize = 8_000_000;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
@@ -32,7 +33,6 @@ pub struct SpriteFrameCpu {
     pub indices: Vec<u32>,
     pub width: u32,
     pub height: u32,
-    pub end_ms: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -41,6 +41,7 @@ pub struct DecodedSprite {
     pub height: u32,
     pub box_bounds: [u32; 4], // left, top, right, bottom
     pub frames: Vec<SpriteFrameCpu>,
+    pub timeline: Vec<(usize, u32)>, // (unique_frame_idx, end_ms)
     pub total_ms: u32,
 }
 
@@ -75,8 +76,8 @@ pub fn skin_of(rgba: &[u8], width: usize, height: usize) -> Vec<u8> {
             full[i] = 1;
         }
     }
-    let step = (width.max(height) + CELLS - 1) / CELLS;
-    let iters = 2 * step.max(1) + 1;
+    let step = width.max(height).div_ceil(CELLS).max(1);
+    let iters = 2 * step + 1;
     for _ in 0..iters {
         let mut grown = Vec::new();
         for i in 0..full.len() {
@@ -122,7 +123,7 @@ pub fn skin_of(rgba: &[u8], width: usize, height: usize) -> Vec<u8> {
 
 /// Pure-Rust port of `solidOf` from `client/src/solid.ts`.
 pub fn solid_of(rgba: &[u8], width: usize, height: usize, girth: f32) -> Option<(Vec<SpriteVertex>, Vec<u32>)> {
-    let step = (width.max(height) + CELLS - 1).div_ceil(CELLS).max(1);
+    let step = width.max(height).div_ceil(CELLS).max(1);
     let gw = width.div_ceil(step) + 2;
     let gh = height.div_ceil(step) + 2;
     let mut full = vec![0.0_f32; gw * gh];
@@ -145,7 +146,7 @@ pub fn solid_of(rgba: &[u8], width: usize, height: usize, girth: f32) -> Option<
     }
 
     let mut skin = vec![0.0_f32; gw * gh];
-    for _ in 0..56 {
+    for _ in 0..70 {
         for &i in &inside {
             let avg = (skin[i - 1] + skin[i + 1] + skin[i - gw] + skin[i + gw] + 2.0) * 0.25;
             skin[i] += 1.8 * (avg - skin[i]);
@@ -156,7 +157,7 @@ pub fn solid_of(rgba: &[u8], width: usize, height: usize, girth: f32) -> Option<
     let mut layers = vec![-1i16; gw * gh];
     for &i in &inside {
         let deep = PLUMP * wide * (skin[i].max(0.0) / wide_sq).powf(ROUND);
-        layers[i] = (deep - 0.5).round().max(0.0).min(10.0) as i16;
+        layers[i] = (deep - 0.5).round().max(0.0) as i16;
     }
 
     let mut vertices = Vec::with_capacity(inside.len() * 12);
@@ -240,19 +241,27 @@ pub fn decode_sprite_bytes(bytes: &[u8]) -> Option<DecodedSprite> {
     let is_gif = bytes.len() >= 6 && (&bytes[0..6] == b"GIF87a" || &bytes[0..6] == b"GIF89a");
     let raw_frames: Vec<(RgbaImage, u32)> = if is_gif {
         let decoder = GifDecoder::new(Cursor::new(bytes)).ok()?;
-        let frames = decoder.into_frames().collect_frames().ok()?;
-        if frames.is_empty() {
+        let mut out = Vec::new();
+        let mut px_total = 0usize;
+        for res in decoder.into_frames() {
+            let Ok(frame) = res else {
+                break;
+            };
+            let (num, den) = frame.delay().numer_denom_ms();
+            let raw_ms = if den > 0 { num / den } else { 100 };
+            let ms = if raw_ms < 20 { 100 } else { raw_ms };
+            let buf = frame.into_buffer();
+            let frame_px = (buf.width() as usize).saturating_mul(buf.height() as usize);
+            if !out.is_empty() && px_total.saturating_add(frame_px) > MOST_GIF_PIXELS {
+                break;
+            }
+            px_total = px_total.saturating_add(frame_px);
+            out.push((buf, ms * PACE));
+        }
+        if out.is_empty() {
             return None;
         }
-        frames
-            .into_iter()
-            .take(64)
-            .map(|frame| {
-                let (num, den) = frame.delay().numer_denom_ms();
-                let ms = if den > 0 { num / den } else { 100 }.max(20);
-                (frame.into_buffer(), ms * PACE)
-            })
-            .collect()
+        out
     } else {
         let img = image::load_from_memory(bytes).ok()?.to_rgba8();
         vec![(img, 0)]
@@ -278,27 +287,36 @@ pub fn decode_sprite_bytes(bytes: &[u8]) -> Option<DecodedSprite> {
     }
 
     let girth = (box_bounds[2] - box_bounds[0]) as f32 * 0.5;
-    let mut frames = Vec::with_capacity(raw_frames.len());
+    let mut frames: Vec<SpriteFrameCpu> = Vec::new();
+    let mut unique_raw: Vec<Vec<u8>> = Vec::new();
+    let mut timeline: Vec<(usize, u32)> = Vec::with_capacity(raw_frames.len());
     let mut total_ms = 0u32;
     for (img, dur) in raw_frames {
         let raw = img.as_raw();
-        let w = img.width() as usize;
-        let h = img.height() as usize;
-        let Some((vertices, indices)) = solid_of(raw, w, h, girth) else {
-            continue;
+        let unique_idx = if let Some(existing) = unique_raw.iter().position(|prev| prev.as_slice() == raw) {
+            existing
+        } else {
+            let w = img.width() as usize;
+            let h = img.height() as usize;
+            let Some((vertices, indices)) = solid_of(raw, w, h, girth) else {
+                continue;
+            };
+            let rgba = skin_of(raw, w, h);
+            let idx = frames.len();
+            unique_raw.push(raw.to_vec());
+            frames.push(SpriteFrameCpu {
+                rgba,
+                vertices,
+                indices,
+                width: img.width(),
+                height: img.height(),
+            });
+            idx
         };
-        let rgba = skin_of(raw, w, h);
         total_ms = total_ms.saturating_add(dur);
-        frames.push(SpriteFrameCpu {
-            rgba,
-            vertices,
-            indices,
-            width: img.width(),
-            height: img.height(),
-            end_ms: total_ms,
-        });
+        timeline.push((unique_idx, total_ms));
     }
-    if frames.is_empty() {
+    if frames.is_empty() || timeline.is_empty() {
         return None;
     }
     Some(DecodedSprite {
@@ -306,6 +324,7 @@ pub fn decode_sprite_bytes(bytes: &[u8]) -> Option<DecodedSprite> {
         height,
         box_bounds,
         frames,
+        timeline,
         total_ms,
     })
 }
@@ -316,7 +335,6 @@ pub struct GpuSpriteFrame {
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
     pub index_count: u32,
-    pub end_ms: u32,
 }
 
 pub struct GpuSprite {
@@ -325,19 +343,22 @@ pub struct GpuSprite {
     pub box_bounds: [u32; 4],
     pub total_ms: u32,
     pub frames: Vec<GpuSpriteFrame>,
+    pub timeline: Vec<(usize, u32)>,
     pub last_used_frame: u64,
 }
 
 impl GpuSprite {
     pub fn frame_at(&self, time_ms: u32) -> &GpuSpriteFrame {
-        if self.frames.len() < 2 || self.total_ms == 0 {
-            return &self.frames[0];
+        if self.timeline.len() < 2 || self.total_ms == 0 {
+            return &self.frames[self.timeline.first().map_or(0, |&(idx, _)| idx)];
         }
         let t = time_ms % self.total_ms;
-        self.frames
+        let idx = self
+            .timeline
             .iter()
-            .find(|f| f.end_ms > t)
-            .unwrap_or(&self.frames[0])
+            .find(|&&(_, end_ms)| end_ms > t)
+            .map_or(self.timeline[0].0, |&(u, _)| u);
+        &self.frames[idx]
     }
 }
 
@@ -373,6 +394,10 @@ impl SpriteCache {
         let s = self.entries.get_mut(url)?;
         s.last_used_frame = frame_index;
         Some(s)
+    }
+
+    pub fn peek(&self, url: &str) -> Option<&GpuSprite> {
+        self.entries.get(url)
     }
 
     pub fn insert(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, url: String, decoded: DecodedSprite, frame_index: u64) {
@@ -451,7 +476,6 @@ impl SpriteCache {
                 vertex_buffer,
                 index_buffer,
                 index_count: f.indices.len() as u32,
-                end_ms: f.end_ms,
             });
         }
         self.entries.insert(
@@ -462,6 +486,7 @@ impl SpriteCache {
                 box_bounds: decoded.box_bounds,
                 total_ms: decoded.total_ms,
                 frames: gpu_frames,
+                timeline: decoded.timeline,
                 last_used_frame: frame_index,
             },
         );
@@ -504,5 +529,123 @@ mod tests {
         assert!(!verts.is_empty());
         assert_eq!(idx.len() % 3, 0);
         assert!(idx.iter().all(|&i| (i as usize) < verts.len()));
+    }
+
+    #[test]
+    fn pixel_exact_voxels_for_sprites_up_to_256px_and_downsamples_above() {
+        let count_face_dirs = |verts: &[SpriteVertex], indices: &[u32]| -> (usize, usize, f32) {
+            let mut front = 0usize;
+            let mut back = 0usize;
+            let mut max_z = 0.0_f32;
+            for tri in indices.chunks_exact(6) {
+                let p0 = verts[tri[0] as usize].pos;
+                let p1 = verts[tri[1] as usize].pos;
+                let p2 = verts[tri[2] as usize].pos;
+                let e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+                let e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+                let nz = e1[0] * e2[1] - e1[1] * e2[0];
+                if nz > 1e-9 {
+                    front += 1;
+                } else if nz < -1e-9 {
+                    back += 1;
+                }
+                for &vi in tri {
+                    max_z = max_z.max(verts[vi as usize].pos[2].abs());
+                }
+            }
+            (front, back, max_z)
+        };
+
+        for &(size, cx, cy) in &[(8usize, 4usize, 4usize), (48, 24, 24), (200, 100, 100)] {
+            let mut rgba = vec![0u8; size * size * 4];
+            let r = (size / 4).max(2) as f32;
+            let mut opaque = 0usize;
+            for y in 0..size {
+                for x in 0..size {
+                    if ((x as f32 - cx as f32).hypot(y as f32 - cy as f32)) < r {
+                        let idx = (y * size + x) * 4;
+                        rgba[idx] = 200;
+                        rgba[idx + 1] = 120;
+                        rgba[idx + 2] = 60;
+                        rgba[idx + 3] = 255;
+                        opaque += 1;
+                    }
+                }
+            }
+            let (verts, indices) = solid_of(&rgba, size, size, r).expect("solid_of");
+            let (front, back, _) = count_face_dirs(&verts, &indices);
+            assert_eq!(front, opaque, "size={size}: expected 1 front face per opaque pixel");
+            assert_eq!(back, opaque, "size={size}: expected 1 back face per opaque pixel");
+
+            // Check that UVs sit on exact texel centers ((x + 0.5) / w, (y + 0.5) / h).
+            for v in &verts {
+                let tx = v.uv[0] * size as f32;
+                let ty = v.uv[1] * size as f32;
+                assert!((tx.fract() - 0.5).abs() < 1e-3, "size={size} uv.x={}", v.uv[0]);
+                assert!((ty.fract() - 0.5).abs() < 1e-3, "size={size} uv.y={}", v.uv[1]);
+            }
+        }
+
+        // Plump 64x64 disc (r=28) must exceed the old 10-layer cap.
+        let mut big_disc = vec![0u8; 64 * 64 * 4];
+        for y in 0..64usize {
+            for x in 0..64usize {
+                if ((x as f32 - 31.5).hypot(y as f32 - 31.5)) < 28.0 {
+                    let i = (y * 64 + x) * 4;
+                    big_disc[i..i + 4].copy_from_slice(&[200, 100, 50, 255]);
+                }
+            }
+        }
+        let (verts, indices) = solid_of(&big_disc, 64, 64, 28.0).expect("big disc");
+        let (_, _, max_z) = count_face_dirs(&verts, &indices);
+        assert!(max_z * 64.0 > 10.5, "expected >10 layers on r=28 disc, got max_z_cubes={}", max_z * 64.0);
+
+        // 400x400 image must downsample with step = div_ceil(256) = 2.
+        let mut large = vec![0u8; 400 * 400 * 4];
+        let mut opaque_large = 0usize;
+        for y in 100..300usize {
+            for x in 100..300usize {
+                let i = (y * 400 + x) * 4;
+                large[i..i + 4].copy_from_slice(&[200, 100, 50, 255]);
+                opaque_large += 1;
+            }
+        }
+        let (l_verts, l_idx) = solid_of(&large, 400, 400, 100.0).expect("large");
+        let (l_front, l_back, _) = count_face_dirs(&l_verts, &l_idx);
+        assert_eq!(l_front, opaque_large / 4);
+        assert_eq!(l_back, opaque_large / 4);
+    }
+
+    #[test]
+    fn decode_sprite_bytes_deduplicates_identical_gif_frames() {
+        use image::Frame;
+        use image::codecs::gif::GifEncoder;
+
+        let mut img_a = RgbaImage::new(8, 8);
+        for y in 2..6 {
+            for x in 2..6 {
+                img_a.put_pixel(x, y, image::Rgba([200, 80, 40, 255]));
+            }
+        }
+        let mut img_b = img_a.clone();
+        img_b.put_pixel(3, 3, image::Rgba([40, 200, 80, 255]));
+
+        let mut gif_bytes = Vec::new();
+        {
+            let mut enc = GifEncoder::new(&mut gif_bytes);
+            enc.encode_frame(Frame::from_parts(img_a.clone(), 0, 0, image::Delay::from_numer_denom_ms(10, 1))).unwrap();
+            enc.encode_frame(Frame::from_parts(img_a, 0, 0, image::Delay::from_numer_denom_ms(50, 1))).unwrap();
+            enc.encode_frame(Frame::from_parts(img_b, 0, 0, image::Delay::from_numer_denom_ms(50, 1))).unwrap();
+        }
+        let decoded = decode_sprite_bytes(&gif_bytes).expect("decode gif");
+        assert_eq!(decoded.frames.len(), 2, "identical frames must share one mesh/texture");
+        assert_eq!(decoded.timeline.len(), 3);
+        assert_eq!(decoded.timeline[0].0, 0);
+        assert_eq!(decoded.timeline[1].0, 0);
+        assert_eq!(decoded.timeline[2].0, 1);
+        // First frame delay <20ms must default to 100ms * PACE (300ms).
+        assert_eq!(decoded.timeline[0].1, 100 * PACE);
+        assert_eq!(decoded.timeline[1].1, (100 + 50) * PACE);
+        assert_eq!(decoded.timeline[2].1, (100 + 50 + 50) * PACE);
     }
 }
