@@ -34,7 +34,7 @@ ${games.map(([name, b]) => `\n**${name}**\n\n${b[key].rules.map((r, i) => `${i +
 A gate is a course of events that waits for players, from [server/rules/gate.ts](../server/rules/gate.ts). The table saves the current place for each player or for a shared decision.
 
 ${[...ours.values()].flatMap(o => {
-    const setup = codeOf(o.extends)?.setup, opening = formatsOf(o.extends)?.opening
-    return [...(setup ? [map(setup)] : []), ...(opening ? [map(opening.gate)] : [])]
+    const setup = codeOf(o.extends)?.setup, rules = formatsOf(o.extends)
+    return [...(setup ? [map(setup)] : []), ...(rules?.opening ? [map(rules.opening.gate)] : []), ...(rules?.turns ? [map(rules.turns.gate)] : [])]
   }).join('\n')}`
 }

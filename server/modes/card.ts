@@ -1,3 +1,4 @@
+import type { Guidance } from '../../shared/platformMessages.ts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -15,7 +16,7 @@ import { openable, openPack } from '../editor.ts'
 import type { Fronts } from '../fronts.ts'
 import { diff, emptyGame, Game, type GameCard, type GameData, type Outcome, parseCommand, parseSpots, type Print, type Rules, upgrade } from '../game.ts'
 import { locate, type Mention, type Mentions } from '../mentions.ts'
-import { type AsideSave, clean, type ModeClient, type ModeContext, type ModeFactory, type ModeMusicSource, Refused, type SavedRoom, type TableMode, withNames } from '../mode.ts'
+import { type AsideSave, clean, type ModeClient, type ModeContext, type ModeFactory, type ModeMusicSource, type PreparedProposal, Refused, type SavedRoom, type TableMode, withNames } from '../mode.ts'
 import type { Plugins } from '../plugins.ts'
 import { diceFor, matRollSurface } from '../roll.ts'
 import { MOST_SEATS, type PlatformServices, type Room, Rooms } from '../rooms.ts'
@@ -253,7 +254,7 @@ export class CardTableMode implements TableMode {
   receive(client: ModeClient, m: Record<string, unknown>, ctx: ModeContext): boolean {
     const seat = client.seat; if (seat === null) return false
     try {
-      if (this.game.openingActive && (m.do === 'spawn' || m.do === 'deck' || m.do === 'pack')) throw new Refused('Finish setup or continue by hand first')
+      if (this.game.guidanceActive && (m.do === 'spawn' || m.do === 'deck' || m.do === 'pack')) throw new Refused('Finish the guided game or continue by hand first')
       switch (m.do) {
         case 'spawn': this.spawn(seat, m, ctx); return true
         case 'tokens': ctx.send(client, { t: 'tokens', cards: this.tokens(seat) }); return true
@@ -286,20 +287,22 @@ export class CardTableMode implements TableMode {
     }
   }
 
-  prepareProposal(client: ModeClient, what: string, message: Record<string, unknown>) {
-    if (this.game.openingActive && what !== 'new-game' && what !== 'load') throw new Refused('Finish setup or continue by hand first')
+  prepareProposal(client: ModeClient, what: string, message: Record<string, unknown>): PreparedProposal | false | undefined {
+    if (this.game.guidanceActive && what !== 'new-game' && what !== 'load') throw new Refused('Finish the guided game or continue by hand first')
     const options = formatsOf(this.saved.rules.ours?.extends)
     if (what !== 'new-game' || !options) return
     const { formats, hints, deckWarnings } = options
-    const guided = options.opening ? message.guided === true : undefined
     if (client.seat === null || !this.ctx.isHost(client.seat)) throw new Refused('Only the host can start a new game')
+    const offerTurns = !!options.turns && this.game.seats.length === 2 && !!this.saved.rules.discard
+    if (message.guided === 'turns' && !offerTurns) throw new Refused('Guided turns require two players and a discard pile')
+    const guided = message.guided === 'turns' ? 'turns' : options.opening ? message.guided === true : undefined
     const state = this.clients.get(client)!
     const pending = state.confirmation
     delete state.confirmation
     const format = formats.find(f => f === message.format)
     if (!format) {
       if (message.format !== undefined) throw new Refused('Unknown game format')
-      client.link.send({ t: 'chooseFormat', formats, hints, guided, selected: formats[0], warnings: [] })
+      client.link.send({ t: 'chooseFormat', formats, hints, guided, offerTurns, selected: formats[0], warnings: [] })
       return false as const
     }
     if (pending && pending.name === format && pending.token === message.confirmation && pending.valid()) {
@@ -320,13 +323,13 @@ export class CardTableMode implements TableMode {
     if (warnings.length) {
       const token = randomUUID()
       state.confirmation = { token, name: format, valid }
-      client.link.send({ t: 'chooseFormat', formats, hints, guided, selected: format, warnings, confirmation: token })
+      client.link.send({ t: 'chooseFormat', formats, hints, guided, offerTurns, selected: format, warnings, confirmation: token })
       return false as const
     }
     return { name: format, guided, valid }
   }
 
-  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext, name?: string, guided?: boolean) {
+  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext, name?: string, guided?: Guidance) {
     let o: Outcome
     if (what === 'load') {
       if (!aside) o = { log: [{ text: 'The saved game is gone' }], moved: [] }

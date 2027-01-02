@@ -1,7 +1,7 @@
 import type { BattleAction } from './battle.ts'
 import type { Action } from './lackey/plugininfo.ts'
 import type { Button, Ours } from './ours.ts'
-import type { MentionLink, PlayerBase, RoomBaseInfo } from './platformMessages.ts'
+import type { Guidance, MentionLink, PlayerBase, RoomBaseInfo } from './platformMessages.ts'
 import type { CardFront, CardView, FoundCard } from './types.ts'
 import { HAND, placeId, TABLE, type ZoneSet } from './zones.ts'
 
@@ -138,6 +138,7 @@ export interface Asked { question: { step: number; title: string; text: string; 
   /** What to choose from, and how many. Those that are not `ok` are only there to be seen. */ hint?: string; cards?: { id: string; ok: boolean; front: CardFront; /** The card it is on. */ on?: string }[]; least?: number; most?: number; ordered?: boolean } | null; /** The card it is about, or null while the game is set up. */ card: string | null; waiting: string[] }
 export interface Arrow { seat: number; from: Point; to: Point }
 export interface TableInfo {
+  guide?: { label: string; priority?: number; passes: number; winner?: number }
   format?: string
   /** Public match identity for development music. A winner requires an explicit rules announcement. */
   music?: { seed: string; winner?: number }
@@ -145,7 +146,7 @@ export interface TableInfo {
 }
 
 export type CardToClient =
-  | { t: 'chooseFormat'; guided?: boolean; hints: Record<string, string>; formats: readonly string[]; selected: string; warnings: string[]; confirmation?: string }
+  | { t: 'chooseFormat'; guided?: Guidance; offerTurns?: boolean; hints: Record<string, string>; formats: readonly string[]; selected: string; warnings: string[]; confirmation?: string }
   | StateMessage
   | { t: 'peek'; front: CardFront }
   | { t: 'table'; info: TableInfo }

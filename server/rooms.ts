@@ -1,3 +1,4 @@
+import type { Guidance } from '../shared/platformMessages.ts'
 import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -78,7 +79,7 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
   /** When two faces touched last, by their seats. */
   private bumps = new Map<string, { at: number; hard: boolean }>()
   private voices = new Map<Client, { id: string; muted: boolean; listens: boolean }>()
-  private vote: { what: string; by: number; yes: Set<number>; name?: string; guided?: boolean; valid?: () => boolean } | null = null
+  private vote: { what: string; by: number; yes: Set<number>; name?: string; guided?: Guidance; valid?: () => boolean } | null = null
   private saving: NodeJS.Timeout | undefined
   /** Wrong passwords: a few in a row, then one every ten seconds, for all who try together. */
   private wrong = new Limit(8, 0.1)
@@ -475,7 +476,7 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
   private tellSaves(c: Client) { c.link.send({ t: 'saves', saves: this.asides().map(a => ({ name: a.name, at: a.at, by: a.by, players: Object.values(a.players).map(p => p.name) })) }) }
   private tellVote(c: Client) {
     const v = this.vote; if (!v) return c.link.send({ t: 'vote', what: null, by: '', waiting: [], ask: false })
-    c.link.send({ t: 'vote', what: v.what, ...(v.guided && { guided: true }), ...(v.name ? { name: v.name } : {}), by: this.name(v.by), waiting: this.mode.seats().filter(s => this.online(s) && !v.yes.has(s)).map(this.name), ask: c.seat !== null && !v.yes.has(c.seat) })
+    c.link.send({ t: 'vote', what: v.what, ...(v.guided && { guided: v.guided }), ...(v.name ? { name: v.name } : {}), by: this.name(v.by), waiting: this.mode.seats().filter(s => this.online(s) && !v.yes.has(s)).map(this.name), ask: c.seat !== null && !v.yes.has(c.seat) })
   }
 
   // ---- Saving.

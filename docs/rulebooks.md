@@ -125,6 +125,27 @@ Begins at `starter`.
   - `bottom` to `bottom`; then commit the chosen order
 - `ready` All hands kept (the end)
 
+### Duel turns with an empty stack (CR 117, 500–514)
+
+Begins at `enter`.
+
+- `enter` Check turn-based actions (goes on by itself)
+  - to `over` if a player has lost
+  - to `declare` if the duel continues and attackers must be declared
+  - to `discard` if the duel continues and cleanup requires a discard
+  - to `enter` if the duel continues and cleanup is complete; then advance to the next step (500–514)
+  - to `priority` if the duel continues and an ordinary priority window begins; then give the active player priority (117.3a)
+- `priority` Priority (asks)
+  - `pass` to `check`; then record the pass (117.3d)
+- `check` Count consecutive passes (goes on by itself)
+  - to `priority` if another player can respond; then offer priority in turn order
+  - to `enter` if everyone passed on an empty stack (117.4); then clear priority, advance to the next step (500–514)
+- `declare` Declare attackers (asks)
+  - `none` to `priority`; then skip blockers and damage after this window (508.8), give the active player priority (117.3a)
+- `discard` Cleanup (asks)
+  - `discard` to `enter`; then discard down to seven (514.1), advance to the next step (500–514)
+- `over` Game over (the end)
+
 ### Setting up Pokémon
 
 Begins at `begin`.

@@ -11,13 +11,18 @@ export interface FormatConfiguration {
   seats: number[]
   initialStats: Record<string, number>
   opening?: GateState
+  guideTurns?: boolean
+  turns?: TurnState
 }
 
-export interface OpeningTable {
+interface DecisionTable {
   trace: Trace
   name(seat: number): string
   say(seat: number, text: string): void
   hand(seat: number): readonly GameCard[]
+}
+
+export interface OpeningTable extends DecisionTable {
   size(seat: number): number
   deal(seat: number, count: number): void
   bottom(seat: number, ids: string[]): void
@@ -31,6 +36,29 @@ export interface OpeningRules {
   answer(c: FormatConfiguration, table: OpeningTable, seat: number, answer: Extract<Command, { do: 'answer' }>): boolean
 }
 
+export interface TurnState extends GateState {
+  label: string
+  priority?: number
+  passes: number
+  winner?: number
+}
+
+export interface TurnTable extends DecisionTable {
+  phase(seat: number, turn: number, phase: number, label: string): void
+  untap(seat: number): void
+  draw(seat: number): boolean
+  discard(seat: number, ids: string[]): void
+  finish(loser: number, winner: number, reason: string): void
+}
+
+export interface TurnRules {
+  readonly gate: Gate<never>
+  begin(c: FormatConfiguration, table: TurnTable, starter: number, step: number): void
+  ask(c: FormatConfiguration, table: TurnTable, viewer: number | null): AskedCards | null
+  answer(c: FormatConfiguration, table: TurnTable, seat: number, answer: Extract<Command, { do: 'answer' }>): boolean
+  concede(c: FormatConfiguration, table: TurnTable, seat: number): void
+}
+
 export interface FormatLegality {
   db: Pick<CardDb, 'illegal' | 'marked'>
   plugin: string
@@ -42,6 +70,7 @@ export interface FormatRules {
   formats: readonly string[]
   hints: Record<string, string>
   opening?: OpeningRules
+  turns?: TurnRules
   configuration(format: string, seats: number[], edition?: string): FormatConfiguration
   deckWarnings(format: string, cards: { zone: string; print: Print }[], library: string,
     legality?: FormatLegality): string[]

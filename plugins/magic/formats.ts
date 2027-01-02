@@ -1,5 +1,6 @@
 import type { FormatLegality, FormatRules } from '../../server/rules/formats.ts'
 import { field } from '../../server/cardDb.ts'
+import { turns } from './turns.ts'
 import { opening } from './opening.ts'
 import type { Print } from '../../server/game.ts'
 
@@ -60,6 +61,6 @@ export function deckWarnings(format: MagicFormat, cards: Entry[], library: strin
 const limited = 'Only deck size is checked.'
 const commanders = 'Check commander eligibility and color identity manually.'
 export const formatRules: FormatRules = {
-  plugin: 'magic', formats, configuration, deckWarnings, opening,
+  plugin: 'magic', formats, configuration, deckWarnings, opening, turns,
   hints: { Draft: limited, Sealed: limited, Commander: commanders, Brawl: commanders, 'Casual / Freeform': 'No format restrictions.' },
 }

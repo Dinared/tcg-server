@@ -1,3 +1,4 @@
+import type { Guidance } from '../shared/platformMessages.ts'
 import { randomInt, randomUUID } from 'node:crypto'
 import { COLORS, counterName } from '../shared/commands.ts'
 import { field } from './cardDb.ts'
@@ -8,7 +9,7 @@ import { type Button, homeOf, homePlaces, kindOf, type Ours, slotOf } from '../s
 import type { CardFront, CardView } from '../shared/types.ts'
 import { typeOf, typesOf } from './themes.ts'
 import { clean, Refused, withNames } from './mode.ts'
-import { type FormatConfiguration, formatsOf, type OpeningTable } from './rules/formats.ts'
+import { type FormatConfiguration, formatsOf, type OpeningTable, type TurnTable } from './rules/formats.ts'
 import { Trace } from './rules/rulebook.ts'
 import { type CardOption, type CardTable, type Carried, codeOf, type GameCode, type Setup, type SetupSubject } from './rules/code.ts'
 import type { CardPlayed } from './rules/limits.ts'
@@ -280,7 +281,11 @@ export class Game {
   }
   leave(seat: number) {
     const config = this.configuration
-    if (config?.opening && config.seats.includes(seat)) delete config.opening
+    if (config?.seats?.includes(seat)) {
+      delete config.opening
+      delete config.turns
+      delete config.guideTurns
+    }
     this.endEffect(); this.remove(seat); delete this.data.seats[seat]; if (this.data.aside) delete this.data.aside[seat]; for (const s of Object.values(this.data.seats)) delete s.damage?.[seat]
     // Cards of others that this player held go back to their owners.
     const back = this.data.table.filter(c => c.holder === seat); for (const c of back) c.holder = c.owner; for (const c of back) this.arrange(c)
@@ -362,6 +367,41 @@ export class Game {
     return rules ? this.data.saved?.[rules.plugin] as FormatConfiguration | undefined : undefined
   }
   get openingActive() { return !!this.configuration?.opening }
+  get guidanceActive() {
+    const c = this.configuration
+    return !!c?.opening || (!!c?.turns && c.turns.winner === undefined)
+  }
+  private turnTable(o: Outcome): TurnTable {
+    return {
+      trace: this.trace, name: seatName, say: (seat, text) => o.log.push({ seat, text }),
+      hand: seat => this.pile(seat, HAND),
+      phase: (seat, n, phase, label) => {
+        if (this.data.turn.seat !== seat || this.data.turn.n !== n) {
+          this.forget()
+          o.log.push({ seat, text: `begins turn ${n}`, sound: 'turn' })
+        }
+        this.data.turn = { seat, n, phase }
+        o.log.push({ seat, text: `: ${label}` })
+      },
+      untap: seat => this.also(o, seat, { do: 'all', turn: 0 }),
+      draw: seat => {
+        if (!this.pile(seat, this.rules.deck).length) return false
+        this.drawingStart = true
+        try { this.also(o, seat, { do: 'draw', n: 1 }) } finally { this.drawingStart = false }
+        return true
+      },
+      discard: (seat, ids) => {
+        const cards = ids.map(id => this.pile(seat, HAND).find(c => c.id === id)!)
+        this.move(cards, this.rules.discard!, (pile, chosen) => pile.push(...chosen), o, () => seat)
+        o.log.push({ seat, text: `discards ${this.names(cards)}` })
+      },
+      finish: (loser, winner, reason) => {
+        this.seat(loser).out = true
+        this.victory(winner)
+        o.log.push({ seat: loser, text: `${reason}. ${seatName(winner)} wins.` })
+      },
+    }
+  }
   private openingTable(o: Outcome): OpeningTable {
     const deck = this.rules.deck, hand = (seat: number) => this.pile(seat, HAND)
     return {
@@ -391,7 +431,13 @@ export class Game {
     player.stats = this.rules.stats.map(q => initial?.[q.label] ?? q.initial)
     player.damage = {}
   }
-  info(): TableInfo { const types = this.types(); return { ...(this.configuration && { format: this.configuration.format }), ...(types ? { types } : {}), ...(this.data.music && { music: { ...this.data.music } }), turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out), attacks: (this.data.attacks ?? 0) + (this.data.effect?.attacked ? 1 : 0), ...(this.data.effect?.attacked ? { attacking: true as const } : {}) } }
+  private guideInfo() {
+    const state = this.configuration?.turns
+    if (!state) return {}
+    const { label, priority, passes, winner } = state
+    return { guide: { label, priority, passes, winner } }
+  }
+  info(): TableInfo { const types = this.types(); return { ...this.guideInfo(), ...(this.configuration && { format: this.configuration.format }), ...(types ? { types } : {}), ...(this.data.music && { music: { ...this.data.music } }), turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out), attacks: (this.data.attacks ?? 0) + (this.data.effect?.attacked ? 1 : 0), ...(this.data.effect?.attacked ? { attacking: true as const } : {}) } }
   private victory(seat: number) {
     if (this.data.music) this.data.music.winner = seat
   }
@@ -848,7 +894,7 @@ export class Game {
     return { log: [this.line(`makes ${what}`, 'spawncard')], moved: [], cues: cards.flatMap(card => this.cue(card, 'play')) }
   }
   /** Something for everybody, once all have agreed. */
-  carryOut(what: Exclude<Proposal, 'load'>, config?: FormatConfiguration, guided = false): Outcome {
+  carryOut(what: Exclude<Proposal, 'load'>, config?: FormatConfiguration, guided: Guidance = false): Outcome {
     const o: Outcome = { log: [], moved: [] }, say = (text: string, sound?: string) => { o.log.push({ text, sound }) }
     if (what === 'swap-clockwise' || what === 'swap-counterclockwise') {
       const ring = clockwise(this.seats); if (what === 'swap-counterclockwise') ring.reverse()
@@ -873,10 +919,14 @@ export class Game {
     say(config ? `A new game begins (${config.format})` : 'A new game begins', 'shuffle')
     const opening = formatsOf(flowKey)?.opening
     if (guided && config && opening) {
+      if (guided === 'turns') config.guideTurns = true
       const seats = config.seats
       const chooser = seats.length === 2 ? seats[this.coin() ? 0 : 1] : seats[randomInt(seats.length)]
       const step = this.data.openingStep = (this.data.openingStep ?? 0) + 1
-      if (!opening.begin(config, this.openingTable(o), chooser, step)) say('Set up by hand. Guided setup needs at least two players with enough cards for opening hands.')
+      if (!opening.begin(config, this.openingTable(o), chooser, step)) {
+        delete config.guideTurns
+        say('Set up by hand. Guided setup needs at least two players with enough cards for opening hands.')
+      }
     } else this.beginSetup(o)
     return o
   }
@@ -1393,8 +1443,9 @@ export class Game {
   }
   /** What a player is asked, and whom the setup waits for. Others only learn that somebody has to answer, not what. Names are still seat numbers. */
   asked(viewer: number | null): AskedCards | null {
-    const config = this.configuration, opening = formatsOf(this.rules.ours?.extends)?.opening
-    if (config?.opening && opening) return opening.ask(config, this.openingTable({ log: [], moved: [] }), viewer)
+    const config = this.configuration, guidance = formatsOf(this.rules.ours?.extends)
+    if (config?.turns && guidance?.turns) return guidance.turns.ask(config, this.turnTable({ log: [], moved: [] }), viewer)
+    if (config?.opening && guidance?.opening) return guidance.opening.ask(config, this.openingTable({ log: [], moved: [] }), viewer)
     const { effect: e } = this.data, now = e && this.code!.cards!.asks(e, this.desk({ log: [], moved: [] }))
     if (e && now) { const { seat, text, ...q } = now; return { question: seat === viewer ? { step: e.step, title: e.name, text: e.text, hint: text, ...q } : null, card: e.name, waiting: seat === viewer ? [] : [seatName(seat)] } }
     const f = this.flowOf(), pick = f?.pick
@@ -1596,17 +1647,36 @@ export class Game {
   /** Carries out what a player asked for, or throws `Refused` without changing anything. */
   act(seat: number, c: Command, answered = false): Outcome {
     const config = this.configuration
+    if (config?.turns) {
+      const turns = formatsOf(this.rules.ours?.extends)?.turns, o: Outcome = { log: [], moved: [] }
+      if (!turns || !config.seats.includes(seat)) throw new Refused('You are not in this guided game')
+      if (config.turns.winner !== undefined) throw new Refused('The game is over')
+      if (c.do === 'byhand') {
+        delete config.turns
+        delete config.guideTurns
+        o.log.push({ text: 'continues the game by hand' })
+        return o
+      }
+      if (c.do === 'out' && c.on && (c.seat ?? seat) === seat) turns.concede(config, this.turnTable(o), seat)
+      else if (c.do !== 'answer' || !turns.answer(config, this.turnTable(o), seat, c)) throw new Refused('Answer the current question or continue by hand')
+      this.data.openingStep = config.turns.step
+      return o
+    }
     if (config?.opening) {
+      if (!config.seats.includes(seat)) throw new Refused('You are not in this guided game')
       const o: Outcome = { log: [], moved: [] }, state = config.opening
       if (c.do === 'byhand') {
         delete config.opening
+        delete config.guideTurns
         o.log.push({ text: 'continues setup by hand' })
         return o
       }
       const opening = formatsOf(this.rules.ours?.extends)?.opening
       if (c.do !== 'answer') throw new Refused('Finish setup or continue by hand first')
-      if (!opening?.answer(config, this.openingTable(o), seat, c)) throw new Refused('That answer does not match the current question')
-      this.data.openingStep = state.step
+      const table = this.openingTable(o), turns = formatsOf(this.rules.ours?.extends)?.turns
+      if (config.guideTurns && turns) table.start = starter => turns.begin(config, this.turnTable(o), starter, state.step)
+      if (!opening?.answer(config, table, seat, c)) throw new Refused('That answer does not match the current question')
+      this.data.openingStep = this.configuration?.turns?.step ?? state.step
       return o
     }
     const setup = !!this.data.setup; this.quiet = false; this.justAttached = new Set()
