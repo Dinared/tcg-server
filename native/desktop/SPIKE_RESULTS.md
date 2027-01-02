@@ -80,12 +80,23 @@ Re-verified on Linux x86_64 (Hyprland Wayland, `AMD Radeon RX 9070 XT (RADV GFX1
 | M5 `AppDir/AppRun` (`PATH=""`, `APPIMAGE=...`, foreign cwd) | Pass | Pure POSIX shell `AppRun` discovered `server.txt` from `dirname($APPIMAGE)` and opened Launcher recovery without external `dirname`/`readlink` |
 | M5 Bootstrapper self-extract (`tabletop-bootstrapper` + `build-windows.mjs`) | Pass | Cold run extracted zstd USTAR payload via `ruzstd`, wrote `.ready`, pruned stale `0000oldhash`, passed `TABLETOP_PORTABLE_EXE` + `TABLETOP_RUNTIME_DIR` + args; warm run reused cached hash |
 
-### AppImage Staging Sizes (`node native/package/build-appimage.mjs`)
+### AppImage Packaging & Verification (`node native/package/build-appimage.mjs`)
 
 | Component | Before | After |
 | --- | ---: | ---: |
 | `libcef.so` (`strip --strip-unneeded`) | 1424.30 MB | 271.63 MB |
 | `locales/` (pruned to `en-US.pak`) | 49.63 MB | 0.57 MB |
 | Total staged `AppDir` | — | 517.71 MB |
+| Final `Tabletop-x86_64.AppImage` (zstd SquashFS + type2 runtime) | — | **198.65 MB** |
 
-`appimagetool` is not installed in this environment, so `native/package/build-appimage.mjs` staged a runnable `native/target/package/AppDir` ready for SquashFS packing. Cross-compilation and runtime testing of the Windows `.exe` and macOS bundle remain pending on those OSes.
+Built with `appimagetool` (`/usr/bin/appimagetool`, continuous build 370) and verified end-to-end (`846×1400` tiled, `PresentMode::Immediate`, `gpu_dmabuf`, zero wgpu/WGSL errors, zero orphan processes):
+
+| AppImage Check | Result | Key Metrics / Output |
+| --- | --- | --- |
+| Direct FUSE launch (Launcher, no `server.txt`, `fusermount`-only `PATH`) | Pass | `FUSE_LAUNCHER {"title":"Tabletop Desktop Launcher","host":true}`, `14,836.08` mean FPS, `0.06 / 0.10 / 0.16 ms` p50/p95/p99, `376.17` MB RSS, `gpu_import_error: null` |
+| `--appimage-extract-and-run` (no-FUSE mode, `PATH=""`) | Pass | `EXTRACT_RUN {"title":"Tabletop Desktop Launcher","host":true}`, `15,928.44` mean FPS, `0.06 / 0.09 / 0.15 ms` p50/p95/p99, `383.54` MB RSS, `gpu_import_error: null` |
+| Invalid `server.txt` (`file:///etc/passwd`) next to `.AppImage`, foreign cwd | Pass | Opened Launcher recovery with `#errBox` visible (`Invalid server.txt: Invalid URL in server.txt: file:///etc/passwd`) |
+| Valid `server.txt` next to `.AppImage`, foreign cwd | Pass | Auto-connected directly to loopback lobby (`title: "Card table"`, `hasTable: true`, `hasLobby: true`) |
+| Live seated & playing table (`--auto-host`, seeded `smokegame`, `quality: "high"` + shadow pass + 10 background tables + figure) | Pass | `playing: true`, `bodyBg: "rgba(0, 0, 0, 0)"`, `canvasBg: "rgba(0, 0, 0, 0)"`, `setPlayers seats=[0, 1]`, `figures_rendered: 1`, `background_tables_rendered: 10`, `ipc_messages_received: 303`, `10,713.38` mean FPS (`0.09 / 0.11 / 0.20 ms` p50/p95/p99), `382.75` MB RSS, `gpu_import_error: null` |
+
+Notes: `appimagetool` emitted a non-fatal warning that top-level `tabletop.png` / `.DirIcon` is missing (currently only `tabletop.svg` is copied). Cross-compilation and runtime testing of the Windows `.exe` and macOS bundle remain pending on those OSes.
