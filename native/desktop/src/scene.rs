@@ -457,7 +457,23 @@ impl Camera {
         ]
     }
 
+    pub fn projection(&self, aspect: f32) -> ([[f32; 4]; 4], f32, f32) {
+        if self.external_eye.is_some() && self.external_quat.is_some() {
+            let proj = perspective_rh_zo(
+                self.external_fov_deg.to_radians(),
+                aspect.max(0.1),
+                self.external_near,
+                self.external_far,
+            );
+            (proj, self.external_near, self.external_far)
+        } else {
+            let proj = perspective_rh_zo(45.0_f32.to_radians(), aspect.max(0.1), 0.1, 80.0);
+            (proj, 0.1, 80.0)
+        }
+    }
+
     pub fn view_proj(&self, aspect: f32) -> [[f32; 4]; 4] {
+        let (proj, _, _) = self.projection(aspect);
         if let (Some(eye), Some(quat)) = (self.external_eye, self.external_quat) {
             let right = apply_quat([1.0, 0.0, 0.0], quat);
             let up = apply_quat([0.0, 1.0, 0.0], quat);
@@ -468,12 +484,6 @@ impl Camera {
                 [right[2], up[2], back[2], 0.0],
                 [-dot(right, eye), -dot(up, eye), -dot(back, eye), 1.0],
             ];
-            let proj = perspective_rh_zo(
-                self.external_fov_deg.to_radians(),
-                aspect.max(0.1),
-                self.external_near,
-                self.external_far,
-            );
             return mat4_mul(proj, view);
         }
 
@@ -484,7 +494,6 @@ impl Camera {
             self.target[2] + self.fly_offset[2],
         ];
         let view = look_at_rh(eye, center, [0.0, 1.0, 0.0]);
-        let proj = perspective_rh_zo(45.0_f32.to_radians(), aspect.max(0.1), 0.1, 80.0);
         mat4_mul(proj, view)
     }
 }

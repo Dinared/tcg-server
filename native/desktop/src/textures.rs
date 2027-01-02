@@ -12,8 +12,9 @@ use url::Url;
 
 use crate::sprites::{DecodedSprite, SpriteCache, decode_sprite_bytes};
 
-pub const CARD_TEX_W: u32 = 320;
-pub const CARD_TEX_H: u32 = 448;
+pub const CARD_TEX_W: u32 = 512;
+pub const CARD_TEX_H: u32 = 716;
+pub const CARD_MIP_LEVELS: u32 = 8;
 pub const INITIAL_CARD_LAYERS: u32 = 64;
 pub const MAX_CARD_LAYERS: u32 = 256;
 pub const MAT_MAX_W: u32 = 1024;
@@ -383,9 +384,7 @@ enum FetchOutcome {
         scope_epoch: u64,
         url: String,
         kind: TextureKind,
-        width: u32,
-        height: u32,
-        rgba: Vec<u8>,
+        mips: Vec<(u32, u32, Vec<u8>)>,
     },
     DecodedSprite {
         scope_epoch: u64,
@@ -479,12 +478,13 @@ impl TextureCache {
         });
 
         let card_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("card linear sampler"),
+            label: Some("card linear anisotropic sampler"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             address_mode_u: wgpu::AddressMode::ClampToEdge,
             address_mode_v: wgpu::AddressMode::ClampToEdge,
+            anisotropy_clamp: 16,
             ..Default::default()
         });
 
@@ -702,9 +702,7 @@ impl TextureCache {
                     scope_epoch,
                     url,
                     kind,
-                    width,
-                    height,
-                    rgba,
+                    mips,
                 } => {
                     if scope_epoch != current_epoch {
                         continue;
@@ -718,6 +716,10 @@ impl TextureCache {
                     if kind == TextureKind::Art && !self.active_art_urls.contains(&url) {
                         continue;
                     }
+                    let Some((width, height, rgba)) = mips.first() else {
+                        continue;
+                    };
+                    let (width, height) = (*width, *height);
                     match kind {
                         TextureKind::CardFace | TextureKind::SharedBack => {
                             if width != CARD_TEX_W || height != CARD_TEX_H || self.pool.contains(&url)
@@ -729,29 +731,34 @@ impl TextureCache {
                             if let Some(new_cap) = grow_to {
                                 self.grow_card_array(device, queue, new_cap);
                             }
-                            queue.write_texture(
-                                wgpu::TexelCopyTextureInfo {
-                                    texture: &self.card_array,
-                                    mip_level: 0,
-                                    origin: wgpu::Origin3d {
-                                        x: 0,
-                                        y: 0,
-                                        z: layer,
+                            for (mip_idx, (mw, mh, data)) in mips.iter().enumerate() {
+                                if mip_idx as u32 >= CARD_MIP_LEVELS {
+                                    break;
+                                }
+                                queue.write_texture(
+                                    wgpu::TexelCopyTextureInfo {
+                                        texture: &self.card_array,
+                                        mip_level: mip_idx as u32,
+                                        origin: wgpu::Origin3d {
+                                            x: 0,
+                                            y: 0,
+                                            z: layer,
+                                        },
+                                        aspect: wgpu::TextureAspect::All,
                                     },
-                                    aspect: wgpu::TextureAspect::All,
-                                },
-                                &rgba,
-                                wgpu::TexelCopyBufferLayout {
-                                    offset: 0,
-                                    bytes_per_row: Some(CARD_TEX_W * 4),
-                                    rows_per_image: Some(CARD_TEX_H),
-                                },
-                                wgpu::Extent3d {
-                                    width: CARD_TEX_W,
-                                    height: CARD_TEX_H,
-                                    depth_or_array_layers: 1,
-                                },
-                            );
+                                    data,
+                                    wgpu::TexelCopyBufferLayout {
+                                        offset: 0,
+                                        bytes_per_row: Some(mw * 4),
+                                        rows_per_image: Some(*mh),
+                                    },
+                                    wgpu::Extent3d {
+                                        width: *mw,
+                                        height: *mh,
+                                        depth_or_array_layers: 1,
+                                    },
+                                );
+                            }
                             self.loaded_count += 1;
                             uploaded += 1;
                         }
@@ -795,7 +802,7 @@ impl TextureCache {
                                     origin: wgpu::Origin3d::ZERO,
                                     aspect: wgpu::TextureAspect::All,
                                 },
-                                &rgba,
+                                rgba,
                                 wgpu::TexelCopyBufferLayout {
                                     offset: 0,
                                     bytes_per_row: Some(width * 4),
@@ -849,29 +856,36 @@ impl TextureCache {
     }
 
     fn zero_layer(&self, queue: &wgpu::Queue, layer: u32) {
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.card_array,
-                mip_level: 0,
-                origin: wgpu::Origin3d {
-                    x: 0,
-                    y: 0,
-                    z: layer,
+        let mut mw = CARD_TEX_W;
+        let mut mh = CARD_TEX_H;
+        for mip in 0..CARD_MIP_LEVELS {
+            let len = (mw * mh * 4) as usize;
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.card_array,
+                    mip_level: mip,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: layer,
+                    },
+                    aspect: wgpu::TextureAspect::All,
                 },
-                aspect: wgpu::TextureAspect::All,
-            },
-            &self.zero_card_buf,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(CARD_TEX_W * 4),
-                rows_per_image: Some(CARD_TEX_H),
-            },
-            wgpu::Extent3d {
-                width: CARD_TEX_W,
-                height: CARD_TEX_H,
-                depth_or_array_layers: 1,
-            },
-        );
+                &self.zero_card_buf[..len],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(mw * 4),
+                    rows_per_image: Some(mh),
+                },
+                wgpu::Extent3d {
+                    width: mw,
+                    height: mh,
+                    depth_or_array_layers: 1,
+                },
+            );
+            mw = (mw / 2).max(1);
+            mh = (mh / 2).max(1);
+        }
     }
 
     fn grow_card_array(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, new_layers: u32) {
@@ -884,25 +898,31 @@ impl TextureCache {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("grow card texture array"),
         });
-        encoder.copy_texture_to_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.card_array,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyTextureInfo {
-                texture: &new_tex,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::Extent3d {
-                width: CARD_TEX_W,
-                height: CARD_TEX_H,
-                depth_or_array_layers: old_layers,
-            },
-        );
+        let mut mw = CARD_TEX_W;
+        let mut mh = CARD_TEX_H;
+        for mip in 0..CARD_MIP_LEVELS {
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.card_array,
+                    mip_level: mip,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &new_tex,
+                    mip_level: mip,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: mw,
+                    height: mh,
+                    depth_or_array_layers: old_layers,
+                },
+            );
+            mw = (mw / 2).max(1);
+            mh = (mh / 2).max(1);
+        }
         queue.submit(std::iter::once(encoder.finish()));
         self.card_array = new_tex;
         self.card_array_view = new_view;
@@ -937,7 +957,7 @@ fn create_card_array(
             height: CARD_TEX_H,
             depth_or_array_layers: layers,
         },
-        mip_level_count: 1,
+        mip_level_count: CARD_MIP_LEVELS,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
@@ -1087,14 +1107,12 @@ fn worker_loop(
                     url: job.url,
                     sprite,
                 }
-            } else if let Some((width, height, rgba)) = result {
+            } else if let Some(mips) = result {
                 FetchOutcome::Decoded {
                     scope_epoch: job.scope_epoch,
                     url: job.url,
                     kind: job.kind,
-                    width,
-                    height,
-                    rgba,
+                    mips,
                 }
             } else {
                 FetchOutcome::Failed {
@@ -1107,11 +1125,78 @@ fn worker_loop(
     }
 }
 
-fn decode_and_resize(bytes: &[u8], kind: TextureKind) -> Option<(u32, u32, Vec<u8>)> {
+fn srgb_u8_to_linear(v: u8) -> f32 {
+    let c = v as f32 / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn linear_to_srgb_u8(c: f32) -> u8 {
+    let c = c.clamp(0.0, 1.0);
+    let s = if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+}
+
+/// Generates a full mip chain via gamma-correct 2x2 box filtering (alpha-preserving).
+pub fn generate_mips_rgba(
+    width: u32,
+    height: u32,
+    base_rgba: Vec<u8>,
+    levels: u32,
+) -> Vec<(u32, u32, Vec<u8>)> {
+    let mut out = Vec::with_capacity(levels.max(1) as usize);
+    out.push((width, height, base_rgba));
+    let mut cur_w = width;
+    let mut cur_h = height;
+    for _ in 1..levels.max(1) {
+        if cur_w == 1 && cur_h == 1 {
+            break;
+        }
+        let next_w = (cur_w / 2).max(1);
+        let next_h = (cur_h / 2).max(1);
+        let src = &out.last().unwrap().2;
+        let mut dst = vec![0u8; (next_w * next_h * 4) as usize];
+        for y in 0..next_h {
+            let sy0 = (y * 2).min(cur_h - 1);
+            let sy1 = (sy0 + 1).min(cur_h - 1);
+            for x in 0..next_w {
+                let sx0 = (x * 2).min(cur_w - 1);
+                let sx1 = (sx0 + 1).min(cur_w - 1);
+                let coords = [(sx0, sy0), (sx1, sy0), (sx0, sy1), (sx1, sy1)];
+                let (mut r, mut g, mut b, mut a) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                for (sx, sy) in coords {
+                    let i = ((sy * cur_w + sx) * 4) as usize;
+                    r += srgb_u8_to_linear(src[i]);
+                    g += srgb_u8_to_linear(src[i + 1]);
+                    b += srgb_u8_to_linear(src[i + 2]);
+                    a += src[i + 3] as f32 / 255.0;
+                }
+                let o = ((y * next_w + x) * 4) as usize;
+                dst[o] = linear_to_srgb_u8(r * 0.25);
+                dst[o + 1] = linear_to_srgb_u8(g * 0.25);
+                dst[o + 2] = linear_to_srgb_u8(b * 0.25);
+                dst[o + 3] = (a * 0.25 * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+            }
+        }
+        out.push((next_w, next_h, dst));
+        cur_w = next_w;
+        cur_h = next_h;
+    }
+    out
+}
+
+fn decode_and_resize(bytes: &[u8], kind: TextureKind) -> Option<Vec<(u32, u32, Vec<u8>)>> {
     let img = image::load_from_memory(bytes).ok()?;
     let resized = match kind {
         TextureKind::CardFace | TextureKind::SharedBack => {
-            img.resize_exact(CARD_TEX_W, CARD_TEX_H, FilterType::Triangle)
+            img.resize_exact(CARD_TEX_W, CARD_TEX_H, FilterType::CatmullRom)
         }
         TextureKind::Playmat => {
             if img.width() > MAT_MAX_W || img.height() > MAT_MAX_H {
@@ -1131,7 +1216,13 @@ fn decode_and_resize(bytes: &[u8], kind: TextureKind) -> Option<(u32, u32, Vec<u
         TextureKind::Sprite => img,
     };
     let rgba = resized.to_rgba8();
-    Some((rgba.width(), rgba.height(), rgba.into_raw()))
+    let (w, h) = (rgba.width(), rgba.height());
+    let raw = rgba.into_raw();
+    if matches!(kind, TextureKind::CardFace | TextureKind::SharedBack) {
+        Some(generate_mips_rgba(w, h, raw, CARD_MIP_LEVELS))
+    } else {
+        Some(vec![(w, h, raw)])
+    }
 }
 
 #[cfg(test)]
@@ -1239,5 +1330,26 @@ mod tests {
         // Absent CardFace was evicted from pending_urls.
         assert!(!q.pending_urls.contains_key("/img/face"));
         assert!(q.pending_urls.contains_key("/img/back"));
+    }
+
+    #[test]
+    fn generate_mips_rgba_builds_full_card_chain_and_preserves_alpha() {
+        let mut base = vec![0u8; (CARD_TEX_W * CARD_TEX_H * 4) as usize];
+        for px in base.chunks_exact_mut(4) {
+            px[0] = 200;
+            px[1] = 100;
+            px[2] = 50;
+            px[3] = 128;
+        }
+        let mips = generate_mips_rgba(CARD_TEX_W, CARD_TEX_H, base, CARD_MIP_LEVELS);
+        assert_eq!(mips.len(), CARD_MIP_LEVELS as usize);
+        assert_eq!((mips[0].0, mips[0].1), (512, 716));
+        assert_eq!((mips[1].0, mips[1].1), (256, 358));
+        assert_eq!((mips[7].0, mips[7].1), (4, 5));
+        for &(w, h, ref data) in &mips {
+            assert_eq!(data.len(), (w * h * 4) as usize);
+            assert!((data[0] as i32 - 200).abs() <= 2);
+            assert!((data[3] as i32 - 128).abs() <= 2);
+        }
     }
 }

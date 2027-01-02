@@ -11,6 +11,7 @@ mod input;
 mod launcher;
 mod metrics;
 mod models;
+mod post;
 mod renderer;
 mod room;
 mod scene;
@@ -30,7 +31,7 @@ use cef::{
     BrowserSettings, CefString, ImplBrowser, ImplBrowserHost, ImplFrame, RuntimeStyle, Settings,
     WindowInfo,
 };
-use background::{BackgroundInstance, SITE_COUNT, site_world_pos, site_world_quat};
+use background::SITE_COUNT;
 use cef_host::{AppShared, ClientShared, HostCommand, UserEvent, dispatch_host_event};
 use effects::{AuraInstance, ParticleInput};
 use input::InputState;
@@ -369,6 +370,7 @@ struct DesktopAppState {
     scene: TableScene,
     metrics: Arc<Mutex<Metrics>>,
     use_shared_texture: bool,
+    target_fps: i32,
     last_frame_at: Option<Instant>,
     last_cef_pump: Option<Instant>,
     benchmark_start: Option<Instant>,
@@ -393,7 +395,7 @@ impl DesktopAppState {
             ..Default::default()
         };
         let browser_settings = BrowserSettings {
-            windowless_frame_rate: 60,
+            windowless_frame_rate: self.target_fps.clamp(60, 240),
             background_color: 0x0000_0000,
             ..Default::default()
         };
@@ -654,6 +656,7 @@ impl DesktopAppState {
                         .set_players(seat_layouts, mat_layouts, figure_layouts, edge);
                     if let Ok(mut renderer) = shared.renderer.lock() {
                         renderer.sync_textures_for_scene(&self.scene);
+                        renderer.mark_shadows_dirty();
                     }
                     eprintln!("[telemetry] setPlayers seats={indices:?}");
                 }
@@ -872,6 +875,7 @@ impl DesktopAppState {
                     );
                     if let Ok(mut renderer) = shared.renderer.lock() {
                         renderer.sync_textures_for_scene(&self.scene);
+                        renderer.mark_shadows_dirty();
                     }
                 }
                 HostCommand::SetDaylight {
@@ -894,6 +898,9 @@ impl DesktopAppState {
                         low,
                         outside,
                     };
+                    if let Ok(mut renderer) = shared.renderer.lock() {
+                        renderer.mark_shadows_dirty();
+                    }
                 }
                 HostCommand::SetBackground {
                     enabled,
@@ -904,34 +911,10 @@ impl DesktopAppState {
                         renderer.bg.enabled = enabled;
                         renderer.bg.table_count = table_count.min(SITE_COUNT);
                         for u in updates {
-                            if u.site >= SITE_COUNT {
-                                continue;
-                            }
-                            let mut list = Vec::with_capacity(u.cards.len() + u.stacks.len());
-                            for c in u.cards {
-                                let wp = site_world_pos(u.site, c.p);
-                                let wq = site_world_quat(u.site, c.q);
-                                let col =
-                                    parse_hex_color(&c.color).unwrap_or([0.24, 0.28, 0.36, 1.0]);
-                                list.push(BackgroundInstance {
-                                    pos_scale: [wp[0], wp[1], wp[2], 1.0],
-                                    quat: wq,
-                                    color: col,
-                                });
-                            }
-                            for st in u.stacks {
-                                let wp = site_world_pos(u.site, [st.p[0], st.p[1] + st.height * 0.5, st.p[2]]);
-                                let half = st.yaw * 0.5;
-                                let wq = site_world_quat(u.site, [0.0, half.sin(), 0.0, half.cos()]);
-                                list.push(BackgroundInstance {
-                                    pos_scale: [wp[0], wp[1], wp[2], 1.0],
-                                    quat: wq,
-                                    color: [0.22, 0.25, 0.32, 1.0],
-                                });
-                            }
-                            renderer.bg.site_cards[u.site] = list;
+                            renderer.bg.update_site(u.site, &u.cards, &u.stacks, &u.bodies);
                         }
                         renderer.sync_background_instances();
+                        renderer.mark_shadows_dirty();
                     }
                 }
                 HostCommand::HostGetState => {
@@ -945,16 +928,19 @@ impl DesktopAppState {
                     self.local_public_url = public_url.clone().filter(|s| !s.trim().is_empty());
                     match spawn_local_sidecar(&self.options, lan, self.local_public_url.clone()) {
                         Ok(sidecar) => {
-                            self.last_retry_url = Some(sidecar.url().clone());
+                            let url = sidecar.url().clone();
+                            self.last_retry_url = Some(url.clone());
                             self.launcher_error = None;
                             self.sidecar = Some(sidecar);
                             self.quit_confirmed = false;
+                            self.pending_host_state_push = true;
+                            self.navigate_to(&url);
                         }
                         Err(err) => {
                             self.launcher_error = Some(format!("Could not start local server: {err:#}"));
+                            self.push_host_state();
                         }
                     }
-                    self.push_host_state();
                 }
                 HostCommand::HostStopLocal => {
                     if let Some(mut old) = self.sidecar.take() {
@@ -1043,6 +1029,9 @@ impl DesktopAppState {
                         others,
                         hide_heads,
                     });
+                    if let Ok(mut renderer) = shared.renderer.lock() {
+                        renderer.mark_shadows_dirty();
+                    }
                 }
                 HostCommand::Burst {
                     pos,
@@ -1262,6 +1251,12 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
         window.set_ime_allowed(true);
         let scale = window.scale_factor();
         self.input.scale_factor = scale;
+        self.target_fps = window
+            .current_monitor()
+            .or_else(|| window.primary_monitor())
+            .and_then(|m| m.refresh_rate_millihertz())
+            .map(|mhz| ((mhz as f64 / 1000.0).round() as i32).clamp(60, 240))
+            .unwrap_or(240);
 
         let unthrottled = self.options.benchmark_secs.is_some();
         let renderer = match Renderer::new(Arc::clone(&window), unthrottled) {
@@ -1519,13 +1514,8 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
         if let Some(window) = &self.window {
             window.request_redraw();
         }
-        let poll_ms = if self.options.benchmark_secs.is_some() {
-            2
-        } else {
-            4
-        };
         event_loop.set_control_flow(ControlFlow::WaitUntil(
-            Instant::now() + Duration::from_millis(poll_ms),
+            Instant::now() + Duration::from_millis(1),
         ));
     }
 }
@@ -1691,6 +1681,7 @@ fn main() -> Result<()> {
         client_shared: None,
         metrics: Arc::clone(&metrics),
         use_shared_texture: false,
+        target_fps: 240,
         last_frame_at: None,
         last_cef_pump: None,
         benchmark_start: None,

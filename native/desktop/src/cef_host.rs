@@ -198,12 +198,22 @@ pub struct BgStackSpec {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct BgBodySpec {
+    pub left: [f32; 3],
+    pub right: [f32; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct BgSiteUpdateSpec {
     pub site: usize,
     #[serde(default)]
     pub cards: Vec<BgCardSpec>,
     #[serde(default)]
     pub stacks: Vec<BgStackSpec>,
+    #[serde(default)]
+    pub bodies: Vec<BgBodySpec>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -540,7 +550,7 @@ impl AppShared {
     }
 
     pub fn should_pump(&self, last_pump: Option<Instant>) -> bool {
-        const MIN_INTERVAL: Duration = Duration::from_millis(4);
+        const MIN_INTERVAL: Duration = Duration::from_millis(1);
         const MAX_DELAY: Duration = Duration::from_millis(33);
         let now = Instant::now();
         if let Some(last) = last_pump

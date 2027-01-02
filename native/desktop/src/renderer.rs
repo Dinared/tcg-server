@@ -7,7 +7,7 @@ use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 use winit::window::Window;
 
-use crate::background::{BackgroundAssets, BackgroundInstance};
+use crate::background::{BackgroundAssets, BackgroundBatch, BackgroundInstance};
 use crate::dice::{DieAssets, DieVertex};
 use crate::effects::{
     AuraInstance, MAX_PARTICLES, ParticleInstance, PropLibrary, PropUniform, PropVertex,
@@ -16,7 +16,8 @@ use crate::figures::{FigureAssets, FigureUniform, GpuStaticMesh, between_transfo
 use crate::holograms::{beaten_quad_mesh, card_note_mesh, flat_scrap_mesh, folded_paper_mesh};
 use crate::metrics::Metrics;
 use crate::models::{ModelLibrary, StaticVertex};
-use crate::room::{ClothVertex, LightingUniform, RoomAssets};
+use crate::post::{HDR_FORMAT, PostTargets, PostUniform};
+use crate::room::{ClothVertex, LightingUniform, RoomAssets, SHADOW_LAYERS, ShadowPassUniform};
 use crate::scene::{
     BoxInstance, CardInstance, FrameDie, FrameProp, MAT_D, MAT_W, MarkVertex, TableScene,
     TexturedMatDraw, parse_hex_color,
@@ -288,7 +289,24 @@ pub struct Renderer {
     cube_vertex_buffer: wgpu::Buffer,
     cube_index_buffer: wgpu::Buffer,
     cube_index_count: u32,
-    depth_view: wgpu::TextureView,
+    card_vertex_buffer: wgpu::Buffer,
+    card_index_buffer: wgpu::Buffer,
+    card_index_count: u32,
+    post: PostTargets,
+    post_buffer: wgpu::Buffer,
+    post_uniform_bg: wgpu::BindGroup,
+    post_linear_sampler: wgpu::Sampler,
+    gtao_half_layout: wgpu::BindGroupLayout,
+    gtao_apply_layout: wgpu::BindGroupLayout,
+    dof_down_layout: wgpu::BindGroupLayout,
+    single_tex_layout: wgpu::BindGroupLayout,
+    composite_layout: wgpu::BindGroupLayout,
+    gtao_half_pipeline: wgpu::RenderPipeline,
+    gtao_apply_pipeline: wgpu::RenderPipeline,
+    dof_down_pipeline: wgpu::RenderPipeline,
+    dof_wide_pipeline: wgpu::RenderPipeline,
+    dof_fill_pipeline: wgpu::RenderPipeline,
+    composite_pipeline: wgpu::RenderPipeline,
 
     box_pipeline: wgpu::RenderPipeline,
     box_instance_buffer: wgpu::Buffer,
@@ -362,9 +380,14 @@ pub struct Renderer {
     white_bind_group: wgpu::BindGroup,
     text_cache: DynamicTextureCache,
 
-    shadow_camera_bind_group: wgpu::BindGroup,
+    shadow_pass_slots: Vec<UniformSlot>,
     shadow_static_pipeline: wgpu::RenderPipeline,
+    shadow_room_pipeline: wgpu::RenderPipeline,
     shadow_card_pipeline: wgpu::RenderPipeline,
+    shadow_figure_pipeline: wgpu::RenderPipeline,
+    shadow_bg_instanced_pipeline: wgpu::RenderPipeline,
+    shadows_dirty: bool,
+    last_lighting: LightingUniform,
     room_pipeline: wgpu::RenderPipeline,
     table_wood_pipeline: wgpu::RenderPipeline,
     table_inlay_pipeline: wgpu::RenderPipeline,
@@ -374,6 +397,7 @@ pub struct Renderer {
 
     figure_assets: FigureAssets,
     figure_pipeline: wgpu::RenderPipeline,
+    figure_billboard_pipeline: wgpu::RenderPipeline,
     figure_uniform_layout: wgpu::BindGroupLayout,
     figure_slots: Vec<UniformSlot>,
     figure_draws: Vec<FigureDrawCmd>,
@@ -401,9 +425,10 @@ pub struct Renderer {
     pub bg: BackgroundAssets,
     bg_static_pipeline: wgpu::RenderPipeline,
     bg_card_pipeline: wgpu::RenderPipeline,
+    bg_instanced_pipeline: wgpu::RenderPipeline,
     bg_instance_buffer: wgpu::Buffer,
     bg_instance_capacity: usize,
-    bg_instance_count: u32,
+    bg_batch: BackgroundBatch,
 }
 
 impl Renderer {
@@ -470,6 +495,8 @@ impl Renderer {
             } else {
                 wgpu::PresentMode::Fifo
             }
+        } else if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
+            wgpu::PresentMode::Mailbox
         } else if caps.present_modes.contains(&wgpu::PresentMode::Fifo) {
             wgpu::PresentMode::Fifo
         } else {
@@ -543,7 +570,7 @@ impl Renderer {
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Texture {
                         sample_type: wgpu::TextureSampleType::Depth,
-                        view_dimension: wgpu::TextureViewDimension::D2,
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
                     count: None,
@@ -570,7 +597,7 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&room.shadow_view),
+                    resource: wgpu::BindingResource::TextureView(&room.shadow_array_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -635,7 +662,7 @@ impl Renderer {
                 entry_point: Some("fs_box"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {
-                    format,
+                    format: HDR_FORMAT,
                     blend: Some(wgpu::BlendState::REPLACE),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -692,7 +719,7 @@ impl Renderer {
                 entry_point: Some("fs_mat"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {
-                    format,
+                    format: HDR_FORMAT,
                     blend: Some(wgpu::BlendState::REPLACE),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -706,7 +733,11 @@ impl Renderer {
             bind_group_layouts: &[Some(&camera_layout), Some(&textures.card_layout)],
             immediate_size: 0,
         });
-        let make_card_pipeline = |label: &str, depth_write: bool, depth_compare: wgpu::CompareFunction| {
+        let make_card_pipeline =
+            |label: &str,
+             target_fmt: wgpu::TextureFormat,
+             depth_write: bool,
+             depth_compare: wgpu::CompareFunction| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&card_pipeline_layout),
@@ -751,7 +782,7 @@ impl Renderer {
                     entry_point: Some("fs_card"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {
-                        format,
+                        format: target_fmt,
                         blend: Some(wgpu::BlendState::REPLACE),
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
@@ -760,10 +791,18 @@ impl Renderer {
                 cache: None,
             })
         };
-        let card_world_pipeline =
-            make_card_pipeline("card world pipeline", true, wgpu::CompareFunction::Less);
-        let card_hand_pipeline =
-            make_card_pipeline("card hand pipeline", false, wgpu::CompareFunction::Always);
+        let card_world_pipeline = make_card_pipeline(
+            "card world pipeline",
+            HDR_FORMAT,
+            true,
+            wgpu::CompareFunction::Less,
+        );
+        let card_hand_pipeline = make_card_pipeline(
+            "card hand pipeline",
+            format,
+            false,
+            wgpu::CompareFunction::Always,
+        );
 
         let mark_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("mark pipeline"),
@@ -817,6 +856,17 @@ impl Renderer {
         let cube_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("cube indices"),
             contents: bytemuck::cast_slice(&cube_indices),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let (card_verts, card_indices) = build_rounded_card_mesh();
+        let card_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("rounded card vertices"),
+            contents: bytemuck::cast_slice(&card_verts),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let card_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("rounded card indices"),
+            contents: bytemuck::cast_slice(&card_indices),
             usage: wgpu::BufferUsages::INDEX,
         });
 
@@ -909,7 +959,7 @@ impl Renderer {
                 entry_point: Some("fs_die"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 targets: &[Some(wgpu::ColorTargetState {
-                    format,
+                    format: HDR_FORMAT,
                     blend: Some(wgpu::BlendState::REPLACE),
                     write_mask: wgpu::ColorWrites::ALL,
                 })],
@@ -1150,7 +1200,222 @@ impl Renderer {
             mapped_at_creation: false,
         });
 
-        let depth_view = create_depth_view(&device, width, height);
+        let post_linear_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("post linear sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            ..Default::default()
+        });
+        let post_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("post uniform"),
+            contents: bytemuck::bytes_of(&PostUniform {
+                lens_ends: [1.0, 1.0, 0.3, 130.0],
+                dof_range: [10.0, 42.0, 0.0, 0.0],
+                full_size: [width as f32, height as f32, 1.0 / width as f32, 1.0 / height as f32],
+                half_size: [
+                    width.div_ceil(2) as f32,
+                    height.div_ceil(2) as f32,
+                    1.0 / width.div_ceil(2) as f32,
+                    1.0 / height.div_ceil(2) as f32,
+                ],
+            }),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+        let post_uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("post uniform only layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let post_uniform_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("post uniform only bg"),
+            layout: &post_uniform_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: post_buffer.as_entire_binding(),
+            }],
+        });
+        let post_bgl_depth = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let post_bgl_unfilter = |binding: u32| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let post_bgl_uni = wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let gtao_half_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("gtao half layout"),
+            entries: &[post_bgl_uni, post_bgl_depth(1)],
+        });
+        let gtao_apply_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("gtao apply layout"),
+            entries: &[post_bgl_uni, post_bgl_depth(1), post_bgl_unfilter(2)],
+        });
+        let dof_down_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("dof down layout"),
+            entries: &[post_bgl_uni, post_bgl_depth(1), post_bgl_unfilter(2)],
+        });
+        let single_tex_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("post single linear tex layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let composite_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("composite tonemap layout"),
+            entries: &[post_bgl_uni, post_bgl_depth(1), post_bgl_unfilter(2), post_bgl_unfilter(3)],
+        });
+        let post = PostTargets::new(
+            &device,
+            width,
+            height,
+            &post_buffer,
+            &post_linear_sampler,
+            &gtao_half_layout,
+            &gtao_apply_layout,
+            &dof_down_layout,
+            &single_tex_layout,
+            &composite_layout,
+        );
+        let mk_post_pipe = |label: &str,
+                            bgls: &[Option<&wgpu::BindGroupLayout>],
+                            fs: &str,
+                            target_fmt: wgpu::TextureFormat,
+                            blend: wgpu::BlendState| {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: bgls,
+                immediate_size: 0,
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_fullscreen"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fs),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: target_fmt,
+                        blend: Some(blend),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let ao_mul_blend = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Dst,
+                dst_factor: wgpu::BlendFactor::Zero,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            },
+        };
+        let gtao_half_pipeline = mk_post_pipe(
+            "gtao half pipeline",
+            &[Some(&gtao_half_layout)],
+            "fs_gtao_half",
+            wgpu::TextureFormat::R8Unorm,
+            wgpu::BlendState::REPLACE,
+        );
+        let gtao_apply_pipeline = mk_post_pipe(
+            "gtao apply pipeline",
+            &[Some(&gtao_apply_layout)],
+            "fs_gtao_apply",
+            HDR_FORMAT,
+            ao_mul_blend,
+        );
+        let dof_down_pipeline = mk_post_pipe(
+            "dof down pipeline",
+            &[Some(&dof_down_layout)],
+            "fs_dof_down",
+            HDR_FORMAT,
+            wgpu::BlendState::REPLACE,
+        );
+        let dof_wide_pipeline = mk_post_pipe(
+            "dof wide pipeline",
+            &[Some(&post_uniform_layout), Some(&single_tex_layout)],
+            "fs_dof_wide",
+            HDR_FORMAT,
+            wgpu::BlendState::REPLACE,
+        );
+        let dof_fill_pipeline = mk_post_pipe(
+            "dof fill pipeline",
+            &[Some(&post_uniform_layout), Some(&single_tex_layout)],
+            "fs_dof_fill",
+            HDR_FORMAT,
+            wgpu::BlendState::REPLACE,
+        );
+        let composite_pipeline = mk_post_pipe(
+            "composite tonemap pipeline",
+            &[Some(&composite_layout)],
+            "fs_composite_tonemap",
+            format,
+            wgpu::BlendState::REPLACE,
+        );
 
         let overlay_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("CEF overlay bind group layout"),
@@ -1325,48 +1590,41 @@ impl Renderer {
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 },
         };
-        let shadow_camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("shadow camera+lighting bind group layout"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
+        let shadow_pass_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("shadow pass uniform layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
+                count: None,
+            }],
         });
-        let shadow_camera_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("shadow camera+lighting bind group"),
-            layout: &shadow_camera_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
+        let mut shadow_pass_slots = Vec::with_capacity(SHADOW_LAYERS as usize);
+        for _ in 0..SHADOW_LAYERS {
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("shadow pass uniform"),
+                contents: bytemuck::bytes_of(&ShadowPassUniform {
+                    light_view_proj: [[0.0; 4]; 4],
+                }),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("shadow pass bind group"),
+                layout: &shadow_pass_layout,
+                entries: &[wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: camera_buffer.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: lighting_buffer.as_entire_binding(),
-                },
-            ],
-        });
+                    resource: buffer.as_entire_binding(),
+                }],
+            });
+            shadow_pass_slots.push(UniformSlot { buffer, bind_group });
+        }
         let shadow_static_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow static layout"),
-            bind_group_layouts: &[Some(&shadow_camera_layout)],
+            bind_group_layouts: &[Some(&shadow_pass_layout)],
             immediate_size: 0,
         });
         let shadow_static_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1375,6 +1633,22 @@ impl Renderer {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_shadow_static"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(static_vlayout.clone())],
+            },
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+            depth_stencil: Some(shadow_depth_state.clone()),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+        let shadow_room_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow room pipeline"),
+            layout: Some(&shadow_static_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow_room"),
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
                 buffers: &[Some(static_vlayout.clone())],
             },
@@ -1400,6 +1674,52 @@ impl Renderer {
                         attributes: &wgpu::vertex_attr_array![3 => Float32x3, 4 => Float32, 5 => Float32x4, 6 => Sint32, 7 => Sint32, 8 => Uint32, 9 => Uint32, 10 => Float32x4],
                     }),
                 ],
+            },
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+            depth_stencil: Some(shadow_depth_state.clone()),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+        let shadow_figure_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("shadow figure layout"),
+            bind_group_layouts: &[
+                Some(&shadow_pass_layout),
+                Some(&textures.mat_layout),
+                Some(&figure_uniform_layout),
+            ],
+            immediate_size: 0,
+        });
+        let shadow_figure_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow figure pipeline"),
+            layout: Some(&shadow_figure_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow_figure"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(static_vlayout.clone())],
+            },
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+            depth_stencil: Some(shadow_depth_state.clone()),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: None,
+            multiview_mask: None,
+            cache: None,
+        });
+        let bg_inst_vlayout = wgpu::VertexBufferLayout {
+            array_stride: size_of::<BackgroundInstance>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4],
+        };
+        let shadow_bg_instanced_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow bg instanced pipeline"),
+            layout: Some(&shadow_static_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow_bg_instanced"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[Some(static_vlayout.clone()), Some(bg_inst_vlayout.clone())],
             },
             primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
             depth_stencil: Some(shadow_depth_state),
@@ -1430,7 +1750,7 @@ impl Renderer {
                 primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
                 depth_stencil: main_depth(true),
                 multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_room"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_room"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
                 multiview_mask: None,
                 cache: None,
             })
@@ -1449,7 +1769,7 @@ impl Renderer {
                 primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
                 depth_stencil: main_depth(true),
                 multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some(fs), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some(fs), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
                 multiview_mask: None,
                 cache: None,
             })
@@ -1479,31 +1799,40 @@ impl Renderer {
                 primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
                 depth_stencil: main_depth(true),
                 multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_cloth"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_cloth"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
                 multiview_mask: None,
                 cache: None,
             })
         };
 
         let figure_assets = FigureAssets::new(&device, &models).context("upload figure assets")?;
-        let figure_pipeline = {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("figure pipeline layout"),
-                bind_group_layouts: &[Some(&camera_layout), Some(&textures.mat_layout), Some(&figure_uniform_layout)],
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("figure pipeline"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_figure"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(static_vlayout.clone())] },
-                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
-                depth_stencil: main_depth(true),
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_figure"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
+        let figure_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("figure pipeline layout"),
+            bind_group_layouts: &[Some(&camera_layout), Some(&textures.mat_layout), Some(&figure_uniform_layout)],
+            immediate_size: 0,
+        });
+        let figure_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("figure opaque pipeline"),
+            layout: Some(&figure_layout),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_figure"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(static_vlayout.clone())] },
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+            depth_stencil: main_depth(true),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_figure"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let figure_billboard_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("figure billboard pipeline"),
+            layout: Some(&figure_layout),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_figure"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(static_vlayout.clone())] },
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+            depth_stencil: main_depth(false),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_figure"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })] }),
+            multiview_mask: None,
+            cache: None,
+        });
 
         let hologram_pipeline = {
             let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1577,56 +1906,50 @@ impl Renderer {
             })
         };
 
-        let bg = BackgroundAssets::new(&device, &models).context("upload background assets")?;
-        let bg_static_pipeline = {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("bg static layout"),
-                bind_group_layouts: &[Some(&camera_layout)],
-                immediate_size: 0,
-            });
+        let bg = BackgroundAssets::new(&device, &queue, &models, &textures.mat_layout)
+            .context("upload background assets")?;
+        let bg_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("bg pipeline layout"),
+            bind_group_layouts: &[Some(&camera_layout), Some(&textures.mat_layout)],
+            immediate_size: 0,
+        });
+        let bg_static_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("bg static pipeline"),
+            layout: Some(&bg_layout),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_bg_static"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(static_vlayout.clone())] },
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+            depth_stencil: main_depth(true),
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_bg"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let mk_bg_inst = |label: &str, cull_mode: Option<wgpu::Face>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("bg static pipeline"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_bg_static"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(static_vlayout.clone())] },
-                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
-                depth_stencil: main_depth(true),
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_bg"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let bg_card_pipeline = {
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("bg card layout"),
-                bind_group_layouts: &[Some(&camera_layout)],
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("bg card pipeline"),
-                layout: Some(&layout),
+                label: Some(label),
+                layout: Some(&bg_layout),
                 vertex: wgpu::VertexState {
                     module: &shader,
-                    entry_point: Some("vs_bg_card"),
+                    entry_point: Some("vs_bg_instanced"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
-                    buffers: &[
-                        Some(static_vlayout),
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: size_of::<BackgroundInstance>() as u64,
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4, 6 => Float32x4],
-                        }),
-                    ],
+                    buffers: &[Some(static_vlayout.clone()), Some(bg_inst_vlayout.clone())],
                 },
-                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    front_face: wgpu::FrontFace::Ccw,
+                    cull_mode,
+                    ..Default::default()
+                },
                 depth_stencil: main_depth(true),
                 multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_bg"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_bg"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL })] }),
                 multiview_mask: None,
                 cache: None,
             })
         };
-        let bg_instance_capacity = 256usize;
+        let bg_card_pipeline = mk_bg_inst("bg card culled pipeline", Some(wgpu::Face::Back));
+        let bg_instanced_pipeline = mk_bg_inst("bg instanced pipeline", None);
+        let bg_instance_capacity = 2048usize;
         let bg_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("bg instances"),
             size: (bg_instance_capacity * size_of::<BackgroundInstance>()) as u64,
@@ -1650,7 +1973,24 @@ impl Renderer {
             cube_vertex_buffer,
             cube_index_buffer,
             cube_index_count: cube_indices.len() as u32,
-            depth_view,
+            card_vertex_buffer,
+            card_index_buffer,
+            card_index_count: card_indices.len() as u32,
+            post,
+            post_buffer,
+            post_uniform_bg,
+            post_linear_sampler,
+            gtao_half_layout,
+            gtao_apply_layout,
+            dof_down_layout,
+            single_tex_layout,
+            composite_layout,
+            gtao_half_pipeline,
+            gtao_apply_pipeline,
+            dof_down_pipeline,
+            dof_wide_pipeline,
+            dof_fill_pipeline,
+            composite_pipeline,
             box_pipeline,
             box_instance_buffer,
             box_instance_capacity,
@@ -1711,9 +2051,14 @@ impl Renderer {
             room_slots,
             white_bind_group,
             text_cache,
-            shadow_camera_bind_group,
+            shadow_pass_slots,
             shadow_static_pipeline,
+            shadow_room_pipeline,
             shadow_card_pipeline,
+            shadow_figure_pipeline,
+            shadow_bg_instanced_pipeline,
+            shadows_dirty: true,
+            last_lighting: LightingUniform::default(),
             room_pipeline,
             table_wood_pipeline,
             table_inlay_pipeline,
@@ -1722,6 +2067,7 @@ impl Renderer {
             cloth_slots: Vec::new(),
             figure_assets,
             figure_pipeline,
+            figure_billboard_pipeline,
             figure_uniform_layout,
             figure_slots: Vec::new(),
             figure_draws: Vec::new(),
@@ -1745,9 +2091,10 @@ impl Renderer {
             bg,
             bg_static_pipeline,
             bg_card_pipeline,
+            bg_instanced_pipeline,
             bg_instance_buffer,
             bg_instance_capacity,
-            bg_instance_count: 0,
+            bg_batch: BackgroundBatch::default(),
         })
     }
 
@@ -1761,7 +2108,22 @@ impl Renderer {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
-        self.depth_view = create_depth_view(&self.device, width, height);
+        self.post = PostTargets::new(
+            &self.device,
+            width,
+            height,
+            &self.post_buffer,
+            &self.post_linear_sampler,
+            &self.gtao_half_layout,
+            &self.gtao_apply_layout,
+            &self.dof_down_layout,
+            &self.single_tex_layout,
+            &self.composite_layout,
+        );
+    }
+
+    pub fn mark_shadows_dirty(&mut self) {
+        self.shadows_dirty = true;
     }
 
     pub fn clear_popup(&mut self) {
@@ -1848,9 +2210,9 @@ impl Renderer {
     }
 
     pub fn sync_background_instances(&mut self) {
-        let instances = self.bg.collect_instances();
-        if instances.len() > self.bg_instance_capacity {
-            self.bg_instance_capacity = instances.len().next_power_of_two();
+        let batch = self.bg.collect_batch();
+        if batch.instances.len() > self.bg_instance_capacity {
+            self.bg_instance_capacity = batch.instances.len().next_power_of_two();
             self.bg_instance_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("bg instances"),
                 size: (self.bg_instance_capacity * size_of::<BackgroundInstance>()) as u64,
@@ -1858,11 +2220,14 @@ impl Renderer {
                 mapped_at_creation: false,
             });
         }
-        if !instances.is_empty() {
-            self.queue
-                .write_buffer(&self.bg_instance_buffer, 0, bytemuck::cast_slice(&instances));
+        if !batch.instances.is_empty() {
+            self.queue.write_buffer(
+                &self.bg_instance_buffer,
+                0,
+                bytemuck::cast_slice(&batch.instances),
+            );
         }
-        self.bg_instance_count = instances.len() as u32;
+        self.bg_batch = batch;
     }
 
     fn ensure_uniform_slots(
@@ -2354,6 +2719,7 @@ impl Renderer {
         }
 
         if scene.take_env_dirty() {
+            self.shadows_dirty = true;
             let (boxes, mats) = scene.build_environment();
             if boxes.len() > self.box_instance_capacity {
                 self.box_instance_capacity = boxes.len().next_power_of_two();
@@ -2384,6 +2750,7 @@ impl Renderer {
         }
 
         if scene.take_cards_dirty() {
+            self.shadows_dirty = true;
             let frame_idx = self.frame_index;
             let tex_cache = &mut self.textures;
             let (world, hand) = scene.build_cards(|url| tex_cache.card_layer(url, frame_idx));
@@ -2517,7 +2884,7 @@ impl Renderer {
             let _ = self.room.ensure_table(&self.device, &self.models, cx, tw, td);
         }
         let cloth_fine = scene.options.quality != "low";
-        let shadows_on = scene.options.quality != "low";
+        let shadows_on = scene.options.quality != "low" && !scene.stress_mode;
         let lighting_u = LightingUniform::from_day(
             scene.daylight.to,
             scene.daylight.light,
@@ -2532,6 +2899,7 @@ impl Renderer {
         );
         self.queue
             .write_buffer(&self.lighting_buffer, 0, bytemuck::bytes_of(&lighting_u));
+        self.last_lighting = lighting_u;
 
         let aspect = self.config.width as f32 / self.config.height.max(1) as f32;
         let eye = scene.camera.eye_pos();
@@ -2544,6 +2912,22 @@ impl Renderer {
         };
         self.queue
             .write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
+
+        let (proj, near, far) = scene.camera.projection(aspect);
+        let dof_enabled =
+            matches!(scene.options.quality.as_str(), "high" | "veryhigh") && !scene.stress_mode;
+        let post_u = PostUniform::build(
+            self.config.width,
+            self.config.height,
+            proj,
+            near,
+            far,
+            scene.table_bounds,
+            eye,
+            dof_enabled,
+        );
+        self.queue
+            .write_buffer(&self.post_buffer, 0, bytemuck::bytes_of(&post_u));
         self.upload_m4_frame(scene);
     }
 
@@ -2599,38 +2983,7 @@ impl Renderer {
                 label: Some("tabletop frame encoder"),
             });
 
-        // Directional shadow map pass (disabled on low quality).
-        if scene.options.quality != "low" && !scene.stress_mode && !scene.live_seats.is_empty() {
-            let mut sp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("shadow depth pass"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.room.shadow_view,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            if let Some(wood) = &self.room.table_wood {
-                sp.set_pipeline(&self.shadow_static_pipeline);
-                sp.set_bind_group(0, &self.shadow_camera_bind_group, &[]);
-                sp.set_vertex_buffer(0, wood.vertex_buffer.slice(..));
-                sp.set_index_buffer(wood.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                sp.draw_indexed(0..wood.index_count, 0, 0..1);
-            }
-            if self.card_world_count > 0 {
-                sp.set_pipeline(&self.shadow_card_pipeline);
-                sp.set_bind_group(0, &self.shadow_camera_bind_group, &[]);
-                sp.set_vertex_buffer(0, self.cube_vertex_buffer.slice(..));
-                sp.set_vertex_buffer(1, self.card_world_buffer.slice(..));
-                sp.set_index_buffer(self.cube_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                sp.draw_indexed(0..self.cube_index_count, 0, 0..self.card_world_count);
-            }
-        }
-
-        // Pre-populate dynamic text textures before beginning main render pass.
+        // Pre-populate dynamic text textures before beginning render passes.
         for cmd in &self.figure_draws {
             if let FigureTexRef::Nameplate(ref label, ref color) = cmd.tex_kind {
                 let key = format!("plate:{color}:{label}");
@@ -2656,25 +3009,164 @@ impl Renderer {
             }
         }
 
+        let gtao_enabled = scene.options.quality != "low" && !scene.stress_mode;
+        let dof_enabled =
+            matches!(scene.options.quality.as_str(), "high" | "veryhigh") && !scene.stress_mode;
+        let bg_indices = self.bg.active_furniture_indices();
+
+        // Pass 0: 7-layer shadow map array (sun + 6 window/lamp spotlights).
+        if self.shadows_dirty && gtao_enabled {
+            let mask = self.last_lighting.active_shadow_mask();
+            self.queue.write_buffer(
+                &self.shadow_pass_slots[0].buffer,
+                0,
+                bytemuck::bytes_of(&ShadowPassUniform {
+                    light_view_proj: self.last_lighting.sun_view_proj,
+                }),
+            );
+            for i in 0..6usize {
+                self.queue.write_buffer(
+                    &self.shadow_pass_slots[i + 1].buffer,
+                    0,
+                    bytemuck::bytes_of(&ShadowPassUniform {
+                        light_view_proj: self.last_lighting.spot_view_proj[i],
+                    }),
+                );
+            }
+            for layer in 0..SHADOW_LAYERS as usize {
+                if !mask[layer] {
+                    continue;
+                }
+                let mut sp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("shadow layer depth pass"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.room.shadow_layer_views[layer],
+                        depth_ops: Some(wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(1.0),
+                            store: wgpu::StoreOp::Store,
+                        }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                let shadow_bg = &self.shadow_pass_slots[layer].bind_group;
+                // Room architectural casters (plain walls/shelves/pillars & wood trim, matching surroundings.ts).
+                sp.set_pipeline(&self.shadow_room_pipeline);
+                sp.set_bind_group(0, shadow_bg, &[]);
+                for sub in &self.room.submeshes {
+                    if sub.kind == 0 || sub.kind == 2 {
+                        sp.set_vertex_buffer(0, sub.mesh.vertex_buffer.slice(..));
+                        sp.set_index_buffer(sub.mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                        sp.draw_indexed(0..sub.mesh.index_count, 0, 0..1);
+                    }
+                }
+                sp.set_pipeline(&self.shadow_static_pipeline);
+                sp.set_bind_group(0, shadow_bg, &[]);
+                // Window-cutout blocker wall (blocks sun & outside spots outside the 4 windows).
+                sp.set_vertex_buffer(0, self.room.window_wall.vertex_buffer.slice(..));
+                sp.set_index_buffer(
+                    self.room.window_wall.index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                sp.draw_indexed(0..self.room.window_wall.index_count, 0, 0..1);
+
+                if let Some(wood) = &self.room.table_wood {
+                    sp.set_vertex_buffer(0, wood.vertex_buffer.slice(..));
+                    sp.set_index_buffer(wood.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    sp.draw_indexed(0..wood.index_count, 0, 0..1);
+                }
+                if bg_indices > 0 {
+                    sp.set_vertex_buffer(0, self.bg.furniture.vertex_buffer.slice(..));
+                    sp.set_index_buffer(
+                        self.bg.furniture.index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint32,
+                    );
+                    sp.draw_indexed(0..bg_indices, 0, 0..1);
+                }
+                if self.card_world_count > 0 {
+                    sp.set_pipeline(&self.shadow_card_pipeline);
+                    sp.set_bind_group(0, shadow_bg, &[]);
+                    sp.set_vertex_buffer(0, self.card_vertex_buffer.slice(..));
+                    sp.set_vertex_buffer(1, self.card_world_buffer.slice(..));
+                    sp.set_index_buffer(
+                        self.card_index_buffer.slice(..),
+                        wgpu::IndexFormat::Uint16,
+                    );
+                    sp.draw_indexed(0..self.card_index_count, 0, 0..self.card_world_count);
+                }
+                if !self.figure_draws.is_empty() {
+                    sp.set_pipeline(&self.shadow_figure_pipeline);
+                    sp.set_bind_group(0, shadow_bg, &[]);
+                    sp.set_bind_group(1, &self.white_bind_group, &[]);
+                    for cmd in &self.figure_draws {
+                        let mesh = match cmd.mesh {
+                            FigureMeshRef::ChairFrame => &self.figure_assets.chair_frame,
+                            FigureMeshRef::ChairCushion => &self.figure_assets.chair_cushion,
+                            FigureMeshRef::Body => &self.figure_assets.body,
+                            FigureMeshRef::Chest => &self.figure_assets.chest,
+                            FigureMeshRef::UpperArm => &self.figure_assets.upper_arm,
+                            FigureMeshRef::Elbow => &self.figure_assets.elbow,
+                            FigureMeshRef::Forearm => &self.figure_assets.forearm,
+                            FigureMeshRef::Holding => &self.figure_assets.holding,
+                            FigureMeshRef::Resting => &self.figure_assets.resting,
+                            FigureMeshRef::Head => &self.figure_assets.head,
+                            FigureMeshRef::Mask => &self.figure_assets.mask,
+                            FigureMeshRef::Billboard => continue,
+                            FigureMeshRef::Neck(ni) => &self.neck_meshes[ni],
+                        };
+                        sp.set_bind_group(2, &self.figure_slots[cmd.slot].bind_group, &[]);
+                        sp.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                        sp.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                        sp.draw_indexed(0..mesh.index_count, 0, 0..1);
+                    }
+                }
+                if bg_indices > 0 && !self.bg_batch.instances.is_empty() {
+                    sp.set_pipeline(&self.shadow_bg_instanced_pipeline);
+                    sp.set_bind_group(0, shadow_bg, &[]);
+                    sp.set_vertex_buffer(1, self.bg_instance_buffer.slice(..));
+                    for (mesh, (start, count)) in [
+                        (&self.bg.card_front_mesh, self.bg_batch.card_fronts),
+                        (&self.bg.stack_mesh, self.bg_batch.stacks),
+                        (&self.bg.limb_mesh, self.bg_batch.limbs),
+                        (&self.bg.hand_mesh, self.bg_batch.hands),
+                        (&self.bg.head_mesh, self.bg_batch.heads),
+                        (&self.bg.mask_mesh, self.bg_batch.masks),
+                    ] {
+                        if count == 0 {
+                            continue;
+                        }
+                        sp.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                        sp.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                        sp.draw_indexed(0..mesh.index_count, 0, start..(start + count));
+                    }
+                }
+            }
+            self.shadows_dirty = false;
+        }
+
+        // Pass 1: Opaque 3D scene -> HDR linear color buffer + readable Depth24Plus.
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("tabletop single compositor pass"),
+                label: Some("hdr opaque 3d pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
+                    view: &self.post.scene_color_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 0.09,
-                            g: 0.11,
-                            b: 0.15,
+                            r: 0.04,
+                            g: 0.05,
+                            b: 0.07,
                             a: 1.0,
                         }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth_view,
+                    view: &self.post.depth_view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,
@@ -2686,7 +3178,6 @@ impl Renderer {
                 multiview_mask: None,
             });
 
-            // 0. Room surroundings (skipped in raw stress benchmark so focus stays on table).
             if !scene.stress_mode {
                 pass.set_pipeline(&self.room_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -2698,25 +3189,51 @@ impl Renderer {
                 }
             }
 
-            // 0b. Background replay tables.
-            let bg_indices = self.bg.active_furniture_indices();
             if bg_indices > 0 && !scene.stress_mode {
                 pass.set_pipeline(&self.bg_static_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                pass.set_bind_group(1, &self.white_bind_group, &[]);
                 pass.set_vertex_buffer(0, self.bg.furniture.vertex_buffer.slice(..));
                 pass.set_index_buffer(self.bg.furniture.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..bg_indices, 0, 0..1);
-                if self.bg_instance_count > 0 {
-                    pass.set_pipeline(&self.bg_card_pipeline);
+
+                if !self.bg_batch.instances.is_empty() {
                     pass.set_bind_group(0, &self.camera_bind_group, &[]);
-                    pass.set_vertex_buffer(0, self.bg.card_mesh.vertex_buffer.slice(..));
                     pass.set_vertex_buffer(1, self.bg_instance_buffer.slice(..));
-                    pass.set_index_buffer(self.bg.card_mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..self.bg.card_mesh.index_count, 0, 0..self.bg_instance_count);
+
+                    pass.set_pipeline(&self.bg_card_pipeline);
+                    for (mesh, tex_bg, (start, count)) in [
+                        (&self.bg.card_front_mesh, &self.bg.card_front_bind_group, self.bg_batch.card_fronts),
+                        (&self.bg.card_back_mesh, &self.bg.card_back_bind_group, self.bg_batch.card_backs),
+                    ] {
+                        if count == 0 {
+                            continue;
+                        }
+                        pass.set_bind_group(1, tex_bg, &[]);
+                        pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                        pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..mesh.index_count, 0, start..(start + count));
+                    }
+
+                    pass.set_pipeline(&self.bg_instanced_pipeline);
+                    for (mesh, tex_bg, (start, count)) in [
+                        (&self.bg.stack_mesh, &self.white_bind_group, self.bg_batch.stacks),
+                        (&self.bg.limb_mesh, &self.white_bind_group, self.bg_batch.limbs),
+                        (&self.bg.hand_mesh, &self.white_bind_group, self.bg_batch.hands),
+                        (&self.bg.head_mesh, &self.white_bind_group, self.bg_batch.heads),
+                        (&self.bg.mask_mesh, &self.bg.mask_bind_group, self.bg_batch.masks),
+                    ] {
+                        if count == 0 {
+                            continue;
+                        }
+                        pass.set_bind_group(1, tex_bg, &[]);
+                        pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                        pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..mesh.index_count, 0, start..(start + count));
+                    }
                 }
             }
 
-            // 1. Dynamic lacquered wood table (live rooms) + zone pads / placeholder table.
             if !scene.stress_mode && !scene.live_seats.is_empty() {
                 if let Some(wood) = &self.room.table_wood {
                     pass.set_pipeline(&self.table_wood_pipeline);
@@ -2745,7 +3262,6 @@ impl Renderer {
                 pass.draw_indexed(0..self.cube_index_count, 0, 0..self.box_instance_count);
             }
 
-            // 2. Rounded stitched-hem cloth playmats.
             if !scene.cloth_mats.is_empty() {
                 pass.set_pipeline(&self.cloth_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -2769,7 +3285,6 @@ impl Renderer {
                 }
             }
 
-            // 2b. Jointed figures, watcher heads & nameplates.
             if !self.figure_draws.is_empty() {
                 pass.set_pipeline(&self.figure_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -2786,7 +3301,7 @@ impl Renderer {
                         FigureMeshRef::Resting => &self.figure_assets.resting,
                         FigureMeshRef::Head => &self.figure_assets.head,
                         FigureMeshRef::Mask => &self.figure_assets.mask,
-                        FigureMeshRef::Billboard => &self.figure_assets.billboard_quad,
+                        FigureMeshRef::Billboard => continue,
                         FigureMeshRef::Neck(ni) => &self.neck_meshes[ni],
                     };
                     let tex_bg = match cmd.tex_kind {
@@ -2801,14 +3316,7 @@ impl Renderer {
                                 self.text_cache.get_or_insert(&self.device, &self.queue, &format!("seat_portrait:{seat}"), self.frame_index, || render_seat_portrait_rgba(seat))
                             }
                         }
-                        FigureTexRef::Nameplate(ref label, ref color) => {
-                            let key = format!("plate:{color}:{label}");
-                            self.text_cache.get_or_insert(&self.device, &self.queue, &key, self.frame_index, || render_nameplate_rgba(label, color))
-                        }
-                        FigureTexRef::Vitals(ref txt, hurt) => {
-                            let key = format!("vitals:{hurt}:{txt}");
-                            self.text_cache.get_or_insert(&self.device, &self.queue, &key, self.frame_index, || render_vitals_badge_rgba(txt, hurt))
-                        }
+                        FigureTexRef::Nameplate(..) | FigureTexRef::Vitals(..) => continue,
                     };
                     pass.set_bind_group(1, tex_bg, &[]);
                     pass.set_bind_group(2, &self.figure_slots[cmd.slot].bind_group, &[]);
@@ -2818,26 +3326,16 @@ impl Renderer {
                 }
             }
 
-            // 3. 3D world cards (depth-tested).
             if self.card_world_count > 0 {
                 pass.set_pipeline(&self.card_world_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
                 pass.set_bind_group(1, &self.textures.card_bind_group, &[]);
-                pass.set_vertex_buffer(0, self.cube_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(0, self.card_vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, self.card_world_buffer.slice(..));
-                pass.set_index_buffer(self.cube_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(0..self.cube_index_count, 0, 0..self.card_world_count);
+                pass.set_index_buffer(self.card_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..self.card_index_count, 0, 0..self.card_world_count);
             }
 
-            // 4. World card auras (premultiplied blend, depth-tested).
-            if self.aura_world_count > 0 {
-                pass.set_pipeline(&self.aura_world_pipeline);
-                pass.set_bind_group(0, &self.camera_bind_group, &[]);
-                pass.set_vertex_buffer(0, self.aura_world_buffer.slice(..));
-                pass.draw(0..6, 0..self.aura_world_count);
-            }
-
-            // 5. 3D dice (depth-tested).
             if !self.die_draws.is_empty() {
                 pass.set_pipeline(&self.die_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -2850,8 +3348,179 @@ impl Renderer {
                     pass.draw_indexed(0..mesh.index_count, 0, *start_inst..(*start_inst + *count));
                 }
             }
+        }
 
-            // 6. Table marks (arrows and rings).
+        // Passes 2 & 3: Half-res GTAO + full-res bilateral multiplicative apply.
+        if gtao_enabled {
+            {
+                let mut ao_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("gtao half pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.post.ao_half_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                ao_pass.set_pipeline(&self.gtao_half_pipeline);
+                ao_pass.set_bind_group(0, &self.post.gtao_half_bg, &[]);
+                ao_pass.draw(0..3, 0..1);
+            }
+            {
+                let mut apply_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("gtao apply pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.post.scene_color_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                apply_pass.set_pipeline(&self.gtao_apply_pipeline);
+                apply_pass.set_bind_group(0, &self.post.gtao_apply_bg, &[]);
+                apply_pass.draw(0..3, 0..1);
+            }
+        }
+
+        // Pass 4a-c: Jimenez 2014 half-res Bokeh DoF (down -> 56-tap wide -> 9-tap fill).
+        if dof_enabled {
+            {
+                let mut p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("dof down pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.post.dof_a_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                p.set_pipeline(&self.dof_down_pipeline);
+                p.set_bind_group(0, &self.post.dof_down_bg, &[]);
+                p.draw(0..3, 0..1);
+            }
+            {
+                let mut p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("dof wide pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.post.dof_b_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                p.set_pipeline(&self.dof_wide_pipeline);
+                p.set_bind_group(0, &self.post_uniform_bg, &[]);
+                p.set_bind_group(1, &self.post.dof_wide_bg, &[]);
+                p.draw(0..3, 0..1);
+            }
+            {
+                let mut p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("dof fill pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &self.post.dof_a_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                p.set_pipeline(&self.dof_fill_pipeline);
+                p.set_bind_group(0, &self.post_uniform_bg, &[]);
+                p.set_bind_group(1, &self.post.dof_fill_bg, &[]);
+                p.draw(0..3, 0..1);
+            }
+        }
+
+        // Pass 5: Bilateral DoF blend + Three.js AgX tone mapping -> swapchain.
+        {
+            let mut comp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("composite tonemap pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            comp.set_pipeline(&self.composite_pipeline);
+            comp.set_bind_group(0, &self.post.composite_bg, &[]);
+            comp.draw(0..3, 0..1);
+        }
+
+        // Pass 6: Sharp transparent 3D, nameplates/vitals, unlit hand cards, and CEF OSR overlay.
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("transparent hand and ui pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.post.depth_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+
+            if self.aura_world_count > 0 {
+                pass.set_pipeline(&self.aura_world_pipeline);
+                pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.aura_world_buffer.slice(..));
+                pass.draw(0..6, 0..self.aura_world_count);
+            }
+
             if self.mark_index_count > 0 {
                 pass.set_pipeline(&self.mark_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -2860,7 +3529,6 @@ impl Renderer {
                 pass.draw_indexed(0..self.mark_index_count, 0, 0..1);
             }
 
-            // 6b. Papers, scraps, card notes, beaten overlays.
             if !self.paper_draws.is_empty() {
                 pass.set_pipeline(&self.paper_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -2884,7 +3552,6 @@ impl Renderer {
                 }
             }
 
-            // 6c. 3D Voxel card sprites.
             if !self.sprite_draws.is_empty() {
                 pass.set_pipeline(&self.sprite_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -2900,7 +3567,6 @@ impl Renderer {
                 }
             }
 
-            // 6d. Holograms (cone of light + scanlines).
             if !self.hologram_draws.is_empty() {
                 pass.set_pipeline(&self.hologram_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -2915,7 +3581,6 @@ impl Renderer {
                 }
             }
 
-            // 7. Battle animation props (alpha-blended).
             if !self.prop_draws.is_empty() {
                 pass.set_pipeline(&self.prop_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -2933,7 +3598,6 @@ impl Renderer {
                 }
             }
 
-            // 8. Battle particles (premultiplied blend, camera-facing billboards).
             if scene.particles.until > 0.0 {
                 pass.set_pipeline(&self.particle_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -2942,7 +3606,33 @@ impl Renderer {
                 pass.draw(0..6, 0..MAX_PARTICLES as u32);
             }
 
-            // 9. Hand card auras (always on top of the 3D table).
+            // Sharp nameplates & vitals billboards (kind == 6).
+            if !self.figure_draws.is_empty() {
+                pass.set_pipeline(&self.figure_billboard_pipeline);
+                pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                for cmd in &self.figure_draws {
+                    if !matches!(cmd.mesh, FigureMeshRef::Billboard) {
+                        continue;
+                    }
+                    let tex_bg = match cmd.tex_kind {
+                        FigureTexRef::Nameplate(ref label, ref color) => {
+                            let key = format!("plate:{color}:{label}");
+                            self.text_cache.get_or_insert(&self.device, &self.queue, &key, self.frame_index, || render_nameplate_rgba(label, color))
+                        }
+                        FigureTexRef::Vitals(ref txt, hurt) => {
+                            let key = format!("vitals:{hurt}:{txt}");
+                            self.text_cache.get_or_insert(&self.device, &self.queue, &key, self.frame_index, || render_vitals_badge_rgba(txt, hurt))
+                        }
+                        _ => continue,
+                    };
+                    pass.set_bind_group(1, tex_bg, &[]);
+                    pass.set_bind_group(2, &self.figure_slots[cmd.slot].bind_group, &[]);
+                    pass.set_vertex_buffer(0, self.figure_assets.billboard_quad.vertex_buffer.slice(..));
+                    pass.set_index_buffer(self.figure_assets.billboard_quad.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..self.figure_assets.billboard_quad.index_count, 0, 0..1);
+                }
+            }
+
             if self.aura_hand_count > 0 {
                 pass.set_pipeline(&self.aura_hand_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
@@ -2950,18 +3640,16 @@ impl Renderer {
                 pass.draw(0..6, 0..self.aura_hand_count);
             }
 
-            // 10. Screen-space hand cards (drawn back-to-front above the 3D table).
             if self.card_hand_count > 0 {
                 pass.set_pipeline(&self.card_hand_pipeline);
                 pass.set_bind_group(0, &self.camera_bind_group, &[]);
                 pass.set_bind_group(1, &self.textures.card_bind_group, &[]);
-                pass.set_vertex_buffer(0, self.cube_vertex_buffer.slice(..));
+                pass.set_vertex_buffer(0, self.card_vertex_buffer.slice(..));
                 pass.set_vertex_buffer(1, self.card_hand_buffer.slice(..));
-                pass.set_index_buffer(self.cube_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-                pass.draw_indexed(0..self.cube_index_count, 0, 0..self.card_hand_count);
+                pass.set_index_buffer(self.card_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                pass.draw_indexed(0..self.card_index_count, 0, 0..self.card_hand_count);
             }
 
-            // 11. Transparent CEF OSR UI overlay (+ optional popup).
             if let Some(bg) = &self.view_overlay.bind_group {
                 pass.set_pipeline(&self.overlay_pipeline);
                 pass.set_bind_group(0, bg, &[]);
@@ -2984,22 +3672,79 @@ impl Renderer {
     }
 }
 
-fn create_depth_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("tabletop depth"),
-        size: wgpu::Extent3d {
-            width: width.max(1),
-            height: height.max(1),
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Depth24Plus,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    tex.create_view(&wgpu::TextureViewDescriptor::default())
+/// Exact port of `cardGeometry('body')` from `client/src/cards.ts`, in physical units.
+fn build_rounded_card_mesh() -> (Vec<CubeVertex>, Vec<u16>) {
+    const CARD_W: f32 = 0.63;
+    const CARD_H: f32 = 0.88;
+    const CARD_T: f32 = 0.006;
+    const R: f32 = 0.03;
+    const HW: f32 = CARD_W * 0.5;
+    const HH: f32 = CARD_H * 0.5;
+    const HT: f32 = CARD_T * 0.5;
+    const ARC_SEGS: usize = 5;
+
+    let corners = [
+        (HW - R, HH - R, 0.0_f32),
+        (-HW + R, HH - R, 1.0_f32),
+        (-HW + R, -HH + R, 2.0_f32),
+        (HW - R, -HH + R, 3.0_f32),
+    ];
+    let mut ring: Vec<[f32; 2]> = Vec::with_capacity(4 * (ARC_SEGS + 1));
+    for (cx, cz, a0) in corners {
+        for i in 0..=ARC_SEGS {
+            let a = (a0 + i as f32 / ARC_SEGS as f32) * std::f32::consts::FRAC_PI_2;
+            ring.push([cx + a.cos() * R, cz + a.sin() * R]);
+        }
+    }
+    let n = ring.len();
+    let mut verts = Vec::with_capacity(n * 2 + n * 4);
+    let mut indices = Vec::with_capacity((n - 2) * 6 + n * 6);
+
+    // Top face (+Y normal, front).
+    let top_base = verts.len() as u16;
+    for &[x, z] in &ring {
+        verts.push(CubeVertex {
+            pos: [x, HT, z],
+            normal: [0.0, 1.0, 0.0],
+            uv: [0.5 + x / CARD_W, 0.5 + z / CARD_H],
+        });
+    }
+    for i in 1..(n - 1) {
+        indices.extend_from_slice(&[top_base, top_base + i as u16 + 1, top_base + i as u16]);
+    }
+
+    // Bottom face (-Y normal, back).
+    let bot_base = verts.len() as u16;
+    for &[x, z] in &ring {
+        verts.push(CubeVertex {
+            pos: [x, -HT, z],
+            normal: [0.0, -1.0, 0.0],
+            uv: [0.5 - x / CARD_W, 0.5 + z / CARD_H],
+        });
+    }
+    for i in 1..(n - 1) {
+        indices.extend_from_slice(&[bot_base, bot_base + i as u16, bot_base + i as u16 + 1]);
+    }
+
+    // Side paper edge strip (normal.y == 0).
+    for i in 0..n {
+        let a = ring[i];
+        let b = ring[(i + 1) % n];
+        let nx = b[1] - a[1];
+        let nz = a[0] - b[0];
+        let len = (nx * nx + nz * nz).sqrt().max(1e-6);
+        let normal = [nx / len, 0.0, nz / len];
+        let base = verts.len() as u16;
+        verts.extend_from_slice(&[
+            CubeVertex { pos: [a[0], -HT, a[1]], normal, uv: [0.0, 0.0] },
+            CubeVertex { pos: [a[0], HT, a[1]], normal, uv: [0.0, 1.0] },
+            CubeVertex { pos: [b[0], HT, b[1]], normal, uv: [1.0, 1.0] },
+            CubeVertex { pos: [b[0], -HT, b[1]], normal, uv: [1.0, 0.0] },
+        ]);
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+
+    (verts, indices)
 }
 
 fn unit_cube() -> (Vec<CubeVertex>, Vec<u16>) {
