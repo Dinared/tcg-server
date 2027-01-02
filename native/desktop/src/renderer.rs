@@ -20,6 +20,7 @@ use crate::metrics::Metrics;
 use crate::models::{ModelLibrary, StaticVertex};
 use crate::post::{AaMode, HDR_FORMAT, PostTargets, PostUniform};
 use crate::room::{ClothVertex, LightingUniform, RoomAssets, SHADOW_LAYERS, ShadowPassUniform};
+use crate::rt::{RtEngine, RtFigureInstance, RtFigureMesh, RtxGBufferPipelines, blas_input_usage};
 use crate::scene::{
     BoxInstance, CARD_H, CARD_W, CardInstance, FrameDie, FrameProp, MAT_D, MAT_W, MarkVertex,
     TableScene, TexturedMatDraw, offset_hsl_srgb, parse_hex_color, srgb_to_linear_rgb,
@@ -342,6 +343,7 @@ pub struct Renderer {
     pub adapter_info: String,
     pub supports_dmabuf: bool,
     pub msaa4_supported: bool,
+    pub rt_supported: bool,
     pub present_mode_name: String,
     pub textures: TextureCache,
     frame_index: u64,
@@ -464,8 +466,18 @@ pub struct Renderer {
     figure_assets: FigureAssets,
     figure_uniform_layout: wgpu::BindGroupLayout,
     figure_slots: Vec<UniformSlot>,
+    figure_uniforms: Vec<FigureUniform>,
     figure_draws: Vec<FigureDrawCmd>,
     neck_meshes: Vec<GpuStaticMesh>,
+
+    last_box_instances: Vec<BoxInstance>,
+    last_world_cards: Vec<CardInstance>,
+    last_die_instances: Vec<(String, [f32; 4], [f32; 4])>,
+    last_view_proj: [[f32; 4]; 4],
+    prev_view_proj: [[f32; 4]; 4],
+    prev_rtx_active: bool,
+    rtx_gb_pipelines: Option<RtxGBufferPipelines>,
+    rt: Option<RtEngine>,
 
     hologram_uniform_layout: wgpu::BindGroupLayout,
     hologram_slots: Vec<UniformSlot>,
@@ -520,18 +532,36 @@ impl Renderer {
         #[cfg(not(target_os = "linux"))]
         let supports_dmabuf = false;
 
+        let adapter_limits = adapter.limits();
+        let rt_supported = adapter
+            .features()
+            .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
+            && adapter_limits.max_acceleration_structures_per_shader_stage >= 1
+            && adapter_limits.max_tlas_instance_count >= 1024;
+
         #[allow(unused_mut)]
         let mut required_features = wgpu::Features::empty();
         #[cfg(target_os = "linux")]
         if supports_dmabuf {
             required_features |= wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
         }
+        let (required_limits, experimental_features) = if rt_supported {
+            required_features |= wgpu::Features::EXPERIMENTAL_RAY_QUERY;
+            (
+                wgpu::Limits::default().using_acceleration_structure_values(adapter_limits),
+                // Safety: adapter advertised `EXPERIMENTAL_RAY_QUERY` and we restrict ray queries
+                // strictly to opaque triangle BLASes in `rtx.wgsl`.
+                unsafe { wgpu::ExperimentalFeatures::enabled() },
+            )
+        } else {
+            (wgpu::Limits::default(), wgpu::ExperimentalFeatures::disabled())
+        };
 
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("tabletop-desktop device"),
             required_features,
-            required_limits: wgpu::Limits::default(),
-            experimental_features: wgpu::ExperimentalFeatures::default(),
+            required_limits,
+            experimental_features,
             memory_hints: wgpu::MemoryHints::default(),
             trace: wgpu::Trace::Off,
         }))
@@ -719,26 +749,27 @@ impl Renderer {
         });
 
         let (cube_verts, cube_indices) = unit_cube();
+        let blas_usage = blas_input_usage(&device);
         let cube_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("cube vertices"),
             contents: bytemuck::cast_slice(&cube_verts),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | blas_usage,
         });
         let cube_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("cube indices"),
             contents: bytemuck::cast_slice(&cube_indices),
-            usage: wgpu::BufferUsages::INDEX,
+            usage: wgpu::BufferUsages::INDEX | blas_usage,
         });
         let (card_verts, card_indices) = build_rounded_card_mesh();
         let card_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("rounded card vertices"),
             contents: bytemuck::cast_slice(&card_verts),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | blas_usage,
         });
         let card_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("rounded card indices"),
             contents: bytemuck::cast_slice(&card_indices),
-            usage: wgpu::BufferUsages::INDEX,
+            usage: wgpu::BufferUsages::INDEX | blas_usage,
         });
 
         let box_instance_capacity = 128usize;
@@ -1994,6 +2025,209 @@ impl Renderer {
         let pipelines_1x = build_scene_pipelines(1);
         let pipelines_4x = msaa4_supported.then(|| build_scene_pipelines(4));
 
+        let can_init_rtx = rt_supported && msaa4_supported && post.msaa.is_some();
+        let rtx_gb_pipelines = can_init_rtx.then(|| {
+            let ms4 = wgpu::MultisampleState {
+                count: 4,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            };
+            let gb_targets: [Option<wgpu::ColorTargetState>; 3] = [
+                Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL }),
+                Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL }),
+                Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: Some(wgpu::BlendState::REPLACE), write_mask: wgpu::ColorWrites::ALL }),
+            ];
+            let gb_shared_targets: [Option<wgpu::ColorTargetState>; 3] = [
+                Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: Some(wgpu::BlendState::ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL }),
+                Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::empty() }),
+                Some(wgpu::ColorTargetState { format: HDR_FORMAT, blend: None, write_mask: wgpu::ColorWrites::empty() }),
+            ];
+            let card_inst_vlayout = wgpu::VertexBufferLayout {
+                array_stride: size_of::<CardInstance>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![3 => Float32x3, 4 => Float32, 5 => Float32x4, 6 => Sint32, 7 => Sint32, 8 => Uint32, 9 => Uint32, 10 => Float32x4],
+            };
+            let box_pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("rt gb box"),
+                layout: Some(&box_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_box"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[
+                        Some(cube_vertex_layout.clone()),
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: size_of::<BoxInstance>() as u64,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &wgpu::vertex_attr_array![3 => Float32x3, 4 => Float32, 5 => Float32x3, 6 => Uint32, 7 => Float32x4],
+                        }),
+                    ],
+                },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, front_face: wgpu::FrontFace::Ccw, cull_mode: Some(wgpu::Face::Back), ..Default::default() },
+                depth_stencil: main_depth(true),
+                multisample: ms4,
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_box_gb"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &gb_targets }),
+                multiview_mask: None,
+                cache: None,
+            });
+            let mat = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("rt gb mat"),
+                layout: Some(&mat_pipeline_layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_mat"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
+                depth_stencil: main_depth(true),
+                multisample: ms4,
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_mat_gb"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &gb_targets }),
+                multiview_mask: None,
+                cache: None,
+            });
+            let card_world = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("rt gb card"),
+                layout: Some(&card_pipeline_layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_card"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(cube_vertex_layout.clone()), Some(card_inst_vlayout)] },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, front_face: wgpu::FrontFace::Ccw, cull_mode: Some(wgpu::Face::Back), ..Default::default() },
+                depth_stencil: main_depth(true),
+                multisample: ms4,
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_card_gb"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &gb_targets }),
+                multiview_mask: None,
+                cache: None,
+            });
+            let die = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("rt gb die"),
+                layout: Some(&die_pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_die"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    buffers: &[
+                        Some(wgpu::VertexBufferLayout { array_stride: size_of::<DieVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4] }),
+                        Some(wgpu::VertexBufferLayout { array_stride: size_of::<DieInstance>() as u64, step_mode: wgpu::VertexStepMode::Instance, attributes: &wgpu::vertex_attr_array![4 => Float32x4, 5 => Float32x4] }),
+                    ],
+                },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, front_face: wgpu::FrontFace::Ccw, cull_mode: Some(wgpu::Face::Back), ..Default::default() },
+                depth_stencil: main_depth(true),
+                multisample: ms4,
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_die_gb"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &gb_targets }),
+                multiview_mask: None,
+                cache: None,
+            });
+            let room_p = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("rt gb room"),
+                layout: Some(&room_pipeline_layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_room"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(static_vlayout.clone())] },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                depth_stencil: main_depth(true),
+                multisample: ms4,
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_room_gb"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &gb_targets }),
+                multiview_mask: None,
+                cache: None,
+            });
+            let mk_table_gb = |label: &str, fs: &str| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&table_layout),
+                    vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_table"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(static_vlayout.clone())] },
+                    primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                    depth_stencil: main_depth(true),
+                    multisample: ms4,
+                    fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some(fs), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &gb_targets }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+            let table_wood = mk_table_gb("rt gb table wood", "fs_table_wood_gb");
+            let table_inlay = mk_table_gb("rt gb table inlay", "fs_table_inlay_gb");
+            let cloth = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("rt gb cloth"),
+                layout: Some(&cloth_pipeline_layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_cloth"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(wgpu::VertexBufferLayout { array_stride: size_of::<ClothVertex>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32] })] },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                depth_stencil: main_depth(true),
+                multisample: ms4,
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_cloth_gb"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &gb_targets }),
+                multiview_mask: None,
+                cache: None,
+            });
+            let shared_zone = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("rt gb shared zone"),
+                layout: Some(&shared_zone_pipeline_layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_shared_zone"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[] },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                depth_stencil: main_depth(false),
+                multisample: ms4,
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_shared_zone_gb"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &gb_shared_targets }),
+                multiview_mask: None,
+                cache: None,
+            });
+            let figure = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("rt gb figure"),
+                layout: Some(&figure_layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_figure"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(static_vlayout.clone())] },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                depth_stencil: main_depth(true),
+                multisample: ms4,
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_figure_gb"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &gb_targets }),
+                multiview_mask: None,
+                cache: None,
+            });
+            let bg_static = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("rt gb bg static"),
+                layout: Some(&bg_layout),
+                vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_bg_static"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(static_vlayout.clone())] },
+                primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, cull_mode: None, ..Default::default() },
+                depth_stencil: main_depth(true),
+                multisample: ms4,
+                fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_bg_gb"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &gb_targets }),
+                multiview_mask: None,
+                cache: None,
+            });
+            let mk_bg_gb = |label: &str, cull_mode: Option<wgpu::Face>| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&bg_layout),
+                    vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_bg_instanced"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[Some(static_vlayout.clone()), Some(bg_inst_vlayout.clone())] },
+                    primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, front_face: wgpu::FrontFace::Ccw, cull_mode, ..Default::default() },
+                    depth_stencil: main_depth(true),
+                    multisample: ms4,
+                    fragment: Some(wgpu::FragmentState { module: &shader, entry_point: Some("fs_bg_gb"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &gb_targets }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+            RtxGBufferPipelines {
+                box_pipe,
+                mat,
+                card_world,
+                die,
+                room: room_p,
+                table_wood,
+                table_inlay,
+                cloth,
+                shared_zone,
+                figure,
+                bg_static,
+                bg_card: mk_bg_gb("rt gb bg card", Some(wgpu::Face::Back)),
+                bg_instanced: mk_bg_gb("rt gb bg inst", None),
+            }
+        });
+        let rt = can_init_rtx.then(|| {
+            RtEngine::new(
+                &device,
+                width,
+                height,
+                &lighting_buffer,
+                &post.msaa.as_ref().unwrap().depth_msaa_view,
+                &room,
+                cube_verts.len() as u32,
+                cube_indices.len() as u32,
+                card_verts.len() as u32,
+                card_indices.len() as u32,
+                &die_assets,
+                &figure_assets,
+                &bg,
+            )
+        });
+
         Ok(Self {
             surface,
             config,
@@ -2002,6 +2236,7 @@ impl Renderer {
             adapter_info,
             supports_dmabuf,
             msaa4_supported,
+            rt_supported: can_init_rtx,
             present_mode_name,
             textures,
             frame_index: 0,
@@ -2108,8 +2343,17 @@ impl Renderer {
             figure_assets,
             figure_uniform_layout,
             figure_slots: Vec::new(),
+            figure_uniforms: Vec::new(),
             figure_draws: Vec::new(),
             neck_meshes: Vec::new(),
+            last_box_instances: Vec::new(),
+            last_world_cards: Vec::new(),
+            last_die_instances: Vec::new(),
+            last_view_proj: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+            prev_view_proj: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+            prev_rtx_active: false,
+            rtx_gb_pipelines,
+            rt,
             hologram_uniform_layout,
             hologram_slots: Vec::new(),
             hologram_draws: Vec::new(),
@@ -2156,6 +2400,15 @@ impl Renderer {
             &self.depth_resolve_layout,
             &self.smaa_weights_tex_layout,
         );
+        if let (Some(rt), Some(msaa)) = (&mut self.rt, &self.post.msaa) {
+            rt.resize(
+                &self.device,
+                width,
+                height,
+                &self.lighting_buffer,
+                &msaa.depth_msaa_view,
+            );
+        }
     }
 
     pub fn mark_shadows_dirty(&mut self) {
@@ -2535,6 +2788,7 @@ impl Renderer {
         for (i, u) in fig_uniforms.iter().enumerate() {
             self.queue.write_buffer(&self.figure_slots[i].buffer, 0, bytemuck::bytes_of(u));
         }
+        self.figure_uniforms = fig_uniforms;
 
         // 4. Papers, scraps, card notes, beaten quads
         self.paper_draws.clear();
@@ -2806,10 +3060,15 @@ impl Renderer {
     fn upload_dice(&mut self, dice: &[FrameDie]) {
         if dice.is_empty() {
             self.die_draws.clear();
+            self.last_die_instances.clear();
             return;
         }
         let mut sorted: Vec<&FrameDie> = dice.iter().collect();
         sorted.sort_by(|a, b| a.kind.cmp(&b.kind));
+        self.last_die_instances = sorted
+            .iter()
+            .map(|d| (d.kind.clone(), [d.pos[0], d.pos[1], d.pos[2], d.scale], d.quat))
+            .collect();
         let instances: Vec<DieInstance> = sorted
             .iter()
             .map(|d| DieInstance {
@@ -2929,6 +3188,7 @@ impl Renderer {
                     .write_buffer(&self.box_instance_buffer, 0, bytemuck::cast_slice(&boxes));
             }
             self.box_instance_count = boxes.len() as u32;
+            self.last_box_instances = boxes;
             self.ensure_mat_slots(mats.len());
             for (i, mat) in mats.iter().enumerate() {
                 self.queue.write_buffer(
@@ -2962,6 +3222,7 @@ impl Renderer {
                     .write_buffer(&self.card_world_buffer, 0, bytemuck::cast_slice(&world));
             }
             self.card_world_count = world.len() as u32;
+            self.last_world_cards = world;
 
             if hand.len() > self.card_hand_capacity {
                 self.card_hand_capacity = hand.len().next_power_of_two();
@@ -3098,8 +3359,10 @@ impl Renderer {
         let aspect = self.config.width as f32 / self.config.height.max(1) as f32;
         let eye = scene.camera.eye_pos();
         let (right, up) = scene.camera.basis();
+        let view_proj = scene.camera.view_proj(aspect);
+        self.last_view_proj = view_proj;
         let uniform = CameraUniform {
-            view_proj: scene.camera.view_proj(aspect),
+            view_proj,
             eye: [eye[0], eye[1], eye[2], 1.0],
             right: [right[0], right[1], right[2], 0.0],
             up: [up[0], up[1], up[2], 0.0],
@@ -3109,7 +3372,7 @@ impl Renderer {
 
         let (proj, near, far) = scene.camera.projection(aspect);
         let dof_enabled =
-            matches!(scene.options.quality.as_str(), "high" | "veryhigh") && !scene.stress_mode;
+            matches!(scene.options.quality.as_str(), "high" | "veryhigh" | "rtx") && !scene.stress_mode;
         let post_u = PostUniform::build(
             self.config.width,
             self.config.height,
@@ -3218,9 +3481,24 @@ impl Renderer {
             }
         }
 
+        let rtx_active = scene.options.quality == "rtx"
+            && self.rt.is_some()
+            && self.rtx_gb_pipelines.is_some()
+            && !scene.stress_mode;
+        metrics.rt_supported = self.rt_supported;
+        metrics.rt_active = rtx_active;
+        if rtx_active && !self.prev_rtx_active {
+            if let Some(rt) = &mut self.rt {
+                rt.history_reset = true;
+            }
+        } else if !rtx_active && self.prev_rtx_active {
+            self.shadows_dirty = true;
+        }
+        self.prev_rtx_active = rtx_active;
+
         let gtao_enabled = scene.options.quality != "low" && !scene.stress_mode;
         let dof_enabled =
-            matches!(scene.options.quality.as_str(), "high" | "veryhigh") && !scene.stress_mode;
+            matches!(scene.options.quality.as_str(), "high" | "veryhigh" | "rtx") && !scene.stress_mode;
         let aa_mode = AaMode::from_quality(&scene.options.quality, self.msaa4_supported);
         metrics.aa_mode = aa_mode.as_str().to_owned();
         let use_msaa4 = aa_mode.uses_msaa4()
@@ -3233,6 +3511,300 @@ impl Renderer {
             &self.pipelines_1x
         };
         let bg_indices = self.bg.active_furniture_indices();
+
+        if rtx_active {
+            // Pass 0-RT: Build static/table/neck BLASes + per-frame TLAS.
+            let eye = scene.camera.eye_pos();
+            let rt_figs: Vec<RtFigureInstance<'_>> = self
+                .figure_draws
+                .iter()
+                .filter_map(|cmd| {
+                    let mesh = match cmd.mesh {
+                        FigureMeshRef::ChairFrame => RtFigureMesh::ChairFrame,
+                        FigureMeshRef::ChairCushion => RtFigureMesh::ChairCushion,
+                        FigureMeshRef::Body => RtFigureMesh::Body,
+                        FigureMeshRef::Chest => RtFigureMesh::Chest,
+                        FigureMeshRef::UpperArm => RtFigureMesh::UpperArm,
+                        FigureMeshRef::Elbow => RtFigureMesh::Elbow,
+                        FigureMeshRef::Forearm => RtFigureMesh::Forearm,
+                        FigureMeshRef::Holding => RtFigureMesh::Holding,
+                        FigureMeshRef::Resting => RtFigureMesh::Resting,
+                        FigureMeshRef::Head => RtFigureMesh::Head,
+                        FigureMeshRef::Neck(ni) => RtFigureMesh::Neck(ni),
+                        FigureMeshRef::Mask | FigureMeshRef::Billboard => return None,
+                    };
+                    self.figure_uniforms.get(cmd.slot).map(|uniform| RtFigureInstance {
+                        mesh,
+                        uniform,
+                        cast_shadow: cmd.cast_shadow,
+                    })
+                })
+                .collect();
+            let rt = self.rt.as_mut().unwrap();
+            rt.prepare_and_build(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                self.last_view_proj,
+                self.prev_view_proj,
+                eye,
+                self.frame_index,
+                &self.last_lighting,
+                &self.room,
+                &self.cube_vertex_buffer,
+                &self.cube_index_buffer,
+                &self.card_vertex_buffer,
+                &self.card_index_buffer,
+                &self.die_assets,
+                &self.figure_assets,
+                &self.neck_meshes,
+                &self.bg,
+                &self.bg_batch,
+                &scene.cloth_mats,
+                &self.last_box_instances,
+                &self.last_world_cards,
+                &self.last_die_instances,
+                &rt_figs,
+            );
+
+            // Pass 1-RT: 4x MSAA G-buffer pass (albedo, normal+roughness, emissive+mat_kind).
+            {
+                let gb = self.rtx_gb_pipelines.as_ref().unwrap();
+                let msaa = self.post.msaa.as_ref().unwrap();
+                let clear_zero = wgpu::Color::TRANSPARENT;
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("rt gbuffer pass"),
+                    color_attachments: &[
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &rt.targets.g_albedo_msaa_view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(clear_zero), store: wgpu::StoreOp::Store },
+                        }),
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &rt.targets.g_normal_msaa_view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 }), store: wgpu::StoreOp::Store },
+                        }),
+                        Some(wgpu::RenderPassColorAttachment {
+                            view: &rt.targets.g_emissive_msaa_view,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.0, g: 0.0, b: 0.0, a: 5.0 }), store: wgpu::StoreOp::Store },
+                        }),
+                    ],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &msaa.depth_msaa_view,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+
+                pass.set_pipeline(&gb.room);
+                pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                for (i, sub) in self.room.submeshes.iter().enumerate() {
+                    pass.set_bind_group(1, &self.room_slots[i].bind_group, &[]);
+                    pass.set_vertex_buffer(0, sub.mesh.vertex_buffer.slice(..));
+                    pass.set_index_buffer(sub.mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..sub.mesh.index_count, 0, 0..1);
+                }
+
+                if bg_indices > 0 {
+                    pass.set_pipeline(&gb.bg_static);
+                    pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                    pass.set_bind_group(1, &self.white_bind_group, &[]);
+                    pass.set_vertex_buffer(0, self.bg.furniture.vertex_buffer.slice(..));
+                    pass.set_index_buffer(self.bg.furniture.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    pass.draw_indexed(0..bg_indices, 0, 0..1);
+
+                    if !self.bg_batch.instances.is_empty() {
+                        pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                        pass.set_vertex_buffer(1, self.bg_instance_buffer.slice(..));
+
+                        pass.set_pipeline(&gb.bg_card);
+                        for (mesh, tex_bg, (start, count)) in [
+                            (&self.bg.card_front_mesh, &self.bg.card_front_bind_group, self.bg_batch.card_fronts),
+                            (&self.bg.card_back_mesh, &self.bg.card_back_bind_group, self.bg_batch.card_backs),
+                        ] {
+                            if count == 0 { continue; }
+                            pass.set_bind_group(1, tex_bg, &[]);
+                            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                            pass.draw_indexed(0..mesh.index_count, 0, start..(start + count));
+                        }
+
+                        pass.set_pipeline(&gb.bg_instanced);
+                        for (mesh, tex_bg, (start, count)) in [
+                            (&self.bg.stack_mesh, &self.white_bind_group, self.bg_batch.stacks),
+                            (&self.bg.limb_mesh, &self.white_bind_group, self.bg_batch.limbs),
+                            (&self.bg.hand_mesh, &self.white_bind_group, self.bg_batch.hands),
+                            (&self.bg.head_mesh, &self.white_bind_group, self.bg_batch.heads),
+                            (&self.bg.mask_mesh, &self.bg.mask_bind_group, self.bg_batch.masks),
+                        ] {
+                            if count == 0 { continue; }
+                            pass.set_bind_group(1, tex_bg, &[]);
+                            pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                            pass.draw_indexed(0..mesh.index_count, 0, start..(start + count));
+                        }
+                    }
+                }
+
+                if !scene.live_seats.is_empty() {
+                    if let Some(wood) = &self.room.table_wood {
+                        pass.set_pipeline(&gb.table_wood);
+                        pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                        pass.set_bind_group(1, &self.room.wood_bind_group, &[]);
+                        pass.set_vertex_buffer(0, wood.vertex_buffer.slice(..));
+                        pass.set_index_buffer(wood.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..wood.index_count, 0, 0..1);
+                    }
+                    if let Some(inlay) = &self.room.table_inlay {
+                        pass.set_pipeline(&gb.table_inlay);
+                        pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                        pass.set_bind_group(1, &self.white_bind_group, &[]);
+                        pass.set_vertex_buffer(0, inlay.vertex_buffer.slice(..));
+                        pass.set_index_buffer(inlay.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..inlay.index_count, 0, 0..1);
+                    }
+                    if self.shared_zone_count > 0 {
+                        pass.set_pipeline(&gb.shared_zone);
+                        pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                        pass.set_bind_group(1, &self.mat_sheet_bind_group, &[]);
+                        for i in 0..self.shared_zone_count {
+                            pass.set_bind_group(2, &self.shared_zone_slots[i].bind_group, &[]);
+                            pass.draw(0..6, 0..1);
+                        }
+                    }
+                }
+
+                if self.box_instance_count > 0 {
+                    pass.set_pipeline(&gb.box_pipe);
+                    pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                    pass.set_vertex_buffer(0, self.cube_vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, self.box_instance_buffer.slice(..));
+                    pass.set_index_buffer(self.cube_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                    pass.draw_indexed(0..self.cube_index_count, 0, 0..self.box_instance_count);
+                }
+
+                if !scene.cloth_mats.is_empty() {
+                    pass.set_pipeline(&gb.cloth);
+                    pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                    pass.set_bind_group(3, &self.mat_print_bind_group, &[]);
+                    pass.set_vertex_buffer(0, self.room.cloth_mesh.vertex_buffer.slice(..));
+                    pass.set_index_buffer(self.room.cloth_mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                    for (i, mat) in scene.cloth_mats.iter().enumerate() {
+                        let tex_bg = mat.url.as_deref().and_then(|u| self.textures.mat_bind_group(u)).unwrap_or(&self.white_bind_group);
+                        pass.set_bind_group(1, tex_bg, &[]);
+                        pass.set_bind_group(2, &self.cloth_slots[i].bind_group, &[]);
+                        pass.draw_indexed(0..self.room.cloth_mesh.index_count, 0, 0..1);
+                    }
+                } else if !self.textured_mats.is_empty() {
+                    pass.set_pipeline(&gb.mat);
+                    pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                    for (i, mat) in self.textured_mats.iter().enumerate() {
+                        if let Some(bg) = self.textures.mat_bind_group(&mat.url) {
+                            pass.set_bind_group(1, bg, &[]);
+                            pass.set_bind_group(2, &self.mat_draw_slots[i].bind_group, &[]);
+                            pass.draw(0..6, 0..1);
+                        }
+                    }
+                }
+
+                if !self.figure_draws.is_empty() {
+                    pass.set_pipeline(&gb.figure);
+                    pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                    for cmd in &self.figure_draws {
+                        let mesh = match cmd.mesh {
+                            FigureMeshRef::ChairFrame => &self.figure_assets.chair_frame,
+                            FigureMeshRef::ChairCushion => &self.figure_assets.chair_cushion,
+                            FigureMeshRef::Body => &self.figure_assets.body,
+                            FigureMeshRef::Chest => &self.figure_assets.chest,
+                            FigureMeshRef::UpperArm => &self.figure_assets.upper_arm,
+                            FigureMeshRef::Elbow => &self.figure_assets.elbow,
+                            FigureMeshRef::Forearm => &self.figure_assets.forearm,
+                            FigureMeshRef::Holding => &self.figure_assets.holding,
+                            FigureMeshRef::Resting => &self.figure_assets.resting,
+                            FigureMeshRef::Head => &self.figure_assets.head,
+                            FigureMeshRef::Mask => &self.figure_assets.mask,
+                            FigureMeshRef::Billboard => continue,
+                            FigureMeshRef::Neck(ni) => &self.neck_meshes[ni],
+                        };
+                        let tex_bg = match cmd.tex_kind {
+                            FigureTexRef::White => &self.white_bind_group,
+                            FigureTexRef::Wood => &self.room.wood_bind_group,
+                            FigureTexRef::Giraffe => &self.figure_assets.giraffe_bind_group,
+                            FigureTexRef::Portrait(ref url, seat) => {
+                                if !url.is_empty()
+                                    && let Some(bg) = self.textures.portrait_bind_group(url)
+                                {
+                                    bg
+                                } else {
+                                    self.text_cache.get_or_insert(&self.device, &self.queue, &format!("seat_portrait:{seat}"), self.frame_index, || render_seat_portrait_rgba(seat))
+                                }
+                            }
+                            FigureTexRef::Nameplate(..) | FigureTexRef::Vitals(..) => continue,
+                        };
+                        pass.set_bind_group(1, tex_bg, &[]);
+                        pass.set_bind_group(2, &self.figure_slots[cmd.slot].bind_group, &[]);
+                        pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                        pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+                    }
+                }
+
+                if self.card_world_count > 0 {
+                    pass.set_pipeline(&gb.card_world);
+                    pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                    pass.set_bind_group(1, &self.textures.card_bind_group, &[]);
+                    pass.set_vertex_buffer(0, self.card_vertex_buffer.slice(..));
+                    pass.set_vertex_buffer(1, self.card_world_buffer.slice(..));
+                    pass.set_index_buffer(self.card_index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                    pass.draw_indexed(0..self.card_index_count, 0, 0..self.card_world_count);
+                }
+
+                if !self.die_draws.is_empty() {
+                    pass.set_pipeline(&gb.die);
+                    pass.set_bind_group(0, &self.camera_bind_group, &[]);
+                    pass.set_bind_group(1, &self.die_assets.atlas_bind_group, &[]);
+                    pass.set_vertex_buffer(1, self.die_instance_buffer.slice(..));
+                    for (kind, start_inst, count) in &self.die_draws {
+                        let mesh = self.die_assets.mesh(kind);
+                        pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                        pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                        pass.draw_indexed(0..mesh.index_count, 0, *start_inst..(*start_inst + *count));
+                    }
+                }
+            }
+
+            // Pass 1b: Resolve 4x MSAA depth (min sample) into readable 1x depth for DoF.
+            {
+                let msaa = self.post.msaa.as_ref().unwrap();
+                let resolve_pipe = self.depth_resolve_pipeline.as_ref().unwrap();
+                let mut rpass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("msaa depth resolve pass"),
+                    color_attachments: &[],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &self.post.depth_view,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                        stencil_ops: None,
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                rpass.set_pipeline(resolve_pipe);
+                rpass.set_bind_group(0, &msaa.depth_resolve_bg, &[]);
+                rpass.draw(0..3, 0..1);
+            }
+
+            // Passes 2-RT .. 5-RT: Vulkan ray query trace, temporal accumulation, 3x A-Trous denoise, 4x MSAA smart resolve.
+            rt.encode_passes(&mut encoder, &self.post.scene_color_view);
+        } else {
 
         // Pass 0: 7-layer shadow map array (sun + 6 window/lamp spotlights).
         if self.shadows_dirty && gtao_enabled {
@@ -3663,6 +4235,7 @@ impl Renderer {
                 apply_pass.draw(0..3, 0..1);
             }
         }
+        } // end raster vs rtx branch
 
         // Pass 4a-c: Jimenez 2014 half-res Bokeh DoF (down -> 56-tap wide -> 9-tap fill).
         if dof_enabled {
@@ -4058,6 +4631,7 @@ impl Renderer {
             }
         }
 
+        self.prev_view_proj = self.last_view_proj;
         self.queue.submit(std::iter::once(encoder.finish()));
         self.queue.present(frame);
         let render_ms = start.elapsed().as_secs_f64() * 1000.0;

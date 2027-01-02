@@ -13,6 +13,7 @@ export const SITES: readonly { x: number; z: number; yaw: number }[] = [
 ]
 
 const EFFORT = {
+  rtx: { tables: SITES.length, rate: 1000 },
   veryhigh: { tables: SITES.length, rate: 1000 },
   high: { tables: SITES.length, rate: 10 },
   medium: { tables: 6, rate: 8 },

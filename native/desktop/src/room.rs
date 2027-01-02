@@ -305,6 +305,7 @@ pub struct ClothVertex {
 pub struct ClothMeshGpu {
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
+    pub vertex_count: u32,
     pub index_count: u32,
 }
 
@@ -400,6 +401,7 @@ pub struct RoomAssets {
     pub shadow_sampler: wgpu::Sampler,
     pub table_wood: Option<GpuStaticMesh>,
     pub table_inlay: Option<GpuStaticMesh>,
+    pub table_version: u64,
     table_key: Option<(i32, i32, i32, usize)>,
 }
 
@@ -480,17 +482,19 @@ impl RoomAssets {
         });
 
         let (cv, ci) = build_cloth_geometry();
+        let blas = crate::rt::blas_input_usage(device);
         let cloth_mesh = ClothMeshGpu {
             vertex_buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("cloth playmat vertices"),
                 contents: bytemuck::cast_slice(&cv),
-                usage: wgpu::BufferUsages::VERTEX,
+                usage: wgpu::BufferUsages::VERTEX | blas,
             }),
             index_buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("cloth playmat indices"),
                 contents: bytemuck::cast_slice(&ci),
-                usage: wgpu::BufferUsages::INDEX,
+                usage: wgpu::BufferUsages::INDEX | blas,
             }),
+            vertex_count: cv.len() as u32,
             index_count: ci.len() as u32,
         };
 
@@ -545,6 +549,7 @@ impl RoomAssets {
             shadow_sampler,
             table_wood: None,
             table_inlay: None,
+            table_version: 0,
             table_key: None,
         })
     }
@@ -576,6 +581,7 @@ impl RoomAssets {
         }
         self.table_wood = Some(GpuStaticMesh::upload(device, "table wood", &wood));
         self.table_inlay = Some(GpuStaticMesh::upload(device, "table inlay", &inlay));
+        self.table_version = self.table_version.wrapping_add(1);
         self.table_key = Some(key);
         Ok(())
     }

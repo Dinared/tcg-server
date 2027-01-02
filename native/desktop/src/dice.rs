@@ -32,7 +32,9 @@ pub struct DieMesh {
 pub struct DieGpuMesh {
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
+    pub vertex_count: u32,
     pub index_count: u32,
+    pub avg_color: [f32; 3],
 }
 
 pub struct DieAssets {
@@ -142,20 +144,35 @@ impl DieAssets {
 
 fn upload_mesh(device: &wgpu::Device, label: &str, mesh: &DieMesh) -> DieGpuMesh {
     use wgpu::util::DeviceExt;
+    let blas = crate::rt::blas_input_usage(device);
     let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(&format!("die {label} vertices")),
         contents: bytemuck::cast_slice(&mesh.vertices),
-        usage: wgpu::BufferUsages::VERTEX,
+        usage: wgpu::BufferUsages::VERTEX | blas,
     });
     let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(&format!("die {label} indices")),
         contents: bytemuck::cast_slice(&mesh.indices),
-        usage: wgpu::BufferUsages::INDEX,
+        usage: wgpu::BufferUsages::INDEX | blas,
     });
+    let avg_color = if mesh.vertices.is_empty() {
+        [0.8, 0.8, 0.8]
+    } else {
+        let mut sum = [0.0_f32; 3];
+        for v in &mesh.vertices {
+            sum[0] += v.color[0];
+            sum[1] += v.color[1];
+            sum[2] += v.color[2];
+        }
+        let inv = 1.0 / mesh.vertices.len() as f32;
+        [sum[0] * inv, sum[1] * inv, sum[2] * inv]
+    };
     DieGpuMesh {
         vertex_buffer,
         index_buffer,
+        vertex_count: mesh.vertices.len() as u32,
         index_count: mesh.indices.len() as u32,
+        avg_color,
     }
 }
 

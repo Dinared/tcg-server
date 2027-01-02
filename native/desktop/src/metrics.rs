@@ -29,6 +29,8 @@ pub struct Metrics {
     pub background_tables_rendered: usize,
     pub quality: String,
     pub aa_mode: String,
+    pub rt_supported: bool,
+    pub rt_active: bool,
     pub eval_js_done: bool,
 }
 
@@ -61,6 +63,8 @@ impl Metrics {
             background_tables_rendered: 0,
             quality: "high".to_owned(),
             aa_mode: "none".to_owned(),
+            rt_supported: false,
+            rt_active: false,
             eval_js_done: false,
         }
     }
@@ -96,7 +100,7 @@ impl Metrics {
 
         let mean_ms = mean(&frames);
         let mean_fps = if mean_ms > 0.0 { 1000.0 / mean_ms } else { 0.0 };
-        json!({
+        let mut summary = json!({
             "width": width,
             "height": height,
             "card_count": card_count,
@@ -138,7 +142,12 @@ impl Metrics {
             "quality": self.quality,
             "aa_mode": self.aa_mode,
             "rss_mb": current_rss_mb().map(round2),
-        })
+        });
+        if let Some(obj) = summary.as_object_mut() {
+            obj.insert("rt_supported".to_owned(), json!(self.rt_supported));
+            obj.insert("rt_active".to_owned(), json!(self.rt_active));
+        }
+        summary
     }
 }
 

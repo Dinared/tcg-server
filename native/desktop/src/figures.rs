@@ -24,29 +24,49 @@ pub struct FigureUniform {
 pub struct GpuStaticMesh {
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
+    pub vertex_count: u32,
     pub index_count: u32,
     pub min_y: f32,
     pub max_y: f32,
+    pub avg_color: [f32; 3],
+    pub avg_emissive: f32,
 }
 
 impl GpuStaticMesh {
     pub fn upload(device: &wgpu::Device, label: &str, cpu: &StaticMeshCpu) -> Self {
+        let blas = crate::rt::blas_input_usage(device);
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(&format!("{label} vertices")),
             contents: bytemuck::cast_slice(&cpu.vertices),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | blas,
         });
         let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(&format!("{label} indices")),
             contents: bytemuck::cast_slice(&cpu.indices),
-            usage: wgpu::BufferUsages::INDEX,
+            usage: wgpu::BufferUsages::INDEX | blas,
         });
+        let (avg_color, avg_emissive) = if cpu.vertices.is_empty() {
+            ([0.5, 0.5, 0.5], 0.0)
+        } else {
+            let mut sum = [0.0_f32; 4];
+            for v in &cpu.vertices {
+                sum[0] += v.color[0];
+                sum[1] += v.color[1];
+                sum[2] += v.color[2];
+                sum[3] += v.color[3];
+            }
+            let inv = 1.0 / cpu.vertices.len() as f32;
+            ([sum[0] * inv, sum[1] * inv, sum[2] * inv], sum[3] * inv)
+        };
         Self {
             vertex_buffer,
             index_buffer,
+            vertex_count: cpu.vertices.len() as u32,
             index_count: cpu.indices.len() as u32,
             min_y: cpu.min_y,
             max_y: cpu.max_y,
+            avg_color,
+            avg_emissive,
         }
     }
 }

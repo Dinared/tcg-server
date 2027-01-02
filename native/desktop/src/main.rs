@@ -15,6 +15,7 @@ mod models;
 mod post;
 mod renderer;
 mod room;
+mod rt;
 mod scene;
 mod sprites;
 mod text;
@@ -1524,11 +1525,12 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
             OsrModeArg::Auto => renderer.supports_dmabuf || !cfg!(target_os = "linux"),
         };
         eprintln!(
-            "[desktop] GPU: {} | dmabuf={} | shared_texture={} | msaa4={} | present={}",
+            "[desktop] GPU: {} | dmabuf={} | shared_texture={} | msaa4={} | rt={} | present={}",
             renderer.adapter_info,
             renderer.supports_dmabuf,
             self.use_shared_texture,
             renderer.msaa4_supported,
+            renderer.rt_supported,
             renderer.present_mode_name,
         );
 

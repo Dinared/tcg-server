@@ -253,11 +253,16 @@ fn vs_box(vert: BoxVertexIn, inst: BoxInstanceIn) -> BoxVertexOut {
     return out;
 }
 
-@fragment
-fn fs_box(in: BoxVertexOut) -> @location(0) vec4<f32> {
-    var albedo = in.color.rgb;
-    let n = normalize(in.world_normal);
+// ---- G-Buffer output (RTX deferred lighting path; zero ray_query dependency) ----
 
+struct GBufferOut {
+    @location(0) albedo_alpha: vec4<f32>,  // rgb = linear albedo, a = alpha (1.0 opaque, ink.a for shared_zone)
+    @location(1) normal_rough: vec4<f32>,  // xyz = unit world normal, w = roughness
+    @location(2) emissive_kind: vec4<f32>, // rgb = linear emissive / unlit sky, a = mat_kind (0..6)
+}
+
+fn eval_box_albedo(in: BoxVertexOut, n: vec3<f32>) -> vec3<f32> {
+    var albedo = in.color.rgb;
     if in.kind == 0u {
         let grain = 0.5 + 0.5 * sin(in.world_pos.z * 11.0 + sin(in.world_pos.x * 1.6) * 2.2);
         let fine = 0.5 + 0.5 * sin(in.world_pos.z * 58.0 + in.world_pos.x * 2.8);
@@ -270,7 +275,6 @@ fn fs_box(in: BoxVertexOut) -> @location(0) vec4<f32> {
             albedo = mix(albedo, vec3<f32>(0.92, 0.85, 0.68), 0.35);
         }
     } else if in.kind == 4u {
-        // Subtle zone outline pad.
         let edge = min(min(in.uv.x, 1.0 - in.uv.x), min(in.uv.y, 1.0 - in.uv.y));
         if n.y > 0.5 && edge < 0.06 {
             albedo = vec3<f32>(0.85, 0.83, 0.76);
@@ -278,9 +282,26 @@ fn fs_box(in: BoxVertexOut) -> @location(0) vec4<f32> {
             albedo = albedo * 0.75;
         }
     }
+    return albedo;
+}
 
+@fragment
+fn fs_box(in: BoxVertexOut) -> @location(0) vec4<f32> {
+    let n = normalize(in.world_normal);
+    let albedo = eval_box_albedo(in, n);
     let lit = albedo * eval_room_lighting(in.world_pos, n);
     return vec4<f32>(lit, 1.0);
+}
+
+@fragment
+fn fs_box_gb(in: BoxVertexOut) -> GBufferOut {
+    let n = normalize(in.world_normal);
+    let albedo = eval_box_albedo(in, n);
+    return GBufferOut(
+        vec4<f32>(albedo, 1.0),
+        vec4<f32>(n, 0.85),
+        vec4<f32>(0.0, 0.0, 0.0, 0.0),
+    );
 }
 
 // ---- Textured custom playmat quads ----
@@ -332,6 +353,16 @@ fn fs_mat(in: MatVertexOut) -> @location(0) vec4<f32> {
     let tex = textureSample(mat_tex, mat_sampler, in.uv).rgb;
     let lit = tex * eval_room_lighting(in.world_pos, vec3<f32>(0.0, 1.0, 0.0));
     return vec4<f32>(lit, 1.0);
+}
+
+@fragment
+fn fs_mat_gb(in: MatVertexOut) -> GBufferOut {
+    let tex = textureSample(mat_tex, mat_sampler, in.uv).rgb;
+    return GBufferOut(
+        vec4<f32>(tex, 1.0),
+        vec4<f32>(0.0, 1.0, 0.0, 0.90),
+        vec4<f32>(0.0, 0.0, 0.0, 0.0),
+    );
 }
 
 // ---- Full 3D cards with texture_2d_array front/back & aura/selection borders ----
@@ -414,8 +445,7 @@ fn fallback_back(uv: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(0.15, 0.22, 0.46);
 }
 
-@fragment
-fn fs_card(in: CardVertexOut) -> @location(0) vec4<f32> {
+fn eval_card_albedo(in: CardVertexOut) -> vec3<f32> {
     let uv = in.uv;
     // Compute derivatives and sharp-bilinear snapped UV in uniform control flow.
     let dims = vec2<f32>(textureDimensions(card_array, 0));
@@ -426,7 +456,6 @@ fn fs_card(in: CardVertexOut) -> @location(0) vec4<f32> {
     let dx = dpdx(uv);
     let dy = dpdy(uv);
 
-    let in_hand = (in.flags & 2u) != 0u;
     let selected = (in.flags & 4u) != 0u;
     let hovered = (in.flags & 8u) != 0u;
 
@@ -465,7 +494,13 @@ fn fs_card(in: CardVertexOut) -> @location(0) vec4<f32> {
             albedo = mix(albedo, vec3<f32>(1.0, 0.90, 0.55), 0.55);
         }
     }
+    return albedo;
+}
 
+@fragment
+fn fs_card(in: CardVertexOut) -> @location(0) vec4<f32> {
+    let albedo = eval_card_albedo(in);
+    let in_hand = (in.flags & 2u) != 0u;
     if in_hand {
         return vec4<f32>(albedo, 1.0);
     }
@@ -473,6 +508,17 @@ fn fs_card(in: CardVertexOut) -> @location(0) vec4<f32> {
     let n = normalize(in.world_normal);
     let lit = albedo * eval_room_lighting(in.world_pos, n);
     return vec4<f32>(lit, 1.0);
+}
+
+@fragment
+fn fs_card_gb(in: CardVertexOut) -> GBufferOut {
+    let albedo = eval_card_albedo(in);
+    let n = normalize(in.world_normal);
+    return GBufferOut(
+        vec4<f32>(albedo, 1.0),
+        vec4<f32>(n, 0.72),
+        vec4<f32>(0.0, 0.0, 0.0, 0.0),
+    );
 }
 
 // ---- Table marks (arrows and rings) ----
@@ -550,6 +596,18 @@ fn fs_die(in: DieVertexOut) -> @location(0) vec4<f32> {
     let spec = pow(max(dot(n, half_vec), 0.0), 32.0) * 0.12 * select(0.2, 1.0, lighting.sun_dir.w > 0.01);
     let lit = albedo * eval_room_lighting(in.world_pos, n) + vec3<f32>(spec);
     return vec4<f32>(lit, 1.0);
+}
+
+@fragment
+fn fs_die_gb(in: DieVertexOut) -> GBufferOut {
+    let tex = textureSample(die_atlas, die_sampler, in.uv).rgb;
+    let albedo = in.color.rgb * tex;
+    let n = normalize(in.world_normal);
+    return GBufferOut(
+        vec4<f32>(albedo, 1.0),
+        vec4<f32>(n, 0.18),
+        vec4<f32>(0.0, 0.0, 0.0, 3.0),
+    );
 }
 
 // ---- 12-style animated card auras (port of client/src/effects.ts) ----
@@ -1113,8 +1171,7 @@ fn vs_room(v: StaticVertexIn) -> RoomVertexOut {
     return out;
 }
 
-@fragment
-fn fs_room(in: RoomVertexOut) -> @location(0) vec4<f32> {
+fn eval_room_albedo(in: RoomVertexOut) -> vec3<f32> {
     let kind = room_u.kind;
     let at = in.room_at;
     var c = in.color.rgb;
@@ -1128,7 +1185,16 @@ fn fs_room(in: RoomVertexOut) -> @location(0) vec4<f32> {
     } else if kind == 2u {
         let p = vec2<f32>((at.x + at.z) * 2.5, at.y * 45.0);
         c *= 1.0 + 0.35 * (noise2(p) * 0.65 + noise2(p * vec2<f32>(2.0, 2.7)) * 0.35 - 0.5);
-    } else if kind == 4u {
+    }
+    return c;
+}
+
+@fragment
+fn fs_room(in: RoomVertexOut) -> @location(0) vec4<f32> {
+    let kind = room_u.kind;
+    let at = in.room_at;
+    let c = eval_room_albedo(in);
+    if kind == 4u {
         return vec4<f32>(agx_tonemap(mix(lighting.sky_low.rgb, lighting.sky_high.rgb, smoothstep(1.0, 2.85, at.y))), 1.0);
     } else if kind == 5u {
         return vec4<f32>(agx_tonemap(c * lighting.outside.rgb), 1.0);
@@ -1140,6 +1206,28 @@ fn fs_room(in: RoomVertexOut) -> @location(0) vec4<f32> {
     let col = c * eval_room_lighting(in.world_pos, n) + emissive;
     let dither = (hash2(in.clip_pos.xy) - 0.5) / 255.0;
     return vec4<f32>(agx_tonemap(col) + vec3<f32>(dither), 1.0);
+}
+
+@fragment
+fn fs_room_gb(in: RoomVertexOut) -> GBufferOut {
+    let kind = room_u.kind;
+    let at = in.room_at;
+    let c = eval_room_albedo(in);
+    let n = normalize(in.world_normal);
+    if kind == 4u {
+        let sky = agx_tonemap(mix(lighting.sky_low.rgb, lighting.sky_high.rgb, smoothstep(1.0, 2.85, at.y)));
+        return GBufferOut(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(n, 1.0), vec4<f32>(sky, 5.0));
+    } else if kind == 5u {
+        let out_c = agx_tonemap(c * lighting.outside.rgb);
+        return GBufferOut(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(n, 1.0), vec4<f32>(out_c, 5.0));
+    }
+    let lamps = 0.12 * lighting.sun_color.w + lighting.hemi_sky.w;
+    let emissive = select(c * in.color.a * 4.0, c * in.color.a * 4.0 * lamps, kind == 3u);
+    return GBufferOut(
+        vec4<f32>(c, 1.0),
+        vec4<f32>(n, 0.90),
+        vec4<f32>(emissive, 6.0),
+    );
 }
 
 // ---- Dynamic lacquered wood table & inlay ----
@@ -1198,9 +1286,31 @@ fn fs_table_wood(in: TableVertexOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_table_wood_gb(in: TableVertexOut) -> GBufferOut {
+    let grain = textureSample(table_tex, table_sampler, in.uv).rgb;
+    let albedo = grain * vec3<f32>(0.40, 0.40, 0.40) * in.color.rgb;
+    let n = normalize(in.world_normal);
+    return GBufferOut(
+        vec4<f32>(albedo, 1.0),
+        vec4<f32>(n, 0.05),
+        vec4<f32>(0.0, 0.0, 0.0, 1.0),
+    );
+}
+
+@fragment
 fn fs_table_inlay(in: TableVertexOut) -> @location(0) vec4<f32> {
     let n = normalize(in.world_normal);
     return vec4<f32>(in.color.rgb * eval_room_lighting(in.world_pos, n), 1.0);
+}
+
+@fragment
+fn fs_table_inlay_gb(in: TableVertexOut) -> GBufferOut {
+    let n = normalize(in.world_normal);
+    return GBufferOut(
+        vec4<f32>(in.color.rgb, 1.0),
+        vec4<f32>(n, 0.65),
+        vec4<f32>(0.0, 0.0, 0.0, 0.0),
+    );
 }
 
 // ---- Cloth playmats (client/src/mat.ts printing + client/src/cloth.ts weave/hem/stitching) ----
@@ -1388,8 +1498,12 @@ fn vs_cloth(v: ClothVertexIn) -> ClothVertexOut {
     return out;
 }
 
-@fragment
-fn fs_cloth(in: ClothVertexOut) -> @location(0) vec4<f32> {
+struct ClothSurface {
+    albedo: vec3<f32>,
+    normal: vec3<f32>,
+}
+
+fn eval_cloth_surface(in: ClothVertexOut) -> ClothSurface {
     let print_size = vec2<f32>(6.1, 3.56);
     let density = 900.0;
     let reach = 4.0;
@@ -1513,7 +1627,23 @@ fn fs_cloth(in: ClothVertexOut) -> @location(0) vec4<f32> {
         let view_dir = normalize(camera.eye.xyz - in.world_pos);
         albedo += vec3<f32>(0.03) * pow(1.0 - clamp(dot(view_dir, n), 0.0, 1.0), 3.0);
     }
-    return vec4<f32>(albedo * eval_room_lighting(in.world_pos, n), 1.0);
+    return ClothSurface(albedo, n);
+}
+
+@fragment
+fn fs_cloth(in: ClothVertexOut) -> @location(0) vec4<f32> {
+    let surf = eval_cloth_surface(in);
+    return vec4<f32>(surf.albedo * eval_room_lighting(in.world_pos, surf.normal), 1.0);
+}
+
+@fragment
+fn fs_cloth_gb(in: ClothVertexOut) -> GBufferOut {
+    let surf = eval_cloth_surface(in);
+    return GBufferOut(
+        vec4<f32>(surf.albedo, 1.0),
+        vec4<f32>(surf.normal, 0.92),
+        vec4<f32>(0.0, 0.0, 0.0, 0.0),
+    );
 }
 
 struct SharedZoneVertexOut {
@@ -1541,8 +1671,7 @@ fn vs_shared_zone(@builtin(vertex_index) vid: u32) -> SharedZoneVertexOut {
     return out;
 }
 
-@fragment
-fn fs_shared_zone(in: SharedZoneVertexOut) -> @location(0) vec4<f32> {
+fn eval_shared_zone_ink(in: SharedZoneVertexOut) -> vec4<f32> {
     let density = 900.0;
     let reach = 4.0;
     let dx = dpdx(in.at);
@@ -1566,13 +1695,32 @@ fn fs_shared_zone(in: SharedZoneVertexOut) -> @location(0) vec4<f32> {
         let cov = mix(mat_below((0.5 - got.r) * reach * 2.0, word_wide), got.g, smoothstep(0.5, 1.0, word_wide));
         ink = mat_lay(ink, vec3<f32>(1.0), cell.z * cov);
     }
+    return ink;
+}
 
+@fragment
+fn fs_shared_zone(in: SharedZoneVertexOut) -> @location(0) vec4<f32> {
+    let ink = eval_shared_zone_ink(in);
     if ink.a <= 1e-4 {
         discard;
     }
     let albedo = srgb_to_linear_vec3(ink.rgb / ink.a);
     let lit = albedo * eval_room_lighting(in.world_pos, vec3<f32>(0.0, 1.0, 0.0));
     return vec4<f32>(lit, clamp(ink.a, 0.0, 1.0));
+}
+
+@fragment
+fn fs_shared_zone_gb(in: SharedZoneVertexOut) -> GBufferOut {
+    let ink = eval_shared_zone_ink(in);
+    if ink.a <= 1e-4 {
+        discard;
+    }
+    let albedo = srgb_to_linear_vec3(ink.rgb / ink.a);
+    return GBufferOut(
+        vec4<f32>(albedo, clamp(ink.a, 0.0, 1.0)),
+        vec4<f32>(0.0, 1.0, 0.0, 0.65),
+        vec4<f32>(0.0, 0.0, 0.0, 0.0),
+    );
 }
 
 // ---- Jointed Figures (porcelain, upholstery, green strain + muscles, portrait mask, nameplates) ----
@@ -1648,24 +1796,8 @@ fn vs_shadow_figure(v: StaticVertexIn) -> @builtin(position) vec4<f32> {
     return shadow_pass.light_view_proj * vec4<f32>(figure_world(v.pos), 1.0);
 }
 
-@fragment
-fn fs_figure(in: FigureVertexOut) -> @location(0) vec4<f32> {
-    let uv_sampled = select(in.uv, vec2<f32>(in.uv.x * fig_u.color_tint.w, in.uv.y), fig_u.flags.x == 7u);
-    let fig_tex_col = textureSample(fig_tex, fig_sampler, uv_sampled);
+fn eval_figure_albedo(in: FigureVertexOut, fig_tex_col: vec4<f32>) -> vec3<f32> {
     let kind = fig_u.flags.x;
-    if kind == 6u {
-        if fig_tex_col.a < 0.02 {
-            discard;
-        }
-        return fig_tex_col;
-    }
-    if kind == 5u {
-        let n = normalize(in.world_normal);
-        let dim = select(0.55, 1.0, fig_u.flags.w != 0u);
-        let lit = vec3<f32>(0.7) + vec3<f32>(0.1845) * eval_room_lighting(in.world_pos, n);
-        return vec4<f32>(fig_tex_col.rgb * lit * dim, 1.0);
-    }
-
     var albedo = in.color.rgb * fig_u.color_tint.rgb;
     if kind == 1u {
         albedo = fig_tex_col.rgb * vec3<f32>(0.42, 0.42, 0.42);
@@ -1692,9 +1824,30 @@ fn fs_figure(in: FigureVertexOut) -> @location(0) vec4<f32> {
         let weave = 0.92 + 0.08 * sin(in.uv.x * 160.0 + in.uv.y * 160.0);
         albedo *= weave;
     }
+    return albedo;
+}
 
+@fragment
+fn fs_figure(in: FigureVertexOut) -> @location(0) vec4<f32> {
+    let uv_sampled = select(in.uv, vec2<f32>(in.uv.x * fig_u.color_tint.w, in.uv.y), fig_u.flags.x == 7u);
+    let fig_tex_col = textureSample(fig_tex, fig_sampler, uv_sampled);
+    let kind = fig_u.flags.x;
+    if kind == 6u {
+        if fig_tex_col.a < 0.02 {
+            discard;
+        }
+        return fig_tex_col;
+    }
+    let dim = select(0.55, 1.0, fig_u.flags.w != 0u);
+    if kind == 5u {
+        let n = normalize(in.world_normal);
+        let lit = vec3<f32>(0.7) + vec3<f32>(0.1845) * eval_room_lighting(in.world_pos, n);
+        return vec4<f32>(fig_tex_col.rgb * lit * dim, 1.0);
+    }
+
+    let albedo = eval_figure_albedo(in, fig_tex_col);
     let n = normalize(in.world_normal);
-    var out_col = albedo * eval_room_lighting(in.world_pos, n) * select(0.55, 1.0, fig_u.flags.w != 0u);
+    var out_col = albedo * eval_room_lighting(in.world_pos, n) * dim;
 
     // Porcelain glaze on body/arms/head/neck.
     if kind == 0u || kind == 3u || kind == 4u || kind == 7u {
@@ -1709,6 +1862,34 @@ fn fs_figure(in: FigureVertexOut) -> @location(0) vec4<f32> {
         out_col = out_col * (1.0 - mirror) + gleam_room(origin, reflect(-view_dir, n), 0.04) * mirror;
     }
     return vec4<f32>(out_col, 1.0);
+}
+
+@fragment
+fn fs_figure_gb(in: FigureVertexOut) -> GBufferOut {
+    let uv_sampled = select(in.uv, vec2<f32>(in.uv.x * fig_u.color_tint.w, in.uv.y), fig_u.flags.x == 7u);
+    let fig_tex_col = textureSample(fig_tex, fig_sampler, uv_sampled);
+    let kind = fig_u.flags.x;
+    if kind == 6u {
+        discard;
+    }
+    let n = normalize(in.world_normal);
+    let dim = select(0.55, 1.0, fig_u.flags.w != 0u);
+    if kind == 5u {
+        return GBufferOut(
+            vec4<f32>(fig_tex_col.rgb * dim, 1.0),
+            vec4<f32>(n, 0.65),
+            vec4<f32>(0.0, 0.0, 0.0, 4.0),
+        );
+    }
+    let albedo = eval_figure_albedo(in, fig_tex_col) * dim;
+    let is_porcelain = kind == 0u || kind == 3u || kind == 4u || kind == 7u;
+    let rough = select(0.82, 0.04, is_porcelain);
+    let mat_kind = select(0.0, 2.0, is_porcelain);
+    return GBufferOut(
+        vec4<f32>(albedo, 1.0),
+        vec4<f32>(n, rough),
+        vec4<f32>(0.0, 0.0, 0.0, mat_kind),
+    );
 }
 
 // ---- Holograms (cone of light + rising scanlines) ----
@@ -1963,6 +2144,24 @@ fn fs_bg(in: BgVertexOut) -> @location(0) vec4<f32> {
         out_col = out_col * (1.0 - mirror) + gleam_room(origin, reflect(-view_dir, n), 0.04) * mirror;
     }
     return vec4<f32>(out_col, 1.0);
+}
+
+@fragment
+fn fs_bg_gb(in: BgVertexOut) -> GBufferOut {
+    let tex = textureSample(bg_tex, bg_sampler, in.uv).rgb;
+    var albedo = in.color.rgb;
+    if in.kind > 1.5 {
+        albedo *= tex;
+    }
+    let n = normalize(in.world_normal);
+    let is_porcelain = in.kind > 0.5 && in.kind < 1.5;
+    let rough = select(0.85, 0.04, is_porcelain);
+    let mat_kind = select(0.0, 2.0, is_porcelain);
+    return GBufferOut(
+        vec4<f32>(albedo, 1.0),
+        vec4<f32>(n, rough),
+        vec4<f32>(0.0, 0.0, 0.0, mat_kind),
+    );
 }
 
 // ---- Post-processing: GTAO (Jimenez 2016) + Bokeh DoF (Jimenez 2014) + AgX Composite ----
