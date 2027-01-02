@@ -196,6 +196,7 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
   }
   private online(seat: number) { return [...this.clients].some(c => c.seat === seat) }
   private all<M extends { t: string }>(m: M, but?: Client) { for (const c of this.clients) if (c !== but) c.link.send(m) }
+  tellAddress(address: string | null) { this.all({ t: 'address', address }) }
   private tellVoices(only?: Client) {
     const voices = [...this.voices].map(([c, v]) => ({ id: v.id, seat: c.seat ?? c.watcher!.n, muted: v.muted, ...(v.listens ? { listens: true as const } : {}) }))
     for (const c of only ? [only] : this.clients) { const you = this.voices.get(c)?.id ?? null; c.link.send({ t: 'voice', voices, you, servers: you ? this.s.voice ?? [] : [] }) }
@@ -508,6 +509,12 @@ export class Rooms<M extends TableMode = TableMode, S extends SavedRoom = SavedR
 
   /** Lists all creatable games advertised by registered tabletop modes. */
   games() { return [...this.modes.values()].flatMap(f => f.games()) }
+
+  get address(): string | null { return this.s.address ?? null }
+  setAddress(address: string | null) {
+    this.s.address = address
+    for (const r of this.open.values()) r.tellAddress(address)
+  }
 
   create(gameId: string, password = '', modeKind?: string): Room<M, S> {
     const factory = modeKind ? this.modes.get(modeKind) : [...this.modes.values()].find(f => f.handles(gameId))

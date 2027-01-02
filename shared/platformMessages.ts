@@ -78,6 +78,7 @@ export type PlatformToServer<P extends string = string> =
 export type PlatformToClient<R extends RoomBaseInfo = RoomBaseInfo, Pl extends PlayerBase = PlayerBase, P extends string = string, F extends MentionFront = MentionFront> =
   | MusicSnapshot | MusicPong
   | { t: 'welcome'; room: R; you: number | null; /** Your number among those who watch, if you have a name. */ head: number | null; /** Proves who you are when you come back. */ key: string | null; /** The clock of the server, in milliseconds since 1970. */ now: number }
+  | { t: 'address'; address: string | null }
   | { t: 'players'; players: Pl[]; /** Everybody without a seat. */ watching: number; /** Those of them who have a name, and so a head. */ watchers: WatcherInfo[]; /** The others, without a name. */ unnamed: UnnamedInfo[]; host: number | null; /** New people need a password. */ locked: boolean; /** Nobody may watch. */ playersOnly: boolean }
   | { t: 'log'; lines: LogLine<F>[]; full?: boolean }
   | { t: 'gaze'; seat: number; gaze: Gaze }

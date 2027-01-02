@@ -10,7 +10,7 @@ import { Downloads, PRIORITY } from './downloads.ts'
 import { Fronts } from './fronts.ts'
 import { Mentions } from './mentions.ts'
 import { readKeywords } from './keywords.ts'
-import { isHost, Limit, whoIs } from './limits.ts'
+import { isHost, Limit, parsePublicUrl, whoIs } from './limits.ts'
 import { Plugins } from './plugins.ts'
 import { Refused } from './mode.ts'
 import { Editor } from './editor.ts'
@@ -93,6 +93,12 @@ const server = createServer(async (req, res) => {
       if (!isHost(req) || (req.method !== 'GET' && !sameSite(req))) return json(res, { error: 'Only the host can do this, at the computer that runs the server' }, 403)
       if (req.method === 'POST') {
         const b = await body(req) as Record<string, unknown> | null
+        if (b && 'publicUrl' in b) {
+          const next = parsePublicUrl(b.publicUrl)
+          if (next === undefined) return json(res, { error: 'Give an http:// or https:// address' }, 400)
+          rooms.setAddress(next)
+          return json(res, { address: next })
+        }
         if (b?.backup === true) admin.backup(); else if (typeof b?.putBack === 'string') return json(res, { tables: admin.putBack(b.putBack) })
         else if (typeof b?.table === 'string') { rooms.remove(b.table); admin.forget() } else if (typeof b?.plugin === 'string') admin.removePlugin(b.plugin); else return json(res, { error: 'Not known' }, 400)
         return json(res, {})

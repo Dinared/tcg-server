@@ -128,6 +128,9 @@ export class RoomConnection<
         this.events.online()
         return this.events.welcome(w.room, w.you)
       }
+      case 'address':
+        if (this.room) this.room.address = m.address as string | null
+        return
       case 'players': {
         const p = m as { t: 'players'; players: Pl[]; watchers: WatcherInfo[]; unnamed: UnnamedInfo[]; host: number | null; watching: number; locked: boolean; playersOnly: boolean }
         this.players = p.players; this.watchers = p.watchers; this.unnamed = p.unnamed; this.host = p.host; this.watching = p.watching; this.locked = p.locked; this.playersOnly = p.playersOnly
