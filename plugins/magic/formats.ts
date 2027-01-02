@@ -71,33 +71,136 @@ export function deckWarnings(format: MagicFormat, cards: Entry[], library: strin
     }
     return issues
   }
-  const command = cards.filter(c => c.zone === 'Command').length
+  const commandCards = cards.filter(c => c.zone === 'Command'), command = commandCards.length
   const side = cards.length - main - command, singleton = format === 'Commander' || format === 'Brawl'
   const issues: string[] = []
   if (singleton) {
     const size = format === 'Commander' ? 100 : 60
     if (main + command !== size) issues.push(`Expected ${size} cards including the commander`)
     if (!command || command > 2) issues.push('Check the number of cards in the command zone')
+    else issues.push(...commanderIssues(format, commandCards.map(c => c.print), cards.filter(c => c.zone !== 'Command').map(c => c.print)))
     if (side) issues.push('Sideboards are not allowed')
   } else {
     if (main < 60) issues.push('Fewer than 60 cards in the main deck')
     if (side > 15) issues.push('More than 15 sideboard cards')
     if (command) issues.push('Cards in the command zone')
   }
-  const copies = new Map<string, number>(), names = new Set<string>()
+  const copies = new Map<string, number>(), names = new Set<string>(), allowed = new Map<string, number>()
   for (const { print } of cards) {
     names.add(print.name)
     const name = key(print.name)
-    if (/\bbasic\b.*\bland\b/i.test(field(print, 'type')) || /^(?:Snow-Covered )?(?:Plains|Island|Swamp|Mountain|Forest)$|^Wastes$/i.test(name)) continue
+    if (isBasic(print)) continue
+    const lim = copyLimit(print)
+    if (lim !== undefined || !allowed.has(name)) allowed.set(name, lim ?? (singleton ? 1 : 4))
     copies.set(name, (copies.get(name) ?? 0) + 1)
   }
-  const limit = singleton ? 1 : 4
-  if ([...copies.values()].some(n => n > limit)) issues.push(singleton ? 'Duplicate nonbasic cards' : 'More than four copies of a nonbasic card')
+  if ([...copies].some(([n, count]) => count > allowed.get(n)!)) issues.push(singleton ? 'Duplicate nonbasic cards' : 'More than four copies of a nonbasic card')
+  // The news feed has no Brawl column, so neither its card pool nor its bans can be checked.
+  if (format === 'Brawl') return [...issues, 'Brawl card pool and ban list could not be verified']
   return [...issues, ...checkLegality(format, [...names], copies, legality)]
 }
 
+const isBasic = (p: Print) => /\bbasic\b.*\bland\b/i.test(field(p, 'type')) || /^(?:Snow-Covered )?(?:Plains|Island|Swamp|Mountain|Forest)$|^Wastes$/i.test(key(p.name))
+const NUMBERS: Record<string, number> = {
+  two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20,
+}
+/** Copy exceptions printed on the card itself, such as "A deck can have any number of cards named ...". */
+function copyLimit(p: Print) {
+  const m = /\bA deck can have (any number of|up to (\w+)) cards named\b/i.exec(field(p, 'text'))
+  if (!m) return undefined
+  return m[2] ? (NUMBERS[m[2].toLowerCase()] ?? (/^\d+$/.test(m[2]) ? Number(m[2]) : undefined)) : Infinity
+}
+
+const LAND_COLORS: Record<string, string> = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' }
+/** Colors of mana producible by basic land subtypes in the card's type line (903.5d). */
+function basicLandColors(p: Print): Set<string> {
+  const out = new Set<string>()
+  for (const m of field(p, 'type').matchAll(/\b(Plains|Island|Swamp|Mountain|Forest)\b/g)) out.add(LAND_COLORS[m[1]])
+  return out
+}
+
+/** Color identity (903.4, 903.4c): ColorID from the card data, else mana symbols in cost and rules text (without reminder text) plus the card's colors. */
+export function colorIdentity(p: Print): Set<string> | undefined {
+  const id = field(p, 'colorid'), cost = field(p, 'cost'), text = field(p, 'text'), color = field(p, 'color')
+  if (id) return new Set(id.match(/[WUBRG]/g))
+  if (!cost && !text && !color && !field(p, 'type')) return undefined
+  const rulesText = text.replace(/\([^()]*\)/g, '')
+  const out = new Set<string>()
+  for (const symbol of `${cost} ${rulesText}`.matchAll(/\{([^}]*)\}/g)) for (const c of symbol[1].match(/[WUBRG]/g) ?? []) out.add(c)
+  if (/^[WUBRG,\s/]+$/.test(color)) for (const c of color.match(/[WUBRG]/g) ?? []) out.add(c)
+  return out
+}
+
+/** Whether a card may be a commander on its own, or undefined without card data (903.3, 903.12c). */
+export function canCommand(p: Print, format: 'Commander' | 'Brawl' = 'Commander') {
+  const type = field(p, 'type').split(' // ')[0], text = field(p, 'text').split(' // ')[0]
+  if (!type && !text) return undefined
+  if (/\bcan be your commander\b/i.test(text)) return true
+  if (!/\bLegendary\b/.test(type)) return false
+  return /\bCreature\b|\bVehicle\b/.test(type)
+    || (/\bSpacecraft\b/.test(type) && !!field(p, 'power') && !!field(p, 'toughness'))
+    || (format === 'Brawl' && /\bPlaneswalker\b/.test(type))
+}
+
+const frontText = (p: Print) => field(p, 'text').split(' // ')[0]
+const frontType = (p: Print) => field(p, 'type').split(' // ')[0]
+const isBackground = (p: Print) => /\bLegendary\b/.test(frontType(p)) && /\bEnchantment\b/.test(frontType(p)) && /\bBackground\b/.test(frontType(p))
+const hasChooseBg = (p: Print) => /(?:^|\| |, )Choose a Background(?:$| \||,)/.test(frontText(p))
+const partnerVariants = (t: string) => {
+  const out = new Set<string>()
+  for (const m of t.matchAll(/(?:^|\| |, )Partner[-—]([^|,]+)/gi)) out.add(m[1].trim().toLowerCase())
+  if (/(?:^|\| |, )Friends forever(?:$| \||,)/i.test(t)) out.add('friends forever')
+  return out
+}
+
+/** Whether two cards may share the command zone: partner, partner—[text], partner with, friends forever, a background or a Doctor's companion (702.124). */
+function pair(a: Print, b: Print) {
+  const [ta, tb] = [frontText(a), frontText(b)]
+  const plain = (t: string) => /(?:^|\| |, )Partner(?:$| \||,)/.test(t)
+  if (plain(ta) && plain(tb)) return true
+  const va = partnerVariants(ta), vb = partnerVariants(tb)
+  if ([...va].some(v => vb.has(v))) return true
+  const withName = (t: string, other: Print) => new RegExp(`Partner with ${baseName(other.name).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(t)
+  if (withName(ta, b) && withName(tb, a)) return true
+  if ((hasChooseBg(a) && isBackground(b)) || (hasChooseBg(b) && isBackground(a))) return true
+  const hasDocComp = (p: Print) => /(?:^|\| |, )Doctor's companion(?:$| \||,)/.test(frontText(p)) && /\bLegendary\b/.test(frontType(p)) && /\bCreature\b/.test(frontType(p))
+  const isDoctor = (p: Print) => /\bLegendary\b/.test(frontType(p)) && /\bCreature\b/.test(frontType(p)) && /[-—]\s*Time Lord Doctor\s*$/.test(frontType(p))
+  return (hasDocComp(a) && isDoctor(b)) || (hasDocComp(b) && isDoctor(a))
+}
+
+function commanderIssues(format: 'Commander' | 'Brawl', commanders: Print[], deck: Print[]) {
+  const issues: string[] = []
+  const eligible = commanders.map(p => canCommand(p, format))
+  if (eligible.includes(undefined)) issues.push('Commander eligibility could not be verified')
+  else if (eligible.some((ok, i) => !ok && !(commanders.length === 2 && isBackground(commanders[i]) && hasChooseBg(commanders[1 - i])))) issues.push('Ineligible commander')
+  if (commanders.length === 2 && !eligible.includes(undefined) && !pair(commanders[0], commanders[1])) issues.push('Two commanders that cannot be partners')
+  const identities = commanders.map(colorIdentity)
+  if (identities.includes(undefined)) return [...issues, 'Color identity could not be verified']
+  const allowed = new Set([...identities.flatMap(s => [...s!]), ...commanders.flatMap(p => [...basicLandColors(p)])])
+  const brawlBasicColors = new Set<string>()
+  let outsideIdentity = false, missingIdentity = false
+  for (const p of deck) {
+    const id = colorIdentity(p)
+    if (!id) { missingIdentity = true; continue }
+    const landColors = basicLandColors(p)
+    if (format === 'Brawl' && allowed.size === 0 && isBasic(p) && landColors.size === 1) {
+      if ([...id].some(c => !landColors.has(c))) outsideIdentity = true
+      else {
+        for (const c of landColors) brawlBasicColors.add(c)
+        if (brawlBasicColors.size > 1) outsideIdentity = true
+      }
+      continue
+    }
+    if ([...id, ...landColors].some(c => !allowed.has(c))) outsideIdentity = true
+  }
+  if (outsideIdentity) issues.push("Cards outside the commander's color identity")
+  if (missingIdentity) issues.push('Some cards have no color identity data')
+  return issues
+}
+
 const limited = 'At least 40 main cards. Players can attach their full pool in Load a deck.'
-const commanders = 'Check commander eligibility and color identity manually.'
+const commanders = 'Put commanders in the command zone. Eligibility and color identity are checked from card data where available.'
 export const formatRules: FormatRules = {
   plugin: 'magic', formats, configuration, deckWarnings, poolRemainder, opening, turns,
   hints: { Draft: limited, Sealed: limited, Commander: commanders, Brawl: commanders, 'Casual / Freeform': 'No format restrictions.' },

@@ -184,3 +184,84 @@ for (const format of ['Draft', 'Sealed'] as const) {
     assert.ok(vote(guest)?.ask)
   })
 }
+
+test('Commander and Brawl check commanders, color identity, copy exceptions and the Brawl pool', () => {
+  const card = (name: string, fields: Record<string, string> = {}) => ({ name, fields, plugin: 'magic', set: 'S', faces: [] })
+  const many = (print: ReturnType<typeof card>, n: number, zone = 'Library') => Array.from({ length: n }, () => ({ print, zone }))
+  const legality = { plugin: 'magic', db: { illegal: () => [], marked: (_: string, names: string[], column: string) => names.filter(n => n === column), unrated: () => [] } }
+  const forest = card('Forest', { Type: 'Basic Land - Forest', ColorID: 'G' }), island = card('Island', { Type: 'Basic Land - Island', ColorID: 'U' })
+  const elf = card('Elf Lord', { Type: 'Legendary Creature - Elf', Cost: '{1}{G}' })
+  const walker = card('Walker', { Type: 'Legendary Planeswalker - Nissa', Cost: '{G}{G}' })
+  const rats = card('Rats', { Type: 'Creature - Rat', Cost: '{B}', Text: 'A deck can have any number of cards named Rats.' })
+  const dwarf = card('Dwarf', { Type: 'Creature - Dwarf', Cost: '{R}', Text: 'A deck can have up to seven cards named Dwarf.' })
+  const hybrid = card('Hybrid', { Type: 'Creature', Text: '{G/U}: Untap this.' })
+  const check = (format: 'Commander' | 'Brawl', commanders: ReturnType<typeof card>[], ...rest: ReturnType<typeof many>) => {
+    const size = format === 'Commander' ? 100 : 60, used = commanders.length + rest.length
+    return deckWarnings(format, [...commanders.map(print => ({ print, zone: 'Command' })), ...rest, ...many(forest, size - used)], 'Library', legality)
+  }
+  assert.deepEqual(check('Commander', [elf]), [])
+  assert.deepEqual(check('Commander', [walker]), ['Ineligible commander'])
+  assert.deepEqual(check('Brawl', [walker]), ['Brawl card pool and ban list could not be verified'])
+  assert.deepEqual(check('Commander', [elf], ...many(island, 1), ...many(hybrid, 1)), ["Cards outside the commander's color identity"])
+  assert.deepEqual(check('Commander', [card('Able', { Type: 'Creature', Text: 'Able can be your commander.', ColorID: 'UG' })], ...many(island, 1)), [])
+  const black = card('Boss', { Type: 'Legendary Creature', Cost: '{B}{R}' })
+  assert.deepEqual(check('Commander', [black], ...many(rats, 30), ...many(dwarf, 7)).filter(w => !/identity/.test(w)), [])
+  assert.match(check('Commander', [black], ...many(dwarf, 8)).join(), /Duplicate/)
+  assert.match(check('Commander', [elf], ...many(card('Banned', { Type: 'Land' }), 1)).join(), /banned/)
+  const partner = (name: string, id: string) => card(name, { Type: 'Legendary Creature', Text: 'Partner', ColorID: id })
+  assert.deepEqual(check('Commander', [partner('A', 'G'), partner('B', 'U')], ...many(island, 1)), [])
+  assert.deepEqual(check('Commander', [elf, partner('B', 'U')]), ['Two commanders that cannot be partners'])
+  const chooser = card('Chooser', { Type: 'Legendary Creature', Text: 'Choose a Background', ColorID: 'G' })
+  assert.deepEqual(check('Commander', [chooser, card('Past', { Type: 'Legendary Enchantment - Background', ColorID: 'U' })]), [])
+  assert.deepEqual(check('Commander', [card('Secret')]), ['Commander eligibility could not be verified', 'Color identity could not be verified'])
+  assert.match(check('Commander', [elf], ...many(forest, 1, 'Sideboard')).join(), /Sideboards/)
+  assert.match(deckWarnings('Vintage', [...many(forest, 50), ...many(rats, 10)], 'Library', legality).join(), /^$/)
+
+  // Vehicles and Spacecraft with power/toughness (903.3, 903.12c).
+  const wastes = card('Wastes', { Type: 'Basic Land' })
+  const checkColorless = (format: 'Commander' | 'Brawl', commanders: ReturnType<typeof card>[]) => {
+    const size = format === 'Commander' ? 100 : 60
+    return deckWarnings(format, [...commanders.map(print => ({ print, zone: 'Command' })), ...many(wastes, size - commanders.length)], 'Library', legality)
+  }
+  const vehicle = card('Skyship', { Type: 'Legendary Artifact - Vehicle', Cost: '{3}', Power: '4', Toughness: '4' })
+  const ship = card('Station', { Type: 'Legendary Artifact - Spacecraft', Cost: '{4}', Power: '5', Toughness: '6' })
+  const dryShip = card('Empty Ship', { Type: 'Legendary Artifact - Spacecraft', Cost: '{4}' })
+  assert.deepEqual(checkColorless('Commander', [vehicle]), [])
+  assert.deepEqual(checkColorless('Brawl', [vehicle]), ['Brawl card pool and ban list could not be verified'])
+  assert.deepEqual(checkColorless('Commander', [ship]), [])
+  assert.deepEqual(checkColorless('Commander', [dryShip]), ['Ineligible commander'])
+
+  // Partner variants (702.124i), Doctor's companion (702.124m) and Background eligibility (702.124k).
+  const select = (name: string) => card(name, { Type: 'Legendary Creature - Turtle', Text: 'Partner-Character select', ColorID: 'G' })
+  assert.deepEqual(check('Commander', [select('Leo'), select('Don')]), [])
+  assert.deepEqual(check('Commander', [select('Leo'), partner('B', 'G')]), ['Two commanders that cannot be partners'])
+  const doctor = card('Four', { Type: 'Legendary Creature - Time Lord Doctor', ColorID: 'G' })
+  const extraDoctor = card('Extra', { Type: 'Legendary Creature - Time Lord Doctor Human', ColorID: 'G' })
+  const companion = card('Sarah', { Type: 'Legendary Creature - Human', Text: "Doctor's companion", ColorID: 'G' })
+  assert.deepEqual(check('Commander', [doctor, companion]), [])
+  assert.deepEqual(check('Commander', [extraDoctor, companion]), ['Two commanders that cannot be partners'])
+  assert.deepEqual(check('Commander', [card('Past', { Type: 'Legendary Enchantment - Background', ColorID: 'G' })]), ['Ineligible commander'])
+  assert.deepEqual(check('Commander', [chooser, card('Plain Bg', { Type: 'Enchantment - Background', ColorID: 'G' })]), ['Ineligible commander', 'Two commanders that cannot be partners'])
+
+  // Reminder text is ignored (903.4c).
+  const whiteCmd = card('Light', { Type: 'Legendary Creature', Cost: '{W}' })
+  const extort = card('Thrull', { Type: 'Creature', Cost: '{W}', Text: 'Extort (Whenever you cast a spell, you may pay {W/B}.)' })
+  assert.deepEqual(check('Commander', [whiteCmd], ...many(extort, 1), ...many(card('Plains', { Type: 'Basic Land - Plains' }), 98)).filter(w => /identity/.test(w)), [])
+  assert.deepEqual(deckWarnings('Commander', [
+    { print: whiteCmd, zone: 'Command' }, { print: extort, zone: 'Library' }, ...many(card('Plains', { Type: 'Basic Land - Plains' }), 98),
+  ], 'Library', legality), [])
+
+  // Basic land types restriction (903.5d) and colorless commander rules (903.12e).
+  const plainIsland = card('Island', { Type: 'Basic Land - Island' })
+  const dual = card('Tundra', { Type: 'Land - Plains Island' })
+  assert.deepEqual(check('Commander', [elf], ...many(plainIsland, 1)), ["Cards outside the commander's color identity"])
+  assert.deepEqual(check('Commander', [elf], ...many(dual, 1)), ["Cards outside the commander's color identity"])
+  const colorless = card('Eldrazi', { Type: 'Legendary Creature', Cost: '{5}' })
+  const plainForest = card('Forest', { Type: 'Basic Land - Forest' })
+  const nonbasicForest = card('Dryad Arbor', { Type: 'Land - Forest' })
+  assert.deepEqual(deckWarnings('Commander', [{ print: colorless, zone: 'Command' }, ...many(wastes, 99)], 'Library', legality), [])
+  assert.deepEqual(deckWarnings('Commander', [{ print: colorless, zone: 'Command' }, ...many(plainForest, 99)], 'Library', legality), ["Cards outside the commander's color identity"])
+  assert.deepEqual(deckWarnings('Brawl', [{ print: colorless, zone: 'Command' }, ...many(plainForest, 59)], 'Library', legality), ['Brawl card pool and ban list could not be verified'])
+  assert.deepEqual(deckWarnings('Brawl', [{ print: colorless, zone: 'Command' }, ...many(plainForest, 30), ...many(plainIsland, 29)], 'Library', legality), ["Cards outside the commander's color identity", 'Brawl card pool and ban list could not be verified'])
+  assert.deepEqual(deckWarnings('Brawl', [{ print: colorless, zone: 'Command' }, ...many(nonbasicForest, 1), ...many(wastes, 58)], 'Library', legality), ["Cards outside the commander's color identity", 'Brawl card pool and ban list could not be verified'])
+})
