@@ -28,6 +28,7 @@ pub struct Metrics {
     pub sprites_rendered: usize,
     pub background_tables_rendered: usize,
     pub quality: String,
+    pub aa_mode: String,
     pub eval_js_done: bool,
 }
 
@@ -59,6 +60,7 @@ impl Metrics {
             sprites_rendered: 0,
             background_tables_rendered: 0,
             quality: "high".to_owned(),
+            aa_mode: "none".to_owned(),
             eval_js_done: false,
         }
     }
@@ -134,6 +136,7 @@ impl Metrics {
             "sprites_rendered": self.sprites_rendered,
             "background_tables_rendered": self.background_tables_rendered,
             "quality": self.quality,
+            "aa_mode": self.aa_mode,
             "rss_mb": current_rss_mb().map(round2),
         })
     }
@@ -203,8 +206,10 @@ mod tests {
         metrics.render_pass_ms.extend([0.4, 0.5]);
         metrics.push_osr_upload(0.25);
 
+        metrics.aa_mode = "msaa4x".to_owned();
         let summary = metrics.summary_json(1920, 1080, 300, 6, "Test GPU", true, "Immediate");
         assert_eq!(summary["present_mode"], "Immediate");
+        assert_eq!(summary["aa_mode"], "msaa4x");
         assert_eq!(summary["width"], 1920);
         assert_eq!(summary["height"], 1080);
         assert_eq!(summary["card_count"], 300);

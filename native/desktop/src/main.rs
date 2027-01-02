@@ -1524,10 +1524,11 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
             OsrModeArg::Auto => renderer.supports_dmabuf || !cfg!(target_os = "linux"),
         };
         eprintln!(
-            "[desktop] GPU: {} | dmabuf={} | shared_texture={} | present={}",
+            "[desktop] GPU: {} | dmabuf={} | shared_texture={} | msaa4={} | present={}",
             renderer.adapter_info,
             renderer.supports_dmabuf,
             self.use_shared_texture,
+            renderer.msaa4_supported,
             renderer.present_mode_name,
         );
 
