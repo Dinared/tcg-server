@@ -172,12 +172,13 @@ impl Sidecar {
             }
         };
 
-        let url = Url::parse(&ready_url)
+        let mut url = Url::parse(&ready_url)
             .with_context(|| format!("Invalid server sidecar URL: {ready_url}"))?;
         if !matches!(url.scheme(), "http" | "https") {
             let _ = sidecar.stop();
             bail!("Unexpected server sidecar scheme: {}", url.scheme());
         }
+        normalize_sidecar_url(&mut url);
         if let Err(error) = wait_healthy(&url, deadline) {
             let log_tail = sidecar.logs().join("\n");
             let _ = sidecar.stop();
@@ -243,6 +244,12 @@ impl Drop for Sidecar {
     }
 }
 
+fn normalize_sidecar_url(url: &mut Url) {
+    if url.host_str() == Some("0.0.0.0") {
+        let _ = url.set_host(Some("127.0.0.1"));
+    }
+}
+
 fn push_log(logs: &Arc<Mutex<VecDeque<String>>>, line: &str) {
     if let Ok(mut buf) = logs.lock() {
         if buf.len() >= MAX_LOG_LINES {
@@ -283,6 +290,17 @@ mod tests {
     #[test]
     fn default_data_dir_is_non_empty() {
         assert!(!default_data_dir().as_os_str().is_empty());
+    }
+
+    #[test]
+    fn normalizes_wildcard_sidecar_host_to_loopback() {
+        let mut u = Url::parse("http://0.0.0.0:37412/").unwrap();
+        normalize_sidecar_url(&mut u);
+        assert_eq!(u.as_str(), "http://127.0.0.1:37412/");
+
+        let mut local = Url::parse("http://127.0.0.1:37412/").unwrap();
+        normalize_sidecar_url(&mut local);
+        assert_eq!(local.as_str(), "http://127.0.0.1:37412/");
     }
 
     #[test]

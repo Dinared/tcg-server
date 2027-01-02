@@ -36,7 +36,8 @@ use cef_host::{AppShared, ClientShared, HostCommand, UserEvent, dispatch_host_ev
 use effects::{AuraInstance, ParticleInput};
 use input::InputState;
 use launcher::{
-    LauncherServer, build_redacted_diagnostics, discover_lan_ips, query_connected_players,
+    DesktopState, LauncherServer, PlayerProfileStore, build_redacted_diagnostics, discover_lan_ips,
+    query_connected_players,
 };
 use metrics::Metrics;
 use renderer::Renderer;
@@ -254,6 +255,8 @@ fn destination_url(dest: Destination) -> Result<Url> {
     }
 }
 
+const DEFAULT_LOCAL_SIDECAR_PORT: u16 = 37412;
+
 fn spawn_local_sidecar(
     options: &Options,
     lan: bool,
@@ -266,7 +269,12 @@ fn spawn_local_sidecar(
     } else {
         "127.0.0.1".into()
     };
-    config.port = 0;
+    // Prefer a stable port so localStorage origin stays constant across launches.
+    config.port = if std::net::TcpListener::bind((config.host.as_str(), DEFAULT_LOCAL_SIDECAR_PORT)).is_ok() {
+        DEFAULT_LOCAL_SIDECAR_PORT
+    } else {
+        0
+    };
     config.public_url = public_url.filter(|s| !s.trim().is_empty());
     eprintln!(
         "[desktop] Spawning bundled sidecar {} (host={})",
@@ -358,6 +366,9 @@ struct DesktopAppState {
     last_retry_url: Option<Url>,
     launcher_error: Option<String>,
     pending_host_state_push: bool,
+    desktop_state: DesktopState,
+    player_profile: PlayerProfileStore,
+    profile_path: Option<PathBuf>,
     local_lan: bool,
     local_public_url: Option<String>,
     quit_confirmed: bool,
@@ -473,6 +484,8 @@ impl DesktopAppState {
             "lan": self.local_lan,
             "url": url,
             "publicUrl": self.local_public_url,
+            "lastRemoteUrl": self.desktop_state.last_remote_url,
+            "recentServers": self.desktop_state.recent_servers,
             "dataDir": self.options.data_dir.display().to_string(),
             "lanIps": lan_ips,
             "connectedPlayers": connected_players,
@@ -985,6 +998,11 @@ impl DesktopAppState {
                     }
                     self.local_lan = lan;
                     self.local_public_url = public_url.clone().filter(|s| !s.trim().is_empty());
+                    if !self.options.temp_profile {
+                        self.desktop_state.lan = self.local_lan;
+                        self.desktop_state.public_url = self.local_public_url.clone();
+                        self.desktop_state.save(&self.options.data_dir);
+                    }
                     match spawn_local_sidecar(&self.options, lan, self.local_public_url.clone()) {
                         Ok(sidecar) => {
                             let url = sidecar.url().clone();
@@ -1013,6 +1031,14 @@ impl DesktopAppState {
                 HostCommand::HostConnect { url } => {
                     match Destination::parse(&url).and_then(destination_url) {
                         Ok(resolved) => {
+                            let is_local = self
+                                .sidecar
+                                .as_ref()
+                                .is_some_and(|s| s.url().origin() == resolved.origin());
+                            if !is_local && !self.options.temp_profile {
+                                self.desktop_state.record_remote_server(resolved.as_str());
+                                self.desktop_state.save(&self.options.data_dir);
+                            }
                             self.launcher_error = None;
                             self.last_retry_url = Some(resolved.clone());
                             self.navigate_to(&resolved);
@@ -1054,6 +1080,14 @@ impl DesktopAppState {
                             &frame,
                             &json!({ "type": "diagnostics", "report": report }),
                         );
+                    }
+                }
+                HostCommand::SaveProfile { key, value } => {
+                    if !self.options.temp_profile
+                        && self.player_profile.set_key(&key, value)
+                        && let Some(path) = &self.profile_path
+                    {
+                        self.player_profile.save_path(path);
                     }
                 }
                 HostCommand::ConfirmQuit => {
@@ -1636,6 +1670,17 @@ fn main() -> Result<()> {
         return Ok(());
     };
 
+    let (desktop_state, profile_path, player_profile) = if options.temp_profile {
+        (DesktopState::default(), None, PlayerProfileStore::default())
+    } else {
+        let ppath = options.data_dir.join("player-profile.json");
+        let pstore = PlayerProfileStore::load_path(&ppath);
+        if let Ok(mut slot) = app_shared.profile_file.lock() {
+            *slot = Some(ppath.clone());
+        }
+        (DesktopState::load(&options.data_dir), Some(ppath), pstore)
+    };
+
     let mut metrics = Metrics::new(start_instant, "pending");
     let mut initial = resolve_initial_target(&options)?;
     if initial.sidecar.is_some() {
@@ -1651,8 +1696,9 @@ fn main() -> Result<()> {
     let cache_dir = temp_profile_dir
         .clone()
         .unwrap_or_else(|| options.data_dir.join("cef-cache"));
-    fs::create_dir_all(&cache_dir)
-        .with_context(|| format!("Could not create CEF cache dir {}", cache_dir.display()))?;
+    let profile_cache_dir = cache_dir.join("profile");
+    fs::create_dir_all(&profile_cache_dir)
+        .with_context(|| format!("Could not create CEF cache dir {}", profile_cache_dir.display()))?;
 
     let exe_dir = env::current_exe()
         .ok()
@@ -1691,6 +1737,8 @@ fn main() -> Result<()> {
         disable_signal_handlers: 1,
         background_color: 0x0000_0000,
         root_cache_path: CefString::from(cache_dir.to_string_lossy().as_ref()),
+        cache_path: CefString::from(profile_cache_dir.to_string_lossy().as_ref()),
+        persist_session_cookies: 1,
         resources_dir_path,
         locales_dir_path,
         browser_subprocess_path,
@@ -1719,6 +1767,8 @@ fn main() -> Result<()> {
 
     let metrics = Arc::new(Mutex::new(metrics));
     let pending_host_state_push = initial.launcher.is_some() && initial.launcher_error.is_some();
+    let local_lan = desktop_state.lan;
+    let local_public_url = desktop_state.public_url.clone();
     let mut state = DesktopAppState {
         scene: TableScene::new(options.stress),
         input: InputState::new(1.0),
@@ -1729,8 +1779,11 @@ fn main() -> Result<()> {
         last_retry_url: initial.last_retry_url,
         launcher_error: initial.launcher_error,
         pending_host_state_push,
-        local_lan: false,
-        local_public_url: None,
+        desktop_state,
+        player_profile,
+        profile_path,
+        local_lan,
+        local_public_url,
         quit_confirmed: false,
         quit_prompt_active: false,
         force_close_pending: false,

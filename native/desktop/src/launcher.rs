@@ -1,15 +1,136 @@
+use std::collections::HashMap;
+use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, UdpSocket};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ureq::Agent;
 use url::Url;
 
 pub const ERR_ABORTED: i32 = -3;
+const MAX_RECENT_SERVERS: usize = 6;
+const MAX_PROFILE_VALUE_BYTES: usize = 2_500_000;
+const ALLOWED_PROFILE_KEYS: [&str; 3] = ["profile", "portrait", "mat"];
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopState {
+    #[serde(default)]
+    pub last_remote_url: Option<String>,
+    #[serde(default)]
+    pub recent_servers: Vec<String>,
+    #[serde(default)]
+    pub lan: bool,
+    #[serde(default)]
+    pub public_url: Option<String>,
+}
+
+impl DesktopState {
+    pub fn load(data_dir: &Path) -> Self {
+        Self::load_path(&data_dir.join("desktop-state.json"))
+    }
+
+    pub fn load_path(path: &Path) -> Self {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, data_dir: &Path) {
+        self.save_path(&data_dir.join("desktop-state.json"));
+    }
+
+    pub fn save_path(&self, path: &Path) {
+        let Ok(json) = serde_json::to_string_pretty(self) else {
+            return;
+        };
+        write_atomic(path, json.as_bytes());
+    }
+
+    pub fn record_remote_server(&mut self, url: &str) {
+        let trimmed = url.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        self.last_remote_url = Some(trimmed.to_owned());
+        self.recent_servers.retain(|u| u != trimmed);
+        self.recent_servers.insert(0, trimmed.to_owned());
+        self.recent_servers.truncate(MAX_RECENT_SERVERS);
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct PlayerProfileStore {
+    #[serde(default)]
+    pub entries: HashMap<String, Option<String>>,
+}
+
+impl PlayerProfileStore {
+    pub fn load_path(path: &Path) -> Self {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_path(&self, path: &Path) {
+        let Ok(json) = serde_json::to_string(self) else {
+            return;
+        };
+        write_atomic(path, json.as_bytes());
+    }
+
+    pub fn set_key(&mut self, key: &str, value: Option<String>) -> bool {
+        if !ALLOWED_PROFILE_KEYS.contains(&key) {
+            return false;
+        }
+        if value.as_ref().is_some_and(|v| v.len() > MAX_PROFILE_VALUE_BYTES) {
+            return false;
+        }
+        if self.entries.get(key) == Some(&value) {
+            return false;
+        }
+        self.entries.insert(key.to_owned(), value);
+        true
+    }
+
+    pub fn seed_json(&self) -> String {
+        let mut map = serde_json::Map::new();
+        for key in ALLOWED_PROFILE_KEYS {
+            if let Some(val) = self.entries.get(key) {
+                match val {
+                    Some(s) => {
+                        map.insert(key.to_owned(), Value::String(s.clone()));
+                    }
+                    None => {
+                        map.insert(key.to_owned(), Value::Null);
+                    }
+                }
+            }
+        }
+        Value::Object(map).to_string()
+    }
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("json.tmp");
+    if fs::write(&tmp, bytes).is_ok() {
+        if fs::rename(&tmp, path).is_err() {
+            let _ = fs::write(path, bytes);
+            let _ = fs::remove_file(&tmp);
+        }
+    }
+}
 
 const LAUNCHER_HTML: &str = r#"<!doctype html>
 <html lang="en">
@@ -81,17 +202,12 @@ const LAUNCHER_HTML: &str = r#"<!doctype html>
 (() => {
   const $ = id => document.getElementById(id);
   const send = payload => window.__nativeHost?.send(JSON.stringify(payload));
-  const recentKey = 'tabletop_recent_servers';
-  const loadRecent = () => { try { return JSON.parse(localStorage.getItem(recentKey) || '[]'); } catch { return []; } };
-  const saveRecent = url => {
-    const next = [url, ...loadRecent().filter(u => u !== url)].slice(0, 6);
-    try { localStorage.setItem(recentKey, JSON.stringify(next)); } catch {}
-    renderRecent();
-  };
-  const renderRecent = () => {
+  let recentServers = [];
+  const renderRecent = list => {
+    recentServers = Array.isArray(list) ? list : [];
     const ul = $('recent');
     ul.innerHTML = '';
-    for (const u of loadRecent()) {
+    for (const u of recentServers) {
       const li = document.createElement('li');
       const b = document.createElement('button');
       b.textContent = u;
@@ -112,6 +228,8 @@ const LAUNCHER_HTML: &str = r#"<!doctype html>
       $('stopLocalBtn').hidden = !ev.running;
       $('lanCheck').checked = !!ev.lan;
       if (ev.publicUrl && document.activeElement !== $('publicUrl')) $('publicUrl').value = ev.publicUrl;
+      if (ev.lastRemoteUrl && !$('remoteUrl').value && document.activeElement !== $('remoteUrl')) $('remoteUrl').value = ev.lastRemoteUrl;
+      renderRecent(ev.recentServers);
       $('logs').hidden = !ev.logs?.length;
       if (ev.logs?.length) $('logs').textContent = ev.logs.slice(-40).join('\n');
       if (ev.error) {
@@ -147,11 +265,10 @@ const LAUNCHER_HTML: &str = r#"<!doctype html>
   $('connectBtn').onclick = () => {
     const url = $('remoteUrl').value.trim();
     if (!url) return;
-    saveRecent(url);
+    renderRecent([url, ...recentServers.filter(u => u !== url)].slice(0, 6));
     send({ op: 'hostConnect', url });
   };
   $('remoteUrl').addEventListener('keydown', e => { if (e.key === 'Enter') $('connectBtn').click(); });
-  renderRecent();
   send({ op: 'hostGetState' });
 })();
 </script>
@@ -373,5 +490,59 @@ mod tests {
         assert!(red.contains("<ip>"));
         assert!(red.contains("<room>"));
         assert!(red.contains("<redacted>"));
+    }
+
+    #[test]
+    fn desktop_state_persists_dedupes_and_caps_recent_servers() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("tabletop-state-test-{nanos}.json"));
+        let mut st = DesktopState::default();
+        for i in 0..8 {
+            st.record_remote_server(&format!("https://s{i}.example.com/"));
+        }
+        st.record_remote_server("https://s3.example.com/");
+        st.lan = true;
+        st.public_url = Some("https://pub.example.com".into());
+        st.save_path(&path);
+
+        let loaded = DesktopState::load_path(&path);
+        assert_eq!(loaded.last_remote_url.as_deref(), Some("https://s3.example.com/"));
+        assert_eq!(loaded.recent_servers.len(), 6);
+        assert_eq!(loaded.recent_servers[0], "https://s3.example.com/");
+        assert_eq!(loaded.recent_servers.iter().filter(|u| u.as_str() == "https://s3.example.com/").count(), 1);
+        assert!(loaded.lan);
+        assert_eq!(loaded.public_url.as_deref(), Some("https://pub.example.com"));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn player_profile_store_filters_keys_caps_size_and_round_trips() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("tabletop-profile-test-{nanos}.json"));
+        let mut store = PlayerProfileStore::default();
+        assert!(store.set_key("profile", Some(r##"{"name":"Red","color":"#c04a44"}"##.into())));
+        assert!(!store.set_key("profile", Some(r##"{"name":"Red","color":"#c04a44"}"##.into())));
+        assert!(store.set_key("mat", Some("data:image/jpeg;base64,ABC".into())));
+        assert!(store.set_key("portrait", Some("data:image/jpeg;base64,DEF".into())));
+        assert!(!store.set_key("evil", Some("nope".into())));
+        assert!(!store.set_key("mat", Some("x".repeat(MAX_PROFILE_VALUE_BYTES + 1))));
+        store.save_path(&path);
+
+        let mut loaded = PlayerProfileStore::load_path(&path);
+        let seed: Value = serde_json::from_str(&loaded.seed_json()).unwrap();
+        assert_eq!(seed["profile"], r##"{"name":"Red","color":"#c04a44"}"##);
+        assert_eq!(seed["mat"], "data:image/jpeg;base64,ABC");
+        assert_eq!(seed["portrait"], "data:image/jpeg;base64,DEF");
+
+        assert!(loaded.set_key("mat", None));
+        let seed2: Value = serde_json::from_str(&loaded.seed_json()).unwrap();
+        assert!(seed2["mat"].is_null());
+        let _ = fs::remove_file(&path);
     }
 }

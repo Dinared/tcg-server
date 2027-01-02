@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -23,8 +24,11 @@ use cef::{
 use serde::Deserialize;
 use winit::event_loop::EventLoopProxy;
 
+use crate::launcher::PlayerProfileStore;
 use crate::metrics::Metrics;
 use crate::renderer::Renderer;
+
+const PROFILE_FLAG_PREFIX: &str = "--tabletop-profile-file=";
 
 #[derive(Debug, Clone)]
 pub enum UserEvent {
@@ -505,6 +509,12 @@ pub enum HostCommand {
     HostOpenLauncher,
     #[serde(rename = "hostExportDiagnostics")]
     HostExportDiagnostics,
+    #[serde(rename = "saveProfile")]
+    SaveProfile {
+        key: String,
+        #[serde(default)]
+        value: Option<String>,
+    },
     #[serde(rename = "confirmQuit")]
     ConfirmQuit,
     #[serde(rename = "cancelQuit")]
@@ -565,15 +575,22 @@ pub struct AppShared {
     pub pump_wake_pending: AtomicBool,
     pub next_pump_at: Mutex<Option<Instant>>,
     pub fake_audio_device: bool,
+    pub profile_file: Mutex<Option<PathBuf>>,
 }
 
 impl AppShared {
     pub fn new(fake_audio_device: bool) -> Arc<Self> {
+        let profile_file = std::env::args().find_map(|arg| {
+            arg.strip_prefix(PROFILE_FLAG_PREFIX)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+        });
         Arc::new(Self {
             proxy: Mutex::new(None),
             pump_wake_pending: AtomicBool::new(false),
             next_pump_at: Mutex::new(None),
             fake_audio_device,
+            profile_file: Mutex::new(profile_file),
         })
     }
 
@@ -698,7 +715,7 @@ wrap_app! {
         }
 
         fn render_process_handler(&self) -> Option<RenderProcessHandler> {
-            Some(DesktopRenderProcessHandler::new())
+            Some(DesktopRenderProcessHandler::new(Arc::clone(&self.shared)))
         }
     }
 }
@@ -711,6 +728,17 @@ wrap_browser_process_handler! {
     impl BrowserProcessHandler {
         fn on_schedule_message_pump_work(&self, delay_ms: i64) {
             self.shared.schedule_pump(delay_ms);
+        }
+
+        fn on_before_child_process_launch(&self, command_line: Option<&mut CommandLine>) {
+            if let Some(cmd) = command_line
+                && let Ok(guard) = self.shared.profile_file.lock()
+                && let Some(path) = guard.as_ref()
+            {
+                let key = CefString::from("tabletop-profile-file");
+                let val = CefString::from(path.to_string_lossy().as_ref());
+                cmd.append_switch_with_value(Some(&key), Some(&val));
+            }
         }
     }
 }
@@ -748,7 +776,9 @@ wrap_v8_handler! {
 }
 
 wrap_render_process_handler! {
-    struct DesktopRenderProcessHandler;
+    struct DesktopRenderProcessHandler {
+        shared: Arc<AppShared>,
+    }
 
     impl RenderProcessHandler {
         fn on_context_created(
@@ -796,6 +826,52 @@ wrap_render_process_handler! {
                 Some(&mut bridge_mut),
                 cef::V8Propertyattribute::default(),
             );
+
+            // Sync cross-server player profile/portrait/mat before any page script executes.
+            let url = CefString::from(&frame.url()).to_string();
+            if (url.starts_with("http://") || url.starts_with("https://"))
+                && let Ok(guard) = self.shared.profile_file.lock()
+                && let Some(path) = guard.as_ref()
+            {
+                let seed_json = PlayerProfileStore::load_path(path).seed_json();
+                let script = format!(
+                    r#"(() => {{
+  const keys = new Set(['profile', 'portrait', 'mat']);
+  const seed = {seed_json};
+  const origSet = Storage.prototype.setItem;
+  const origRemove = Storage.prototype.removeItem;
+  const ls = (() => {{ try {{ return window.localStorage; }} catch {{ return null; }} }})();
+  if (!ls) return;
+  for (const [k, v] of Object.entries(seed)) {{
+    if (!keys.has(k)) continue;
+    try {{
+      if (typeof v === 'string') origSet.call(ls, k, v);
+      else if (v === null) origRemove.call(ls, k);
+    }} catch {{}}
+  }}
+  const emit = (key, value) => {{
+    try {{ window.__nativeHost?.send(JSON.stringify({{ op: 'saveProfile', key, value }})); }} catch {{}}
+  }};
+  Storage.prototype.setItem = function(key, value) {{
+    origSet.apply(this, arguments);
+    if (this === ls && keys.has(String(key))) emit(String(key), String(value));
+  }};
+  Storage.prototype.removeItem = function(key) {{
+    origRemove.apply(this, arguments);
+    if (this === ls && keys.has(String(key))) emit(String(key), null);
+  }};
+}})();"#
+                );
+                let mut retval = None;
+                let mut exc = None;
+                let _ = ctx.eval(
+                    Some(&CefString::from(script.as_str())),
+                    Some(&CefString::from("desktop://profile-sync")),
+                    1,
+                    Some(&mut retval),
+                    Some(&mut exc),
+                );
+            }
         }
     }
 }
