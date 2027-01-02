@@ -1,4 +1,4 @@
-import { FLOOR, HOME, type Seat, toSeat } from '../../shared/layout.ts'
+import { CARD_H, CARD_W, FLOOR, HOME, type Seat, toSeat } from '../../shared/layout.ts'
 import { WATCHERS } from '../../shared/messages.ts'
 import type { Gaze } from '../../shared/types.ts'
 import {
@@ -38,7 +38,8 @@ const OVER: Vec3 = [0.66, 0.28, -1]
 const SET_OUT = 9
 const FOLLOW = 14
 const TOUCHING = 0.5
-const GRIP: Vec3 = [0.295, -0.54, 0]
+// The holding mesh wraps around a card edge at x = 0.02 above y = 0.10.
+const GRIP: Vec3 = [CARD_W / 2 - 0.02, -CARD_H / 2 - 0.10, 0]
 const REST: Vec3 = [0.42, 0.117, 2.42]
 
 const FIGURE_HEAD_RADIUS = 0.48
@@ -88,9 +89,13 @@ const strain = (long: number) => smoothstep(long, 1.1, 3.2)
 const isHome = (g: Gaze) => vec3Dist(HOME_EYE, [g.eye[0], g.eye[1], g.eye[2]]) < 0.5
 const cloneVec = (v: Vec3): [number, number, number] => [v[0], v[1], v[2]]
 
-export function fan(n: number) {
-  const safe = Math.max(1, n)
-  return { step: Math.min(0.46, 2.4 / safe), bend: Math.min(0.075, 0.55 / safe) }
+/** Pose of an upright card in the fan, shared by the card and its gripping hand. */
+export function heldCardPose(hold: { p: Vec3; q: Quat }, index: number, count: number): { p: Vec3; q: Quat } {
+  const a = index - (count - 1) / 2
+  const step = Math.min(0.24, 2.2 / count)
+  const bend = Math.min(0.05, 0.35 / count)
+  const offset = applyQuat([a * step, -a * a * step * bend * 0.5, a * 0.01], hold.q)
+  return { p: vec3Add(hold.p, offset), q: quatMul(hold.q, about(Z_AXIS, -a * bend)) }
 }
 
 function localToWorld(p: Vec3, seat: Seat): Vec3 {
@@ -522,8 +527,7 @@ class NativeFigure {
     const turnQ = about(UP, chestYaw)
     const holdLocalP = vec3Add([0, 0.66, CHEST[2]], applyQuat([0, 0, -REACH], turnQ))
     const holdLocalQ = quatMul(turnQ, about(X_AXIS, -0.22))
-    const { step, bend } = fan(cards)
-    const last = (cards - 1) / 2
+    const holdLocal = { p: holdLocalP, q: holdLocalQ }
 
     const arms: NativeArmPose[] = []
     for (let i = 0; i < 2; i++) {
@@ -532,10 +536,10 @@ class NativeFigure {
       let handPos: Vec3
       let handQ: Quat
       if (cards > 0) {
-        handQ = quatMul(holdLocalQ, about(Z_AXIS, -s * last * bend))
+        const card = heldCardPose(holdLocal, i ? cards - 1 : 0, cards)
+        handQ = card.q
         const gripOff = applyQuat([s * GRIP[0], GRIP[1], GRIP[2]], handQ)
-        const cardOff = applyQuat([s * last * step, -last * last * step * bend * 0.5, s * last * 0.01], holdLocalQ)
-        handPos = vec3Add(vec3Add(holdLocalP, cardOff), gripOff)
+        handPos = vec3Add(card.p, gripOff)
       } else {
         handQ = [0, 0, 0, 1]
         handPos = [s * REST[0], REST[1], REST[2]]

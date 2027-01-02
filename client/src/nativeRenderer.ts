@@ -13,7 +13,7 @@ import { NativePlayback } from './nativeBattle.ts'
 import { createNativeFlyCamera, createNativeSeatCamera, type NativeCamera } from './nativeCamera.ts'
 import { dayAt, hourNow } from './nativeDaytime.ts'
 import { NativeDice } from './nativeDice.ts'
-import { NativeBumps, NativeFigures } from './nativeFigures.ts'
+import { heldCardPose, NativeBumps, NativeFigures } from './nativeFigures.ts'
 import { NativeHolograms } from './nativeHolograms.ts'
 import { buildMatPrintPayload } from './nativeMat.ts'
 import {
@@ -141,10 +141,6 @@ const copyPose = (dst: Pose, src: Pose) => {
   dst.q[0] = src.q[0]; dst.q[1] = src.q[1]; dst.q[2] = src.q[2]; dst.q[3] = src.q[3]
   dst.s = src.s
 }
-const opponentFan = (n: number) => ({
-  step: Math.min(0.24, 2.2 / Math.max(1, n)),
-  bend: Math.min(0.05, 0.35 / Math.max(1, n)),
-})
 
 /** Returns the native CEF host bridge when injected into the page. */
 export function getNativeHost(): NativeHostBridge | null {
@@ -406,8 +402,8 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     }
 
     const n = counts.get(`${v.holder}/${HAND}`) ?? 1
-    const a = v.index - (n - 1) / 2
     if (v.holder === me) {
+      const a = v.index - (n - 1) / 2
       const up = (hoveredId ?? focusId) === v.id
       const { size, step, height: handY, raised } = handLayout()
       const bend = Math.min(0.04, 0.32 / n)
@@ -428,12 +424,9 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     }
 
     // Opponent hands sit near their back edge, fanned and rotated away so fronts remain hidden.
-    const hold = figures.hold(v.holder)
-    const { step, bend } = opponentFan(n)
-    const localPos = applyQuat([a * step, -a * a * step * bend * 0.5, a * 0.01], hold.q)
-    const wp = vec3Add(hold.p, localPos)
-    out.p = [wp[0], wp[1], wp[2]]
-    out.q = quatMul(quatMul(hold.q, quatFromAxisAngle(Z_AXIS, -a * bend)), STAND)
+    const card = heldCardPose(figures.hold(v.holder), v.index, n)
+    out.p = [card.p[0], card.p[1], card.p[2]]
+    out.q = quatMul(card.q, STAND)
     return 'world'
   }
 

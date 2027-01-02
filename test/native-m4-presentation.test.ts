@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { seats } from '../shared/layout.ts'
+import type { FrameFigure } from '../client/src/nativeFigures.ts'
+import type { Quat } from '../client/src/nativeMath.ts'
+import type { Vec3 } from '../client/src/tableRenderer.ts'
+import { seats, toTable } from '../shared/layout.ts'
 import type { RoomInfo } from '../shared/messages.ts'
 import type { Ours } from '../shared/ours.ts'
 import type { Match } from '../shared/replay.ts'
@@ -28,7 +31,7 @@ const { createNativeSeatCamera } = await import('../client/src/nativeCamera.ts')
 const { dayAt, hourNow } = await import('../client/src/nativeDaytime.ts')
 const { HARD, NativeBumps, NativeFigures, TOUCH } = await import('../client/src/nativeFigures.ts')
 const { covers, NativeHolograms, SHOWN, standing } = await import('../client/src/nativeHolograms.ts')
-const { vec3Dist } = await import('../client/src/nativeMath.ts')
+const { applyQuat, quatFromAxisAngle, vec3Add, vec3Dist } = await import('../client/src/nativeMath.ts')
 const { createNativeRenderer } = await import('../client/src/nativeRenderer.ts')
 const { NativeSprites, sideOf } = await import('../client/src/nativeSprites.ts')
 const { options, setOption } = await import('../client/src/options.ts')
@@ -160,6 +163,62 @@ test('NativeFigures handles gaze spring, calm mode, talk stretch, reach, watcher
   assert.ok(HARD > 1)
   assert.ok(vec3Dist(cam.position, startEye) > 0, 'shove should move seat camera')
   resetOptions()
+})
+
+test('NativeTableRenderer keeps both opponent wrists aligned with the rendered fan edges', async () => {
+  resetOptions()
+  setOption('calm', true)
+  const frames: { figures: FrameFigure[]; cards: { id: string; p: Vec3; q: Quat }[] }[] = []
+  const canvas = { getContext: () => { throw new Error('must not acquire context') } } as unknown as HTMLCanvasElement
+  const layoutSeats = seats(4)
+  const seat = layoutSeats[3]
+  const seatRotation = quatFromAxisAngle([0, 1, 0], seat.yaw)
+  const renderer = createNativeRenderer(
+    { canvas, info: makeInfo(), seats: layoutSeats, me: 0 },
+    { send: json => {
+      const message = JSON.parse(json)
+      if (message.op === 'frame') frames.push(message)
+    } },
+  )
+  try {
+    await renderer.setPlayers({
+      figures: [{ seat: seat.index, label: 'Opponent', color: '#4d82d9', portraitUrl: '/p/3', online: true }],
+      seats: layoutSeats,
+      mats: layoutSeats.map(() => null),
+      views: [],
+    })
+    renderer.setGaze(seat.index, { eye: [0.8, 3.8, 4.2], yaw: 0.42, pitch: -0.4 })
+
+    for (const [iteration, count] of [1, 6, 14].entries()) {
+      const cards = Array.from({ length: count }, (_, index) =>
+        makeCard(`hand-${index}`, { owner: seat.index, holder: seat.index, zone: HAND, index, faceUp: false, front: null }),
+      )
+      renderer.syncCards(cards, { instant: true })
+      renderer.step(100 + iteration * 16, 0.5)
+
+      const frame = frames.at(-1)!
+      const fig = frame.figures.find(f => f.seat === seat.index)!
+      assert.equal(fig.chestYaw, 0.42)
+      for (const [armIndex, side] of [-1, 1].entries()) {
+        const arm = fig.arms[armIndex]
+        assert.equal(arm.holding, true)
+        const edgeCard = frame.cards.find(c => c.id === cards[side < 0 ? 0 : count - 1].id)!
+        // Card meshes use XZ for their face. The holding mesh's wrist sits just
+        // below the lower corner, in the same plane as the card.
+        const wrist = vec3Add(edgeCard.p, applyQuat([side * 0.295, 0, 0.54], edgeCard.q))
+        const world = toTable(seat, arm.hand[0], arm.hand[2])
+        assert.ok(vec3Dist(wrist, [world.x, arm.hand[1], world.z]) < 1e-6,
+          `wrist ${armIndex} misses the edge of a ${count}-card fan`)
+
+        const handUp = applyQuat(applyQuat([0, 1, 0], arm.handQuat), seatRotation)
+        const cardUp = applyQuat([0, 0, -1], edgeCard.q)
+        assert.ok(vec3Dist(handUp, cardUp) < 1e-6, `hand ${armIndex} must follow the edge card's bend`)
+      }
+    }
+  } finally {
+    renderer.dispose()
+    resetOptions()
+  }
 })
 
 test('dayAt and hourNow reflect daylight curves and ?hour query parameter', () => {
