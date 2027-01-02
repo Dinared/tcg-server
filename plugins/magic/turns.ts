@@ -1,3 +1,4 @@
+import * as archenemy from './archenemy.ts'
 import * as combat from './combat.ts'
 import * as commander from './commander.ts'
 import { clockwise } from '../../shared/layout.ts'
@@ -5,9 +6,10 @@ import { Gate, type Guard } from '../../server/rules/gate.ts'
 import {
   actions, type Casting, chooseTarget, collectTriggers, commit, creatures, endPayment,
   isTargetLegal, legalTargets, paymentChoices, paymentText, paymentValid, type PendingTrigger,
-  playLand, propose, proposeCommander, reserve, resolve, type ResolveHooks, tap, targetLabel,
+  playLand, propose, proposeCommander, proposePlanarDie, reserve, resolve, type ResolveHooks, tap, targetLabel,
 } from './casting.ts'
 import { deriveBoard } from './layers.ts'
+import * as planechase from './planechase.ts'
 import * as replacements from './replacements.ts'
 import * as teams from './teams.ts'
 import type { DesignatedCard, FormatConfiguration, TurnRules, TurnTable } from '../../server/rules/formats.ts'
@@ -67,7 +69,7 @@ function subject(c: FormatConfiguration, table: TurnTable): Subject {
 }
 
 function refreshBoard(s: Subject) {
-  const lines = [...teams.boardLines(s), ...commander.boardLines(s)]
+  const lines = [...teams.boardLines(s), ...commander.boardLines(s), ...planechase.boardLines(s), ...archenemy.boardLines(s)]
   if (lines.length) s.state.board = lines
   else delete s.state.board
 }
@@ -195,6 +197,18 @@ const resolveHooks: ResolveHooks = {
     collectTriggers(sub, 'enters', card.id, !!board.get(card.id)?.isCreature, board)
   },
   onLeaveBattlefield: (sub, cardId) => cleanupBattlefieldCard(sub as Subject, cardId),
+  onPlaneswalk: sub => planechase.planeswalk(sub as Subject),
+}
+
+function triggerMeta(trigger: PendingTrigger, extra?: Record<string, unknown>): Record<string, unknown> | undefined {
+  const meta: Record<string, unknown> = {
+    ...(trigger.effects?.length ? { instructions: trigger.effects } : {}),
+    ...(trigger.planeswalk ? { planeswalk: true } : {}),
+    ...(trigger.phenomenon ? { phenomenon: true } : {}),
+    ...(trigger.scheme ? { scheme: true } : {}),
+    ...extra,
+  }
+  return Object.keys(meta).length ? meta : undefined
 }
 
 function beginTrigger(s: Subject, trigger: PendingTrigger) {
@@ -212,13 +226,14 @@ function beginTrigger(s: Subject, trigger: PendingTrigger) {
     return
   }
 
+  const meta = triggerMeta(trigger)
   ;(s.state.stack ??= []).push({
     id: trigger.id,
     name: trigger.name,
     controller: trigger.controller,
     owner: trigger.controller,
     ...(trigger.source ? { source: trigger.source } : {}),
-    ...(trigger.effects?.length ? { meta: { instructions: trigger.effects } } : {}),
+    ...(meta ? { meta } : {}),
   })
   s.state.passes = 0
   s.state.priority ??= s.state.order[0]
@@ -249,11 +264,11 @@ function chooseTriggerTarget(s: Subject) {
     controller: draft.trigger.controller,
     owner: draft.trigger.controller,
     ...(draft.trigger.source ? { source: draft.trigger.source } : {}),
-    meta: {
+    meta: triggerMeta(draft.trigger, {
       instructions: draft.trigger.effects ?? [],
       targets: draft.targets,
       targetsNeeded: draft.trigger.targetsNeeded,
-    },
+    }),
   })
   s.state.passes = 0
   s.state.priority ??= s.state.order[0]
@@ -261,16 +276,19 @@ function chooseTriggerTarget(s: Subject) {
   delete s.state.triggerDraft
 }
 
-function enter({ state: s, table }: Subject, step: Step) {
-  s.mana = {}
-  s.current = step
+function enter(s: Subject, step: Step) {
+  const { state, table } = s
+  state.mana = {}
+  state.current = step
   const [phase, label] = steps[step]
-  s.label = label
-  table.phase(s.active, s.number, phase, label)
+  state.label = label
+  table.phase(state.active, state.number, phase, label)
+  if (step === 'precombat') archenemy.setInMotion(s)
 }
 
 function beginTurn(s: Subject) {
   const { state, table } = s
+  planechase.onBeginTurn(s)
   const active = teams.activeSeats(state)
   // Active player's permanents enter control history at turn start (302.6).
   state.ready = active.flatMap(seat => table.field(seat).map(c => c.id))
@@ -384,6 +402,9 @@ function eliminate(s: Subject, rawLosers: number[], fromConcede: boolean) {
     if (!state.teamPassed.length) delete state.teamPassed
   }
 
+  // CR 901.6, 901.10b: hand off planar controller and phenomenon abilities before owned cards leave.
+  planechase.onBeforeEliminate(s, losers, oldOrder, surviving)
+
   // CR 800.4a step 1: objects owned by departing players leave the game.
   for (const seat of losers) table.removeOwned(seat)
 
@@ -471,6 +492,7 @@ function eliminate(s: Subject, rawLosers: number[], fromConcede: boolean) {
   combat.reconcileCombat(s, losers, state.at)
   refreshDamageDetails(s, table)
   commander.prune(s, losers)
+  planechase.onAfterEliminate(s, losers)
   refreshBoard(s)
 
   const restorePriority = () => {
@@ -607,6 +629,7 @@ function eliminate(s: Subject, rawLosers: number[], fromConcede: boolean) {
 // Read every condition before moving any cards or eliminating any players (704.3).
 function checkState(s: Subject) {
   const { state, table } = s
+  let phenomSteps = 0
   for (;;) {
     if (state.triggers) {
       state.triggers = state.triggers.filter(t => state.order.includes(t.controller))
@@ -643,6 +666,15 @@ function checkState(s: Subject) {
     delete state.deathtouched
 
     if (!dead.length && !losses.length) {
+      if (phenomSteps < 20 && planechase.checkPhenomenonSBA(s)) {
+        phenomSteps++
+        state.priority ??= state.order[0]
+        continue
+      }
+      if (archenemy.checkSchemeSBA(s)) {
+        state.priority ??= state.order[0]
+        continue
+      }
       commander.forget(s)
       refreshBoard(s)
       refreshDamageDetails(s, table)
@@ -736,7 +768,7 @@ const live = guard('the game continues', s => s.state.winner === undefined)
 const give = { name: 'give the active player priority (117.3a–b, 800.4j, 805.5)', run({ state }: Subject) { state.priority = state.order[0]; delete state.teamPassed } }
 const complete = { name: 'advance to the next step (500–514)', run: advance }
 
-const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514, 603.3b, 613, 616, 800, 802, 805, 810, 903)', 'enter', [
+const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514, 603.3b, 613, 616, 800, 802, 805, 810, 901, 903, 904)', 'enter', [
   { id: 'enter', kind: 'pass', title: 'Check turn-based actions' },
   { id: 'priority', kind: 'ask', title: 'Priority', text: ({ state }) => {
     const last = state.passes === teams.passLimit(state) - 1
@@ -814,6 +846,10 @@ const gate = new Gate<Subject>('Magic turns and priority (CR 117, 405, 500–514
   { from: 'priority', port: 'land', to: 'state', then: [{ name: 'play a land without using the stack (305.1)', run: playLand }] },
   { from: 'priority', port: 'tap', to: 'state', then: [{ name: 'resolve a mana ability immediately (605)', run: tap }] },
   { from: 'priority', port: 'command', to: 'pay', then: [{ name: 'propose a commander from the command zone with tax (601.2, 903.8)', run: proposeCommander }] },
+  { from: 'priority', port: 'planarDie', to: 'state', when: [guard('planar die roll is free (901.9)', s => planechase.dieCost(s, s.actor ?? s.state.priority!) === 0)],
+    then: [{ name: 'roll the planar die as a special action (901.9)', run: s => planechase.rollDie(s, s.actor ?? s.state.priority!) }] },
+  { from: 'priority', port: 'planarDie', to: 'pay', when: [guard('planar die roll costs mana (901.9)', s => planechase.dieCost(s, s.actor ?? s.state.priority!) > 0)],
+    then: [{ name: 'pay to roll the planar die (901.9)', run: proposePlanarDie }] },
   { from: 'priority', port: 'cast', to: 'pay', then: [{ name: 'propose a spell and lock its cost (601.2)', run: propose }] },
   { from: 'pay', port: 'target', to: 'pay', then: [{ name: 'choose a target for the spell (601.2c)', run: chooseTarget }] },
   { from: 'pay', port: 'spend', to: 'pay', then: [{ name: 'reserve a mana source', run: reserve }] },
@@ -850,6 +886,8 @@ export const turns: TurnRules = {
     c.turns = state
     commander.designate(state, (c as { commanders?: DesignatedCard[] }).commanders)
     const s = subject(c, table)
+    planechase.init(s)
+    archenemy.init(s)
     beginTurn(s)
     gate.settle(state, s, table.trace, () => table.name(active))
     refreshBoard(s)

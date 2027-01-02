@@ -1,6 +1,8 @@
 import { field } from '../../server/cardDb.ts'
 import type { GameCard } from '../../server/game.ts'
 import type { TurnTable } from '../../server/rules/formats.ts'
+import * as archenemy from './archenemy.ts'
+import * as planechase from './planechase.ts'
 import { type Keyword, readCard, type ReplacementSpec, type StaticModifier, type StaticScope, type TriggerSpec } from './text.ts'
 
 /** Serializable temporary continuous effect (CR 613). Static abilities are re-read afresh from battlefield permanents. */
@@ -240,6 +242,8 @@ export function evaluateLayers(inputs: readonly LayerInput[], extraEffects: read
 
 export interface BoardState {
   effects?: ContinuousEffect[]
+  planechase?: planechase.PlanechaseState
+  archenemy?: archenemy.ArchenemyState
 }
 
 export interface DerivedPermanent extends DerivedObject {
@@ -295,6 +299,21 @@ export function deriveBoard(s: { state: BoardState; table: TurnTable }): Map<str
     switchPT: e.switchPT,
     setSubtype: e.setSubtype,
   }))
+
+  let commandIdx = 0
+  for (const group of [...planechase.activeStatics(s), ...archenemy.activeStatics(s)]) {
+    for (const st of group.statics) {
+      extra.push({
+        id: `command:${commandIdx++}`,
+        timestamp: -1,
+        sourceController: group.sourceController,
+        layer: st.layer,
+        ...(st.layer === 4 ? { scope: st.scope, setSubtype: st.setSubtype, addSubtype: st.addSubtype } : {}),
+        ...(st.layer === 6 ? { scope: st.scope, grant: st.grant, loseAll: st.loseAll } : {}),
+        ...(st.layer === 7 ? { sublayer: st.sublayer, scope: st.scope, power: st.power, toughness: st.toughness, switchPT: st.switchPT } : {}),
+      })
+    }
+  }
 
   const evaluated = evaluateLayers(inputs, extra)
   const out = new Map<string, DerivedPermanent>()

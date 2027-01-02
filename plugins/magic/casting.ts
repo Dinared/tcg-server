@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto'
 import type { GameCard } from '../../server/game.ts'
 import type { StackItem, TurnState, TurnTable } from '../../server/rules/formats.ts'
 import type { Choice } from '../../server/rules/gate.ts'
+import type { ArchenemyState } from './archenemy.ts'
 import * as commander from './commander.ts'
 import { type ContinuousEffect, deriveBoard } from './layers.ts'
+import * as planechase from './planechase.ts'
 import type { DamageEvent, DieEvent, EventTarget, PendingEvent, PreventionShield } from './replacements.ts'
 import * as teams from './teams.ts'
 import { basicManaOf, type Instruction, type Keyword, readCard, type TargetSpec, targetsOf } from './text.ts'
@@ -19,6 +21,9 @@ export interface PendingTrigger {
   meta?: boolean
   effects?: Instruction[]
   targetsNeeded?: TargetSpec[]
+  planeswalk?: true
+  phenomenon?: true
+  scheme?: true
 }
 
 export interface TriggerDraft {
@@ -39,7 +44,8 @@ interface Unit { mana: string; source?: string }
 /** A private draft. Until confirmation, targets, tapping, spending and zone changes are only proposed. */
 interface Payment {
   caster: number
-  card: string
+  card?: string
+  special?: 'planarDie'
   cost: string[]
   paid: Unit[]
   /** Cast from the command zone, with this much commander tax included in `cost` (903.8). */
@@ -66,12 +72,14 @@ export interface Casting extends TurnState, commander.Commanders {
   triggers?: PendingTrigger[]
   triggerDraft?: TriggerDraft
   timestamp?: number
+  planechase?: planechase.PlanechaseState
+  archenemy?: ArchenemyState
 }
 
 export interface CastSubject {
   state: Casting
   table: TurnTable
-  rules: { commanderTax: number; commanderDamage: number | null; sharedLife?: boolean }
+  rules: { commanderTax: number; commanderDamage: number | null; sharedLife?: boolean; planarDecks?: boolean; schemeOwner?: number }
   value?: number
   actor?: number
 }
@@ -84,6 +92,7 @@ export interface ResolveHooks {
   drain(s: CastSubject): void
   onPermanentEntered(s: CastSubject, card: GameCard): void
   onLeaveBattlefield(s: CastSubject, cardId: string): void
+  onPlaneswalk?(s: CastSubject): void
 }
 
 export const nextTimestamp = (state: Casting) => state.timestamp = (state.timestamp ?? 0) + 1
@@ -186,6 +195,12 @@ export function actions(s: CastSubject, main: boolean): Choice[] {
       choices.push({ port: 'command', value, label: `Cast ${p.name} from the command zone ${formatCost(p)}${tax ? ` plus {${tax}} tax` : ''}` })
     }
   })
+  if (planechase.canRollDie(s, seat, main)) {
+    const cost = planechase.dieCost(s, seat)
+    if (cost === 0 || canPay(Array<string>(cost).fill('*'), available)) {
+      choices.push({ port: 'planarDie', label: `Roll the planar die ({${cost}})` })
+    }
+  }
   return distinct(choices)
 }
 
@@ -234,8 +249,15 @@ export function proposeCommander(s: CastSubject) {
   delete state.priority
 }
 
+export function proposePlanarDie(s: CastSubject) {
+  const caster = actingSeat(s), cost = planechase.dieCost(s, caster)
+  s.state.payment = { caster, special: 'planarDie', cost: Array<string>(cost).fill('*'), paid: [] }
+  delete s.state.priority
+}
+
 function candidate(s: CastSubject) {
-  const { caster, card, tax } = s.state.payment!
+  const { caster, card, tax, special } = s.state.payment!
+  if (special === 'planarDie') return undefined
   return (tax === undefined ? s.table.hand(caster) : commander.castable(s, caster)).find(c => c.id === card)
 }
 const proposed = (s: CastSubject) => candidate(s)!
@@ -243,7 +265,13 @@ const proposed = (s: CastSubject) => candidate(s)!
 const needsTarget = (draft: Payment) => (draft.targets?.length ?? 0) < (draft.targetsNeeded?.length ?? 0)
 
 export function paymentText(s: CastSubject) {
-  const draft = s.state.payment!, p = s.table.print(proposed(s))
+  const draft = s.state.payment!
+  if (draft.special === 'planarDie') {
+    const remaining = draft.cost.slice(draft.paid.length).map(() => '{1}').join('')
+    const selected = draft.paid.map(u => `{${u.mana}}`).join('')
+    return `Roll the planar die (${draft.cost.length ? `{${draft.cost.length}}` : '{0}'}). ${selected ? `Selected ${selected}. ` : ''}${remaining ? `Still needed ${remaining}.` : 'Ready to roll.'}`
+  }
+  const p = s.table.print(proposed(s))
   if (needsTarget(draft)) {
     const idx = draft.targets?.length ?? 0, spec = draft.targetsNeeded![idx]
     const what = spec === 'any' ? 'any target' : spec === 'creature' ? 'a creature' : 'a player'
@@ -268,7 +296,7 @@ export function paymentChoices(s: CastSubject): Choice[] {
   }
   const { caster, cost, paid } = draft, need = cost[paid.length]
   const choices: Choice[] = []
-  if (!need) choices.push({ port: 'confirm', label: 'Cast spell' })
+  if (!need) choices.push({ port: 'confirm', label: draft.special === 'planarDie' ? 'Roll planar die' : 'Cast spell' })
   else resources(s, caster).forEach(({ source, mana }, value) => {
     if (need !== '*' && mana !== need) return
     const land = source && s.table.field(caster).find(c => c.id === source)
@@ -294,9 +322,7 @@ export function endPayment({ state }: CastSubject) {
 }
 
 export function commit(s: CastSubject) {
-  const { state, table } = s, draft = state.payment!, { caster, paid, tax } = draft, card = proposed(s)
-  const p = table.print(card), parsed = readCard(p)
-  const tgtText = draft.targets?.length ? ` targeting ${draft.targets.map(r => targetLabel(s, r)).join(', ')}` : ''
+  const { state, table } = s, draft = state.payment!, { caster, paid, tax, special } = draft
   for (const { source, mana } of paid) {
     if (source) table.tap(table.field(caster).find(c => c.id === source)!)
     else {
@@ -304,6 +330,14 @@ export function commit(s: CastSubject) {
       pool.splice(pool.indexOf(mana), 1)
     }
   }
+  if (special === 'planarDie') {
+    endPayment(s)
+    planechase.rollDie(s, caster)
+    return
+  }
+  const card = proposed(s)
+  const p = table.print(card), parsed = readCard(p)
+  const tgtText = draft.targets?.length ? ` targeting ${draft.targets.map(r => targetLabel(s, r)).join(', ')}` : ''
   table.cast(card)
   if (parsed.ok && parsed.category !== 'land') {
     const item = state.stack!.at(-1)!
@@ -324,7 +358,7 @@ export function commit(s: CastSubject) {
 
 export function paymentValid(s: CastSubject) {
   const { state, table } = s, draft = state.payment
-  if (!draft || !candidate(s)) return false
+  if (!draft || (draft.special !== 'planarDie' && !candidate(s))) return false
   if (draft.targets && draft.targetsNeeded) {
     for (let i = 0; i < draft.targets.length; i++) {
       if (!isTargetLegal(s, draft.targets[i], draft.targetsNeeded[i])) return false
@@ -550,7 +584,9 @@ export function resolve(s: CastSubject, hooks: ResolveHooks) {
   // Snapshot before removing spell from stack so instructions still see item metadata.
   table.resolve(false)
   table.say(item.controller, `resolves ${name}`)
-  if (instructions.length) {
+  if (item.meta?.planeswalk) {
+    hooks.onPlaneswalk?.(s)
+  } else if (instructions.length) {
     executeInstructions(s, item, instructions, targets, targetsNeeded, hooks)
   }
   state.passes = 0

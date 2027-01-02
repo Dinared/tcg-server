@@ -251,7 +251,7 @@ g.add('clause', '{r:replacement}', s => s.r)
 export const magicGrammar = g
 
 /** Strips balanced reminder text parentheses (CR 207.2). */
-function stripReminder(text: string): string {
+export function stripReminder(text: string): string {
   let out = text
   while (/\([^()]*\)/.test(out)) out = out.replace(/\s*\([^()]*\)/g, '')
   return out.replace(/\s+\./g, '.').trim()
@@ -261,7 +261,7 @@ function escapeRegExp(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function replaceSelf(clause: string, name: string): string {
+export function replaceSelf(clause: string, name: string): string {
   const full = baseName(name)
   let out = clause.replace(new RegExp(`\\b${escapeRegExp(full)}\\b`, 'gi'), '~')
   const comma = full.indexOf(',')

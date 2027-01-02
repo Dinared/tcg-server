@@ -128,7 +128,7 @@ Begins at `begin`.
   - `bottom` to `bottom`; then commit the chosen order
 - `ready` All hands kept (the end)
 
-### Magic turns and priority (CR 117, 405, 500–514, 603.3b, 613, 616, 800, 802, 805, 810, 903)
+### Magic turns and priority (CR 117, 405, 500–514, 603.3b, 613, 616, 800, 802, 805, 810, 901, 903, 904)
 
 Begins at `enter`.
 
@@ -146,6 +146,8 @@ Begins at `enter`.
   - `land` to `state`; then play a land without using the stack (305.1)
   - `tap` to `state`; then resolve a mana ability immediately (605)
   - `command` to `pay`; then propose a commander from the command zone with tax (601.2, 903.8)
+  - `planarDie` to `state` if planar die roll is free (901.9); then roll the planar die as a special action (901.9)
+  - `planarDie` to `pay` if planar die roll costs mana (901.9); then pay to roll the planar die (901.9)
   - `cast` to `pay`; then propose a spell and lock its cost (601.2)
   - `pass` to `check`; then record the pass (117.3d, 805.5b)
 - `pay` Pay for the spell (asks)
