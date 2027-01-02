@@ -12,7 +12,9 @@ use crate::dice::{DieAssets, DieVertex};
 use crate::effects::{
     AuraInstance, MAX_PARTICLES, ParticleInstance, PropLibrary, PropUniform, PropVertex,
 };
-use crate::figures::{FigureAssets, FigureUniform, GpuStaticMesh, between_transform, bezier_tube};
+use crate::figures::{
+    FigureAssets, FigureUniform, GpuStaticMesh, between_transform, bezier_arc_length, bezier_tube,
+};
 use crate::holograms::{beaten_quad_mesh, card_note_mesh, flat_scrap_mesh, folded_paper_mesh};
 use crate::metrics::Metrics;
 use crate::models::{ModelLibrary, StaticVertex};
@@ -77,6 +79,7 @@ struct FigureDrawCmd {
     slot: usize,
     mesh: FigureMeshRef,
     tex_kind: FigureTexRef,
+    cast_shadow: bool,
 }
 
 #[derive(Clone)]
@@ -100,6 +103,7 @@ enum FigureMeshRef {
 enum FigureTexRef {
     White,
     Wood,
+    Giraffe,
     Portrait(String, usize),
     Nameplate(String, String),
     Vitals(String, bool),
@@ -1805,7 +1809,8 @@ impl Renderer {
             })
         };
 
-        let figure_assets = FigureAssets::new(&device, &models).context("upload figure assets")?;
+        let figure_assets = FigureAssets::new(&device, &queue, &models, &textures.mat_layout)
+            .context("upload figure assets")?;
         let figure_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("figure pipeline layout"),
             bind_group_layouts: &[Some(&camera_layout), Some(&textures.mat_layout), Some(&figure_uniform_layout)],
@@ -2287,18 +2292,20 @@ impl Renderer {
                     color_tint: [1.0, 1.0, 1.0, 1.0],
                     flags: [kind, green.to_bits(), scale_x.to_bits(), online],
                 });
-                self.figure_draws.push(FigureDrawCmd { slot, mesh, tex_kind });
+                self.figure_draws.push(FigureDrawCmd { slot, mesh, tex_kind, cast_shadow: true });
             };
             let id_q = [0.0, 0.0, 0.0, 1.0];
             let chest_q = [0.0, (fig.chest_yaw * 0.5).sin(), 0.0, (fig.chest_yaw * 0.5).cos()];
+            let mut neck_draw: Option<(usize, f32, bool)> = None;
             if fig.kind != "watcher" {
                 push(FigureMeshRef::ChairFrame, FigureTexRef::Wood, [0.0; 3], 1.0, 1.0, id_q, 1, 0.0);
                 push(FigureMeshRef::ChairCushion, FigureTexRef::White, [0.0; 3], 1.0, 1.0, id_q, 2, 0.0);
                 push(FigureMeshRef::Body, FigureTexRef::White, [0.0; 3], 1.0, 1.0, id_q, 0, 0.0);
                 push(FigureMeshRef::Chest, FigureTexRef::White, [0.0, 0.98, 3.25], 1.0, 1.0, chest_q, 0, 0.0);
                 let neck_idx = self.neck_meshes.len();
-                self.neck_meshes.push(GpuStaticMesh::upload(&self.device, "figure neck", &bezier_tube(fig.neck, 16, 8, 0.062)));
-                push(FigureMeshRef::Neck(neck_idx), FigureTexRef::White, [0.0; 3], 1.0, 1.0, id_q, 0, 0.0);
+                self.neck_meshes.push(GpuStaticMesh::upload(&self.device, "figure neck", &bezier_tube(fig.neck, 48, 10, 0.062)));
+                let repeat_u = (bezier_arc_length(fig.neck, 48) / 0.8).round().max(1.0);
+                neck_draw = Some((neck_idx, repeat_u, fig.kind != "own"));
                 for (ai, arm) in fig.arms.iter().enumerate() {
                     let (up_p, up_q, up_sy) = between_transform(arm.shoulder, arm.elbow, self.figure_assets.upper_arm.min_y, self.figure_assets.upper_arm.max_y);
                     push(FigureMeshRef::UpperArm, FigureTexRef::White, up_p, 1.0, up_sy, up_q, 3, arm.green);
@@ -2313,6 +2320,22 @@ impl Renderer {
                 push(FigureMeshRef::Head, FigureTexRef::White, fig.head_pos, 1.0, fig.head_scale_y, fig.head_quat, 0, 0.0);
                 push(FigureMeshRef::Mask, FigureTexRef::Portrait(fig.portrait_url.clone(), fig.seat), fig.head_pos, 1.0, fig.head_scale_y, fig.head_quat, 5, 0.0);
                 push(FigureMeshRef::Billboard, FigureTexRef::Nameplate(fig.label.clone(), fig.color.clone()), fig.label_pos, 1.575, 0.20, id_q, 6, 0.0);
+            }
+            if let Some((neck_idx, repeat_u, cast_shadow)) = neck_draw {
+                let neck_slot = fig_uniforms.len();
+                fig_uniforms.push(FigureUniform {
+                    seat_pos_yaw: [fig.seat_pos[0], fig.seat_pos[1], fig.seat_pos[2], fig.seat_yaw],
+                    part_pos_scale: [0.0, 0.0, 0.0, 1.0],
+                    part_quat: id_q,
+                    color_tint: [1.0, 1.0, 1.0, repeat_u],
+                    flags: [7, fig.neck_spots.clamp(0.0, 1.0).to_bits(), 1.0_f32.to_bits(), online],
+                });
+                self.figure_draws.push(FigureDrawCmd {
+                    slot: neck_slot,
+                    mesh: FigureMeshRef::Neck(neck_idx),
+                    tex_kind: FigureTexRef::Giraffe,
+                    cast_shadow,
+                });
             }
         }
         // 3. Holograms (and push glass vitals badge billboards into figure_draws before uploading figure_slots)
@@ -2343,6 +2366,7 @@ impl Renderer {
                     slot,
                     mesh: FigureMeshRef::Billboard,
                     tex_kind: FigureTexRef::Vitals(txt.clone(), h.vitals_hurt),
+                    cast_shadow: false,
                 });
             }
             let vitals_slot = h.vitals_text.as_ref().map(|txt| (i, txt.clone(), h.vitals_hurt));
@@ -3102,6 +3126,9 @@ impl Renderer {
                     sp.set_bind_group(0, shadow_bg, &[]);
                     sp.set_bind_group(1, &self.white_bind_group, &[]);
                     for cmd in &self.figure_draws {
+                        if !cmd.cast_shadow {
+                            continue;
+                        }
                         let mesh = match cmd.mesh {
                             FigureMeshRef::ChairFrame => &self.figure_assets.chair_frame,
                             FigureMeshRef::ChairCushion => &self.figure_assets.chair_cushion,
@@ -3307,6 +3334,7 @@ impl Renderer {
                     let tex_bg = match cmd.tex_kind {
                         FigureTexRef::White => &self.white_bind_group,
                         FigureTexRef::Wood => &self.room.wood_bind_group,
+                        FigureTexRef::Giraffe => &self.figure_assets.giraffe_bind_group,
                         FigureTexRef::Portrait(ref url, seat) => {
                             if !url.is_empty()
                                 && let Some(bg) = self.textures.portrait_bind_group(url)

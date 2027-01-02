@@ -169,6 +169,7 @@ pub struct FrameFigure {
     pub head_scale_y: f32,
     pub chest_yaw: f32,
     pub neck: [[f32; 3]; 4],
+    pub neck_spots: f32,
     pub arms: [FrameArm; 2],
     pub label_pos: [f32; 3],
 }

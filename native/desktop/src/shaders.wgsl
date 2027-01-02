@@ -1368,7 +1368,8 @@ fn vs_shadow_figure(v: StaticVertexIn) -> @builtin(position) vec4<f32> {
 
 @fragment
 fn fs_figure(in: FigureVertexOut) -> @location(0) vec4<f32> {
-    let fig_tex_col = textureSample(fig_tex, fig_sampler, in.uv);
+    let uv_sampled = select(in.uv, vec2<f32>(in.uv.x * fig_u.color_tint.w, in.uv.y), fig_u.flags.x == 7u);
+    let fig_tex_col = textureSample(fig_tex, fig_sampler, uv_sampled);
     let kind = fig_u.flags.x;
     if kind == 6u {
         if fig_tex_col.a < 0.02 {
@@ -1400,6 +1401,9 @@ fn fs_figure(in: FigureVertexOut) -> @location(0) vec4<f32> {
             skin = mix(skin, mix(vec3<f32>(0.02, 0.09, 0.02), pink, muscle), edge * smoothstep(0.35, 0.9, green));
         }
         albedo = mix(albedo, skin, green);
+    } else if kind == 7u {
+        let spots = bitcast<f32>(fig_u.flags.y);
+        albedo = mix(albedo, fig_tex_col.rgb, fig_tex_col.a * spots);
     } else if kind == 2u {
         let weave = 0.92 + 0.08 * sin(in.uv.x * 160.0 + in.uv.y * 160.0);
         albedo *= weave;
@@ -1408,8 +1412,8 @@ fn fs_figure(in: FigureVertexOut) -> @location(0) vec4<f32> {
     let n = normalize(in.world_normal);
     var out_col = albedo * eval_room_lighting(in.world_pos, n) * select(0.55, 1.0, fig_u.flags.w != 0u);
 
-    // Porcelain glaze on body/arms/head.
-    if kind == 0u || kind == 3u || kind == 4u {
+    // Porcelain glaze on body/arms/head/neck.
+    if kind == 0u || kind == 3u || kind == 4u || kind == 7u {
         out_col *= 1.25;
         let most = max(out_col.r, max(out_col.g, out_col.b));
         let kept = select(0.4 + 0.46 * (1.0 - exp(-(most - 0.4) / 0.9)), most, most < 0.4);

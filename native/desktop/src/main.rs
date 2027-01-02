@@ -759,7 +759,6 @@ impl DesktopAppState {
                         .into_iter()
                         .filter(|f| f.visible)
                         .map(|f| {
-                            let _ = f.neck_spots;
                             let _ = f.chest_yaw;
                             FrameFigure {
                                 seat: f.seat,
@@ -775,6 +774,7 @@ impl DesktopAppState {
                                 head_scale_y: f.head_scale_y,
                                 chest_yaw: f.chest_yaw,
                                 neck: f.neck,
+                                neck_spots: f.neck_spots,
                                 arms: [
                                     FrameArm {
                                         shoulder: f.arms[0].shoulder,
