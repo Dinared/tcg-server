@@ -1,3 +1,4 @@
+import type { Guidance } from '../shared/platformMessages.ts'
 import type { TableLayout } from '../shared/layout.ts'
 import type { Now, TimingStyle, TrackTiming } from '../shared/music.ts'
 import type { MusicCue } from '../shared/musicMemory.ts'
@@ -93,6 +94,12 @@ export interface ModeContext {
   changed(): void
 }
 
+export interface PreparedProposal {
+  name: string
+  guided?: Guidance
+  valid(): boolean
+}
+
 /**
  * Pluggable tabletop genre engine hosted inside a Room.
  * Owns authoritative game state, per-viewer redaction, layout geometry, mode commands and saves serialization.
@@ -123,8 +130,10 @@ export interface TableMode {
   onClientLeave(client: ModeClient): void
   /** Handles a mode-specific message from a seated client. Returns true if handled. */
   receive(client: ModeClient, message: Record<string, unknown>, ctx: ModeContext): boolean
+  /** Return false to pause before voting, or bind the vote to the reviewed state. */
+  prepareProposal?(client: ModeClient, what: string, message: Record<string, unknown>): PreparedProposal | false | undefined
   /** Runs an approved proposal (including `'load'` with the selected `AsideSave`). */
-  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext): void
+  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext, name?: string, guided?: Guidance): void
   /** Produces the mode payload stored in an AsideSave (`{ game }` or `{ state }`). */
   snapshot(): Pick<AsideSave, 'game' | 'state'>
   /** Copies current authoritative mode state back onto `saved` before disk persistence. */

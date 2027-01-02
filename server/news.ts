@@ -58,7 +58,7 @@ export function withNews(own: PluginData, news: News | null, day = today()): Plu
   const had = pictureKeys(own.cards), names = new Set(own.cards.map(c => c.name.toLowerCase())), fresh = news.cards.filter(c => !had.has(c.key)), legal = news.legal
   const mark = (row: CardRow, out = ''): CardRow => {
     const fields = { ...row.fields }, marks = legal?.names[bare(row.name)], list = (letters: string) => legal!.formats.filter((_, i) => letters.includes(marks![i])).join(', ')
-    if (out > day) fields.Preview = out; else if (marks) { const ok = list('LR'), no = list('B'), one = list('R'); if (ok) fields.Legal = ok; if (no) fields.Banned = no; if (one) fields.Restricted = one }
+    if (out > day) fields.Preview = out; else if (marks) { const ok = list('LR'), no = list('B'), one = list('R'); if (ok || !no) fields.Legal = ok; if (no) fields.Banned = no; if (one) fields.Restricted = one }
     return { ...row, fields }
   }
   // The last printing is the one a plain list gets, so odd pictures and previews of known cards go before the plugin's cards.

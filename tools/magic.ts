@@ -67,6 +67,7 @@ export interface MagicBoard {
   hand: MagicCardSummary[]
   players: MagicPlayerBoard[]
   stack: MagicCardSummary[]
+  guide?: HeadlessClient['info']['guide']
 }
 
 const SEATS = makeSeats(10)
@@ -172,12 +173,16 @@ export class MagicPlayer {
       }
     })
     const hand = views.filter(v => v.zone === HAND && v.holder === me && v.front).map(v => this.summary(v, views, false))
-    const stack = views.filter(v => v.zone === TABLE && !v.on && this.room.ours && slotForSeat(this.room.ours, SEATS[v.holder] ?? SEATS[0], v) === 'spell')
+    const guide = this.client.info.guide
+    const stack: MagicCardSummary[] = guide ? guide.stack.map(item => ({
+      id: item.id, name: item.name, ...(item.ability ? { kind: 'ability' } : {}), owner: item.owner, holder: item.controller, zone: 'stack',
+      faceUp: true, tapped: false, turn: 0, counters: {},
+    })) : views.filter(v => v.zone === TABLE && !v.on && this.room.ours && slotForSeat(this.room.ours, SEATS[v.holder] ?? SEATS[0], v) === 'spell')
       .map(v => this.summary(v, views, false))
     return {
       room: this.room.id, me, name: this.client.players.find(p => p.seat === activeSeat)?.name ?? '',
-      turn: this.client.info.turn, phaseName: this.room.phases[this.client.info.turn.phase] ?? null,
-      hand, players, stack,
+      turn: this.client.info.turn, phaseName: guide?.label ?? this.room.phases[this.client.info.turn.phase] ?? null,
+      hand, players, stack, ...(guide && { guide }),
     }
   }
 

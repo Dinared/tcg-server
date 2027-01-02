@@ -13,6 +13,7 @@ export interface Events extends PlatformEvents<RoomInfo, Proposal, CardFront> {
   /** Turn, phase, shared counters or arrows changed. */
   table(): void
   shown(m: Extract<ToClient, { t: 'shown' }>): void
+  chooseFormat(m: Extract<ToClient, { t: 'chooseFormat' }>): void
   asked(m: Extract<ToClient, { t: 'asked' }>): void
   /** Other cards of yours can be played now. */
   playable(): void
@@ -57,6 +58,7 @@ export class RemoteGame extends RoomConnection<RoomInfo, PlayerInfo, Proposal, C
       case 'browse': return this.on.browse(m.zone, m.cards, m.part)
       case 'table': this.info = m.info; return this.on.table()
       case 'shown': return this.on.shown(m)
+      case 'chooseFormat': return this.on.chooseFormat(m)
       case 'asked': return this.on.asked(m)
       case 'playable': this.playable = m.cards; this.options = m.options; return this.on.playable()
       case 'tokens': return void this.tokensFor.splice(0).forEach(f => f(m.cards))

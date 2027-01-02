@@ -25,6 +25,8 @@ const INFO = parsePluginInfo(`<plugin>${zone('Hand', 'yes', 'no')}${zone('Librar
 
 const FIELDS: Record<string, Record<string, string>> = {
   Mountain: { Type: 'Basic Land - Mountain', Text: '({T}: Add {R}.)' },
+  Practice: { Type: 'Creature - Beast', Cost: '{R}', Power: '1', Toughness: '1' },
+  Response: { Type: 'Instant', Cost: '{0}' },
   'Sudden Spark': { Type: 'Instant', Text: 'Sudden Spark deals 3 damage to any target.' },
   'Gentle Bears': { Type: 'Creature - Bear', Text: '2/2' },
   'Dawn Ring': { Type: 'Artifact', Text: '({T}: Add {C}{C}.)' },
@@ -238,4 +240,48 @@ test('Magic watcher auto-oks when no interrupt is available and wakes on an inte
   const chatEvent = JSON.parse(watcher2.stdout.trim().split('\n').at(-1)!) as { event: string; chat: { text: string }[] }
   assert.equal(chatEvent.event, 'chat')
   assert.equal(chatEvent.chat[0].text, 'any responses?')
+})
+
+test('guided Magic broadcasts the same ordered stack and priority over sockets', async t => {
+  const s = await table(t), id = await createRoom(s.url, 'magic')
+  const a = await s.connect(id, 'Ann'), b = await s.connect(id, 'Bob')
+  const game = s.rooms.get(id)!.game
+  game.coin = () => true
+  game.shuffle = () => {}
+  await a.send({ do: 'deck', name: 'Cats', text: '1 Practice\n12 Mountain' })
+  await b.send({ do: 'deck', name: 'Spells', text: '1 Response\n12 Mountain' })
+  await a.send({ do: 'propose', what: 'new-game', format: 'Casual / Freeform', guided: 'turns' })
+  await b.send({ do: 'agree', yes: true })
+  async function choose(player: HeadlessClient, port: string) {
+    await player.waitFor(() => !!player.asked?.question?.choices.some(c => c.port === port))
+    const q = player.asked!.question!, choice = q.choices.find(x => x.port === port)!
+    await player.send({ do: 'answer', step: q.step, port, value: choice.value })
+  }
+  await choose(a, 'start')
+  await choose(a, 'keep')
+  await choose(b, 'keep')
+  await choose(a, 'pass')
+  await choose(b, 'pass')
+  await choose(a, 'land')
+  await choose(a, 'tap')
+  await choose(a, 'cast')
+  await choose(a, 'spend')
+  await choose(a, 'confirm')
+  await choose(a, 'pass')
+  await choose(b, 'cast')
+  await choose(b, 'confirm')
+  await a.waitFor(() => a.info.guide?.stack.length === 2)
+  const ann = new MagicPlayer(a), bob = new MagicPlayer(b)
+  assert.deepEqual(ann.board().stack, bob.board().stack)
+  assert.deepEqual(ann.board().stack.map(x => [x.name, x.holder]), [['Practice', a.me], ['Response', b.me]])
+  assert.equal(ann.board().guide?.priority, b.me)
+  assert.equal(ann.board().players[0].creatures.length, 0)
+  await choose(b, 'pass')
+  await choose(a, 'pass')
+  assert.equal(ann.board().stack.length, 1)
+  await choose(a, 'pass')
+  await choose(b, 'pass')
+  await a.waitFor(() => a.info.guide?.stack.length === 0)
+  assert.equal(ann.board().players[0].creatures[0].name, 'Practice')
+  assert.equal(ann.board().guide?.priority, a.me)
 })

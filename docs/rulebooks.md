@@ -103,7 +103,109 @@ No rules.
 
 ## Gates
 
-A gate is a course of events that waits for players, from [server/rules/gate.ts](../server/rules/gate.ts). Each player has a place on the map, which is saved with the table.
+A gate is a course of events that waits for players, from [server/rules/gate.ts](../server/rules/gate.ts). The table saves the current place for each player or for a shared decision.
+
+### Opening hands (CR 103)
+
+Begins at `begin`.
+
+- `begin` Determine starting player or team (goes on by itself)
+  - to `round` if the starting player is fixed; then fix starter and deal (103.1, 904.6)
+  - to `starter` if a player chooses who plays first; then announce starter chooser
+- `starter` Who plays first? (asks)
+  - `start` to `round`; then choose the starter and deal (103.1–5, 805.3)
+- `round` Collect declarations in turn order (goes on by itself)
+  - to `declare` if another declaration is due; then ask the next player
+  - to `ready` if all players kept
+  - to `bottom` if all declarations are in and someone redraws; then redraw together (103.5)
+- `declare` Opening hand (asks)
+  - `keep` to `round`; then keep the remaining hand
+  - `mulligan` to `round`; then wait for all declarations
+- `bottom` Finish all redraws (goes on by itself)
+  - to `round` if no choices left
+  - to `pick` if a private choice remains; then ask for the bottom order
+- `pick` Put cards on the bottom (asks)
+  - `bottom` to `bottom`; then commit the chosen order
+- `ready` All hands kept (the end)
+
+### Magic turns and priority (CR 117, 405, 500–514, 603.3b, 613, 616, 800, 802, 805, 810, 901, 903, 904)
+
+Begins at `enter`.
+
+- `enter` Check turn-based actions (goes on by itself)
+  - to `declare` if the game continues and attackers must be declared
+  - to `state` if the game continues and no active player to declare attackers (800.4j); then give the active player priority (117.3a–b, 800.4j, 805.5)
+  - to `block` if the game continues and defender must declare blocks
+  - to `state` if the game continues and no defenders remain to declare blocks; then give the active player priority (117.3a–b, 800.4j, 805.5)
+  - to `split` if the game continues and damage needs dividing
+  - to `state` if the game continues and all damage assigned; then deal damage simultaneously through replacements (510, 616, 903.10a), give the active player priority (117.3a–b, 800.4j, 805.5)
+  - to `discard` if the game continues and cleanup requires a discard
+  - to `state` if the game continues and cleanup needs no discard; then remove marked damage and end-of-turn effects (514.2)
+  - to `state` if the game continues and an ordinary priority window begins; then give the active player priority (117.3a–b, 800.4j, 805.5)
+- `priority` Priority (asks)
+  - `land` to `state`; then play a land without using the stack (305.1)
+  - `tap` to `state`; then resolve a mana ability immediately (605)
+  - `command` to `pay`; then propose a commander from the command zone with tax (601.2, 903.8)
+  - `planarDie` to `state` if planar die roll is free (901.9); then roll the planar die as a special action (901.9)
+  - `planarDie` to `pay` if planar die roll costs mana (901.9); then pay to roll the planar die (901.9)
+  - `cast` to `pay`; then propose a spell and lock its cost (601.2)
+  - `pass` to `check`; then record the pass (117.3d, 805.5b)
+- `pay` Pay for the spell (asks)
+  - `target` to `pay`; then choose a target for the spell (601.2c)
+  - `spend` to `pay`; then reserve a mana source
+  - `cancel` to `state`; then abandon the uncommitted proposal
+  - `confirm` to `state`; then pay and cast the spell (601.2h–i)
+- `check` Count consecutive passes (goes on by itself)
+  - to `state` if a teammate still has priority (805.5)
+  - to `state` if another player or team can respond; then offer priority in turn order
+  - to `state` if everyone passed with a spell pending; then resolve one spell (117.4), give the active player priority (117.3a–b, 800.4j, 805.5)
+  - to `enter` if everyone passed on an empty stack (117.4); then clear priority, advance or repeat cleanup (514.3a)
+- `declare` Declare attackers (asks)
+  - `toggle` to `declare`; then change proposed attackers
+  - `target` to `declare`; then choose who the attacker attacks (802.3)
+  - `remove` to `declare`; then remove proposed attacker
+  - `attack` to `state`; then declare and tap attackers (508), give the active player priority (117.3a–b, 800.4j, 805.5)
+  - `none` to `state`; then skip blockers and damage after this window (508.8), give the active player priority (117.3a–b, 800.4j, 805.5)
+- `block` Declare blockers (asks)
+  - `choose` to `block`; then choose a blocker
+  - `assign` to `block`; then propose a block
+  - `remove` to `block`; then withdraw a proposed block
+  - `block` to `enter`; then declare blockers (509, 802.4)
+- `split` Assign combat damage (asks)
+  - `point` to `enter`; then assign one point
+  - `rest` to `enter`; then assign remaining power
+- `state` Check state-based actions (goes on by itself)
+  - to `eventReplace` if the game continues and a replacement or prevention choice is pending (616.1)
+  - to `replace` if the game continues and a commander would go to hand or library (903.9b)
+  - to `result` if no event or commander replacement is pending; then apply simultaneous losses and deaths until stable (704.3, 104.4a)
+- `result` Check game result (goes on by itself)
+  - to `over` if the game has ended
+  - to `eventReplace` if the game continues and a death replacement choice is pending (616.1)
+  - to `replace` if the game continues and a commander would go to hand or library (903.9b)
+  - to `commander` if the game continues and an owner may move a commander to the command zone (903.9a)
+  - to `triggers` if the game continues and no replacement or commander choice is waiting and triggered abilities are waiting (603.3b)
+  - to `priority` if the game continues and a player receives priority
+  - to `enter` if the game continues and cleanup needs no priority; then advance to the next step (500–514)
+- `triggers` Put waiting triggers on the stack (goes on by itself)
+  - to `triggerTarget` if a triggered ability needs targets (603.3d)
+  - to `triggers` if one triggered ability is next (603.3b); then put triggered ability on the stack (603.3b)
+  - to `trigger` if multiple triggered abilities need ordering (603.3b)
+  - to `state` if no triggered abilities remain
+- `trigger` Order triggered abilities (asks)
+  - `stack` to `triggers`; then put chosen triggered ability on the stack (603.3b)
+- `triggerTarget` Choose trigger target (asks)
+  - `target` to `triggers`; then choose target for triggered ability (603.3d)
+- `eventReplace` Replacement effect (asks)
+  - `apply` to `state`; then apply the chosen replacement effect (616.1)
+- `commander` Commander (asks)
+  - `command` to `state`; then move the commander to the command zone (903.9a)
+  - `stay` to `state`; then leave the commander where it is (903.9a)
+- `replace` Commander replacement (asks)
+  - `command` to `state`; then put the commander into the command zone instead (903.9b)
+  - `proceed` to `state`; then put the commander into hand or library (903.9b)
+- `discard` Cleanup (asks)
+  - `discard` to `enter`; then discard down to seven (514.1)
+- `over` Game over (the end)
 
 ### Setting up Pokémon
 

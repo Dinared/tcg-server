@@ -1,4 +1,4 @@
-import type { LogLine, MentionFront, MentionLink, MusicPong, MusicSnapshot, PlayerBase, Profile, RoomBaseInfo, SavedGame, UnnamedInfo, VoiceServer, WatcherInfo } from '../../../shared/platformMessages.ts'
+import type { Guidance, LogLine, MentionFront, MentionLink, MusicPong, MusicSnapshot, PlayerBase, Profile, RoomBaseInfo, SavedGame, UnnamedInfo, VoiceServer, WatcherInfo } from '../../../shared/platformMessages.ts'
 import { ServerClock } from '../../../shared/replay.ts'
 import type { Gaze, RollResult } from '../../../shared/types.ts'
 
@@ -21,7 +21,7 @@ export interface PlatformEvents<
   saves(l: SavedGame[]): void
   /** The table has a password. */
   password(text: string): void
-  vote(m: { t: 'vote'; what: P | null; by: string; waiting: string[]; name?: string; ask: boolean }): void
+  vote(m: { t: 'vote'; what: P | null; guided?: Guidance; by: string; waiting: string[]; name?: string; ask: boolean }): void
   notice(text: string): void
   /** The connection was lost (`trying`) or ended for good. */
   offline(text: string, trying: boolean): void
@@ -145,7 +145,7 @@ export class RoomConnection<
       case 'signal': return this.events.signal(m.from as string, m.data as string)
       case 'roll': return this.events.roll(m.seat as number, m.text as string, m.result as RollResult)
       case 'whisper': return this.events.whisper(m as { t: 'whisper'; from: string; to: string; text: string; links: MentionLink<F>[] })
-      case 'vote': return this.events.vote(m as { t: 'vote'; what: P | null; by: string; waiting: string[]; name?: string; ask: boolean })
+      case 'vote': return this.events.vote(m as { t: 'vote'; what: P | null; guided?: Guidance; by: string; waiting: string[]; name?: string; ask: boolean })
       case 'saves': return this.events.saves(m.saves as SavedGame[])
       case 'password': return this.events.password(m.text as string)
       case 'notice': return this.events.notice(m.text as string)

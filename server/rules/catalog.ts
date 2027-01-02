@@ -1,4 +1,5 @@
 import type { Ours } from '../../shared/ours.ts'
+import { formatsOf } from './formats.ts'
 import type { Gate } from './gate.ts'
 import { PLAY } from './limits.ts'
 import { codeOf } from './code.ts'
@@ -30,7 +31,10 @@ ${books.map(([c, key]) => `
 ${games.map(([name, b]) => `\n**${name}**\n\n${b[key].rules.map((r, i) => `${i + 1}. ${r.name}`).join('\n') || 'No rules.'}\n`).join('')}`).join('')}
 ## Gates
 
-A gate is a course of events that waits for players, from [server/rules/gate.ts](../server/rules/gate.ts). Each player has a place on the map, which is saved with the table.
+A gate is a course of events that waits for players, from [server/rules/gate.ts](../server/rules/gate.ts). The table saves the current place for each player or for a shared decision.
 
-${[...ours.values()].flatMap(o => codeOf(o.extends)?.setup ?? []).map(map).join('\n')}`
+${[...ours.values()].flatMap(o => {
+    const setup = codeOf(o.extends)?.setup, rules = formatsOf(o.extends)
+    return [...(setup ? [map(setup)] : []), ...(rules?.opening ? [map(rules.opening.gate)] : []), ...(rules?.turns ? [map(rules.turns.gate)] : [])]
+  }).join('\n')}`
 }

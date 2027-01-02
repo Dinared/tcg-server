@@ -1,3 +1,4 @@
+import type { Guidance } from '../shared/platformMessages.ts'
 import { createHash, randomBytes, randomInt, scryptSync, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -78,7 +79,7 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
   /** When two faces touched last, by their seats. */
   private bumps = new Map<string, { at: number; hard: boolean }>()
   private voices = new Map<Client, { id: string; muted: boolean; listens: boolean }>()
-  private vote: { what: string; by: number; yes: Set<number>; name?: string } | null = null
+  private vote: { what: string; by: number; yes: Set<number>; name?: string; guided?: Guidance; valid?: () => boolean } | null = null
   private saving: NodeJS.Timeout | undefined
   /** Wrong passwords: a few in a row, then one every ten seconds, for all who try together. */
   private wrong = new Limit(8, 0.1)
@@ -385,7 +386,11 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
           const what = m.what; if (typeof what !== 'string' || !Object.hasOwn(this.mode.proposals, what)) return
           if (this.vote) throw new Refused('Another question is still open')
           const name = what === 'load' ? this.asides().find(a => a.name === m.name)?.name : undefined; if (what === 'load' && !name) throw new Refused('There is no such saved game')
-          this.vote = { what, by: seat, yes: new Set([seat]), name }; this.count(); if (this.vote) this.log(seat, `asks everybody to ${this.mode.proposals[what]}${name ? ` "${name}"` : ''}`, { sound: 'alert' })
+          const prepared = this.mode.prepareProposal?.(c, what, m)
+          if (prepared === false) return
+          this.vote = { what, by: seat, yes: new Set([seat]), name, ...prepared }
+          this.count()
+          if (this.vote) this.log(seat, `asks everybody to ${this.mode.proposals[what]}${this.vote.name ? ` "${this.vote.name}"` : ''}`, { sound: 'alert' })
           return
         }
         case 'agree': {
@@ -460,7 +465,8 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
     const v = this.vote; if (v && this.mode.seats().every(s => v.yes.has(s) || !this.online(s))) {
       this.vote = null
       const aside = v.what === 'load' ? (this.asides().find(q => q.name === v.name) ?? null) : null
-      this.mode.onProposal(v.what, aside, this.ctx)
+      if (v.valid && !v.valid()) this.log(null, 'Players or decks changed. Please propose a new game again.')
+      else this.mode.onProposal(v.what, aside, this.ctx, v.name, v.guided)
     }
     for (const c of this.clients) this.tellVote(c)
   }
@@ -470,7 +476,7 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
   private tellSaves(c: Client) { c.link.send({ t: 'saves', saves: this.asides().map(a => ({ name: a.name, at: a.at, by: a.by, players: Object.values(a.players).map(p => p.name) })) }) }
   private tellVote(c: Client) {
     const v = this.vote; if (!v) return c.link.send({ t: 'vote', what: null, by: '', waiting: [], ask: false })
-    c.link.send({ t: 'vote', what: v.what, ...(v.name ? { name: v.name } : {}), by: this.name(v.by), waiting: this.mode.seats().filter(s => this.online(s) && !v.yes.has(s)).map(this.name), ask: c.seat !== null && !v.yes.has(c.seat) })
+    c.link.send({ t: 'vote', what: v.what, ...(v.guided && { guided: v.guided }), ...(v.name ? { name: v.name } : {}), by: this.name(v.by), waiting: this.mode.seats().filter(s => this.online(s) && !v.yes.has(s)).map(this.name), ask: c.seat !== null && !v.yes.has(c.seat) })
   }
 
   // ---- Saving.

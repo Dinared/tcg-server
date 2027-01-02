@@ -177,6 +177,14 @@ export class CardDb {
     const q = this.db.prepare(`SELECT 1 FROM card c WHERE c.edition=? AND c.name=? AND instr(', ' || json_extract(c.fields, '$.${column}') || ',', ?) LIMIT 1`), id = this.live(plugin)?.id ?? -1
     return names.filter(n => q.get(id, n, `, ${format},`))
   }
+  /** No printing has a status from the legality feed. A preview is known to be unavailable. */
+  unrated(plugin: string, names: string[]): string[] {
+    const q = this.db.prepare(`SELECT 1 FROM card WHERE edition=? AND name=? AND
+      coalesce(json_extract(fields, '$.Legal'), json_extract(fields, '$.Banned'),
+        json_extract(fields, '$.Restricted'), json_extract(fields, '$.Preview')) IS NOT NULL LIMIT 1`)
+    const id = this.live(plugin)?.id ?? -1
+    return names.filter(n => !q.get(id, n))
+  }
   /** Names that a format does not have. */
   illegal(plugin: string, names: string[], f: Allowed): string[] {
     const only = inFormat(f), q = this.db.prepare(`SELECT 1 FROM card c WHERE c.edition=? AND c.name=? AND ${only.sql} LIMIT 1`), id = this.live(plugin)?.id ?? -1

@@ -1,3 +1,4 @@
+import type { Guidance } from '../../shared/platformMessages.ts'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -9,16 +10,17 @@ import type { FoundCard } from '../../shared/types.ts'
 import { kindOf, layOut, type Ours } from '../../shared/ours.ts'
 import { HAND, zonesOf } from '../../shared/zones.ts'
 import { type Card, type CardDb, field } from '../cardDb.ts'
-import { deckFiles, deckFolders, readDeck, readDeckFile } from '../decks.ts'
+import { deckFiles, deckFolders, LARGEST_DECK, readDeck, readDeckFile } from '../decks.ts'
 import { type Downloads, PRIORITY } from '../downloads.ts'
 import { openable, openPack } from '../editor.ts'
 import type { Fronts } from '../fronts.ts'
 import { diff, emptyGame, Game, type GameCard, type GameData, type Outcome, parseCommand, parseSpots, type Print, type Rules, upgrade } from '../game.ts'
 import { locate, type Mention, type Mentions } from '../mentions.ts'
-import { type AsideSave, clean, type ModeClient, type ModeContext, type ModeFactory, type ModeMusicSource, Refused, type SavedRoom, type TableMode, withNames } from '../mode.ts'
+import { type AsideSave, clean, type ModeClient, type ModeContext, type ModeFactory, type ModeMusicSource, type PreparedProposal, Refused, type SavedRoom, type TableMode, withNames } from '../mode.ts'
 import type { Plugins } from '../plugins.ts'
 import { diceFor, matRollSurface } from '../roll.ts'
 import { MOST_SEATS, type PlatformServices, type Room, Rooms } from '../rooms.ts'
+import { formatsOf } from '../rules/formats.ts'
 import { codeOf } from '../rules/code.ts'
 import type { Voices } from '../sources.ts'
 import { scores } from './cardMusic.ts'
@@ -54,6 +56,7 @@ export interface CardSavedRoom extends SavedRoom {
 export type CardRoom = Room<CardTableMode, CardSavedRoom>
 
 interface ClientDiffState {
+  confirmation?: { token: string; name: string; valid(): boolean }
   seen: TableView | null
   asked: string
   playable: string | null
@@ -123,7 +126,7 @@ export class CardTableMode implements TableMode {
     return {
       id, mode: 'card', plugin: this.saved.plugin, zones, deck, discard, loads,
       stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours,
-      back: p ? this.s.fronts.back(p) : '/img/none', address,
+      chooseFormat: !!formatsOf(ours?.extends), cardPools: !!formatsOf(ours?.extends)?.poolRemainder, back: p ? this.s.fronts.back(p) : '/img/none', address,
     }
   }
   playerExtras(seat: number) {
@@ -152,7 +155,7 @@ export class CardTableMode implements TableMode {
   onClientJoin(client: ModeClient, ctx: ModeContext) {
     this.clients.set(client, { seen: null, asked: 'null', playable: null })
     this.tellState(null, false, client, ctx)
-    ctx.send(client, { t: 'table', info: this.game.info() })
+    ctx.send(client, { t: 'table', info: this.tableInfo(ctx) })
   }
   onClientLeave(client: ModeClient) { this.clients.delete(client) }
 
@@ -194,6 +197,10 @@ export class CardTableMode implements TableMode {
     return viewer => [...fallen, ...played.filter(c => this.game.sees(viewer, c)).flatMap(of).map((n): Cry => ({ n }))]
   }
 
+  private tableInfo(ctx: ModeContext): TableInfo {
+    const info = this.game.info()
+    return info.guide?.details ? { ...info, guide: { ...info.guide, details: info.guide.details.map(d => withNames(d, ctx.name)) } } : info
+  }
   private tellState(o: Outcome | null, playing = false, joining?: ModeClient, ctx = this.ctx) {
     if (ctx.record) ctx.record.entries(this.recordState())
     this.why(ctx)
@@ -215,7 +222,7 @@ export class CardTableMode implements TableMode {
       ctx.send(c, { t: 'state', ...d, moves: o && !d.full ? this.game.moves(c.seat, o) : [], ...(o?.shuffled ? { shuffled: o.shuffled } : {}), ...(seen.length ? { played: seen } : {}), ...(heard.length ? { cries: heard } : {}), ...(cue ? { cue } : {}), ...(actions.length ? { actions } : {}) })
       state.seen = now
     }
-    const info: TableInfo = this.game.info(), text = JSON.stringify(info)
+    const info: TableInfo = this.tableInfo(ctx), text = JSON.stringify(info)
     if (text !== this.told) { this.told = text; ctx.broadcast({ t: 'table', info }) }
     ctx.refreshMusic(joining)
     for (const c of ctx.clients()) {
@@ -224,6 +231,7 @@ export class CardTableMode implements TableMode {
       const asked = now && {
         question: now.question && {
           ...now.question,
+          text: words(now.question.text),
           choices: now.question.choices.map(q => ({ ...q, label: words(q.label) })),
           cards: now.question.cards?.map(({ card, ok, on }) => ({ id: card.id, ok, front: card.zone === 'table' && !card.up ? { url: '', name: '', text: '' } : this.front(card.print), ...(on ? { on } : {}) })),
         },
@@ -251,6 +259,7 @@ export class CardTableMode implements TableMode {
   receive(client: ModeClient, m: Record<string, unknown>, ctx: ModeContext): boolean {
     const seat = client.seat; if (seat === null) return false
     try {
+      if (this.game.guidanceActive && (m.do === 'spawn' || m.do === 'deck' || m.do === 'pack')) throw new Refused('Finish the guided game or continue by hand first')
       switch (m.do) {
         case 'spawn': this.spawn(seat, m, ctx); return true
         case 'tokens': ctx.send(client, { t: 'tokens', cards: this.tokens(seat) }); return true
@@ -275,7 +284,7 @@ export class CardTableMode implements TableMode {
       }
       if (o.notes?.length) ctx.send(client, { t: 'log', lines: o.notes.map(text => ({ seat: null, name: '', text })) })
       this.after(seat, o, ctx)
-      if (command.do === 'stat' || command.do === 'damage' || command.do === 'restart') ctx.tellPlayers()
+      if (o.statsChanged || command.do === 'stat' || command.do === 'damage' || command.do === 'restart') ctx.tellPlayers()
       return true
     } catch (e) {
       if (!(e instanceof Refused)) this.why(ctx)
@@ -283,7 +292,51 @@ export class CardTableMode implements TableMode {
     }
   }
 
-  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext) {
+  prepareProposal(client: ModeClient, what: string, message: Record<string, unknown>): PreparedProposal | false | undefined {
+    if (this.game.guidanceActive && what !== 'new-game' && what !== 'load') throw new Refused('Finish the guided game or continue by hand first')
+    const options = formatsOf(this.saved.rules.ours?.extends)
+    if (what !== 'new-game' || !options) return
+    const { formats, hints, deckWarnings } = options
+    if (client.seat === null || !this.ctx.isHost(client.seat)) throw new Refused('Only the host can start a new game')
+    const offerTurns = !!options.turns && this.game.seats.length >= 2 && !!this.saved.rules.discard
+    if (message.guided === 'turns' && !offerTurns) throw new Refused('Guided turns require at least two players and a discard pile')
+    const guided = message.guided === 'turns' ? 'turns' : options.opening ? message.guided === true : undefined
+    const state = this.clients.get(client)!
+    const pending = state.confirmation
+    delete state.confirmation
+    const format = formats.find(f => f === message.format)
+    if (!format) {
+      if (message.format !== undefined) throw new Refused('Unknown game format')
+      client.link.send({ t: 'chooseFormat', formats, hints, guided, offerTurns, selected: formats[0], warnings: [] })
+      return false as const
+    }
+    if (pending && pending.name === format && pending.token === message.confirmation && pending.valid()) {
+      return { name: format, guided, valid: pending.valid }
+    }
+    const { plugin, rules } = this.saved, { db, plugins } = this.s
+    const source = plugins.installed.get(plugin)?.data.formats?.find(f => f.label.toLowerCase() === format.toLowerCase())
+    const legality = source?.legal ? { db, plugin } : source?.sets.length ? { db, plugin, sets: source.sets } : undefined
+    const { seats, prints } = this.game.data, players = this.game.seats
+    const lists = players.map(s => seats[s].list), edition = db.stamp?.(plugin)
+    // Loading a deck replaces its list. Ordinary plays only change the piles.
+    const valid = () => this.game.seats.length === players.length && players.every((s, i) => this.game.data.seats[s]?.list === lists[i]) && db.stamp?.(plugin) === edition
+    const tableIssues = options.tableWarnings?.(format, players) ?? []
+    const playerWarnings = players.flatMap((s, i) => {
+      const cards = lists[i].map(c => ({ print: prints[c.print], zone: c.zone }))
+      const reasons = deckWarnings(format, cards, rules.deck, legality, seats[s].pool, { seat: s, seats: players })
+      return reasons.length ? [`${this.ctx.name(s)} — ${reasons.join('. ')}.`] : []
+    })
+    const warnings = [...tableIssues, ...playerWarnings]
+    if (warnings.length) {
+      const token = randomUUID()
+      state.confirmation = { token, name: format, valid }
+      client.link.send({ t: 'chooseFormat', formats, hints, guided, offerTurns, selected: format, warnings, confirmation: token })
+      return false as const
+    }
+    return { name: format, guided, valid }
+  }
+
+  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext, name?: string, guided?: Guidance) {
     let o: Outcome
     if (what === 'load') {
       if (!aside) o = { log: [{ text: 'The saved game is gone' }], moved: [] }
@@ -291,7 +344,11 @@ export class CardTableMode implements TableMode {
         this.restore(aside, Object.keys(this.saved.players).map(Number))
         o = { log: [{ text: `The game goes on from "${aside.name}"`, sound: 'shuffle' }], moved: [] }
       }
-    } else o = this.game.carryOut(what as Exclude<Proposal, 'load'>)
+    } else {
+      const options = what === 'new-game' ? formatsOf(this.saved.rules.ours?.extends) : undefined
+      const config = options && name ? options.configuration(name, this.game.seats, this.s.db.stamp?.(this.saved.plugin)) : undefined
+      o = this.game.carryOut(what as Exclude<Proposal, 'load'>, config, guided)
+    }
     this.tellState(o, false, undefined, ctx)
     for (const l of o.log) ctx.log(l.seat ?? null, l.text, l.sound ? { sound: l.sound } : {}, l.cards ? locate(withNames(l.text, ctx.name), l.cards) : undefined)
     ctx.tellPlayers(); this.schedulePictures(); ctx.changed()
@@ -332,10 +389,28 @@ export class CardTableMode implements TableMode {
     if (!text) throw new Refused('That deck could not be read')
     let d: ReturnType<typeof readDeck>
     const code = codeOf(this.saved.rules.ours?.extends)
-    try { d = readDeck(text, this.saved.plugin, this.s.db, this.saved.rules, code ? { deckProblems: code.deckProblems, canonicalText: code.canonicalText } : {}) } catch (e) { throw new Refused(`That deck could not be read: ${(e as Error).message}`) }
+    const zoneAliases = formatsOf(this.saved.rules.ours?.extends)?.zoneAliases
+    try { d = readDeck(text, this.saved.plugin, this.s.db, this.saved.rules, { ...(code ? { deckProblems: code.deckProblems, canonicalText: code.canonicalText } : {}), ...(zoneAliases ? { zoneAliases } : {}) }) } catch (e) { throw new Refused(`That deck could not be read: ${(e as Error).message}`) }
     if (!d.cards.length) throw new Refused(d.game && d.game !== this.saved.plugin ? `That is a deck for ${d.game}, and this table plays ${this.saved.plugin}` : 'None of the cards in that deck were found')
     if (m.strict === true && d.problems.length) throw new Refused(`That deck does not follow the deck-building rules: ${d.problems.slice(0, 8).join('; ')}${d.problems.length > 8 ? ` and ${d.problems.length - 8} more` : ''}`)
-    const o = this.game.load(seat, d.cards); o.log.unshift({ text: `loads a deck of ${d.cards.length} cards`, sound: 'shuffle' })
+    let pool: string[] | undefined
+    const remainder = formatsOf(this.saved.rules.ours?.extends)?.poolRemainder
+    if (remainder && typeof m.pool === 'string' && m.pool.trim()) {
+      let submitted: ReturnType<typeof readDeck>
+      try { submitted = readDeck(m.pool, this.saved.plugin, this.s.db, this.saved.rules) }
+      catch (e) { throw new Refused(`That pool could not be read: ${(e as Error).message}`) }
+      const side = this.saved.rules.zones.find(z => !z.shared && /^side(board)?$/i.test(z.key))
+      if (!side || submitted.missing.length || !submitted.cards.length) {
+        ctx.send(client, { t: 'notice', text: 'The pool could not be loaded in full. Loading the deck without a pool.' })
+      } else {
+        const prints = submitted.cards.map(c => c.print)
+        const unused = remainder(d.cards.map(c => c.print), prints)
+        if (d.cards.length + unused.length > LARGEST_DECK) throw new Refused('The deck and unused pool together are too large')
+        pool = prints.map(p => p.name)
+        for (const print of unused) d.cards.push({ print, zone: side.key })
+      }
+    }
+    const o = this.game.load(seat, d.cards, pool); o.log.unshift({ text: `loads a deck of ${d.cards.length} cards`, sound: 'shuffle' })
     if (this.game.autoNewGame) ctx.clearVote()
     this.saved.players[seat].deck = name || 'Deck'
     this.after(seat, o, ctx); ctx.tellPlayers()

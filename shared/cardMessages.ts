@@ -1,7 +1,7 @@
 import type { BattleAction } from './battle.ts'
 import type { Action } from './lackey/plugininfo.ts'
 import type { Button, Ours } from './ours.ts'
-import type { MentionLink, PlayerBase, RoomBaseInfo } from './platformMessages.ts'
+import type { Guidance, MentionLink, PlayerBase, RoomBaseInfo } from './platformMessages.ts'
 import type { CardFront, CardView, FoundCard } from './types.ts'
 import { HAND, placeId, TABLE, type ZoneSet } from './zones.ts'
 
@@ -82,7 +82,7 @@ export type Proposal = 'swap-clockwise' | 'swap-counterclockwise' | 'clear-table
 
 export type CardToServer =
   | Command
-  | { do: 'deck'; text?: string; file?: string; name: string; /** Refuse the deck if the game's building rules find a problem with it. */ strict?: boolean }
+  | { do: 'deck'; text?: string; pool?: string; file?: string; name: string; /** Refuse the deck if the game's building rules find a problem with it. */ strict?: boolean }
   /** Opens a booster pack into a zone. Which cards come is up to the server. */
   | { do: 'pack'; title: string; to: string }
   | { do: 'spawn'; name?: string; card?: number; at: Spot[] }
@@ -132,18 +132,28 @@ export interface ActionCue {
 export interface Cry { n: number; low?: true }
 /** A card or mechanic that a text names, from letter `at` on. */
 export type Link = MentionLink<CardFront>
-export interface RoomInfo extends RoomBaseInfo, ZoneSet { plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null }
+export interface RoomInfo extends RoomBaseInfo, ZoneSet { chooseFormat?: boolean; cardPools?: boolean; plugin: string; back: string; stats: string[]; globals: string[]; phases: string[]; actions: Action[]; cardActions: Action[]; chat: string[]; /** What one counter of a colour stands for, when that is not 1. */ worth: Record<string, number>; peek: boolean; ours: Ours | null }
 /** While a game is set up or a card is carried out: the question to this player, if there is one, and who else has to answer. */
 export interface Asked { question: { step: number; title: string; text: string; choices: { port: string; value?: number; label: string }[]
-  /** What to choose from, and how many. Those that are not `ok` are only there to be seen. */ hint?: string; cards?: { id: string; ok: boolean; front: CardFront; /** The card it is on. */ on?: string }[]; least?: number; most?: number } | null; /** The card it is about, or null while the game is set up. */ card: string | null; waiting: string[] }
+  /** What to choose from, and how many. Those that are not `ok` are only there to be seen. */ hint?: string; cards?: { id: string; ok: boolean; front: CardFront; /** The card it is on. */ on?: string }[]; least?: number; most?: number; ordered?: boolean } | null; /** The card it is about, or null while the game is set up. */ card: string | null; waiting: string[] }
 export interface Arrow { seat: number; from: Point; to: Point }
 export interface TableInfo {
+  guide?: {
+    label: string; priority?: number; passes: number
+    /** Absent while playing, null for a draw. */ winner?: number | null
+    details?: string[]
+    mana: Record<number, string[]>
+    /** Bottom first. Only committed spells and abilities are public. */
+    stack: { id: string; name: string; controller: number; owner: number; ability?: true }[]
+  }
+  format?: string
   /** Public match identity for development music. A winner requires an explicit rules announcement. */
   music?: { seed: string; winner?: number }
   turn: { n: number; phase: number; seat: number | null; /** What counters do between turns is already done. */ between?: true }; globals: number[]; arrows: Arrow[]; hidden: number[]; /** Seats that get no more turns. */ out: number[]; /** Attacks carried out at this table so far, with the one that waits for an answer. */ attacks: number; attacking?: true; /** In games with music for that: the type, or the name if that has its own, of what these seats have in front, then those on the bench, the most common first. Empty with nothing in front, and left out for players who show nothing. */ types?: Record<number, string[]>
 }
 
 export type CardToClient =
+  | { t: 'chooseFormat'; guided?: Guidance; offerTurns?: boolean; hints: Record<string, string>; formats: readonly string[]; selected: string; warnings: string[]; confirmation?: string }
   | StateMessage
   | { t: 'peek'; front: CardFront }
   | { t: 'table'; info: TableInfo }

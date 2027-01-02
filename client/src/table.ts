@@ -98,6 +98,7 @@ export function openTable(id: string, profile: Profile | null, watch = false, lo
     saves: l => later(() => started!.saves(l)),
     password: text => { const d = ask(text, '', p => { asked = true; game.enter(p) }, { type: 'password', required: true, autocomplete: 'off' }); let asked = false; d.addEventListener('close', () => { if (!asked) location.href = '/' }) },
     vote: m => later(() => started!.vote(m)),
+    chooseFormat: m => later(() => started!.chooseFormat(m)),
     asked: m => later(() => started!.asked(m)),
     playable: () => later(() => started!.playable()),
     peek: f => showPreview(f),

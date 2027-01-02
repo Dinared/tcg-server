@@ -32,7 +32,7 @@ export function setup(t: TestContext) {
   // Hooks run in the order they were added, so one hook does it all: closing a room saves it, which needs the folder.
   const opened: Rooms[] = [], open = (more: Partial<Services> = {}) => { const r = cardRooms({ ...s, ...more }); opened.push(r as unknown as Rooms); return r }
   t.after(() => { for (const r of opened) r.close(); rmSync(dir, { recursive: true, force: true }) })
-  return { rooms: open(), again: open, dir, ours }
+  return { rooms: open(), again: open, dir, ours, plugins: s.plugins }
 }
 export class Viewer {
   got: ToClient[] = []; view: TableView = { zones: {}, table: [] }; key: string | null = null; seat: number | null = null; head: number | null = null; closed = false

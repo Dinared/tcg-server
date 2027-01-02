@@ -3,6 +3,7 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import sea from 'node:sea'
 import { registerOwnCode } from '../../server/ownCode.ts'
+import { formatRules as magicFormats } from '../../plugins/magic/formats.ts'
 import { sources as magicSources } from '../../plugins/magic/sources.ts'
 import { music as pokemonMusic } from '../../plugins/pokemon/music.ts'
 import { code as pokemonRules } from '../../plugins/pokemon/rules.ts'
@@ -37,5 +38,6 @@ if (sea.isSea()) {
 }
 
 registerOwnCode('sources', 'sources', [magicSources, pokemonSources])
+registerOwnCode('formats', 'formatRules', [magicFormats])
 registerOwnCode('rules', 'code', [pokemonRules])
 registerOwnCode('music', 'music', [pokemonMusic])

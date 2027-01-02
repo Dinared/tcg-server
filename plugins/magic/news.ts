@@ -102,7 +102,7 @@ async function read(file: string, own: Parameters<NewsSource>[0], sets: SetInfo[
     let c: ScryfallCard; try { c = JSON.parse(line.replace(/,$/, '')) as ScryfallCard } catch { continue }
     n++
     const made = isToken(c)
-    if (c.legalities && !made) { const marks = FORMATS.map(([, f]) => LETTER[c.legalities![f]] ?? '-').join(''); if (/[^-]/.test(marks)) for (const k of sides(c)) { const was = names[k]; names[k] = was && was !== marks ? [...marks].map((m, i) => (m === '-' ? was[i] : m)).join('') : marks } }
+    if (c.legalities && !made) { const marks = FORMATS.map(([, f]) => LETTER[c.legalities![f]] ?? '-').join(''); for (const k of sides(c)) { const was = names[k]; names[k] = was && was !== marks ? [...marks].map((m, i) => (m === '-' ? was[i] : m)).join('') : marks } }
     if (made) tokens.set(c.id, c); else for (const row of have.has(keyOf(c)) ? convert(c, setName) : []) {
       const k = pictureKey(row.faces[0]), at = mine.has(k) ? k : k.replace(/a$/, ''), card = mine.get(at), fix = card && mend(card, row); if (fix && Object.keys(fix).length) fixes[at] = fix
     }
