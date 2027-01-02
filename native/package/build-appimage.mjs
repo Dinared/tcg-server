@@ -114,6 +114,11 @@ if (fs.existsSync(libcef)) {
 copyFile(path.join(__dirname, 'AppRun'), path.join(appDir, 'AppRun'), 0o755)
 copyFile(path.join(__dirname, 'tabletop.desktop'), path.join(appDir, 'tabletop.desktop'), 0o644)
 copyFile(path.join(__dirname, 'tabletop.svg'), path.join(appDir, 'tabletop.svg'), 0o644)
+const pngIcon = path.join(__dirname, 'tabletop.png')
+if (fs.existsSync(pngIcon)) {
+  copyFile(pngIcon, path.join(appDir, 'tabletop.png'), 0o644)
+  copyFile(pngIcon, path.join(appDir, '.DirIcon'), 0o644)
+}
 
 const totalBytes = dirSize(appDir)
 console.log(`[appimage] AppDir staged at ${appDir} (${fmtMB(totalBytes)})`)

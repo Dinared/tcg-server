@@ -13,10 +13,16 @@ const TRAILER_LEN = 64
 const TRAILER_VERSION = 1
 
 function parseArgs(argv) {
+  const nativeRelease = path.join(repoRoot, 'native/desktop/target/release')
+  const tripleRelease = path.join(repoRoot, 'native/desktop/target/x86_64-pc-windows-msvc/release')
+  const defaultDesktopDir = fs.existsSync(path.join(nativeRelease, 'tabletop-desktop.exe'))
+    ? nativeRelease
+    : tripleRelease
+  const nativeBoot = path.join(repoRoot, 'native/bootstrapper/target/release/tabletop-bootstrapper.exe')
   const opts = {
-    desktopDir: path.join(repoRoot, 'native/desktop/target/x86_64-pc-windows-msvc/release'),
+    desktopDir: defaultDesktopDir,
     sidecar: path.join(repoRoot, 'native/target/sidecar/tabletop-server.exe'),
-    bootstrapper: path.join(repoRoot, 'native/bootstrapper/target/release/tabletop-bootstrapper.exe'),
+    bootstrapper: nativeBoot,
     out: path.join(repoRoot, 'native/target/package/tabletop.exe'),
     zstdLevel: '19',
     stageDir: null,
@@ -159,8 +165,9 @@ try {
         n.endsWith('.dll') ||
         n.endsWith('.pak') ||
         n.endsWith('.bin') ||
-        n === 'icudtl.dat' ||
-        n === 'vk_swiftshader_icd.json'
+        n.endsWith('.dat') ||
+        n.endsWith('.json') ||
+        n.endsWith('.manifest')
       ) {
         const dst = path.join(stage, n)
         fs.copyFileSync(path.join(opts.desktopDir, n), dst)
@@ -187,6 +194,10 @@ try {
   writeUstarTar(stage, tarPath)
 
   const zstdRes = spawnSync('zstd', ['-f', '-q', `-${opts.zstdLevel}`, tarPath, '-o', zstPath], { stdio: 'inherit' })
+  if (zstdRes.error?.code === 'ENOENT') {
+    console.error('[windows] zstd CLI not found on PATH. Install zstd (e.g. choco install zstd) and retry.')
+    process.exit(1)
+  }
   if (zstdRes.status !== 0) {
     console.error('[windows] zstd compression failed')
     process.exit(1)

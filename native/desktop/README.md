@@ -53,7 +53,9 @@ Without an explicit `[URL]` or `--auto-host`, startup checks in order:
 
 ## Packaging
 
-- **Linux `.AppImage`:** `node native/package/build-appimage.mjs` stages `native/target/package/AppDir/` with `AppRun`, `tabletop.desktop`, `tabletop.svg`, `tabletop-desktop`, `tabletop-server`, stripped `libcef.so` (`strip --strip-unneeded`), and pruned `locales/` (defaults to `en-US`; override via `LOCALES=en-US,pt-BR`). If `appimagetool` is installed, it builds `Tabletop-x86_64.AppImage`.
+- **Linux `.AppImage`:** `node native/package/build-appimage.mjs` stages `native/target/package/AppDir/` with `AppRun`, `tabletop.desktop`, `tabletop.svg`, `tabletop.png` / `.DirIcon`, `tabletop-desktop`, `tabletop-server`, stripped `libcef.so` (`strip --strip-unneeded`), and pruned `locales/` (defaults to `en-US`; override via `LOCALES=en-US,pt-BR`). If `appimagetool` is installed, it builds `Tabletop-x86_64.AppImage`.
 - **Windows single `.exe`:** build `native/bootstrapper` (`cargo build --release --locked --manifest-path native/bootstrapper/Cargo.toml`) and pack with `node native/package/build-windows.mjs`. Attaches a zstd-compressed USTAR tar payload and 64-byte `TTPACK01` trailer (CRC32 + build hash) that extracts atomically to `%LOCALAPPDATA%\Tabletop\runtime\<build-hash>\`, prunes stale hashes, and passes `TABLETOP_PORTABLE_EXE` + `TABLETOP_RUNTIME_DIR`. Set `SIGNTOOL_CMD` to code-sign embedded binaries and the final executable.
+- **macOS `.app` / `.dmg`:** on macOS with `CEF_PATH` set, run `node native/package/build-macos.mjs` to assemble `Tabletop.app` (including `Chromium Embedded Framework.framework`, all 5 helper bundles, `tabletop-server`, pruned `.lproj` resources, microphone usage description, and ad-hoc or `APPLE_SIGN_IDENTITY` codesigning) and package `Tabletop-<arch>.dmg`.
+- **GitHub Actions:** `.github/workflows/ci.yml` runs headless JS/Rust/sidecar CI on pushes and PRs; `.github/workflows/native-desktop.yml` builds Linux `.AppImage`, Windows `tabletop.exe`, and macOS `.dmg` artifacts on `workflow_dispatch` and `v*` tags.
 
 See [../THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) for bundled software and asset licenses.

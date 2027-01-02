@@ -1,3 +1,5 @@
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
 #[path = "../../src/runtime_cache.rs"]
 mod runtime_cache;
 
@@ -59,6 +61,11 @@ fn run() -> io::Result<i32> {
     }
 
     let mut cmd = Command::new(&desktop_bin);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
     cmd.args(env::args_os().skip(1))
         .env("TABLETOP_PORTABLE_EXE", &exe)
         .env("TABLETOP_RUNTIME_DIR", &extracted_dir);

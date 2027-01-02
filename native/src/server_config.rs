@@ -20,6 +20,22 @@ pub fn parse_server_txt(contents: &str) -> Result<Option<Destination>> {
     Ok(None)
 }
 
+fn macos_app_bundle_parent(exe: &Path) -> Option<&Path> {
+    let macos_dir = exe.parent()?;
+    if macos_dir.file_name()?.to_str()? != "MacOS" {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name()?.to_str()? != "Contents" {
+        return None;
+    }
+    let bundle_dir = contents_dir.parent()?;
+    if bundle_dir.extension()?.to_str()? != "app" {
+        return None;
+    }
+    bundle_dir.parent()
+}
+
 pub fn find_server_txt_for(
     appimage: Option<&Path>,
     owd: Option<&Path>,
@@ -42,6 +58,10 @@ pub fn find_server_txt_for(
         push_dir(&mut candidates, current_exe.and_then(Path::parent));
         push_dir(&mut candidates, cwd);
     } else {
+        push_dir(
+            &mut candidates,
+            current_exe.and_then(macos_app_bundle_parent),
+        );
         push_dir(&mut candidates, cwd);
         push_dir(&mut candidates, current_exe.and_then(Path::parent));
     }
@@ -177,6 +197,23 @@ mod tests {
         assert_eq!(
             find_server_txt_for(None, None, Some(&portable_exe), Some(&cwd_dir), true),
             Some(portable_dir.join("server.txt"))
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prefers_macos_app_bundle_parent_before_cwd() {
+        let root = temp_dir("macos_app");
+        let apps_dir = root.join("apps");
+        let macos_bin = apps_dir.join("Tabletop.app/Contents/MacOS/Tabletop");
+        let cwd_dir = root.join("cwd");
+        fs::create_dir_all(macos_bin.parent().unwrap()).unwrap();
+        fs::create_dir_all(&cwd_dir).unwrap();
+        fs::write(apps_dir.join("server.txt"), "https://bundle.example.com\n").unwrap();
+        fs::write(cwd_dir.join("server.txt"), "https://cwd.example.com\n").unwrap();
+        assert_eq!(
+            find_server_txt_for(None, None, Some(&macos_bin), Some(&cwd_dir), false),
+            Some(apps_dir.join("server.txt"))
         );
         let _ = fs::remove_dir_all(&root);
     }

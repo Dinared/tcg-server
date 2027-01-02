@@ -86,6 +86,11 @@ impl Sidecar {
             .with_context(|| format!("Could not create data dir {}", config.data_dir.display()))?;
 
         let mut command = Command::new(&config.binary);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

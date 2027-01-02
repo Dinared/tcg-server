@@ -1,3 +1,5 @@
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
 mod background;
 mod cef_host;
 mod dice;
@@ -1528,8 +1530,43 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn load_macos_cef_framework(is_helper: bool) -> Result<cef::library_loader::LibraryLoader> {
+    let exe = env::current_exe().context("Could not determine current executable path")?;
+    let exe_dir = exe
+        .parent()
+        .context("Current executable has no parent directory")?;
+    let resolver = if is_helper { "../../.." } else { "../Frameworks" };
+    let framework_bin = exe_dir
+        .join(resolver)
+        .join("Chromium Embedded Framework.framework/Chromium Embedded Framework");
+    if !framework_bin.is_file() {
+        bail!(
+            "Could not find CEF framework binary at {}",
+            framework_bin.display()
+        );
+    }
+    let loader = cef::library_loader::LibraryLoader::new(&exe, is_helper);
+    if !loader.load() {
+        bail!(
+            "Failed to load CEF framework from {}",
+            framework_bin.display()
+        );
+    }
+    Ok(loader)
+}
+
 fn main() -> Result<()> {
     let start_instant = Instant::now();
+    #[cfg(target_os = "macos")]
+    let _cef_loader = {
+        let is_helper = env::args().any(|a| a.starts_with("--type="));
+        if !is_helper && env::args().skip(1).any(|a| a == "--help" || a == "-h") {
+            println!("{USAGE}");
+            return Ok(());
+        }
+        load_macos_cef_framework(is_helper)?
+    };
     let _ = cef::api_hash(cef::sys::CEF_API_VERSION_LAST, 0);
     let cef_args = cef::args::Args::new();
     let early_fake_audio = env::args().any(|a| a == "--fake-audio-device");
@@ -1586,6 +1623,17 @@ fn main() -> Result<()> {
         CefString::default()
     };
 
+    let (resources_dir_path, locales_dir_path) = if cfg!(target_os = "macos")
+        && options.runtime_dir.is_none()
+    {
+        (CefString::default(), CefString::default())
+    } else {
+        (
+            CefString::from(runtime_dir.to_string_lossy().as_ref()),
+            CefString::from(locales_dir.to_string_lossy().as_ref()),
+        )
+    };
+
     let settings = Settings {
         no_sandbox: 1,
         windowless_rendering_enabled: 1,
@@ -1594,8 +1642,8 @@ fn main() -> Result<()> {
         disable_signal_handlers: 1,
         background_color: 0x0000_0000,
         root_cache_path: CefString::from(cache_dir.to_string_lossy().as_ref()),
-        resources_dir_path: CefString::from(runtime_dir.to_string_lossy().as_ref()),
-        locales_dir_path: CefString::from(locales_dir.to_string_lossy().as_ref()),
+        resources_dir_path,
+        locales_dir_path,
         browser_subprocess_path,
         ..Default::default()
     };
