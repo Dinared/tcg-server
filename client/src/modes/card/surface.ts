@@ -146,7 +146,8 @@ export function startCardTable(
     const guide = game.info.guide
     if (guide) {
       const whose = (seat: number) => seat === me ? 'You' : game.player(seat)?.name ?? 'Player'
-      const status = guide.winner !== undefined ? (guide.winner === me ? 'You win' : `${whose(guide.winner)} wins`)
+      const status = guide.winner === null ? 'Game drawn'
+        : guide.winner !== undefined ? (guide.winner === me ? 'You win' : `${whose(guide.winner)} wins`)
         : guide.priority === undefined ? 'Awaiting a decision' : `${whose(guide.priority)} ${guide.priority === me ? 'have' : 'has'} priority`
       const pools = Object.entries(guide.mana).flatMap(([seat, pool]) => pool.length
         ? [el('span', { className: 'manaPool', textContent: `${whose(Number(seat))} · ${pool.map(m => `{${m}}`).join(' ')}` })] : [])

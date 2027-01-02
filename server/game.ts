@@ -387,6 +387,11 @@ export class Game {
     stack.length = 0
   }
   private turnTable(o: Outcome): TurnTable {
+    const statIndex = (label: string) => {
+      const index = this.rules.stats.findIndex(s => s.label === label)
+      if (index < 0) throw new Refused(`Missing counter: ${label}`)
+      return index
+    }
     return {
       trace: this.trace, name: seatName, say: (seat, text) => o.log.push({ seat, text }),
       hand: seat => this.pile(seat, HAND),
@@ -399,9 +404,9 @@ export class Game {
         card.up = true
         this.put([card], this.homes(card.holder, [card], true, [], o))
       },
+      stat: (seat, label) => this.seat(seat).stats[statIndex(label)],
       adjustStat: (seat, label, delta) => {
-        const index = this.rules.stats.findIndex(s => s.label === label)
-        if (index < 0) throw new Refused(`Missing counter: ${label}`)
+        const index = statIndex(label)
         o.statsChanged = true
         return this.seat(seat).stats[index] += delta
       },
@@ -451,10 +456,13 @@ export class Game {
         this.move(cards, this.rules.discard!, (pile, chosen) => pile.push(...chosen), o, () => seat)
         o.log.push({ seat, text: `discards ${this.names(cards)}` })
       },
-      finish: (loser, winner, reason) => {
-        this.seat(loser).out = true
-        this.victory(winner)
-        o.log.push({ seat: loser, text: `${reason}. ${seatName(winner)} wins.` })
+      finish: (losers, winner) => {
+        for (const seat of losers) this.seat(seat).out = true
+        if (winner === null) o.log.push({ text: '— The game is a draw.' })
+        else {
+          this.victory(winner)
+          o.log.push({ seat: winner, text: 'wins the game' })
+        }
       },
     }
   }

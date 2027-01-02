@@ -166,3 +166,21 @@ test('multiplayer still supports guided setup but cannot submit a duel turn requ
   assert.match(notices(a).at(-1)!, /two players/)
   assert.equal(room.game.guidanceActive, false)
 })
+
+test('drawing the last card is safe, but a failed draw and opponent life loss together are a draw', t => {
+  for (const size of [8, 7]) {
+    const { a, b, game } = duel(t, size)
+    for (let i = 0; i < 7; i++) {
+      if (question(a)?.choices[0].port === 'none') answer(a, 'none')
+      answer(a, 'pass')
+      answer(b, 'pass')
+    }
+    answer(b, 'pass')
+    if (size === 7) game.data.seats[0].stats[0] = 0
+    answer(a, 'pass')
+    assert.equal(game.info().guide?.label, 'Draw')
+    assert.equal(game.info().guide?.winner, size === 7 ? null : undefined)
+    assert.equal(game.info().guide?.priority, size === 7 ? undefined : 1)
+    assert.equal(b.hand().length, size)
+  }
+})

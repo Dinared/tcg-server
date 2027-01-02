@@ -31,6 +31,8 @@ Reuse the [plugin registration pattern](../plugins/pokemon/rules.ts), gate guard
 
 **Combat in turn practice.** The [combat module](../plugins/magic/combat.ts) lets the active player select attackers and the defender assign blockers. Each declaration stays private until confirmed. When several creatures block one attacker, assign one point at a time or give a blocker all remaining damage. The final assignment deals damage immediately. Surviving creatures keep marked damage until cleanup. The [duel scenarios](../test/magic-stack.test.ts) include a saved split and a win through combat damage.
 
+**State-based actions in turn practice.** Before each priority window and during cleanup, the duel gate checks life totals, failed draws, nonpositive toughness and lethal damage together. It applies all losses and deaths from that snapshot, then repeats until stable or the game ends. A simultaneous loss by both players ends in a draw. The [result tests](../test/magic-stack.test.ts) cover a saved draw with a spell still pending and the extra priority window and repeated cleanup required by CR 514.3a.
+
 **Still planned.** Match history, card-specific opening actions, triggers, combat abilities, attacks on planeswalkers and battles, commander damage and card effects. Check that the engine understands each card before enabling it. Keep manual play available for unsupported decks and variants.
 
 Separate three decisions in the Magic plugin.
@@ -187,8 +189,8 @@ Ann casts a spell dealing two damage to Bob's 2/2. Ann passes. Bob responds with
 
 1. **Format configuration and mode switch.** Resolve and persist the setup matrix above. Keep all format choices available in manual play. Enable automated play for the Casual duel initially. Preserve [manual phase tests](../test/phases.test.ts) and [Magic controls](../test/magic.test.ts). Add paired tests for the defaults above, scripted initialization and command bypasses. Extend [the catalog](../server/rules/catalog.ts) to list plugin books and gates. Regenerate with `node tools/rulebooks.ts`. Include CR numbers in trace names.
 2. **Turn skeleton.** Implement setup, saved decisions, phase projection, empty-stack priority and cleanup. Play two turns with empty boards. Restart at each prompt, compare public and private views, and prove no duplicated draws or skipped upkeep. Warn about deck problems privately and preserve the host override. Only offer supported plays.
-3. **Casting and responses.** Basic mana, land limits, stack display and payment are in turn practice. Extend the current failed-draw check to simultaneous state-based actions and add trigger ordering before enabling triggered abilities.
-4. **Playable duels.** Guided duels handle declarations, simultaneous combat damage, lethal damage and life loss. Add simultaneous losses, draws and zero toughness before adding abilities.
+3. **Casting and responses.** Basic mana, land limits, stack display and payment are in turn practice. Add trigger ordering before enabling triggered abilities.
+4. **Playable duels.** Guided duels handle declarations, simultaneous combat damage, nonpositive toughness, lethal damage, life loss, failed draws and simultaneous losses. Keep the saved draw and repeated cleanup tests passing as abilities are added.
 5. **Deck validation.** Exercise the six Constructed formats and individual Limited pools against fixed legality data. Verify that restoring a game after a data update preserves the original rules.
 6. **Free-for-all.** Pass the three-seat response and elimination tests above. Test simultaneous trigger ordering, attacks on different defenders and a multiplayer game reduced to two seats.
 7. **Commander and Brawl.** Run both duel and multiplayer fixtures. Test commander replacement choices, countered casts, independent tax counts and damage from two commanders controlled by one player. Verify that 21 combat damage from one commander ends a Commander duel but does not itself end Brawl.

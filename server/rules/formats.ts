@@ -40,7 +40,7 @@ export interface TurnState extends GateState {
   label: string
   priority?: number
   passes: number
-  winner?: number
+  winner?: number | null
   details?: string[]
   mana?: Record<number, string[]>
   stack?: GameCard[]
@@ -50,6 +50,7 @@ export interface TurnTable extends DecisionTable {
   field(seat: number): readonly GameCard[]
   print(card: GameCard): Print
   playPermanent(card: GameCard): void
+  stat(seat: number, label: string): number
   adjustStat(seat: number, label: string, delta: number): number
   bury(cards: GameCard[]): void
   tap(card: GameCard): void
@@ -59,7 +60,7 @@ export interface TurnTable extends DecisionTable {
   untap(seat: number): void
   draw(seat: number): boolean
   discard(seat: number, ids: string[]): void
-  finish(loser: number, winner: number, reason: string): void
+  finish(losers: number[], winner: number | null): void
 }
 
 export interface TurnRules {

@@ -139,7 +139,8 @@ export interface Asked { question: { step: number; title: string; text: string; 
 export interface Arrow { seat: number; from: Point; to: Point }
 export interface TableInfo {
   guide?: {
-    label: string; priority?: number; passes: number; winner?: number
+    label: string; priority?: number; passes: number
+    /** Absent while playing, null for a draw. */ winner?: number | null
     details?: string[]
     mana: Record<number, string[]>
     /** Bottom first. Only committed spells are public. */

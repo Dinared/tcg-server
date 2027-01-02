@@ -1,6 +1,5 @@
-import { field } from '../../server/cardDb.ts'
 import type { TurnTable } from '../../server/rules/formats.ts'
-import { spell } from './casting.ts'
+import { creatures } from './casting.ts'
 
 export interface Combat {
   active: number
@@ -16,14 +15,6 @@ export interface Combat {
 }
 interface Subject { state: Combat; table: TurnTable; value?: number }
 
-function creatures({ table }: Subject, seat: number) {
-  return table.field(seat).flatMap((card, i) => {
-    const p = table.print(card)
-    if (spell(p) !== 'creature') return []
-    const power = Number(field(p, 'power')), toughness = Number(field(p, 'toughness'))
-    return [{ card, id: card.id, power, toughness, label: `#${i + 1} ${p.name} ${power}/${toughness}` }]
-  })
-}
 const eligible = (s: Subject) => creatures(s, s.state.active).filter(c => !c.card.turn && s.state.ready?.includes(c.id))
 const attacking = (s: Subject) => creatures(s, s.state.active).filter(c => s.state.attackers?.includes(c.id))
 const defenders = (s: Subject) => creatures(s, s.state.order[1]).filter(c => !c.card.turn)
@@ -126,20 +117,11 @@ export function deal(s: Subject) {
   delete state.assigned
   const life = damage ? table.adjustStat(defender, 'Life', -damage) : undefined
   if (life !== undefined) table.say(defender, `takes ${damage} combat damage and has ${life} life`)
-  const dead = []
   state.details = []
   for (const seat of state.order) {
     for (const c of creatures(s, seat)) {
       const n = marked[c.id]
-      if (!n) continue
-      const lethal = n >= c.toughness
-      table.say(seat, `— ${c.label} takes ${n} damage${lethal ? ' and dies' : ''}`)
-      if (lethal) {
-        dead.push(c.card)
-        delete marked[c.id]
-      } else state.details.push(`${table.name(seat)} · ${c.label} · ${n} damage`)
+      if (n) table.say(seat, `— ${c.label} takes ${n} damage`)
     }
   }
-  if (dead.length) table.bury(dead)
-  return life !== undefined && life <= 0
 }

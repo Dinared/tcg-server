@@ -16,14 +16,23 @@ function cost(p: Print) {
 }
 
 /** No card text interpreter. Only single-faced, ability-free creatures and blank spell fixtures. */
-export function spell(p: Print) {
+function spell(p: Print) {
   const type = field(p, 'type').trim()
   if (p.faces.length > 1 || field(p, 'text').trim() || field(p, 'script').trim()) return
   if (/^(?:Artifact )?Creature(?:$| [-—] )/.test(type) &&
     /^\d+$/.test(field(p, 'power')) && Number.isSafeInteger(Number(field(p, 'power'))) &&
-    /^[1-9]\d*$/.test(field(p, 'toughness')) && Number.isSafeInteger(Number(field(p, 'toughness')))) return 'creature'
+    /^-?\d+$/.test(field(p, 'toughness')) && Number.isSafeInteger(Number(field(p, 'toughness')))) return 'creature'
   if (type === 'Instant') return 'instant'
   if (type === 'Sorcery') return 'sorcery'
+}
+
+export function creatures({ table }: { table: TurnTable }, seat: number) {
+  return table.field(seat).flatMap((card, i) => {
+    const p = table.print(card)
+    if (spell(p) !== 'creature') return []
+    const power = Number(field(p, 'power')), toughness = Number(field(p, 'toughness'))
+    return [{ card, id: card.id, power, toughness, label: `#${i + 1} ${p.name} ${power}/${toughness}` }]
+  })
 }
 
 interface Unit { mana: string; source?: string }

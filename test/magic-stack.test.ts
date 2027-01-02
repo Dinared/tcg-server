@@ -7,6 +7,8 @@ const phases = ['Untap', 'Upkeep', 'Draw', 'Main 1', 'Combat', 'Main 2', 'End', 
 const creature = { Type: 'Creature - Cat', Cost: '{W}', Power: '2', Toughness: '1' }
 const cards = {
   Plains: { Type: 'Basic Land - Plains' }, Island: { Type: 'Basic Land - Island' },
+  Zero: { ...creature, Toughness: '0', Cost: '{0}' },
+  Negative: { ...creature, Toughness: '-1', Cost: '{0}' },
   Large: { ...creature, Power: '3', Toughness: '3', Cost: '{0}' },
   Small: { ...creature, Toughness: '2', Cost: '{0}' },
   Huge: { ...creature, Power: '21', Cost: '{0}' },
@@ -344,4 +346,72 @@ test('declining all blocks deals full power and surviving attackers untap next t
   finishTurn(b, a)
   assert.equal(game.data.turn.n, 5)
   assert.equal(game.data.table[0].turn, 0)
+})
+
+test('nonpositive toughness is checked after resolution and before priority', t => {
+  const { a, b, game } = duel(t, { Zero: 1, Negative: 1 })
+  const grave = game.data.seats[0].piles[game.rules.discard!]
+  for (const name of ['Zero', 'Negative']) {
+    act(a, 'cast', name)
+    act(a, 'confirm')
+    assert.equal(game.info().guide!.stack[0].name, name)
+    assert.equal(game.data.table.length, 0)
+    pair(a, b)
+    assert.equal(game.data.table.length, 0)
+    assert.equal(game.data.prints[grave.at(-1)!.print].name, name)
+    assert.equal(game.info().guide!.priority, 0)
+  }
+})
+
+test('simultaneous losses and a creature death leave a saved draw with the stack intact', t => {
+  const { a, b, game, again } = duel(t, { Large: 1, Reply: 1 })
+  castFree(a, b, 'Large')
+  act(a, 'cast', 'Reply')
+  act(a, 'confirm')
+  act(a, 'pass')
+  act(b, 'cast', 'Other')
+  act(b, 'confirm')
+  act(b, 'pass')
+  // Stand in for simultaneous changes from the resolving instant.
+  game.data.seats[0].stats[0] = 0
+  game.data.seats[1].stats[0] = -2
+  const print = game.data.prints[game.data.table[0].print]
+  print.fields = { ...print.fields, Toughness: '0' }
+  act(a, 'pass')
+  assert.equal(game.info().guide!.winner, null)
+  assert.equal(game.info().guide!.priority, undefined)
+  assert.deepEqual(game.info().out, [0, 1])
+  assert.deepEqual(game.info().guide!.stack.map(c => c.name), ['Reply'])
+  assert.equal(game.data.table.length, 0)
+  for (const seat of [0, 1]) assert.equal(game.data.seats[seat].piles[game.rules.discard!].length, 1)
+  assert.equal(q(a), undefined)
+  assert.equal(q(b), undefined)
+  const room = again()
+  assert.deepEqual(room.game.info().guide, game.info().guide)
+  assert.equal(room.game.guidanceActive, false)
+  assert.throws(() => room.game.act(0, { do: 'byhand' }), /game is over/)
+})
+
+test('an action at cleanup gives priority and repeats cleanup after the stack clears', t => {
+  const { a, b, game, lines } = duel(t, { Large: 1, Reply: 1 })
+  castFree(a, b, 'Large')
+  for (let i = 0; i < 5; i++) {
+    if (choice(a, 'none')) act(a, 'none')
+    pair(a, b)
+  }
+  assert.equal(game.info().guide!.label, 'End step')
+  act(a, 'pass')
+  // Simulate a toughness bonus expiring in cleanup.
+  const print = game.data.prints[game.data.table[0].print]
+  print.fields = { ...print.fields, Toughness: '0' }
+  act(b, 'pass')
+  assert.equal(game.data.table.length, 0)
+  assert.equal(game.info().guide!.label, 'Cleanup')
+  assert.equal(game.info().guide!.priority, 0)
+  castFree(a, b, 'Reply')
+  assert.equal(game.info().guide!.label, 'Cleanup')
+  pair(a, b)
+  assert.equal(game.info().guide!.label, 'Upkeep')
+  assert.equal(game.info().guide!.priority, 1)
+  assert.equal(lines(a).filter(line => line.includes('Cleanup')).length, 2)
 })

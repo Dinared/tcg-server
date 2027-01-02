@@ -130,44 +130,46 @@ Begins at `starter`.
 Begins at `enter`.
 
 - `enter` Check turn-based actions (goes on by itself)
-  - to `over` if a player has lost
   - to `declare` if the duel continues and attackers must be declared
   - to `block` if the duel continues and defender must declare blocks
   - to `split` if the duel continues and damage needs dividing
-  - to `result` if the duel continues and all damage assigned; then deal damage simultaneously and check losses (510, 704)
+  - to `state` if the duel continues and all damage assigned; then deal damage simultaneously (510), give the active player priority (117.3a–b)
   - to `discard` if the duel continues and cleanup requires a discard
-  - to `enter` if the duel continues and cleanup is complete; then advance to the next step (500–514)
-  - to `priority` if the duel continues and an ordinary priority window begins; then give the active player priority (117.3a–b)
+  - to `state` if the duel continues and cleanup needs no discard; then remove marked damage (514.2)
+  - to `state` if the duel continues and an ordinary priority window begins; then give the active player priority (117.3a–b)
 - `priority` Priority (asks)
-  - `land` to `priority`; then play a land without using the stack (305.1)
-  - `tap` to `priority`; then resolve a mana ability immediately (605)
+  - `land` to `state`; then play a land without using the stack (305.1)
+  - `tap` to `state`; then resolve a mana ability immediately (605)
   - `cast` to `pay`; then propose a spell and lock its cost (601.2)
   - `pass` to `check`; then record the pass (117.3d)
 - `pay` Pay for the spell (asks)
   - `spend` to `pay`; then reserve a mana source
-  - `cancel` to `priority`; then abandon the uncommitted proposal
-  - `confirm` to `priority`; then pay and cast the spell (601.2h–i)
+  - `cancel` to `state`; then abandon the uncommitted proposal
+  - `confirm` to `state`; then pay and cast the spell (601.2h–i)
 - `check` Count consecutive passes (goes on by itself)
-  - to `priority` if another player can respond; then offer priority in turn order
-  - to `priority` if everyone passed with a spell pending; then resolve one spell (117.4), give the active player priority (117.3a–b)
-  - to `enter` if everyone passed on an empty stack (117.4); then clear priority, advance to the next step (500–514)
+  - to `state` if another player can respond; then offer priority in turn order
+  - to `state` if everyone passed with a spell pending; then resolve one spell (117.4), give the active player priority (117.3a–b)
+  - to `enter` if everyone passed on an empty stack (117.4); then clear priority, advance or repeat cleanup (514.3a)
 - `declare` Declare attackers (asks)
   - `toggle` to `declare`; then change proposed attackers
-  - `attack` to `priority`; then declare and tap attackers (508), give the active player priority (117.3a–b)
-  - `none` to `priority`; then skip blockers and damage after this window (508.8), give the active player priority (117.3a–b)
+  - `attack` to `state`; then declare and tap attackers (508), give the active player priority (117.3a–b)
+  - `none` to `state`; then skip blockers and damage after this window (508.8), give the active player priority (117.3a–b)
 - `block` Declare blockers (asks)
   - `choose` to `block`; then choose a blocker
   - `assign` to `block`; then propose a block
   - `remove` to `block`; then withdraw a proposed block
-  - `block` to `priority`; then declare blockers (509), give the active player priority (117.3a–b)
+  - `block` to `state`; then declare blockers (509), give the active player priority (117.3a–b)
 - `split` Assign combat damage (asks)
   - `point` to `enter`; then assign one point
   - `rest` to `enter`; then assign remaining power
-- `result` Check combat result (goes on by itself)
-  - to `over` if combat ended the game
-  - to `priority` if the duel continues; then give the active player priority (117.3a–b)
+- `state` Check state-based actions (goes on by itself)
+  - to `result`; then apply simultaneous losses and deaths until stable (704.3, 104.4a)
+- `result` Check duel result (goes on by itself)
+  - to `over` if the duel has ended
+  - to `priority` if the duel continues and a player receives priority
+  - to `enter` if the duel continues and cleanup needs no priority; then advance to the next step (500–514)
 - `discard` Cleanup (asks)
-  - `discard` to `enter`; then discard down to seven (514.1), advance to the next step (500–514)
+  - `discard` to `state`; then discard down to seven (514.1), remove marked damage (514.2)
 - `over` Game over (the end)
 
 ### Setting up Pokémon
