@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { Admin } from '../server/admin.ts'
-import { isHost, Limit, whoIs } from '../server/limits.ts'
+import { isHost, Limit, parsePublicUrl, whoIs } from '../server/limits.ts'
 import type { Plugins } from '../server/plugins.ts'
 import { Uploads } from '../server/uploads.ts'
 import { deck, setup, Viewer } from './room.ts'
@@ -109,4 +109,36 @@ test('a portrait shows for the others, also for who comes later, until it is rep
   a.do({ do: 'profile', profile: { name: 'Anna', color: '#445566' } }); assert.ok(!room.setPicture('no such key', 'portrait', one)); assert.deepEqual(seen(b), [`/up/${two}`, null])
   rooms.close(); const back = again().get(room.id)!, a2 = new Viewer(back, null, a.key), c = new Viewer(back, 'Cid'); assert.equal(a2.seat, 0); assert.deepEqual(seen(c), [`/up/${two}`, null, null])
   assert.ok(back.setPicture(a.key!, 'portrait', null)); assert.deepEqual(seen(c), [null, null, null]); assert.deepEqual(seen(new Viewer(back, null)), [null, null, null])
+})
+test('parsePublicUrl validates origins and clears empty values', () => {
+  assert.equal(parsePublicUrl(null), null)
+  assert.equal(parsePublicUrl('   '), null)
+  assert.equal(parsePublicUrl('https://foo-bar.trycloudflare.com/some/path?x=1'), 'https://foo-bar.trycloudflare.com')
+  assert.equal(parsePublicUrl(' http://127.0.0.1:8080/ '), 'http://127.0.0.1:8080')
+  for (const bad of ['javascript:alert(1)', 'ftp://example.com', 'https://user:pass@example.com', 'not a url', 123, {}]) {
+    assert.equal(parsePublicUrl(bad), undefined, `expected invalid for ${String(bad)}`)
+  }
+})
+test('rooms.setAddress broadcasts live address updates and applies to new joiners', t => {
+  const { rooms } = setup(t), room = rooms.create('test'), a = new Viewer(room, 'Ann')
+  assert.equal(rooms.address, null)
+  const firstWelcome = a.got.find(m => m.t === 'welcome')
+  assert.ok(firstWelcome?.t === 'welcome' && firstWelcome.room.address === null)
+
+  rooms.setAddress('https://live-test.trycloudflare.com')
+  assert.equal(rooms.address, 'https://live-test.trycloudflare.com')
+  assert.deepEqual(a.got.at(-1), { t: 'address', address: 'https://live-test.trycloudflare.com' })
+
+  const b = new Viewer(room, 'Bob')
+  const bWelcome = b.got.find(m => m.t === 'welcome')
+  assert.ok(bWelcome?.t === 'welcome' && bWelcome.room.address === 'https://live-test.trycloudflare.com')
+
+  rooms.setAddress(null)
+  assert.equal(rooms.address, null)
+  assert.deepEqual(a.got.at(-1), { t: 'address', address: null })
+  assert.deepEqual(b.got.at(-1), { t: 'address', address: null })
+
+  const c = new Viewer(room, 'Cid')
+  const cWelcome = c.got.find(m => m.t === 'welcome')
+  assert.ok(cWelcome?.t === 'welcome' && cWelcome.room.address === null)
 })

@@ -43,6 +43,7 @@ pub enum UserEvent {
         text: Option<String>,
         error: Option<String>,
     },
+    TunnelChanged,
 }
 
 #[derive(Debug, Deserialize)]
@@ -506,9 +507,15 @@ pub enum HostCommand {
         lan: bool,
         #[serde(default, rename = "publicUrl")]
         public_url: Option<String>,
+        #[serde(default)]
+        tunnel: bool,
     },
     #[serde(rename = "hostStopLocal")]
     HostStopLocal,
+    #[serde(rename = "hostStartTunnel")]
+    HostStartTunnel,
+    #[serde(rename = "hostStopTunnel")]
+    HostStopTunnel,
     #[serde(rename = "hostConnect")]
     HostConnect { url: String },
     #[serde(rename = "hostRetry")]

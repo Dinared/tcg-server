@@ -14,6 +14,17 @@ export function isHost(req: Pick<IncomingMessage, 'headers' | 'socket'>): boolea
   const host = (req.headers.host ?? '').replace(/:\d+$/, '')
   return local(req.socket.remoteAddress ?? '') && ['localhost', '127.0.0.1', '[::1]'].includes(host) && !['x-forwarded-for', 'x-forwarded-host', 'forwarded', 'x-real-ip', 'cf-connecting-ip'].some(h => req.headers[h])
 }
+/** Validates a runtime public URL override: null/empty clears it, valid http(s) URL normalizes to origin, anything else is undefined. */
+export function parsePublicUrl(raw: unknown): string | null | undefined {
+  if (raw === null) return null
+  if (typeof raw !== 'string') return undefined
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  if (!URL.canParse(trimmed)) return undefined
+  const u = new URL(trimmed)
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password || !u.hostname) return undefined
+  return u.origin
+}
 /** Lets everyone do something a number of times in a row, and after that only so often. */
 export class Limit {
   private left = new Map<string, { n: number; at: number }>()

@@ -181,12 +181,19 @@ const LAUNCHER_HTML: &str = r#"<!doctype html>
   <h2>Host locally</h2>
   <p class="muted" id="hostStatus">Local server stopped</p>
   <label><input id="lanCheck" type="checkbox"> Allow LAN / external connections (0.0.0.0)</label>
+  <label><input id="tunnelCheck" type="checkbox"> <span id="tunnelCheckLabel">Share over internet (Cloudflare Quick Tunnel — one-time ~38 MB download)</span></label>
   <div class="row"><input id="publicUrl" type="url" placeholder="Optional PUBLIC_URL (e.g. https://table.example.com)"></div>
   <div class="row">
     <button id="startLocalBtn" class="primary">Start local server</button>
     <button id="openLocalBtn" hidden>Open local lobby</button>
     <button id="stopLocalBtn" hidden>Stop local</button>
     <button id="diagBtn">Copy redacted diagnostics</button>
+  </div>
+  <div class="row" id="tunnelRow" hidden>
+    <span class="muted" id="tunnelStatus" style="margin:0;flex:1;">Tunnel stopped</span>
+    <button id="startTunnelBtn">Share via Cloudflare</button>
+    <button id="copyTunnelBtn" hidden>Copy public URL</button>
+    <button id="stopTunnelBtn" hidden>Stop tunnel</button>
   </div>
   <pre id="logs" hidden></pre>
 
@@ -227,6 +234,30 @@ const LAUNCHER_HTML: &str = r#"<!doctype html>
       $('openLocalBtn').hidden = !ev.running;
       $('stopLocalBtn').hidden = !ev.running;
       $('lanCheck').checked = !!ev.lan;
+      const t = ev.tunnel;
+      const tState = t?.state || 'stopped';
+      $('tunnelCheckLabel').textContent = t?.cached
+        ? 'Share over internet (Cloudflare Quick Tunnel)'
+        : 'Share over internet (Cloudflare Quick Tunnel — one-time ~38 MB download)';
+      $('tunnelRow').hidden = !ev.running && tState === 'stopped';
+      const fmtMb = b => `${(b / (1024 * 1024)).toFixed(1)} MB`;
+      if (tState === 'downloading') {
+        const prog = t.totalBytes ? `${fmtMb(t.downloadedBytes || 0)} / ${fmtMb(t.totalBytes)}` : fmtMb(t.downloadedBytes || 0);
+        $('tunnelStatus').textContent = `Downloading cloudflared (${prog})…`;
+      } else if (tState === 'starting') {
+        $('tunnelStatus').textContent = 'Starting Cloudflare tunnel…';
+      } else if (tState === 'running' && t.url) {
+        $('tunnelStatus').textContent = `Public link: ${t.url}`;
+      } else if (tState === 'error' && t.error) {
+        $('tunnelStatus').textContent = `Tunnel error: ${t.error}`;
+      } else {
+        $('tunnelStatus').textContent = 'Public tunnel stopped';
+      }
+      $('startTunnelBtn').hidden = !ev.running || tState === 'downloading' || tState === 'starting' || tState === 'running';
+      $('startTunnelBtn').textContent = t?.cached ? 'Share via Cloudflare' : 'Share via Cloudflare (~38 MB download)';
+      $('copyTunnelBtn').hidden = tState !== 'running' || !t?.url;
+      $('stopTunnelBtn').hidden = tState !== 'downloading' && tState !== 'starting' && tState !== 'running';
+      $('copyTunnelBtn').onclick = () => { if (t?.url) navigator.clipboard?.writeText(t.url).catch(() => {}); };
       if (ev.publicUrl && document.activeElement !== $('publicUrl')) $('publicUrl').value = ev.publicUrl;
       if (ev.lastRemoteUrl && !$('remoteUrl').value && document.activeElement !== $('remoteUrl')) $('remoteUrl').value = ev.lastRemoteUrl;
       renderRecent(ev.recentServers);
@@ -256,9 +287,11 @@ const LAUNCHER_HTML: &str = r#"<!doctype html>
   };
   $('quitStayBtn').onclick = () => { $('quitBox').hidden = true; send({ op: 'cancelQuit' }); };
   $('quitConfirmBtn').onclick = () => { $('quitBox').hidden = true; send({ op: 'confirmQuit' }); };
-  $('startLocalBtn').onclick = () => send({ op: 'hostStartLocal', lan: $('lanCheck').checked, publicUrl: $('publicUrl').value.trim() || null });
-  $('errStartBtn').onclick = () => send({ op: 'hostStartLocal', lan: false, publicUrl: null });
+  $('startLocalBtn').onclick = () => send({ op: 'hostStartLocal', lan: $('lanCheck').checked, publicUrl: $('publicUrl').value.trim() || null, tunnel: $('tunnelCheck').checked });
+  $('errStartBtn').onclick = () => send({ op: 'hostStartLocal', lan: false, publicUrl: null, tunnel: false });
   $('stopLocalBtn').onclick = () => send({ op: 'hostStopLocal' });
+  $('startTunnelBtn').onclick = () => send({ op: 'hostStartTunnel' });
+  $('stopTunnelBtn').onclick = () => send({ op: 'hostStopTunnel' });
   $('retryBtn').onclick = () => send({ op: 'hostRetry' });
   $('dismissErrBtn').onclick = () => { $('errBox').hidden = true; $('remoteUrl').focus(); };
   $('diagBtn').onclick = () => send({ op: 'hostExportDiagnostics' });
@@ -402,6 +435,7 @@ pub fn redact_text(input: &str) -> String {
     {
         out = out.replace(&user, "<home>");
     }
+    out = redact_trycloudflare_subdomains(&out);
     // Redact IPv4 literals.
     let tokens: Vec<String> = out
         .split_whitespace()
@@ -430,6 +464,30 @@ pub fn redact_text(input: &str) -> String {
         })
         .collect();
     tokens.join(" ")
+}
+
+fn redact_trycloudflare_subdomains(input: &str) -> String {
+    const SUFFIX: &str = ".trycloudflare.com";
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(idx) = rest.find(SUFFIX) {
+        let prefix = &rest[..idx];
+        let sub_start = prefix
+            .rfind(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .map(|p| p + 1)
+            .unwrap_or(0);
+        if sub_start < idx {
+            out.push_str(&prefix[..sub_start]);
+            out.push_str("<tunnel>");
+            out.push_str(SUFFIX);
+        } else {
+            out.push_str(prefix);
+            out.push_str(SUFFIX);
+        }
+        rest = &rest[idx + SUFFIX.len()..];
+    }
+    out.push_str(rest);
+    out
 }
 
 fn is_ipv4_like(s: &str) -> bool {
@@ -490,6 +548,15 @@ mod tests {
         assert!(red.contains("<ip>"));
         assert!(red.contains("<room>"));
         assert!(red.contains("<redacted>"));
+    }
+
+    #[test]
+    fn redacts_trycloudflare_subdomains_while_preserving_room_redaction() {
+        let raw = "INF | https://secret-slug-123.trycloudflare.com/t/AbCdEf123456 |";
+        let red = redact_text(raw);
+        assert!(!red.contains("secret-slug-123"));
+        assert!(!red.contains("AbCdEf123456"));
+        assert!(red.contains("<tunnel>.trycloudflare.com/t/<room>"));
     }
 
     #[test]

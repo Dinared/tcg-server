@@ -22,3 +22,7 @@
 - **`client/src/textures/wood.jpg`**: Embedded wood grain texture bundled in the repository client assets.
 - **Client audio & procedural synthesis**: Web Audio synthesized cues and any repository-bundled audio files follow the repository license unless noted alongside the asset.
 - **Card plugins & downloaded card art**: User-installed plugins, databases, and card artwork downloaded at runtime live in `DATA_DIR` and remain outside the core distributable.
+
+## Optional Runtime Downloads
+
+- **`cloudflared` (Cloudflare Tunnel, Apache-2.0)**: Not bundled in the distributable. When a host explicitly opts into Cloudflare Quick Tunnel sharing, `tabletop-desktop` downloads a pinned official release (`2026.12.2`) on demand into the runtime cache and verifies its SHA-256 checksum before execution.

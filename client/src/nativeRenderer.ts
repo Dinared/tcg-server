@@ -36,10 +36,19 @@ export interface NativeHostBridge {
   platform?: string
 }
 
+export interface NativeTunnelState {
+  state: 'stopped' | 'downloading' | 'starting' | 'running' | 'error'
+  url: string | null
+  error: string | null
+  downloadedBytes: number
+  totalBytes: number | null
+  cached: boolean
+}
+
 export type NativeHostEvent =
   | { type: 'spriteReady'; urls: string[] }
   | { type: 'spriteFailed'; urls: string[] }
-  | { type: 'hostState'; running: boolean; lan: boolean; url: string | null; publicUrl: string | null; dataDir: string; lanIps: string[]; connectedPlayers: number; activeTables: number; logs: string[] }
+  | { type: 'hostState'; running: boolean; lan: boolean; url: string | null; publicUrl: string | null; tunnel?: NativeTunnelState; dataDir: string; lanIps: string[]; connectedPlayers: number; activeTables: number; logs: string[] }
   | { type: 'quitConfirm'; players: number; tables: number }
   | { type: 'diagnostics'; report: Record<string, unknown> }
 
