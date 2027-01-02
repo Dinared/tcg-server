@@ -148,7 +148,13 @@ export function startCardTable(
       const whose = (seat: number) => seat === me ? 'You' : game.player(seat)?.name ?? 'Player'
       const status = guide.winner !== undefined ? (guide.winner === me ? 'You win' : `${whose(guide.winner)} wins`)
         : guide.priority === undefined ? 'Awaiting a decision' : `${whose(guide.priority)} ${guide.priority === me ? 'have' : 'has'} priority`
-      $('turn').replaceChildren(name, el('span', { textContent: guide.label }), el('b', { textContent: status }))
+      const pools = Object.entries(guide.mana).flatMap(([seat, pool]) => pool.length
+        ? [el('span', { className: 'manaPool', textContent: `${whose(Number(seat))} · ${pool.map(m => `{${m}}`).join(' ')}` })] : [])
+      const stack = guide.stack.map((item, i) => el('li', { title: item.id },
+        el('span', { textContent: item.name }), el('small', { textContent: whose(item.controller) }),
+        ...(i === guide.stack.length - 1 ? [el('strong', { textContent: 'Top' })] : [])))
+      $('turn').replaceChildren(name, el('span', { textContent: guide.label }), el('b', { textContent: status }), ...pools,
+        ...(stack.length ? [el('ol', { className: 'spellStack', ariaLabel: 'Spell stack, bottom to top' }, ...stack)] : []))
       return
     }
     $('turn').replaceChildren(name, ...(who ? [button('‹', () => game.send({ do: 'turnto', by: -1 }), { title: 'Previous turn', ariaLabel: 'Previous turn' })] : []),
@@ -245,7 +251,7 @@ export function startCardTable(
       el('option', { value: 'setup', textContent: 'Opening hands and mulligans' }),
       ...(m.offerTurns ? [el('option', { value: 'turns', textContent: 'Opening hands and turn practice' })] : []))
     guided.value = m.guided === 'turns' ? 'turns' : m.guided ? 'setup' : 'manual'
-    const practice = el('p', { textContent: 'Practice passing priority and discarding at cleanup on an empty board. Switch to manual play to use cards.' })
+    const practice = el('p', { textContent: 'Play basic lands, tap for mana and cast creatures without abilities. Use manual play for attacks or card effects.' })
     const warning = el('div', { role: 'alert' }, el('strong', { textContent: 'Some decks may not match this format.' }), ...m.warnings.map(textContent => el('p', { textContent })))
     const note = el('p', {})
     const start = el('button', { className: 'main', onclick: () => {
@@ -372,6 +378,7 @@ export function startCardTable(
     const box = $('asked'), byHand = $('byhand'); box.hidden = !a; byHand.hidden = !a || !!a.card || watching; setting = !!a; drawTurn(); if (!a) return
     byHand.textContent = game.info.guide ? 'Continue by hand' : 'Set up by hand instead'
     byHand.onclick = () => game.send({ do: 'byhand' })
+    box.classList.toggle('guided', !!game.info.guide)
     const parts = questionBox(a, watching, !!info.ours?.energyIcons, m => game.send(m)); box.replaceChildren(...parts); box.hidden = !parts.length
   }
 

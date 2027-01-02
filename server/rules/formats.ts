@@ -41,9 +41,17 @@ export interface TurnState extends GateState {
   priority?: number
   passes: number
   winner?: number
+  mana?: Record<number, string[]>
+  stack?: GameCard[]
 }
 
 export interface TurnTable extends DecisionTable {
+  field(seat: number): readonly GameCard[]
+  print(card: GameCard): Print
+  playPermanent(card: GameCard): void
+  tap(card: GameCard): void
+  cast(card: GameCard): void
+  resolve(card: GameCard, permanent: boolean): void
   phase(seat: number, turn: number, phase: number, label: string): void
   untap(seat: number): void
   draw(seat: number): boolean
@@ -52,6 +60,7 @@ export interface TurnTable extends DecisionTable {
 }
 
 export interface TurnRules {
+  readonly manualStackSlot?: string
   readonly gate: Gate<never>
   begin(c: FormatConfiguration, table: TurnTable, starter: number, step: number): void
   ask(c: FormatConfiguration, table: TurnTable, viewer: number | null): AskedCards | null

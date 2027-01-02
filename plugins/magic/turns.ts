@@ -1,5 +1,6 @@
 import { Gate, type Guard } from '../../server/rules/gate.ts'
-import type { FormatConfiguration, TurnRules, TurnState, TurnTable } from '../../server/rules/formats.ts'
+import { actions, type Casting, commit, endPayment, paymentChoices, paymentText, playLand, propose, reserve, resolve, tap } from './casting.ts'
+import type { FormatConfiguration, TurnRules, TurnTable } from '../../server/rules/formats.ts'
 import type { configuration } from './formats.ts'
 
 // The numeric phase is only a projection onto the eight buttons of the table.
@@ -22,7 +23,7 @@ const after: Record<Step, Step> = {
   beginCombat: 'attackers', attackers: 'endCombat', endCombat: 'postcombat',
   postcombat: 'end', end: 'cleanup', cleanup: 'untap',
 }
-interface State extends TurnState {
+interface State extends Casting {
   current: Step
   order: number[]
   active: number
@@ -33,12 +34,14 @@ interface Subject {
   table: TurnTable
   rules: ReturnType<typeof configuration>
   ids?: string[]
+  value?: number
 }
 function subject(c: FormatConfiguration, table: TurnTable): Subject {
   return { state: c.turns as State, rules: c as ReturnType<typeof configuration>, table }
 }
 
 function enter({ state: s, table }: Subject, step: Step) {
+  s.mana = {}
   s.current = step
   const [phase, label] = steps[step]
   s.label = label
@@ -47,6 +50,7 @@ function enter({ state: s, table }: Subject, step: Step) {
 
 function beginTurn(s: Subject) {
   const { state, table } = s
+  state.landPlayed = false
   state.number++
   enter(s, 'untap')
   table.untap(state.active)
@@ -70,6 +74,7 @@ function advance(s: Subject) {
 }
 
 function finish({ state, table }: Subject, loser: number, reason: string) {
+  delete state.payment
   state.winner = state.order.find(n => n !== loser)!
   delete state.priority
   state.passes = 0
@@ -79,15 +84,18 @@ function finish({ state, table }: Subject, loser: number, reason: string) {
 const excess = (s: Subject) => Math.max(0, s.table.hand(s.state.active).length - 7)
 const guard = (name: string, test: (s: Subject) => boolean): Guard<Subject> => ({ name, why: s => test(s) ? null : name })
 const live = guard('the duel continues', s => s.state.winner === undefined)
-const give = { name: 'give the active player priority (117.3a)', run({ state }: Subject) { state.priority = state.active } }
+const give = { name: 'give the active player priority (117.3a–b)', run({ state }: Subject) { state.priority = state.active } }
 const complete = { name: 'advance to the next step (500–514)', run: advance }
 
-const gate = new Gate<Subject>('Duel turns with an empty stack (CR 117, 500–514)', 'enter', [
+const gate = new Gate<Subject>('Duel turns and priority (CR 117, 405, 500–514)', 'enter', [
   { id: 'enter', kind: 'pass', title: 'Check turn-based actions' },
-  { id: 'priority', kind: 'ask', title: 'Priority', text: s => s.state.passes ? 'The other player passed. Pass to finish this step or phase.' : 'The stack is empty. You have priority.',
-    choices: () => [{ port: 'pass', label: 'Pass priority' }] },
+  { id: 'priority', kind: 'ask', title: 'Priority', text: ({ state }) => {
+    if (state.stack?.length) return state.passes ? 'Pass to resolve the top spell.' : 'You have priority. The stack is shown in order of casting.'
+    return state.passes ? 'The other player passed. Pass to finish this step or phase.' : 'The stack is empty. You have priority.'
+  }, choices: s => actions(s, s.state.priority === s.state.active && !s.state.stack?.length && ['precombat', 'postcombat'].includes(s.state.current)) },
+  { id: 'pay', kind: 'ask', title: 'Pay for the spell', text: paymentText, choices: paymentChoices },
   { id: 'check', kind: 'pass', title: 'Count consecutive passes' },
-  { id: 'declare', kind: 'ask', title: 'Declare attackers', text: () => 'There are no creatures on the battlefield.',
+  { id: 'declare', kind: 'ask', title: 'Declare attackers', text: () => 'Combat with attackers requires manual play.',
     choices: () => [{ port: 'none', label: 'Attack with no creatures' }] },
   { id: 'discard', kind: 'ask', title: 'Cleanup', text: s => `Discard ${excess(s)} to keep seven cards.`,
     choices: () => [{ port: 'discard', label: 'Discard' }] },
@@ -100,15 +108,23 @@ const gate = new Gate<Subject>('Duel turns with an empty stack (CR 117, 500–51
   { from: 'discard', port: 'discard', to: 'enter', then: [{ name: 'discard down to seven (514.1)', run: s => s.table.discard(s.state.active, s.ids!) }, complete] },
   { from: 'enter', port: 'on', to: 'enter', when: [live, guard('cleanup is complete', s => s.state.current === 'cleanup' && !excess(s))], then: [complete] },
   { from: 'enter', port: 'on', to: 'priority', when: [live, guard('an ordinary priority window begins', s => !['attackers', 'cleanup'].includes(s.state.current))], then: [give] },
+  { from: 'priority', port: 'land', to: 'priority', then: [{ name: 'play a land without using the stack (305.1)', run: playLand }] },
+  { from: 'priority', port: 'tap', to: 'priority', then: [{ name: 'resolve a mana ability immediately (605)', run: tap }] },
+  { from: 'priority', port: 'cast', to: 'pay', then: [{ name: 'propose a spell and lock its cost (601.2)', run: propose }] },
+  { from: 'pay', port: 'spend', to: 'pay', then: [{ name: 'reserve a mana source', run: reserve }] },
+  { from: 'pay', port: 'cancel', to: 'priority', then: [{ name: 'abandon the uncommitted proposal', run: endPayment }] },
+  { from: 'pay', port: 'confirm', to: 'priority', then: [{ name: 'pay and cast the spell (601.2h–i)', run: commit }] },
   { from: 'priority', port: 'pass', to: 'check', then: [{ name: 'record the pass (117.3d)', run({ state }) { state.passes++ } }] },
   { from: 'check', port: 'on', to: 'priority', when: [guard('another player can respond', s => s.state.passes < s.state.order.length)],
-    then: [{ name: 'offer priority in turn order', run({ state }) { state.priority = state.order[state.passes] } }] },
-  { from: 'check', port: 'on', to: 'enter', when: [guard('everyone passed on an empty stack (117.4)', s => s.state.passes === s.state.order.length)],
+    then: [{ name: 'offer priority in turn order', run({ state }) { state.priority = state.order[(state.order.indexOf(state.priority!) + 1) % state.order.length] } }] },
+  { from: 'check', port: 'on', to: 'priority', when: [guard('everyone passed with a spell pending', s => s.state.passes === s.state.order.length && !!s.state.stack?.length)],
+    then: [{ name: 'resolve one spell (117.4)', run: resolve }, give] },
+  { from: 'check', port: 'on', to: 'enter', when: [guard('everyone passed on an empty stack (117.4)', s => s.state.passes === s.state.order.length && !s.state.stack?.length)],
     then: [{ name: 'clear priority', run({ state }) { state.passes = 0; delete state.priority } }, complete] },
 ])
 
 export const turns: TurnRules = {
-  gate,
+  gate, manualStackSlot: 'spell',
   begin(c, table, starter, step) {
     const state: State = { ...gate.begin(), step, current: 'untap', label: '', active: starter, number: 0, passes: 0,
       order: [starter, ...c.seats.filter(n => n !== starter)] }
@@ -120,7 +136,7 @@ export const turns: TurnRules = {
   ask(c, table, viewer) {
     const s = subject(c, table), { state } = s, place = gate.place(state)
     if (place.kind !== 'ask') return null
-    const seat = state.priority ?? state.active
+    const seat = state.payment?.caster ?? state.priority ?? state.active
     if (viewer !== seat) return { card: null, waiting: [table.name(seat)], question: null }
     return { card: null, waiting: [], question: {
       step: state.step, title: place.id === 'priority' ? state.label : place.title, text: place.text(s), choices: place.choices(s),
@@ -129,13 +145,13 @@ export const turns: TurnRules = {
   },
   answer(c, table, seat, answer) {
     const s = subject(c, table), q = this.ask(c, table, seat)?.question
-    if (!q || answer.step !== q.step || answer.value !== undefined || answer.port !== q.choices[0].port) return false
+    if (!q || answer.step !== q.step || !q.choices.some(choice => choice.port === answer.port && choice.value === answer.value)) return false
     const ids = answer.ids
     if (q.cards) {
       if (!ids || ids.length !== q.least || new Set(ids).size !== ids.length || ids.some(id => !q.cards!.some(x => x.card.id === id))) return false
     } else if (ids) return false
     const about = () => table.name(seat)
-    if (gate.take(s.state, answer.port, { ...s, ids }, table.trace, about)) return false
+    if (gate.take(s.state, answer.port, { ...s, ids, value: answer.value }, table.trace, about)) return false
     gate.settle(s.state, s, table.trace, about)
     return true
   },
