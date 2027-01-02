@@ -7,19 +7,20 @@ use std::time::{Duration, Instant};
 use cef::rc::Rc;
 use cef::{
     AcceleratedPaintInfo, App, Browser, BrowserProcessHandler, CefString, Client, CommandLine,
-    DisplayHandler, Frame, ImplApp, ImplBrowser, ImplBrowserProcessHandler, ImplClient, ImplCommandLine,
+    ContextMenuHandler, ContextMenuParams, DisplayHandler, Frame, ImplApp, ImplBrowser,
+    ImplBrowserProcessHandler, ImplClient, ImplCommandLine, ImplContextMenuHandler,
     ImplDisplayHandler, ImplFrame, ImplLifeSpanHandler, ImplListValue, ImplLoadHandler,
-    ImplMediaAccessCallback, ImplPermissionHandler, ImplPermissionPromptCallback,
-    ImplProcessMessage, ImplRenderHandler, ImplRenderProcessHandler, ImplV8Context,
-    ImplV8Handler, ImplV8Value, LifeSpanHandler, LoadHandler, LogSeverity, MediaAccessCallback,
-    PaintElementType, PermissionHandler, PermissionPromptCallback, PermissionRequestResult,
-    ProcessId, ProcessMessage, Rect, RenderHandler, RenderProcessHandler, ScreenInfo,
-    TransitionType, V8Context,
-    V8Handler, V8Value, WrapApp, WrapBrowserProcessHandler, WrapClient, WrapDisplayHandler,
+    ImplMediaAccessCallback, ImplMenuModel, ImplPermissionHandler, ImplPermissionPromptCallback,
+    ImplProcessMessage, ImplRenderHandler, ImplRenderProcessHandler, ImplRunContextMenuCallback,
+    ImplV8Context, ImplV8Handler, ImplV8Value, LifeSpanHandler, LoadHandler, LogSeverity,
+    MediaAccessCallback, MenuModel, PaintElementType, PermissionHandler, PermissionPromptCallback,
+    PermissionRequestResult, ProcessId, ProcessMessage, Rect, RenderHandler, RenderProcessHandler,
+    RunContextMenuCallback, ScreenInfo, TransitionType, V8Context, V8Handler, V8Value, WrapApp,
+    WrapBrowserProcessHandler, WrapClient, WrapContextMenuHandler, WrapDisplayHandler,
     WrapLifeSpanHandler, WrapLoadHandler, WrapPermissionHandler, WrapRenderHandler,
     WrapRenderProcessHandler, WrapV8Handler, wrap_app, wrap_browser_process_handler, wrap_client,
-    wrap_display_handler, wrap_life_span_handler, wrap_load_handler, wrap_permission_handler,
-    wrap_render_handler, wrap_render_process_handler, wrap_v8_handler,
+    wrap_context_menu_handler, wrap_display_handler, wrap_life_span_handler, wrap_load_handler,
+    wrap_permission_handler, wrap_render_handler, wrap_render_process_handler, wrap_v8_handler,
 };
 use serde::Deserialize;
 use winit::event_loop::EventLoopProxy;
@@ -35,6 +36,13 @@ pub enum UserEvent {
     PumpCef,
     Redraw,
     Title(String),
+    ClipboardPaste(String),
+    ClipboardResult {
+        id: u64,
+        ok: bool,
+        text: Option<String>,
+        error: Option<String>,
+    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -515,6 +523,20 @@ pub enum HostCommand {
         #[serde(default)]
         value: Option<String>,
     },
+    #[serde(rename = "clipboardWrite")]
+    ClipboardWrite {
+        #[serde(default)]
+        id: u64,
+        #[serde(default)]
+        text: String,
+    },
+    #[serde(rename = "clipboardRead")]
+    ClipboardRead {
+        #[serde(default)]
+        id: u64,
+    },
+    #[serde(rename = "clipboardPaste")]
+    ClipboardPaste,
     #[serde(rename = "confirmQuit")]
     ConfirmQuit,
     #[serde(rename = "cancelQuit")]
@@ -827,8 +849,288 @@ wrap_render_process_handler! {
                 cef::V8Propertyattribute::default(),
             );
 
-            // Sync cross-server player profile/portrait/mat before any page script executes.
+            // Bridge navigator.clipboard and editable-field context menu / paste through OS clipboard.
             let url = CefString::from(&frame.url()).to_string();
+            if url.starts_with("http://") || url.starts_with("https://") {
+                const CLIPBOARD_BRIDGE_JS: &str = r#"(() => {
+  if (window.__nativeClipboard) return;
+  const send = payload => {
+    try { window.__nativeHost?.send(JSON.stringify(payload)); return true; } catch { return false; }
+  };
+  let nextId = 1;
+  const pending = new Map();
+  let pendingPasteTarget = null;
+
+  const request = (op, extra) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    const timer = setTimeout(() => {
+      if (!pending.has(id)) return;
+      pending.delete(id);
+      reject(new Error('Clipboard request timed out'));
+    }, 2500);
+    pending.set(id, { resolve, reject, timer });
+    if (!send(Object.assign({ op, id }, extra))) {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(new Error('Native host bridge unavailable'));
+    }
+  });
+
+  const nonTextInputTypes = new Set([
+    'checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'hidden', 'image',
+  ]);
+  const isTextInput = el =>
+    el instanceof HTMLInputElement && !el.disabled && !nonTextInputTypes.has((el.type || 'text').toLowerCase());
+  const isEditable = el =>
+    ((isTextInput(el) || el instanceof HTMLTextAreaElement) && !el.readOnly && !el.disabled) ||
+    (el instanceof HTMLElement && el.isContentEditable);
+
+  const deepActiveElement = () => {
+    let el = document.activeElement;
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) {
+      el = el.shadowRoot.activeElement;
+    }
+    return el;
+  };
+  const activeTarget = explicit => {
+    if (explicit && explicit.isConnected) return explicit;
+    return deepActiveElement();
+  };
+
+  const getSelectionText = el => {
+    if (isTextInput(el) || el instanceof HTMLTextAreaElement) {
+      try {
+        if (typeof el.selectionStart === 'number' && typeof el.selectionEnd === 'number' && el.selectionStart < el.selectionEnd) {
+          return el.value.slice(el.selectionStart, el.selectionEnd);
+        }
+      } catch {}
+    }
+    try { return window.getSelection()?.toString() || ''; } catch { return ''; }
+  };
+
+  const fireInput = (el, inputType, data) => {
+    try {
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType, data }));
+    } catch {
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  };
+
+  const paste = (rawText, explicitTarget) => {
+    const text = String(rawText ?? '');
+    const stored = pendingPasteTarget;
+    pendingPasteTarget = null;
+    const el = activeTarget(explicitTarget || stored);
+    if (!el || !isEditable(el)) return;
+    if (deepActiveElement() !== el) {
+      try { el.focus(); } catch {}
+    }
+    let canceled = false;
+    try {
+      const dt = new DataTransfer();
+      dt.setData('text/plain', text);
+      const ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });
+      canceled = !el.dispatchEvent(ev);
+    } catch {}
+    if (canceled) return;
+
+    const isInput = el instanceof HTMLInputElement;
+    const insertVal = isInput
+      ? text.replace(/^[\r\n]+|[\r\n]+$/g, '').replace(/[\r\n]+/g, ' ')
+      : text.replace(/\r\n/g, '\n');
+
+    const before = (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) ? el.value : null;
+    let ok = false;
+    try { ok = document.execCommand('insertText', false, insertVal); } catch {}
+    if (before !== null && (!ok || (insertVal.length > 0 && el.value === before))) {
+      try {
+        const start = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+        const end = typeof el.selectionEnd === 'number' ? el.selectionEnd : el.value.length;
+        el.setRangeText(insertVal, start, end, 'end');
+      } catch {
+        el.value += insertVal;
+      }
+      fireInput(el, 'insertFromPaste', insertVal);
+    }
+  };
+
+  const copy = (cut, explicitTarget) => {
+    const el = activeTarget(explicitTarget);
+    const selected = getSelectionText(el);
+    if (!selected) return;
+    send({ op: 'clipboardWrite', id: 0, text: selected });
+    if (cut && el && isEditable(el)) {
+      if (deepActiveElement() !== el) {
+        try { el.focus(); } catch {}
+      }
+      const before = (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) ? el.value : null;
+      let ok = false;
+      try { ok = document.execCommand('delete'); } catch {}
+      if (before !== null && (!ok || el.value === before)) {
+        try {
+          const start = typeof el.selectionStart === 'number' ? el.selectionStart : 0;
+          const end = typeof el.selectionEnd === 'number' ? el.selectionEnd : 0;
+          if (end > start) {
+            el.setRangeText('', start, end, 'start');
+            fireInput(el, 'deleteByCut', null);
+          }
+        } catch {}
+      }
+    }
+  };
+
+  const resolve = msg => {
+    if (!msg || typeof msg.id !== 'number') return;
+    const entry = pending.get(msg.id);
+    if (!entry) return;
+    pending.delete(msg.id);
+    clearTimeout(entry.timer);
+    if (msg.ok) entry.resolve(msg.kind === 'read' ? String(msg.text ?? '') : undefined);
+    else entry.reject(new Error(msg.error || 'Clipboard operation failed'));
+  };
+
+  const clipApi = {
+    writeText: text => request('clipboardWrite', { text: String(text ?? '') }).then(() => undefined),
+    readText: () => request('clipboardRead', {}).then(v => String(v ?? '')),
+  };
+  try {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipApi });
+  } catch {
+    try {
+      if (navigator.clipboard) {
+        Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: clipApi.writeText });
+        Object.defineProperty(navigator.clipboard, 'readText', { configurable: true, value: clipApi.readText });
+      }
+    } catch {}
+  }
+
+  let menuEl = null;
+  const closeMenu = () => {
+    if (!menuEl) return;
+    try { if (typeof menuEl.hidePopover === 'function') menuEl.hidePopover(); } catch {}
+    menuEl.remove();
+    menuEl = null;
+  };
+  const makeItem = (label, enabled, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.disabled = !enabled;
+    Object.assign(b.style, {
+      display: 'block',
+      width: '100%',
+      textAlign: 'left',
+      padding: '6px 12px',
+      border: '0',
+      borderRadius: '5px',
+      background: 'transparent',
+      color: enabled ? '#f0f2f7' : '#7b879e',
+      font: '13px/1.35 system-ui, -apple-system, sans-serif',
+      cursor: enabled ? 'pointer' : 'default',
+    });
+    if (enabled) {
+      b.onmouseenter = () => { b.style.background = '#33415c'; };
+      b.onmouseleave = () => { b.style.background = 'transparent'; };
+      b.onclick = ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        closeMenu();
+        onClick();
+      };
+    }
+    return b;
+  };
+
+  window.addEventListener('contextmenu', e => {
+    if (e.defaultPrevented) return;
+    const rawTarget = e.target instanceof Element ? e.target : null;
+    const el = rawTarget ? rawTarget.closest('input, textarea, [contenteditable=""], [contenteditable="true"]') : null;
+    const editable = !!(el && isEditable(el));
+    const readonlyInput = !!(el && (isTextInput(el) || el instanceof HTMLTextAreaElement) && !editable);
+    const hasSel = getSelectionText(el || deepActiveElement()).length > 0;
+    if (!editable && !readonlyInput && !hasSel) return;
+
+    e.preventDefault();
+    closeMenu();
+    const box = document.createElement('div');
+    box.setAttribute('data-native-clip-menu', '1');
+    box.popover = 'manual';
+    Object.assign(box.style, {
+      position: 'fixed',
+      zIndex: '2147483647',
+      minWidth: '132px',
+      margin: '0',
+      padding: '4px',
+      border: '1px solid #3c475f',
+      borderRadius: '8px',
+      background: '#1d2330',
+      boxShadow: '0 10px 28px rgba(0, 0, 0, 0.5)',
+    });
+    box.onmousedown = ev => ev.preventDefault();
+    box.append(
+      makeItem('Cut', editable && hasSel, () => copy(true, el)),
+      makeItem('Copy', hasSel, () => copy(false, el)),
+      makeItem('Paste', editable, () => {
+        pendingPasteTarget = el;
+        if (el && deepActiveElement() !== el) {
+          try { el.focus(); } catch {}
+        }
+        send({ op: 'clipboardPaste' });
+      }),
+    );
+    if (editable || readonlyInput) {
+      box.append(makeItem('Select All', true, () => {
+        if (deepActiveElement() !== el) {
+          try { el.focus(); } catch {}
+        }
+        if (typeof el.select === 'function') {
+          try { el.select(); } catch {}
+        } else {
+          try {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const sel = window.getSelection();
+            sel?.removeAllRanges();
+            sel?.addRange(range);
+          } catch {}
+        }
+      }));
+    }
+
+    const host = (el && el.closest('dialog[open]')) || document.body || document.documentElement;
+    host.appendChild(box);
+    try { if (typeof box.showPopover === 'function') box.showPopover(); } catch {}
+    const rect = box.getBoundingClientRect();
+    const left = Math.max(4, Math.min(e.clientX, window.innerWidth - rect.width - 4));
+    const top = Math.max(4, Math.min(e.clientY, window.innerHeight - rect.height - 4));
+    box.style.left = `${left}px`;
+    box.style.top = `${top}px`;
+    menuEl = box;
+  }, false);
+
+  const dismissIfOutside = e => {
+    if (menuEl && !menuEl.contains(e.target)) closeMenu();
+  };
+  window.addEventListener('pointerdown', dismissIfOutside, true);
+  window.addEventListener('mousedown', dismissIfOutside, true);
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); }, true);
+  window.addEventListener('blur', closeMenu);
+  window.addEventListener('resize', closeMenu);
+
+  window.__nativeClipboard = { paste, copy, resolve };
+})();"#;
+                let mut retval = None;
+                let mut exc = None;
+                let _ = ctx.eval(
+                    Some(&CefString::from(CLIPBOARD_BRIDGE_JS)),
+                    Some(&CefString::from("desktop://clipboard-bridge")),
+                    1,
+                    Some(&mut retval),
+                    Some(&mut exc),
+                );
+            }
+
+            // Sync cross-server player profile/portrait/mat before any page script executes.
             if (url.starts_with("http://") || url.starts_with("https://"))
                 && let Ok(guard) = self.shared.profile_file.lock()
                 && let Some(path) = guard.as_ref()
@@ -1175,12 +1477,96 @@ wrap_load_handler! {
     }
 }
 
+wrap_context_menu_handler! {
+    struct DesktopContextMenuHandler;
+
+    impl ContextMenuHandler {
+        fn on_before_context_menu(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _params: Option<&mut ContextMenuParams>,
+            model: Option<&mut MenuModel>,
+        ) {
+            if let Some(m) = model {
+                m.clear();
+            }
+        }
+
+        fn run_context_menu(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _params: Option<&mut ContextMenuParams>,
+            _model: Option<&mut MenuModel>,
+            callback: Option<&mut RunContextMenuCallback>,
+        ) -> ::std::os::raw::c_int {
+            if let Some(cb) = callback {
+                cb.cancel();
+            }
+            1
+        }
+    }
+}
+
+fn js_json_literal(value: &serde_json::Value) -> Option<String> {
+    serde_json::to_string(value)
+        .ok()
+        .map(|s| s.replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029"))
+}
+
 pub fn dispatch_host_event(frame: &Frame, event: &serde_json::Value) {
-    if let Ok(payload) = serde_json::to_string(event) {
+    if let Some(payload) = js_json_literal(event) {
         let js = format!("window.__nativeHostDispatch && window.__nativeHostDispatch({payload});");
         frame.execute_java_script(
             Some(&CefString::from(js.as_str())),
             Some(&CefString::from("desktop://event")),
+            1,
+        );
+    }
+}
+
+pub fn dispatch_clipboard_paste(frame: &Frame, text: &str) {
+    if let Some(payload) = js_json_literal(&serde_json::Value::String(text.to_owned())) {
+        let js = format!("window.__nativeClipboard && window.__nativeClipboard.paste({payload});");
+        frame.execute_java_script(
+            Some(&CefString::from(js.as_str())),
+            Some(&CefString::from("desktop://clipboard-paste")),
+            1,
+        );
+    }
+}
+
+pub fn dispatch_clipboard_copy(frame: &Frame, cut: bool) {
+    let flag = if cut { "true" } else { "false" };
+    let js = format!("window.__nativeClipboard && window.__nativeClipboard.copy({flag});");
+    frame.execute_java_script(
+        Some(&CefString::from(js.as_str())),
+        Some(&CefString::from("desktop://clipboard-copy")),
+        1,
+    );
+}
+
+pub fn dispatch_clipboard_result(
+    frame: &Frame,
+    id: u64,
+    ok: bool,
+    text: Option<&str>,
+    error: Option<&str>,
+) {
+    let payload_val = serde_json::json!({
+        "id": id,
+        "ok": ok,
+        "kind": if text.is_some() { "read" } else { "write" },
+        "text": text,
+        "error": error,
+    });
+    if let Some(payload) = js_json_literal(&payload_val) {
+        let js =
+            format!("window.__nativeClipboard && window.__nativeClipboard.resolve({payload});");
+        frame.execute_java_script(
+            Some(&CefString::from(js.as_str())),
+            Some(&CefString::from("desktop://clipboard-result")),
             1,
         );
     }
@@ -1198,6 +1584,10 @@ wrap_client! {
 
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
             Some(DesktopLifeSpanHandler::new(Arc::clone(&self.shared)))
+        }
+
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(DesktopContextMenuHandler::new())
         }
 
         fn permission_handler(&self) -> Option<PermissionHandler> {

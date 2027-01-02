@@ -2,6 +2,7 @@
 
 mod background;
 mod cef_host;
+mod clipboard;
 mod dice;
 mod effects;
 mod figures;
@@ -23,7 +24,9 @@ use std::collections::VecDeque;
 use std::env;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
@@ -32,9 +35,12 @@ use cef::{
     WindowInfo,
 };
 use background::SITE_COUNT;
-use cef_host::{AppShared, ClientShared, HostCommand, UserEvent, dispatch_host_event};
+use cef_host::{
+    AppShared, ClientShared, HostCommand, UserEvent, dispatch_clipboard_copy,
+    dispatch_clipboard_paste, dispatch_clipboard_result, dispatch_host_event,
+};
 use effects::{AuraInstance, ParticleInput};
-use input::InputState;
+use input::{ClipboardShortcut, InputState, KeyIntercept};
 use launcher::{
     DesktopState, LauncherServer, PlayerProfileStore, build_redacted_diagnostics, discover_lan_ips,
     query_connected_players,
@@ -387,10 +393,104 @@ struct DesktopAppState {
     last_cef_pump: Option<Instant>,
     benchmark_start: Option<Instant>,
     load_detected_at: Option<Instant>,
+    paste_in_flight: Arc<AtomicBool>,
     closing: bool,
 }
 
 impl DesktopAppState {
+    fn spawn_clipboard_paste(&self) {
+        if self.paste_in_flight.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let in_flight = Arc::clone(&self.paste_in_flight);
+        let proxy = self.proxy.clone();
+        let spawned = thread::Builder::new()
+            .name("clipboard-paste".into())
+            .spawn(move || {
+                let res = clipboard::read_text();
+                in_flight.store(false, Ordering::Release);
+                match res {
+                    Ok(text) => {
+                        let _ = proxy.send_event(UserEvent::ClipboardPaste(text));
+                    }
+                    Err(err) => {
+                        eprintln!("[clipboard] read failed: {err}");
+                    }
+                }
+            });
+        if let Err(err) = spawned {
+            self.paste_in_flight.store(false, Ordering::Release);
+            eprintln!("[clipboard] could not spawn paste thread: {err}");
+        }
+    }
+
+    fn spawn_clipboard_write(&self, id: u64, text: String) {
+        let proxy = self.proxy.clone();
+        let spawned = thread::Builder::new()
+            .name("clipboard-write".into())
+            .spawn(move || {
+                let res = clipboard::write_text(&text);
+                if id > 0 {
+                    let (ok, error) = match res {
+                        Ok(()) => (true, None),
+                        Err(err) => {
+                            eprintln!("[clipboard] write failed: {err}");
+                            (false, Some(err))
+                        }
+                    };
+                    let _ = proxy.send_event(UserEvent::ClipboardResult {
+                        id,
+                        ok,
+                        text: None,
+                        error,
+                    });
+                } else if let Err(err) = res {
+                    eprintln!("[clipboard] write failed: {err}");
+                }
+            });
+        if let Err(err) = spawned {
+            eprintln!("[clipboard] could not spawn write thread: {err}");
+            if id > 0 {
+                let _ = self.proxy.send_event(UserEvent::ClipboardResult {
+                    id,
+                    ok: false,
+                    text: None,
+                    error: Some(err.to_string()),
+                });
+            }
+        }
+    }
+
+    fn spawn_clipboard_read(&self, id: u64) {
+        let proxy = self.proxy.clone();
+        let spawned = thread::Builder::new()
+            .name("clipboard-read".into())
+            .spawn(move || {
+                let (ok, text, error) = match clipboard::read_text() {
+                    Ok(t) => (true, Some(t), None),
+                    Err(err) => {
+                        eprintln!("[clipboard] read failed: {err}");
+                        (false, None, Some(err))
+                    }
+                };
+                let _ = proxy.send_event(UserEvent::ClipboardResult {
+                    id,
+                    ok,
+                    text,
+                    error,
+                });
+            });
+        if let Err(err) = spawned {
+            eprintln!("[clipboard] could not spawn read thread: {err}");
+            let _ = self.proxy.send_event(UserEvent::ClipboardResult {
+                id,
+                ok: false,
+                text: None,
+                error: Some(err.to_string()),
+            });
+        }
+    }
+
     fn create_browser(&self, shared: Arc<ClientShared>, shared_texture: bool) {
         let [lw, lh] = shared.logical_size.lock().map(|g| *g).unwrap_or([1280, 720]);
         let window_info = WindowInfo {
@@ -1090,6 +1190,15 @@ impl DesktopAppState {
                         self.player_profile.save_path(path);
                     }
                 }
+                HostCommand::ClipboardWrite { id, text } => {
+                    self.spawn_clipboard_write(id, text);
+                }
+                HostCommand::ClipboardRead { id } => {
+                    self.spawn_clipboard_read(id);
+                }
+                HostCommand::ClipboardPaste => {
+                    self.spawn_clipboard_paste();
+                }
                 HostCommand::ConfirmQuit => {
                     self.quit_confirmed = true;
                     self.quit_prompt_active = false;
@@ -1413,6 +1522,21 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
                     window.set_title(&title);
                 }
             }
+            UserEvent::ClipboardPaste(text) => {
+                if let Some(frame) = self.client_shared.as_ref().and_then(|s| s.main_frame()) {
+                    dispatch_clipboard_paste(&frame, &text);
+                }
+            }
+            UserEvent::ClipboardResult {
+                id,
+                ok,
+                text,
+                error,
+            } => {
+                if let Some(frame) = self.client_shared.as_ref().and_then(|s| s.main_frame()) {
+                    dispatch_clipboard_result(&frame, id, ok, text.as_deref(), error.as_deref());
+                }
+            }
         }
     }
 
@@ -1535,8 +1659,28 @@ impl ApplicationHandler<UserEvent> for DesktopAppState {
                         _ => {}
                     }
                 }
-                if let Some(host) = &host {
-                    self.input.forward_key_event(host, &event);
+                match self.input.intercept_key_event(&event) {
+                    KeyIntercept::Forward => {
+                        if let Some(host) = &host {
+                            self.input.forward_key_event(host, &event);
+                        }
+                    }
+                    KeyIntercept::Swallow => {}
+                    KeyIntercept::Clipboard(ClipboardShortcut::Paste) => {
+                        self.spawn_clipboard_paste();
+                    }
+                    KeyIntercept::Clipboard(ClipboardShortcut::Copy) => {
+                        if let Some(frame) = self.client_shared.as_ref().and_then(|s| s.main_frame())
+                        {
+                            dispatch_clipboard_copy(&frame, false);
+                        }
+                    }
+                    KeyIntercept::Clipboard(ClipboardShortcut::Cut) => {
+                        if let Some(frame) = self.client_shared.as_ref().and_then(|s| s.main_frame())
+                        {
+                            dispatch_clipboard_copy(&frame, true);
+                        }
+                    }
                 }
             }
             WindowEvent::Ime(ime) => {
@@ -1798,6 +1942,7 @@ fn main() -> Result<()> {
         last_cef_pump: None,
         benchmark_start: None,
         load_detected_at: None,
+        paste_in_flight: Arc::new(AtomicBool::new(false)),
         closing: false,
     };
 

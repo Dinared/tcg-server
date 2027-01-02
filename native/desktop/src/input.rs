@@ -4,10 +4,24 @@ use cef::ImplBrowserHost;
 use cef::sys::cef_event_flags_t;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, Ime, KeyEvent as WinitKeyEvent, MouseButton, MouseScrollDelta};
-use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
 
 const MULTI_CLICK_WINDOW: Duration = Duration::from_millis(500);
 const MULTI_CLICK_DIST: i32 = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClipboardShortcut {
+    Copy,
+    Cut,
+    Paste,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyIntercept {
+    Forward,
+    Swallow,
+    Clipboard(ClipboardShortcut),
+}
 
 #[inline]
 const fn flag_bits(flag: cef_event_flags_t) -> u32 {
@@ -20,6 +34,7 @@ pub struct InputState {
     modifiers: u32,
     mouse_buttons: u32,
     last_click: Option<(Instant, MouseButton, (i32, i32), i32)>,
+    swallowed_keys: Vec<KeyCode>,
 }
 
 impl InputState {
@@ -30,6 +45,55 @@ impl InputState {
             modifiers: 0,
             mouse_buttons: 0,
             last_click: None,
+            swallowed_keys: Vec::new(),
+        }
+    }
+
+    pub fn intercept_key_event(&mut self, event: &WinitKeyEvent) -> KeyIntercept {
+        self.intercept_key_parts(
+            event.state,
+            event.repeat,
+            event.physical_key,
+            &event.logical_key,
+        )
+    }
+
+    fn intercept_key_parts(
+        &mut self,
+        state: ElementState,
+        repeat: bool,
+        physical_key: PhysicalKey,
+        logical_key: &Key,
+    ) -> KeyIntercept {
+        match state {
+            ElementState::Pressed => {
+                if let Some(shortcut) =
+                    detect_clipboard_shortcut_parts(self.modifiers, physical_key, logical_key)
+                {
+                    if let PhysicalKey::Code(code) = physical_key
+                        && !self.swallowed_keys.contains(&code)
+                    {
+                        self.swallowed_keys.push(code);
+                    }
+                    if repeat {
+                        KeyIntercept::Swallow
+                    } else {
+                        KeyIntercept::Clipboard(shortcut)
+                    }
+                } else {
+                    KeyIntercept::Forward
+                }
+            }
+            ElementState::Released => {
+                if let PhysicalKey::Code(code) = physical_key
+                    && let Some(idx) = self.swallowed_keys.iter().position(|&c| c == code)
+                {
+                    self.swallowed_keys.swap_remove(idx);
+                    KeyIntercept::Swallow
+                } else {
+                    KeyIntercept::Forward
+                }
+            }
         }
     }
 
@@ -235,6 +299,63 @@ impl InputState {
     }
 }
 
+pub fn detect_clipboard_shortcut_parts(
+    modifiers: u32,
+    physical_key: PhysicalKey,
+    logical_key: &Key,
+) -> Option<ClipboardShortcut> {
+    let ctrl = (modifiers & flag_bits(cef_event_flags_t::EVENTFLAG_CONTROL_DOWN)) != 0;
+    let shift = (modifiers & flag_bits(cef_event_flags_t::EVENTFLAG_SHIFT_DOWN)) != 0;
+    let alt = (modifiers & flag_bits(cef_event_flags_t::EVENTFLAG_ALT_DOWN)) != 0;
+    let cmd = (modifiers & flag_bits(cef_event_flags_t::EVENTFLAG_COMMAND_DOWN)) != 0;
+    if alt {
+        return None;
+    }
+
+    let letter = match logical_key {
+        Key::Character(s) if s.len() == 1 && s.as_bytes()[0].is_ascii_alphabetic() => {
+            Some(s.as_bytes()[0].to_ascii_lowercase())
+        }
+        _ => match physical_key {
+            PhysicalKey::Code(KeyCode::KeyC) => Some(b'c'),
+            PhysicalKey::Code(KeyCode::KeyX) => Some(b'x'),
+            PhysicalKey::Code(KeyCode::KeyV) => Some(b'v'),
+            _ => None,
+        },
+    };
+
+    let primary = if cfg!(target_os = "macos") {
+        cmd && !ctrl
+    } else {
+        ctrl && !cmd
+    };
+
+    if primary {
+        match letter {
+            Some(b'c') if !shift => return Some(ClipboardShortcut::Copy),
+            Some(b'x') if !shift => return Some(ClipboardShortcut::Cut),
+            Some(b'v') => return Some(ClipboardShortcut::Paste),
+            _ => {}
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    match physical_key {
+        PhysicalKey::Code(KeyCode::Insert) if shift && !ctrl && !cmd => {
+            return Some(ClipboardShortcut::Paste);
+        }
+        PhysicalKey::Code(KeyCode::Insert) if ctrl && !shift && !cmd => {
+            return Some(ClipboardShortcut::Copy);
+        }
+        PhysicalKey::Code(KeyCode::Delete) if shift && !ctrl && !cmd => {
+            return Some(ClipboardShortcut::Cut);
+        }
+        _ => {}
+    }
+
+    None
+}
+
 pub fn winit_mods_to_cef(mods: ModifiersState) -> u32 {
     let mut flags = 0u32;
     if mods.shift_key() {
@@ -388,5 +509,170 @@ mod tests {
             input.next_click_count(MouseButton::Left, (12, 11), t0 + Duration::from_millis(900)),
             1
         );
+    }
+
+    #[test]
+    fn intercepts_clipboard_shortcuts_and_swallows_repeats_and_releases() {
+        let mut input = InputState::new(1.0);
+        let ctrl = if cfg!(target_os = "macos") {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
+        let shift = ModifiersState::SHIFT;
+
+        input.set_modifiers(ctrl);
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Pressed,
+                false,
+                PhysicalKey::Code(KeyCode::KeyV),
+                &Key::Character("v".into()),
+            ),
+            KeyIntercept::Clipboard(ClipboardShortcut::Paste)
+        );
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Pressed,
+                true,
+                PhysicalKey::Code(KeyCode::KeyV),
+                &Key::Character("v".into()),
+            ),
+            KeyIntercept::Swallow
+        );
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Released,
+                false,
+                PhysicalKey::Code(KeyCode::KeyV),
+                &Key::Character("v".into()),
+            ),
+            KeyIntercept::Swallow
+        );
+        // Subsequent release with no matched press forwards normally.
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Released,
+                false,
+                PhysicalKey::Code(KeyCode::KeyV),
+                &Key::Character("v".into()),
+            ),
+            KeyIntercept::Forward
+        );
+
+        // Ctrl+Shift+V pastes, Ctrl+C copies, Ctrl+X cuts, Ctrl+A and Alt+V forward.
+        input.set_modifiers(ctrl | shift);
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Pressed,
+                false,
+                PhysicalKey::Code(KeyCode::KeyV),
+                &Key::Character("V".into()),
+            ),
+            KeyIntercept::Clipboard(ClipboardShortcut::Paste)
+        );
+        input.set_modifiers(ctrl);
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Pressed,
+                false,
+                PhysicalKey::Code(KeyCode::KeyC),
+                &Key::Character("c".into()),
+            ),
+            KeyIntercept::Clipboard(ClipboardShortcut::Copy)
+        );
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Pressed,
+                false,
+                PhysicalKey::Code(KeyCode::KeyX),
+                &Key::Character("x".into()),
+            ),
+            KeyIntercept::Clipboard(ClipboardShortcut::Cut)
+        );
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Pressed,
+                false,
+                PhysicalKey::Code(KeyCode::KeyA),
+                &Key::Character("a".into()),
+            ),
+            KeyIntercept::Forward
+        );
+        input.set_modifiers(ModifiersState::ALT);
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Pressed,
+                false,
+                PhysicalKey::Code(KeyCode::KeyV),
+                &Key::Character("v".into()),
+            ),
+            KeyIntercept::Forward
+        );
+
+        // Dvorak logical key takes precedence over physical key.
+        input.set_modifiers(ctrl);
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Pressed,
+                false,
+                PhysicalKey::Code(KeyCode::Period),
+                &Key::Character("v".into()),
+            ),
+            KeyIntercept::Clipboard(ClipboardShortcut::Paste)
+        );
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Pressed,
+                false,
+                PhysicalKey::Code(KeyCode::KeyV),
+                &Key::Character("k".into()),
+            ),
+            KeyIntercept::Forward
+        );
+
+        // Non-Latin logical key falls back to physical key.
+        assert_eq!(
+            input.intercept_key_parts(
+                ElementState::Pressed,
+                false,
+                PhysicalKey::Code(KeyCode::KeyV),
+                &Key::Character("м".into()),
+            ),
+            KeyIntercept::Clipboard(ClipboardShortcut::Paste)
+        );
+
+        #[cfg(not(target_os = "macos"))]
+        {
+            input.set_modifiers(shift);
+            assert_eq!(
+                input.intercept_key_parts(
+                    ElementState::Pressed,
+                    false,
+                    PhysicalKey::Code(KeyCode::Insert),
+                    &Key::Named(winit::keyboard::NamedKey::Insert),
+                ),
+                KeyIntercept::Clipboard(ClipboardShortcut::Paste)
+            );
+            assert_eq!(
+                input.intercept_key_parts(
+                    ElementState::Pressed,
+                    false,
+                    PhysicalKey::Code(KeyCode::Delete),
+                    &Key::Named(winit::keyboard::NamedKey::Delete),
+                ),
+                KeyIntercept::Clipboard(ClipboardShortcut::Cut)
+            );
+            input.set_modifiers(ctrl);
+            assert_eq!(
+                input.intercept_key_parts(
+                    ElementState::Pressed,
+                    false,
+                    PhysicalKey::Code(KeyCode::Insert),
+                    &Key::Named(winit::keyboard::NamedKey::Insert),
+                ),
+                KeyIntercept::Clipboard(ClipboardShortcut::Copy)
+            );
+        }
     }
 }
