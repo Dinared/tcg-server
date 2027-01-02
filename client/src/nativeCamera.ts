@@ -2,7 +2,7 @@ import { HOME, toSeat, type Seat } from '../../shared/layout.ts'
 import type { Gaze } from '../../shared/types.ts'
 import {
   applyQuat, cameraMatrices, clamp, quatFromYawPitch, smoothstep,
-  vec3Add, vec3Dist, vec3Len, vec3Lerp, vec3Norm, vec3Scale, vec3Sub,
+  vec3Add, vec3Dist, vec3Dot, vec3Len, vec3Lerp, vec3Norm, vec3Scale, vec3Sub,
   type Mat4, type Quat,
 } from './nativeMath.ts'
 import type { ListenerPose, Vec3 } from './tableRenderer.ts'
@@ -35,6 +35,10 @@ const clampSky = (v: Vec3): Vec3 => [
   clamp(v[1], SKY_MIN[1], SKY_MAX[1]),
   clamp(v[2], SKY_MIN[2], SKY_MAX[2]),
 ]
+const turnAway = (at: Vec3, to: Vec3, n: Vec3): Vec3 => {
+  const into = vec3Dot(vec3Sub(to, at), n)
+  return into < 0 ? vec3Add(to, vec3Scale(n, -into)) : to
+}
 
 export interface NativeCamera {
   readonly position: Vec3
@@ -55,6 +59,7 @@ export interface NativeCamera {
   visit(s: Seat): void
   reset(): void
   bounce(): void
+  shove(delta: Vec3, normal: Vec3): void
   flyKey(code: string, down: boolean): boolean
   flyFast(fast: boolean): void
   flyStop(): void
@@ -166,6 +171,11 @@ export function createNativeSeatCamera(home: Seat): NativeCamera {
       }
       dazed = DAZED
     },
+    shove(delta: Vec3, normal: Vec3) {
+      lean = [lean[0] + delta[0], Math.max(LOWEST - seat[1], lean[1] + delta[1]), lean[2] + delta[2]]
+      if (!gliding) leanTo = turnAway(lean, leanTo, normal)
+      apply()
+    },
     flyKey: () => false,
     flyFast: () => {},
     flyStop: () => {},
@@ -267,6 +277,11 @@ export function createNativeFlyCamera(watcherIndex = 0): NativeCamera {
     bounce() {
       cam.reset()
       dazed = DAZED
+    },
+    shove(delta: Vec3, normal: Vec3) {
+      at = clampSky(vec3Add(at, delta))
+      if (!gliding) to = clampSky(turnAway(at, to, normal))
+      apply()
     },
     flyKey(code: string, down: boolean): boolean {
       if (!Object.hasOwn(WAYS, code)) return false

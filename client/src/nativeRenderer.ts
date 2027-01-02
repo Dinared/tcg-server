@@ -8,15 +8,20 @@ import { places, type Slot } from '../../shared/ours.ts'
 import type { CardFront, CardView, Gaze, RollResult } from '../../shared/types.ts'
 import { cell, HAND, seatOf, SHARED, TABLE, type Zone } from '../../shared/zones.ts'
 import { NativeActionCam, type NativeCardPose } from './nativeActionCam.ts'
+import { NativeBackground } from './nativeBackground.ts'
 import { NativePlayback } from './nativeBattle.ts'
 import { createNativeFlyCamera, createNativeSeatCamera, type NativeCamera } from './nativeCamera.ts'
+import { dayAt, hourNow } from './nativeDaytime.ts'
 import { NativeDice } from './nativeDice.ts'
+import { NativeBumps, NativeFigures } from './nativeFigures.ts'
+import { NativeHolograms } from './nativeHolograms.ts'
 import {
   applyQuat, clamp, intersectPlaneY, ndcToScreen, projectPoint,
   quatFromAxisAngle, quatInvert, quatMul, quatSlerp, unprojectRay,
-  vec3Add, vec3Dist, vec3Dot, vec3Lerp, vec3Sub,
+  vec3Add, vec3Dist, vec3Lerp, vec3Sub,
   type Quat, type Ray,
 } from './nativeMath.ts'
+import { NativeSprites } from './nativeSprites.ts'
 import { options } from './options.ts'
 import type {
   ActionPanelState, FigureSpec, ListenerPose, MatSpec, PickedCard, Point2,
@@ -28,6 +33,23 @@ export interface NativeHostBridge {
   send(json: string): void
   version?: string
   platform?: string
+}
+
+export type NativeHostEvent =
+  | { type: 'spriteReady'; urls: string[] }
+  | { type: 'hostState'; running: boolean; lan: boolean; url: string | null; publicUrl: string | null; dataDir: string; lanIps: string[]; connectedPlayers: number; activeTables: number; logs: string[] }
+  | { type: 'quitConfirm'; players: number; tables: number }
+  | { type: 'diagnostics'; report: Record<string, unknown> }
+
+const hostEventListeners = new Set<(event: NativeHostEvent) => void>()
+
+export function onNativeHostEvent(fn: (event: NativeHostEvent) => void): () => void {
+  hostEventListeners.add(fn)
+  return () => { hostEventListeners.delete(fn) }
+}
+
+export function emitNativeHostEvent(event: NativeHostEvent) {
+  for (const fn of [...hostEventListeners]) fn(event)
 }
 
 export interface NativeRendererInit extends Pick<TableRendererInit, 'canvas' | 'seats' | 'me'> {
@@ -149,6 +171,27 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
   const dragged = new Map<string, Vec3>()
   const auras = new Map<string, AuraState>()
   const pretended = new Map<string, { pose: NativeCardPose; front?: CardFront }>()
+  const zoneLabels = new Map<string, string>((info?.zones ?? []).map(z => [z.key, z.label]))
+  const faced = !watching || (init.head ?? null) !== null
+
+  const figures = new NativeFigures(seats, me)
+  const bumps = new NativeBumps((seat, hard) => callbacks?.onBump(seat, hard))
+  const sprites = new NativeSprites()
+  const holograms = new NativeHolograms({
+    ours: info?.ours ?? null,
+    seats,
+    me,
+    worth: info?.worth ?? {},
+    zoneLabels,
+    spriteReady: front => options.sprites && sprites.ready(front),
+  })
+  const background = new NativeBackground()
+  const unsubscribeSpriteReady = onNativeHostEvent(event => {
+    if (event.type === 'spriteReady' && event.urls.length) {
+      sprites.markReady(event.urls)
+      frameDirty = true
+    }
+  })
 
   let focusId: string | null = null
   let hoveredId: string | null = null
@@ -247,6 +290,11 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
 
   const dice = new NativeDice((r, seat, text) => callbacks?.onRollDone(r, seat, text))
 
+  const sendDaylight = () => {
+    const day = dayAt(hourNow())
+    send({ op: 'setDaylight', ...day })
+  }
+
   send({
     op: 'initRoom',
     roomId: info?.id ?? '',
@@ -257,6 +305,9 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     slots,
   })
   sendOptions()
+  sendDaylight()
+  const daylightTimer = typeof setInterval === 'function' ? setInterval(sendDaylight, 60_000) : null
+  ;(daylightTimer as { unref?: () => void } | null)?.unref?.()
 
   const spot = (holder: number, zoneKey: string): Point2 => {
     const z = zones.get(zoneKey)
@@ -359,14 +410,12 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     }
 
     // Opponent hands sit near their back edge, fanned and rotated away so fronts remain hidden.
+    const hold = figures.hold(v.holder)
     const { step, bend } = opponentFan(n)
-    const dir = seat.yaw ? -1 : 1
-    const holdPos: Vec3 = [seat.x, 1.0, seat.z + dir * 2.0]
-    const holdQuat = quatMul(yawQ(seat.yaw), quatFromAxisAngle(X_AXIS, -0.35))
-    const localPos = applyQuat([a * step, -a * a * step * bend * 0.5, a * 0.01], holdQuat)
-    const wp = vec3Add(holdPos, localPos)
+    const localPos = applyQuat([a * step, -a * a * step * bend * 0.5, a * 0.01], hold.q)
+    const wp = vec3Add(hold.p, localPos)
     out.p = [wp[0], wp[1], wp[2]]
-    out.q = quatMul(quatMul(holdQuat, quatFromAxisAngle(Z_AXIS, -a * bend)), STAND)
+    out.q = quatMul(quatMul(hold.q, quatFromAxisAngle(Z_AXIS, -a * bend)), STAND)
     return 'world'
   }
 
@@ -496,10 +545,19 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     return null
   }
 
-  const mouthPosition = (seatIndex: number): Vec3 => {
-    const s = seats[seatIndex]
-    if (!s) return [0, 1.55, -3.5]
-    return [s.x, 1.55, s.z + (s.yaw ? -1 : 1) * 2.2]
+  const mouthPosition = (seatIndex: number): Vec3 => figures.mouth(seatIndex)
+
+  const buildViewsMap = () => {
+    const map = new Map<string, { view: CardView; pose: NativeCardPose; t: number }>()
+    for (const [id, c] of cards) {
+      const override = pretended.get(id)
+      map.set(id, {
+        view: c.view,
+        pose: override ? override.pose : c.now,
+        t: c.t,
+      })
+    }
+    return map
   }
 
   const flushMarks = () => {
@@ -591,6 +649,9 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     const visibleHand = closeUp ? [] : hand.map(serialize)
     const eye = shot.active ? shot.viewEye : camera.position
     const quat = shot.active ? shot.viewQuat : camera.quaternion
+    const viewsMap = buildViewsMap()
+    const holoData = linked ? holograms.serialize(eye, viewsMap) : { holograms: [], papers: [] }
+    const scrapsOut = linked ? holograms.buildScraps(viewsMap) : []
     send({
       op: 'frame',
       camera: {
@@ -604,6 +665,11 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
       auras: auraList,
       props: linked ? playback.activeProps : [],
       dice: linked ? dice.poses() : [],
+      figures: linked ? figures.serialize() : [],
+      holograms: holoData.holograms,
+      papers: holoData.papers,
+      scraps: scrapsOut,
+      sprites: linked ? sprites.active : [],
     })
   }
 
@@ -818,6 +884,9 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
         const mixing = (opt.shuffled === key(v) || opt.shuffled === `*/${v.zone}`) && v.zone !== HAND
         if (!changed && !mixing) continue
         const moved = old.zone !== v.zone
+        if (!instant && v.holder !== me && v.zone === TABLE) {
+          figures.touch(v.holder, [v.x, y, v.z])
+        }
         const tap = !moved && old.turn !== v.turn && old.x === v.x && old.z === v.z && old.faceUp === v.faceUp
         startCardAnim(c, {
           tap,
@@ -834,6 +903,7 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
         }
       }
       if (opt.instant) playback.stop()
+      holograms.sync(views, opt.played)
       frameDirty = true
     },
 
@@ -898,25 +968,10 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
       return layoutPileAt(p, piles, slotPlaces)
     },
     pickFigure(x: number, y: number, cardDistance: number): number | null {
-      const ray = aimRay(x, y)
-      let bestSeat: number | null = null
-      let bestDist = cardDistance
-      for (const s of seats) {
-        if (s.index === me) continue
-        const center: Vec3 = [s.x, 1.05, s.z + (s.yaw ? -1 : 1) * 2.15]
-        const oc = vec3Sub(center, ray.origin)
-        const proj = vec3Dot(oc, ray.dir)
-        if (proj <= 0 || proj >= bestDist) continue
-        const perpSq = vec3Dot(oc, oc) - proj * proj
-        if (perpSq <= FIGURE_RADIUS * FIGURE_RADIUS) {
-          bestDist = proj
-          bestSeat = s.index
-        }
-      }
-      return bestSeat
+      return figures.pickFigure(aimRay(x, y), cardDistance)
     },
-    pickWatcherHead() {
-      return null
+    pickWatcherHead(x: number, y: number, hasCard: boolean): number | null {
+      return figures.pickWatcherHead(aimRay(x, y), hasCard)
     },
 
     cameraLook(dx: number, dy: number) {
@@ -970,12 +1025,13 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
     },
     async setPlayers(input: { figures: FigureSpec[]; seats: Seat[]; mats: (MatSpec | null)[]; views: CardView[] }) {
       seats = input.seats.slice()
+      figures.seat(input.figures)
       const bounds = tableTop(input.seats.map(s => s.index), sharedZones)
       const edgeChanged = bounds.mats !== edge
       edge = bounds.mats
       const key = JSON.stringify([
         input.seats.map((s, i) => [s.index, input.mats[i]?.color ?? null, input.mats[i]?.pictureUrl ?? null]),
-        input.figures.map(f => [f.seat, f.color, f.online]),
+        input.figures.map(f => [f.seat, f.label, f.color, f.portraitUrl, f.online]),
       ])
       if (key !== lastLaidKey || edgeChanged) {
         lastLaidKey = key
@@ -984,7 +1040,7 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
           edge,
           seats: input.seats.map(s => ({ index: s.index, x: s.x, z: s.z, yaw: s.yaw })),
           mats: input.mats.map(m => (m ? { color: m.color, pictureUrl: m.pictureUrl } : null)),
-          figures: input.figures.map(f => ({ seat: f.seat, label: f.label, color: f.color, online: f.online })),
+          figures: input.figures.map(f => ({ seat: f.seat, label: f.label, color: f.color, portraitUrl: f.portraitUrl, online: f.online })),
         })
         if (edgeChanged) renderer.syncCards(input.views, { instant: true })
       }
@@ -1018,10 +1074,20 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
       }
       frameDirty = true
     },
-    setGaze() {},
-    setReach() {},
-    setMyReach() {},
-    resetFigures() {},
+    setGaze(seat: number, gaze: Gaze) {
+      figures.look(seat, gaze)
+      frameDirty = true
+    },
+    setReach(seat: number, at: [x: number, z: number] | null) {
+      figures.reach(seat, at)
+      frameDirty = true
+    },
+    setMyReach(at: Vec3 | null) {
+      figures.reachFor(at)
+    },
+    resetFigures() {
+      figures.letGo()
+    },
     playRoll(result: RollResult, seat: number, text: string) {
       dice.play(result, seat, text)
       frameDirty = true
@@ -1068,6 +1134,10 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
         dice.clear()
         auras.clear()
         pretended.clear()
+        holograms.clear()
+        sprites.clear()
+        figures.clear()
+        background.reset()
         send({ op: 'clearScope' })
       }
       frameDirty = true
@@ -1102,7 +1172,38 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
         callbacks?.onCameraMoved()
         frameDirty = true
       }
+      if (figures.talk(s => callbacks?.talkLevel(s) ?? 0)) frameDirty = true
+      const myFace = faced ? figures.myFace(camera.gaze()) : null
+      figures.mineAt = myFace
+      if (myFace) bumps.update(t, myFace, figures.faces(), camera)
+      if (figures.update(dt, s => counts.get(`${s}/${HAND}`) ?? 0, camera.position, camera.gaze())) frameDirty = true
       if (updateCards(dt)) frameDirty = true
+      const viewsMap = buildViewsMap()
+      const eyeNow = shot.active ? shot.viewEye : camera.position
+      const pointedOrDragged = dragged.keys().next().value ?? pointedId
+      if (holograms.update(dt, eyeNow, viewsMap, pointedOrDragged)) frameDirty = true
+      const drawnCards = [...viewsMap.entries()]
+        .filter(([, c]) => c.view.zone !== HAND)
+        .map(([id, c]) => ({
+          id,
+          view: c.view,
+          front: c.view.front,
+          faceUp: c.view.faceUp,
+          pose: c.pose,
+          facing: seats[c.view.holder]?.yaw,
+        }))
+      const spritesMoving = sprites.update({
+        cards: linked ? drawnCards : [],
+        eye: eyeNow,
+        nowMs: t,
+        reader: options.holograms ? holograms.reader : undefined,
+        only: shot.active && shot.animated ? playback.participants : null,
+        hidden: !linked || !options.sprites || (shot.active && !shot.animated),
+        pointed: pointedOrDragged,
+      })
+      if (spritesMoving) frameDirty = true
+      const bgPayload = background.update(callbacks?.clockNow() ?? null)
+      if (bgPayload) send({ op: 'setBackground', ...bgPayload })
       let aurasMoving = false
       for (const [id, st] of [...auras.entries()]) {
         if (!cards.has(id) || (st.leaving && st.k <= 0)) {
@@ -1132,6 +1233,7 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
       if (playing || shooting) frameDirty = true
       if (closeUp !== shot.active) {
         closeUp = shot.active
+        holograms.hidden = closeUp
         callbacks?.onShotChange(closeUp)
         frameDirty = true
       }
@@ -1154,6 +1256,8 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
       disposed = true
       if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId)
       rafId = 0
+      if (daylightTimer !== null && typeof clearInterval === 'function') clearInterval(daylightTimer)
+      unsubscribeSpriteReady()
       playback.stop()
       dice.clear()
       callbacks = null
@@ -1162,6 +1266,10 @@ export function createNativeRenderer(init: NativeRendererInit, host: NativeHostB
       dragged.clear()
       auras.clear()
       pretended.clear()
+      holograms.clear()
+      sprites.clear()
+      figures.clear()
+      background.reset()
       send({ op: 'clearScope' })
     },
   }
