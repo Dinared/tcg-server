@@ -106,9 +106,8 @@ fn run_write_cmd_with_timeout(
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    if let Some(handle) = writer {
-                        let _ = handle.join();
-                    }
+                    // Detach writer thread so inherited stdin FDs in grandchild processes
+                    // cannot block the timeout return.
                     return Err(CmdError::Failed(format!("{program} timed out")));
                 }
                 thread::sleep(Duration::from_millis(10));
@@ -116,18 +115,15 @@ fn run_write_cmd_with_timeout(
             Err(err) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                if let Some(handle) = writer {
-                    let _ = handle.join();
-                }
                 return Err(CmdError::Failed(format!("{program}: {err}")));
             }
         }
     };
 
-    let write_res = writer.and_then(|h| h.join().ok()).unwrap_or(Ok(()));
     if !status.success() {
         return Err(CmdError::Failed(format!("{program} exited with {status}")));
     }
+    let write_res = writer.and_then(|h| h.join().ok()).unwrap_or(Ok(()));
     if let Err(err) = write_res
         && err.kind() != ErrorKind::BrokenPipe
     {
@@ -183,12 +179,8 @@ fn run_read_cmd_with_timeout(
                 if Instant::now() >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    if let Some(h) = stdout_handle {
-                        let _ = h.join();
-                    }
-                    if let Some(h) = stderr_handle {
-                        let _ = h.join();
-                    }
+                    // Detach reader threads so inherited stdout/stderr FDs in grandchild
+                    // processes cannot defeat the timeout.
                     return Err(CmdError::Failed(format!("{program} timed out")));
                 }
                 thread::sleep(Duration::from_millis(10));
@@ -196,12 +188,6 @@ fn run_read_cmd_with_timeout(
             Err(err) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                if let Some(h) = stdout_handle {
-                    let _ = h.join();
-                }
-                if let Some(h) = stderr_handle {
-                    let _ = h.join();
-                }
                 return Err(CmdError::Failed(format!("{program}: {err}")));
             }
         }
@@ -546,13 +532,22 @@ mod tests {
     #[test]
     fn terminates_timed_out_subprocess() {
         let start = Instant::now();
+        let res = run_read_cmd_with_timeout("sleep", &["5"], &[], Duration::from_millis(80));
+        assert!(matches!(res, Err(CmdError::Failed(msg)) if msg.contains("timed out")));
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn timeout_does_not_block_on_inherited_pipes() {
+        let start = Instant::now();
         let res = run_read_cmd_with_timeout(
             "sh",
-            &["-c", "sleep 5"],
+            &["-c", "sleep 2; true"],
             &[],
             Duration::from_millis(80),
         );
         assert!(matches!(res, Err(CmdError::Failed(msg)) if msg.contains("timed out")));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(1));
     }
 }
