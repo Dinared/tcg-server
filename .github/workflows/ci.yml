@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'feat/**'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  headless-ci:
+    name: Headless JS + Rust + Sidecar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            native/target
+            native/bootstrapper/target
+          key: ${{ runner.os }}-cargo-ci-${{ hashFiles('native/Cargo.lock', 'native/bootstrapper/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-ci-
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run check
+
+      - name: Run JS test suite
+        run: npm test
+
+      - name: Build web client
+        run: npm run build
+
+      - name: Test Rust CLI crate
+        run: cargo test --locked --manifest-path native/Cargo.toml
+
+      - name: Build Rust CLI binary
+        run: cargo build --locked --manifest-path native/Cargo.toml
+
+      - name: Test Rust bootstrapper crate
+        run: cargo test --locked --manifest-path native/bootstrapper/Cargo.toml
+
+      - name: Run native CLI smoke tests
+        run: node --test native/smoke.test.ts
+
+      - name: Build Node SEA sidecar
+        run: node native/sidecar/build.mjs
+
+      - name: Run sidecar smoke test
+        run: node --test native/sidecar/smoke.test.ts
