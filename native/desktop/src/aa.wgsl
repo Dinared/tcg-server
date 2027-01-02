@@ -203,12 +203,12 @@ fn fs_fxaa(in: AaFullscreenOut) -> @location(0) vec4<f32> {
     return vec4<f32>(out_rgb, 1.0);
 }
 
-// ---- Very High Quality: SMAA 1x (3 passes, analytical trapezoid coverage + corner rounding + diagonal search) ----
+// ---- Very High / RTX Quality: Ultra SMAA (3 passes, analytical trapezoid coverage + corner rounding + H/V diagonal search) ----
 
-const SMAA_THRESHOLD: f32 = 0.05;
+const SMAA_THRESHOLD: f32 = 0.04;
 const SMAA_LOCAL_CONTRAST: f32 = 2.0;
-const SMAA_MAX_SEARCH_STEPS: i32 = 24;
-const SMAA_MAX_DIAG_STEPS: i32 = 8;
+const SMAA_MAX_SEARCH_STEPS: i32 = 32;
+const SMAA_MAX_DIAG_STEPS: i32 = 12;
 const SMAA_CORNER_ROUNDING: f32 = 0.25;
 
 fn max3(v: vec3<f32>) -> f32 {
@@ -366,6 +366,30 @@ fn smaa_diag_horizontal(at: vec2<i32>) -> vec2<f32> {
     return clamp(w, vec2<f32>(0.0), vec2<f32>(0.5));
 }
 
+fn smaa_diag_vertical(at: vec2<i32>) -> vec2<f32> {
+    let e = load_edge(at);
+    var w = vec2<f32>(0.0);
+    if e.g > 0.5 || load_edge(at + vec2<i32>(0, 1)).g > 0.5 {
+        // Ascending diagonal (up-right / down-left)
+        let d_ur = smaa_diag_search(at, vec2<i32>(1, -1));
+        let d_dl = smaa_diag_search(at, vec2<i32>(-1, 1));
+        if d_ur + d_dl >= 2 {
+            let span = f32(d_ur + d_dl + 1);
+            let a = smaa_trap_area(-0.5, 0.5, f32(d_ur), span);
+            w += a;
+        }
+        // Descending diagonal (up-left / down-right)
+        let d_ul = smaa_diag_search(at, vec2<i32>(-1, -1));
+        let d_dr = smaa_diag_search(at, vec2<i32>(1, 1));
+        if d_ul + d_dr >= 2 {
+            let span = f32(d_ul + d_dr + 1);
+            let a = smaa_trap_area(0.5, -0.5, f32(d_ul), span);
+            w += a;
+        }
+    }
+    return clamp(w, vec2<f32>(0.0), vec2<f32>(0.5));
+}
+
 @fragment
 fn fs_smaa_weight(in: AaFullscreenOut) -> @location(0) vec4<f32> {
     let at = vec2<i32>(in.clip_pos.xy);
@@ -472,6 +496,10 @@ fn fs_smaa_weight(in: AaFullscreenOut) -> @location(0) vec4<f32> {
         if load_edge(vec2<i32>(at.x, down_y)).g > 0.5 { e_down |= 1u; }
 
         var area = smaa_ortho_area(d_up, d_down, e_up, e_down);
+        let diag = smaa_diag_vertical(at);
+        if max(diag.x, diag.y) > max(area.x, area.y) {
+            area = diag;
+        }
         if d_up < 0.5 {
             if e_up == 2u && load_edge(vec2<i32>(at.x - 2, up_y)).g > 0.5 {
                 area.x *= SMAA_CORNER_ROUNDING;

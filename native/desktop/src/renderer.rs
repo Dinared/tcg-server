@@ -3223,7 +3223,7 @@ impl Renderer {
             matches!(scene.options.quality.as_str(), "high" | "veryhigh") && !scene.stress_mode;
         let aa_mode = AaMode::from_quality(&scene.options.quality, self.msaa4_supported);
         metrics.aa_mode = aa_mode.as_str().to_owned();
-        let use_msaa4 = aa_mode == AaMode::Msaa4x
+        let use_msaa4 = aa_mode.uses_msaa4()
             && self.pipelines_4x.is_some()
             && self.post.msaa.is_some()
             && self.depth_resolve_pipeline.is_some();
@@ -3734,7 +3734,10 @@ impl Renderer {
         }
 
         // Pass 5: Bilateral DoF blend + Three.js AgX tone mapping.
-        let (comp_color, pass6_resolve, pass6_depth) = if use_msaa4 {
+        let (comp_color, pass6_resolve, pass6_depth) = if use_msaa4 && aa_mode.uses_smaa() {
+            let msaa = self.post.msaa.as_ref().unwrap();
+            (&msaa.ldr_msaa_view, Some(&self.post.ldr_color_view), &msaa.depth_msaa_view)
+        } else if use_msaa4 {
             let msaa = self.post.msaa.as_ref().unwrap();
             (&msaa.ldr_msaa_view, Some(&view), &msaa.depth_msaa_view)
         } else if matches!(aa_mode, AaMode::Fxaa | AaMode::Smaa) {
@@ -3951,7 +3954,7 @@ impl Renderer {
                 aa.set_bind_group(1, &self.post.aa_ldr_bg, &[]);
                 aa.draw(0..3, 0..1);
             }
-            AaMode::Smaa => {
+            AaMode::Smaa | AaMode::Msaa4xSmaa => {
                 {
                     let mut p = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("smaa edge pass"),

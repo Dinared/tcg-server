@@ -8,6 +8,7 @@ pub enum AaMode {
     Fxaa,
     Msaa4x,
     Smaa,
+    Msaa4xSmaa,
 }
 
 impl AaMode {
@@ -15,7 +16,13 @@ impl AaMode {
         match quality {
             "low" => Self::None,
             "medium" => Self::Fxaa,
-            "veryhigh" => Self::Smaa,
+            "veryhigh" | "rtx" => {
+                if msaa4_supported {
+                    Self::Msaa4xSmaa
+                } else {
+                    Self::Smaa
+                }
+            }
             _ => {
                 if msaa4_supported {
                     Self::Msaa4x
@@ -26,12 +33,21 @@ impl AaMode {
         }
     }
 
+    pub fn uses_msaa4(self) -> bool {
+        matches!(self, Self::Msaa4x | Self::Msaa4xSmaa)
+    }
+
+    pub fn uses_smaa(self) -> bool {
+        matches!(self, Self::Smaa | Self::Msaa4xSmaa)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::None => "none",
             Self::Fxaa => "fxaa",
             Self::Msaa4x => "msaa4x",
             Self::Smaa => "smaa",
+            Self::Msaa4xSmaa => "msaa4x+smaa",
         }
     }
 }
@@ -453,10 +469,18 @@ mod tests {
         assert_eq!(AaMode::from_quality("medium", true), AaMode::Fxaa);
         assert_eq!(AaMode::from_quality("high", true), AaMode::Msaa4x);
         assert_eq!(AaMode::from_quality("high", false), AaMode::None);
-        assert_eq!(AaMode::from_quality("veryhigh", true), AaMode::Smaa);
+        assert_eq!(AaMode::from_quality("veryhigh", true), AaMode::Msaa4xSmaa);
+        assert_eq!(AaMode::from_quality("veryhigh", false), AaMode::Smaa);
+        assert_eq!(AaMode::from_quality("rtx", true), AaMode::Msaa4xSmaa);
+        assert_eq!(AaMode::from_quality("rtx", false), AaMode::Smaa);
         assert_eq!(AaMode::from_quality("unknown", true), AaMode::Msaa4x);
         assert_eq!(AaMode::from_quality("unknown", false), AaMode::None);
         assert_eq!(AaMode::Msaa4x.as_str(), "msaa4x");
+        assert_eq!(AaMode::Msaa4xSmaa.as_str(), "msaa4x+smaa");
+        assert!(AaMode::Msaa4xSmaa.uses_msaa4());
+        assert!(AaMode::Msaa4xSmaa.uses_smaa());
+        assert!(!AaMode::Msaa4x.uses_smaa());
+        assert!(!AaMode::Smaa.uses_msaa4());
     }
 
     #[test]
