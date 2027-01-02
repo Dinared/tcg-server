@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Tabletop
+Comment=Native tabletop card game client and local host
+Exec=AppRun
+Icon=tabletop
+Terminal=false
+Type=Application
+Categories=Game;BoardGame;

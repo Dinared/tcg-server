@@ -61,7 +61,10 @@ pub fn find_server_txt(
 pub fn discover_server_txt() -> Result<Option<(PathBuf, Destination)>> {
     let appimage = env::var_os("APPIMAGE").map(PathBuf::from);
     let owd = env::var_os("OWD").map(PathBuf::from);
-    let exe = env::current_exe().ok();
+    let exe = env::var_os("TABLETOP_PORTABLE_EXE")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| env::current_exe().ok());
     let cwd = env::current_dir().ok();
     let Some(path) = find_server_txt(
         appimage.as_deref(),
@@ -158,6 +161,23 @@ mod tests {
             Some(cwd_dir.join("server.txt"))
         );
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prefers_portable_exe_directory_on_windows() {
+        let root = temp_dir("portable");
+        let portable_dir = root.join("portable");
+        let cwd_dir = root.join("cwd");
+        fs::create_dir_all(&portable_dir).unwrap();
+        fs::create_dir_all(&cwd_dir).unwrap();
+        fs::write(portable_dir.join("server.txt"), "https://portable.example.com\n").unwrap();
+        fs::write(cwd_dir.join("server.txt"), "https://cwd.example.com\n").unwrap();
+        let portable_exe = portable_dir.join("tabletop.exe");
+        assert_eq!(
+            find_server_txt_for(None, None, Some(&portable_exe), Some(&cwd_dir), true),
+            Some(portable_dir.join("server.txt"))
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }
