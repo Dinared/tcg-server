@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { CardDb } from '../server/cardDb.ts'
+import { configuration, deckWarnings } from '../plugins/magic/formats.ts'
+import { table } from './course.ts'
+import type { Viewer } from './room.ts'
+
+const prompt = (v: Viewer) => v.got.findLast(m => m.t === 'chooseFormat')
+const vote = (v: Viewer) => v.got.findLast(m => m.t === 'vote')
+const propose = (v: Viewer, format?: string, confirmation?: string) => v.do({ do: 'propose', what: 'new-game', format, confirmation })
+
+test('Magic new game is host-only, defaults to Standard and checks decks privately before voting', t => {
+  const { all: [a, b], room, notices, load, again } = table(t, 'magic')
+  load(a, { Plains: 60 }); load(b, { Secret: 5 })
+  a.do({ do: 'draw', n: 1 })
+  propose(b, 'Commander')
+  assert.match(notices(b).at(-1)!, /host/)
+  propose(a, 'unknown')
+  assert.match(notices(a).at(-1)!, /Unknown game format/)
+  propose(a)
+  assert.equal(prompt(a)?.selected, 'Standard')
+  assert.ok(prompt(a)?.formats.includes('Commander'))
+  propose(a, 'Commander')
+  const warning = prompt(a)!
+  assert.ok(warning.confirmation)
+  assert.match(warning.warnings.join(' '), /Bob.*Duplicate/)
+  assert.doesNotMatch(JSON.stringify(warning), /Secret/)
+  assert.equal(prompt(b), undefined)
+  assert.ok(!vote(b)?.what)
+  assert.equal(a.hand().length, 1)
+  propose(a, 'Commander', warning.confirmation)
+  assert.equal(vote(b)?.name, 'Commander')
+  assert.equal(vote(b)?.ask, true)
+  assert.equal(room.game.info().format, undefined)
+  b.do({ do: 'agree', yes: true })
+  assert.equal(a.hand().length, 0)
+  assert.equal(room.game.info().format, 'Commander')
+  assert.equal(room.game.data.seats[1].stats[0], 40)
+  a.do({ do: 'draw', n: 1 })
+  assert.equal(again().game.info().format, 'Commander')
+})
+
+test('Magic warning overrides are bound to the reviewed format and deck lists, including through the vote', t => {
+  const { all: [a, b], load, room } = table(t, 'magic')
+  load(a, { Plains: 60 }); load(b, { Forest: 50 })
+  propose(a, 'Standard')
+  const token = prompt(a)!.confirmation!
+  propose(a, 'Modern', token)
+  assert.notEqual(prompt(a)?.confirmation, token)
+  const old = prompt(a)!.confirmation!
+  load(b, { Island: 42 })
+  propose(a, 'Modern', old)
+  assert.notEqual(prompt(a)?.confirmation, old)
+  assert.ok(!vote(b)?.what)
+  propose(a, 'Modern', prompt(a)?.confirmation)
+  assert.ok(vote(b)?.ask)
+  load(b, { Island: 41 })
+  b.do({ do: 'agree', yes: true })
+  assert.equal(room.game.info().format, undefined)
+  propose(a, 'Casual / Freeform')
+  assert.equal(vote(b)?.name, 'Casual / Freeform')
+  b.do({ do: 'agree', yes: false })
+  assert.equal(room.game.info().format, undefined)
+  propose(a, 'Casual / Freeform')
+  b.do({ do: 'agree', yes: true })
+  assert.equal(room.game.info().format, 'Casual / Freeform')
+})
+
+test('Magic setup depends on both format and initial seating', () => {
+  for (const [format, n, life, free, skip, damage] of [
+    ['Standard', 2, 20, 0, true, null], ['Commander', 2, 40, 0, true, 21], ['Commander', 4, 40, 1, false, 21],
+    ['Brawl', 2, 25, 1, true, null], ['Brawl', 3, 30, 1, false, null], ['Casual / Freeform', 3, 20, 1, false, null],
+  ] as const) {
+    const c = configuration(format, Array.from({ length: n }, (_, i) => i))
+    assert.deepEqual([c.initialStats.Life, c.freeMulligans, c.skipFirstDraw, c.commanderDamage], [life, free, skip, damage])
+  }
+})
+
+test('Magic warnings count sideboard copies, restrictions, basic lands and format legality', () => {
+  const cards = (name: string, n: number, zone = 'Library') => Array.from({ length: n }, () => ({ print: { name, fields: {}, plugin: 'magic', set: 'S', faces: [] }, zone }))
+  const legality = { plugin: 'magic', db: {
+    illegal: (_: string, names: string[]) => names.filter(n => n === 'Banned'),
+    marked: (_: string, names: string[]) => names.filter(n => n === 'Restricted'),
+  } }
+  const check = (...extra: ReturnType<typeof cards>) => deckWarnings('Vintage', [...cards('Plains', 60), ...extra], 'Library', legality)
+  assert.deepEqual(check(), [])
+  assert.match(check(...cards('Spell', 4), ...cards('Spell', 1, 'Sideboard')).join(), /four copies/)
+  assert.match(check(...cards('Restricted', 2)).join(), /restricted/)
+  assert.match(check(...cards('Banned', 1)).join(), /banned/)
+  assert.match(check(...cards('Island', 16, 'Sideboard')).join(), /15/)
+  assert.deepEqual(deckWarnings('Draft', cards('Spell', 40), 'Library'), [])
+  assert.match(deckWarnings('Sealed', cards('Spell', 39), 'Library').join(), /40/)
+})
+
+test('a legal reprint counts even if the submitted printing is older than the format', async t => {
+  const db = new CardDb(':memory:')
+  t.after(() => db.close())
+  const old = { name: 'Example', set: 'Old', faces: ['old'], fields: {} }
+  const current = { ...old, set: 'New', faces: ['new'], fields: { Legal: 'Standard' } }
+  const land = { ...current, name: 'Forest', faces: ['land'] }
+  await db.replace('magic', 'first', [old, current, land])
+  const cards = [old, ...Array(59).fill(land)].map(print => ({ print, zone: 'Library' }))
+  assert.deepEqual(deckWarnings('Standard', cards, 'Library', { db, plugin: 'magic' }), [])
+  assert.match(deckWarnings('Standard', cards, 'Library').join(), /could not be verified/)
+})

@@ -8,6 +8,7 @@ import { type Button, homeOf, homePlaces, kindOf, type Ours, slotOf } from '../s
 import type { CardFront, CardView } from '../shared/types.ts'
 import { typeOf, typesOf } from './themes.ts'
 import { clean, Refused, withNames } from './mode.ts'
+import { type FormatConfiguration, formatsOf } from './rules/formats.ts'
 import { Trace } from './rules/rulebook.ts'
 import { type CardOption, type CardTable, type Carried, codeOf, type GameCode, type Setup, type SetupSubject } from './rules/code.ts'
 import type { CardPlayed } from './rules/limits.ts'
@@ -353,13 +354,23 @@ export class Game {
     const { themes } = this.rules.ours ?? {}, print = (m: { card: GameCard }) => this.data.prints[m.card.print]; if (!themes) return
     return Object.fromEntries((this.data.setup ? [] : this.seats).flatMap(s => { const all = this.mons(s).filter(m => this.open(m.card)), front = all.find(m => m.active); return all.length ? [[s, typesOf(themes, front && print(front), all.filter(m => m !== front).map(print))]] : [] }))
   }
-  info(): TableInfo { const types = this.types(); return { ...(types ? { types } : {}), ...(this.data.music && { music: { ...this.data.music } }), turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out), attacks: (this.data.attacks ?? 0) + (this.data.effect?.attacked ? 1 : 0), ...(this.data.effect?.attacked ? { attacking: true as const } : {}) } }
+  private get configuration() {
+    const rules = formatsOf(this.rules.ours?.extends)
+    return rules ? this.data.saved?.[rules.plugin] as FormatConfiguration | undefined : undefined
+  }
+  private resetStats(player: SeatState) {
+    const initial = this.configuration?.initialStats
+    player.stats = this.rules.stats.map(q => initial?.[q.label] ?? q.initial)
+    player.damage = {}
+  }
+  info(): TableInfo { const types = this.types(); return { ...(this.configuration && { format: this.configuration.format }), ...(types ? { types } : {}), ...(this.data.music && { music: { ...this.data.music } }), turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out), attacks: (this.data.attacks ?? 0) + (this.data.effect?.attacked ? 1 : 0), ...(this.data.effect?.attacked ? { attacking: true as const } : {}) } }
   private victory(seat: number) {
     if (this.data.music) this.data.music.winner = seat
   }
   /** State the game keeps for its plugin, under the plugin's name in `saved`. */
   private flowOf(create = false): GameFlow | undefined {
     const key = this.rules.ours?.extends; if (!key) return
+    if (formatsOf(key)) return
     const old = this.data.saved?.[key] as GameFlow | undefined
     if (old || !create) return old
     const made: GameFlow = { prizes: [], promote: [] }
@@ -789,7 +800,7 @@ export class Game {
     // The first card of a list lies on top, which is the end of a pile.
     for (const l of [...s.list].reverse()) this.pile(seatOf(l.zone, seat), l.zone).push(this.create(seat, l.print, l.zone, false))
     for (const l of Object.values(this.rules.loads)) if (l.shuffle) this.mix(seatOf(l.to, seat), l.to)
-    s.stats = this.rules.stats.map(q => q.initial); s.damage = {}
+    this.resetStats(s)
     return { log: [], moved: [], shuffled: `${seat}/${this.rules.deck}` }
   }
   /** Cards from outside the deck, such as a booster pack. They are gone when the player starts again. */
@@ -809,7 +820,7 @@ export class Game {
     return { log: [this.line(`makes ${what}`, 'spawncard')], moved: [], cues: cards.flatMap(card => this.cue(card, 'play')) }
   }
   /** Something for everybody, once all have agreed. */
-  carryOut(what: Exclude<Proposal, 'load'>): Outcome {
+  carryOut(what: Exclude<Proposal, 'load'>, config?: FormatConfiguration): Outcome {
     const o: Outcome = { log: [], moved: [] }, say = (text: string, sound?: string) => { o.log.push({ text, sound }) }
     if (what === 'swap-clockwise' || what === 'swap-counterclockwise') {
       const ring = clockwise(this.seats); if (what === 'swap-counterclockwise') ring.reverse()
@@ -822,9 +833,15 @@ export class Game {
     if (this.data.music) this.data.music = { seed: randomUUID() }
     const flowKey = this.rules.ours?.extends
     if (flowKey && this.data.saved) { delete this.data.saved[flowKey]; if (!Object.keys(this.data.saved).length) delete this.data.saved }
-    for (const s of this.seats) { delete this.data.seats[s].out; if (this.data.seats[s].list.length) this.restart(s) }
+    if (config && flowKey) (this.data.saved ??= {})[flowKey] = config
+    for (const s of this.seats) {
+      const player = this.data.seats[s]
+      delete player.out
+      if (player.list.length) this.restart(s)
+      else if (config) this.resetStats(player)
+    }
     Object.assign(this.data, { turn: { n: 1, phase: 0, seat: null }, globals: this.rules.globals.map(g => g.initial), arrows: [] }); for (const k of ['played', 'allow', 'fallen', 'held', 'chooser', 'halted', 'marks', 'standing', 'lost', 'again', 'done', 'noted', 'endWait', 'extraTurn', 'endAfterDraw', 'skipDraw', 'last', 'aside', 'waiting', 'spared'] as const) delete this.data[k]
-    o.shuffled = `*/${this.rules.deck}`; say('A new game begins', 'shuffle'); this.beginSetup(o); return o
+    o.shuffled = `*/${this.rules.deck}`; say(config ? `A new game begins (${config.format})` : 'A new game begins', 'shuffle'); this.beginSetup(o); return o
   }
 
   /** Does something for a player as if they had asked for it. */
@@ -840,7 +857,7 @@ export class Game {
   private enter(o: Outcome, phase: number, ending = false): boolean {
     const d = this.data, seat = d.turn.seat!, st = this.seat(seat), name = this.rules.phases[phase] ?? '', { ours } = this.rules; d.turn.phase = phase
     const s: PhaseBegins = {
-      phase: name, seat, first: d.turn.n === 1, players: this.seats.filter(q => !d.seats[q].out).length, hand: st.piles[HAND].length, untap: false, draw: 0, loses: false, between: false, goesOn: false, waits: [], recovers: [],
+      phase: name, seat, first: d.turn.n === 1, players: this.configuration?.seats?.length ?? this.seats.filter(q => !d.seats[q].out).length, hand: st.piles[HAND].length, untap: false, draw: 0, loses: false, between: false, goesOn: false, waits: [], recovers: [],
       cards: ours ? d.table.map(card => ({ card, slot: slotOf({ ours, me: card.holder, seat: SEATS[card.holder] }, card), text: this.open(card) ? field(this.data.prints[card.print], 'text') : '' })) : [],
     }
     this.books.phase.run(s, this.trace, () => `${name || 'the turn'} of seat ${seat + 1}`)

@@ -142,7 +142,7 @@ export function startCardTable(
   let setting = false
   function drawTurn() {
     const { turn, hidden, out } = game.info, who = turn.seat === null ? null : game.player(turn.seat), button = (label: string, run: () => void, more: Record<string, unknown> = {}) => el('button', { textContent: label, disabled: watching, onclick: (e: Event) => { run(); (e.currentTarget as HTMLElement).blur() }, ...more })
-    const name = el('b', { textContent: `Turn ${turn.n}${who ? ` · ${turn.seat === me ? 'you' : who.name}` : ''}` }); if (who) name.style.color = `color-mix(in srgb, ${who.color} 45%, #fff)`
+    const name = el('b', { textContent: `${game.info.format ? game.info.format + ' · ' : ''}Turn ${turn.n}${who ? ` · ${turn.seat === me ? 'you' : who.name}` : ''}` }); if (who) name.style.color = `color-mix(in srgb, ${who.color} 45%, #fff)`
     $('turn').replaceChildren(name, ...(who ? [button('‹', () => game.send({ do: 'turnto', by: -1 }), { title: 'Previous turn', ariaLabel: 'Previous turn' })] : []),
       ...(who ? info.phases.map((p, i) => button(p, () => game.send({ do: 'phase', n: i }), i === turn.phase ? { ariaCurrent: 'step' } : {})) : []),
       ...(who && info.phases.length ? [button('Next phase', () => game.send({ do: 'phase', by: 1 }), { title: 'Goes on to the next phase in which you have something to decide. Click a phase itself to go there without anything happening by itself' })] : []), ...(setting ? [] : [button(who ? 'Next turn' : 'I begin', () => game.send({ do: 'turnto', by: 1 }), who ? { title: 'Ends the turn. It may still stop where cards or players have something to do' } : {})]),
@@ -227,13 +227,37 @@ export function startCardTable(
 
   const say = $('say') as HTMLInputElement
   const whisper = (seat: number) => { say.value = `/w ${seat + 1} `; say.focus() }
+  let startDialog: HTMLDialogElement | undefined
+  function chooseFormat(m: Extract<ToClient, { t: 'chooseFormat' }>) {
+    startDialog?.close()
+    const select = el('select', { ariaLabel: 'Format' }, ...m.formats.map(f => el('option', { value: f, textContent: f })))
+    select.value = m.selected
+    const warning = el('div', { role: 'alert' }, el('strong', { textContent: 'Some decks may not match this format.' }), ...m.warnings.map(textContent => el('p', { textContent })))
+    const note = el('p', {})
+    const start = el('button', { className: 'main', onclick: () => {
+      game.send({ do: 'propose', what: 'new-game', format: select.value, confirmation: warning.hidden ? undefined : m.confirmation })
+      startDialog?.close()
+    } })
+    const update = () => {
+      warning.hidden = !m.warnings.length || select.value !== m.selected
+      start.textContent = warning.hidden ? 'Start game' : 'Start anyway'
+      note.textContent = m.hints[select.value] ?? ''
+    }
+    select.onchange = update
+    update()
+    startDialog = dialog('New game', el('label', { className: 'row' }, 'Format', select), note, warning,
+      el('p', { textContent: 'Players at the table will be asked to agree before the game resets.' }),
+      el('div', { className: 'row' }, start, el('button', { textContent: 'Cancel', onclick: () => startDialog?.close() })))
+    select.focus()
+  }
+
   const propose = (label: string, what: Proposal): MenuItem => [label, () => game.send({ do: 'propose', what })]
   const dieMenu = (): MenuItem[] => [
     ...[4, 6, 8, 10, 12, 20, 100].map((n): MenuItem => [`D${n}`, () => game.roll(n), n === 6 ? '6' : n === 20 ? '2' : undefined]), ['Coin', () => game.roll(2), 'C'],
     ['Several or other dice…', () => ask('Which dice? For example 3d6, 10d2 for coins, or d7', '2d6', t => { const m = /^\s*(\d*)\s*d\s*(\d+)\s*$/i.exec(t); if (m) run(`/roll d${m[2]} ${m[1] || 1}`, []); else log('Write dice like 3d6') })],
     ['Random number…', () => ask('Random number from … to …', '1,100', t => run(`/random ${t}`, []))], ['Pick a player by chance', () => game.send({ do: 'pick' })],
   ]
-  const everybody = (): MenuItem[] => [propose('New game', 'new-game'), propose('Clear the table', 'clear-table'), propose('Shuffle all decks', 'shuffle-all'), propose('Pass all hands clockwise', 'swap-clockwise'), propose('Pass all hands counterclockwise', 'swap-counterclockwise')]
+  const everybody = (): MenuItem[] => [...(info.chooseFormat && game.host !== me ? [] : [propose('New game', 'new-game')]), propose('Clear the table', 'clear-table'), propose('Shuffle all decks', 'shuffle-all'), propose('Pass all hands clockwise', 'swap-clockwise'), propose('Pass all hands counterclockwise', 'swap-counterclockwise')]
   const plain = info.actions.filter(a => a.kind !== 'SPAWNPLAYERICON'), act = (a: (typeof plain)[number]): MenuItem => [a.label, () => steps(action(a, context([]))), a.kind === 'DRAWCARD' ? 'D' : a.kind === 'ALLYOURCARDSMAKERIGHT0DEGREES' ? 'U' : undefined]
   const tableMenu = (): MenuItem[] => [
     ...(plain.some(a => a.kind === 'DRAWCARD') ? [] : [['Draw a card', () => game.draw(), 'D'] as MenuItem]), ...plain.map(act), ['Dice and chance…', dieMenu()],
@@ -273,6 +297,7 @@ export function startCardTable(
     toolbar([
       ...(watching ? [] : [
         ...(deck && info.ours ? [...info.ours.bar.map(barItem), ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : deck ? [...(plain.some(a => a.button && a.kind === 'DRAWCARD') ? [] : [['Draw', () => game.draw(), 'D'] as MenuItem]), ...extra, ['Shuffle', () => game.shuffle(), 'S'] as MenuItem] : []),
+        ...(info.chooseFormat && game.host === me ? [propose('New game…', 'new-game')] : []),
         ['Dice', dieMenu()], [deck ? 'Decks' : 'Load a deck', () => void deckWindow(game, () => library())], ...(info.ours && !info.ours.tokens ? [] : [[info.ours ? 'Make a token' : 'Make a card', local.spawn] as MenuItem]),
       ] as MenuItem[]),
       ...(watching && game.head === null ? [] : voice.on ? [options.mic === 'push' ? [voice.muted ? 'Hold V to talk' : 'Talking', () => voice.mute()] : [voice.muted ? 'Unmute' : 'Mute', () => voice.mute(), 'V'], [options.mic === 'push' ? 'Use open mic' : 'Use push to talk', () => { setOption('mic', options.mic === 'push' ? 'open' : 'push'); voice.mode() }], [watching ? 'Stop talking' : 'Leave voice', () => voice.stop()]] : [[`${watching ? 'Talk' : 'Voice'}${voice.talkers ? ` (${voice.talkers} talking)` : ''}`, () => void voice.start()]]) as MenuItem[],
@@ -316,7 +341,8 @@ export function startCardTable(
     votes = !!m.what && m.ask; if (votes) renderer.stopPlayback()
     const box = $('vote'); box.hidden = !m.what; if (!m.what) return
     const answer = (yes: boolean) => () => game.send({ do: 'agree', yes }), own = !watching && !m.ask && m.by === game.player(me)?.name
-    box.replaceChildren(el('p', { textContent: `${own ? 'You want' : `${m.by} wants`} to ${QUESTIONS[m.what]}${m.name ? ` "${m.name}"` : ''}.` }), ...(m.ask ? [el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Agree', onclick: answer(true) }), el('button', { textContent: 'No', onclick: answer(false) }))]
+    const action = m.what === 'new-game' && m.name ? `start a new game of ${m.name} with the same decks` : QUESTIONS[m.what] + (m.name ? ` "${m.name}"` : '')
+    box.replaceChildren(el('p', { textContent: `${own ? 'You want' : `${m.by} wants`} to ${action}.` }), ...(m.ask ? [el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Agree', onclick: answer(true) }), el('button', { textContent: 'No', onclick: answer(false) }))]
       : [el('p', { textContent: `Waiting for ${m.waiting.join(', ')}` }), ...(own ? [el('button', { textContent: 'Never mind', onclick: answer(false) })] : [])]))
   }
 
@@ -394,6 +420,7 @@ export function startCardTable(
     },
     table() { hum(); drawTurn(); drawStats(); drawMarks(); void players(); renderer.redraw() },
     vote,
+    chooseFormat,
     asked,
     playable() { shine(); drawAround() },
     saves(l: SavedGame[]) { savesWindow(game, l) },

@@ -19,6 +19,7 @@ import { type AsideSave, clean, type ModeClient, type ModeContext, type ModeFact
 import type { Plugins } from '../plugins.ts'
 import { diceFor, matRollSurface } from '../roll.ts'
 import { MOST_SEATS, type PlatformServices, type Room, Rooms } from '../rooms.ts'
+import { formatsOf } from '../rules/formats.ts'
 import { codeOf } from '../rules/code.ts'
 import type { Voices } from '../sources.ts'
 import { scores } from './cardMusic.ts'
@@ -54,6 +55,7 @@ export interface CardSavedRoom extends SavedRoom {
 export type CardRoom = Room<CardTableMode, CardSavedRoom>
 
 interface ClientDiffState {
+  confirmation?: { token: string; name: string; valid(): boolean }
   seen: TableView | null
   asked: string
   playable: string | null
@@ -123,7 +125,7 @@ export class CardTableMode implements TableMode {
     return {
       id, mode: 'card', plugin: this.saved.plugin, zones, deck, discard, loads,
       stats: stats.map(q => q.label), globals: globals.map(q => q.label), phases, actions, cardActions, chat, worth, peek, ours,
-      back: p ? this.s.fronts.back(p) : '/img/none', address,
+      chooseFormat: !!formatsOf(ours?.extends), back: p ? this.s.fronts.back(p) : '/img/none', address,
     }
   }
   playerExtras(seat: number) {
@@ -283,7 +285,45 @@ export class CardTableMode implements TableMode {
     }
   }
 
-  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext) {
+  prepareProposal(client: ModeClient, what: string, message: Record<string, unknown>) {
+    const options = formatsOf(this.saved.rules.ours?.extends)
+    if (what !== 'new-game' || !options) return
+    const { formats, hints, deckWarnings } = options
+    if (client.seat === null || !this.ctx.isHost(client.seat)) throw new Refused('Only the host can start a new game')
+    const state = this.clients.get(client)!
+    const pending = state.confirmation
+    delete state.confirmation
+    const format = formats.find(f => f === message.format)
+    if (!format) {
+      if (message.format !== undefined) throw new Refused('Unknown game format')
+      client.link.send({ t: 'chooseFormat', formats, hints, selected: formats[0], warnings: [] })
+      return false as const
+    }
+    if (pending && pending.name === format && pending.token === message.confirmation && pending.valid()) {
+      return { name: format, valid: pending.valid }
+    }
+    const { plugin, rules } = this.saved, { db, plugins } = this.s
+    const source = plugins.installed.get(plugin)?.data.formats?.find(f => f.label.toLowerCase() === format.toLowerCase())
+    const legality = source?.legal ? { db, plugin } : source?.sets.length ? { db, plugin, sets: source.sets } : undefined
+    const { seats, prints } = this.game.data, players = this.game.seats
+    const lists = players.map(s => seats[s].list), edition = db.stamp?.(plugin)
+    // Loading a deck replaces its list. Ordinary plays only change the piles.
+    const valid = () => this.game.seats.length === players.length && players.every((s, i) => this.game.data.seats[s]?.list === lists[i]) && db.stamp?.(plugin) === edition
+    const warnings = players.flatMap((s, i) => {
+      const cards = lists[i].map(c => ({ print: prints[c.print], zone: c.zone }))
+      const reasons = deckWarnings(format, cards, rules.deck, legality)
+      return reasons.length ? [`${this.ctx.name(s)} — ${reasons.join('. ')}.`] : []
+    })
+    if (warnings.length) {
+      const token = randomUUID()
+      state.confirmation = { token, name: format, valid }
+      client.link.send({ t: 'chooseFormat', formats, hints, selected: format, warnings, confirmation: token })
+      return false as const
+    }
+    return { name: format, valid }
+  }
+
+  onProposal(what: string, aside: AsideSave | null, ctx: ModeContext, name?: string) {
     let o: Outcome
     if (what === 'load') {
       if (!aside) o = { log: [{ text: 'The saved game is gone' }], moved: [] }
@@ -291,7 +331,11 @@ export class CardTableMode implements TableMode {
         this.restore(aside, Object.keys(this.saved.players).map(Number))
         o = { log: [{ text: `The game goes on from "${aside.name}"`, sound: 'shuffle' }], moved: [] }
       }
-    } else o = this.game.carryOut(what as Exclude<Proposal, 'load'>)
+    } else {
+      const options = what === 'new-game' ? formatsOf(this.saved.rules.ours?.extends) : undefined
+      const config = options && name ? options.configuration(name, this.game.seats, this.s.db.stamp?.(this.saved.plugin)) : undefined
+      o = this.game.carryOut(what as Exclude<Proposal, 'load'>, config)
+    }
     this.tellState(o, false, undefined, ctx)
     for (const l of o.log) ctx.log(l.seat ?? null, l.text, l.sound ? { sound: l.sound } : {}, l.cards ? locate(withNames(l.text, ctx.name), l.cards) : undefined)
     ctx.tellPlayers(); this.schedulePictures(); ctx.changed()

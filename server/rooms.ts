@@ -78,7 +78,7 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
   /** When two faces touched last, by their seats. */
   private bumps = new Map<string, { at: number; hard: boolean }>()
   private voices = new Map<Client, { id: string; muted: boolean; listens: boolean }>()
-  private vote: { what: string; by: number; yes: Set<number>; name?: string } | null = null
+  private vote: { what: string; by: number; yes: Set<number>; name?: string; valid?: () => boolean } | null = null
   private saving: NodeJS.Timeout | undefined
   /** Wrong passwords: a few in a row, then one every ten seconds, for all who try together. */
   private wrong = new Limit(8, 0.1)
@@ -385,7 +385,11 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
           const what = m.what; if (typeof what !== 'string' || !Object.hasOwn(this.mode.proposals, what)) return
           if (this.vote) throw new Refused('Another question is still open')
           const name = what === 'load' ? this.asides().find(a => a.name === m.name)?.name : undefined; if (what === 'load' && !name) throw new Refused('There is no such saved game')
-          this.vote = { what, by: seat, yes: new Set([seat]), name }; this.count(); if (this.vote) this.log(seat, `asks everybody to ${this.mode.proposals[what]}${name ? ` "${name}"` : ''}`, { sound: 'alert' })
+          const prepared = this.mode.prepareProposal?.(c, what, m)
+          if (prepared === false) return
+          this.vote = { what, by: seat, yes: new Set([seat]), name, ...prepared }
+          this.count()
+          if (this.vote) this.log(seat, `asks everybody to ${this.mode.proposals[what]}${this.vote.name ? ` "${this.vote.name}"` : ''}`, { sound: 'alert' })
           return
         }
         case 'agree': {
@@ -460,7 +464,8 @@ export class Room<M extends TableMode = TableMode, S extends SavedRoom = SavedRo
     const v = this.vote; if (v && this.mode.seats().every(s => v.yes.has(s) || !this.online(s))) {
       this.vote = null
       const aside = v.what === 'load' ? (this.asides().find(q => q.name === v.name) ?? null) : null
-      this.mode.onProposal(v.what, aside, this.ctx)
+      if (v.valid && !v.valid()) this.log(null, 'Players or decks changed. Please propose a new game again.')
+      else this.mode.onProposal(v.what, aside, this.ctx, v.name)
     }
     for (const c of this.clients) this.tellVote(c)
   }
