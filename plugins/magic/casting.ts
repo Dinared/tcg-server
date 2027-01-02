@@ -16,10 +16,12 @@ function cost(p: Print) {
 }
 
 /** No card text interpreter. Only single-faced, ability-free creatures and blank spell fixtures. */
-function spell(p: Print) {
+export function spell(p: Print) {
   const type = field(p, 'type').trim()
   if (p.faces.length > 1 || field(p, 'text').trim() || field(p, 'script').trim()) return
-  if (/^(?:Artifact )?Creature(?:$| [-—] )/.test(type) && /^\d+$/.test(field(p, 'power')) && /^[1-9]\d*$/.test(field(p, 'toughness'))) return 'creature'
+  if (/^(?:Artifact )?Creature(?:$| [-—] )/.test(type) &&
+    /^\d+$/.test(field(p, 'power')) && Number.isSafeInteger(Number(field(p, 'power'))) &&
+    /^[1-9]\d*$/.test(field(p, 'toughness')) && Number.isSafeInteger(Number(field(p, 'toughness')))) return 'creature'
   if (type === 'Instant') return 'instant'
   if (type === 'Sorcery') return 'sorcery'
 }

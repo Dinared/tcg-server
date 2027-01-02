@@ -7,6 +7,9 @@ const phases = ['Untap', 'Upkeep', 'Draw', 'Main 1', 'Combat', 'Main 2', 'End', 
 const creature = { Type: 'Creature - Cat', Cost: '{W}', Power: '2', Toughness: '1' }
 const cards = {
   Plains: { Type: 'Basic Land - Plains' }, Island: { Type: 'Basic Land - Island' },
+  Large: { ...creature, Power: '3', Toughness: '3', Cost: '{0}' },
+  Small: { ...creature, Toughness: '2', Cost: '{0}' },
+  Huge: { ...creature, Power: '21', Cost: '{0}' },
   Cat: creature, Bear: { ...creature, Cost: '{1}{W}' }, Blue: { ...creature, Cost: '{U}' },
   Effect: { ...creature, Text: 'Flying' }, Variable: { ...creature, Cost: '{X}' },
   Reply: { Type: 'Instant', Cost: '{0}' }, Other: { Type: 'Instant', Cost: '{0}' },
@@ -20,13 +23,13 @@ function act(v: Viewer, port: string, label = '') {
 }
 function pair(a: Viewer, b: Viewer) { act(a, 'pass'); act(b, 'pass') }
 
-function duel(t: TestContext, first: Record<string, number> = { Plains: 2, Cat: 1, Reply: 1, Effect: 1, Blue: 1, Variable: 1 }) {
+function duel(t: TestContext, first: Record<string, number> = { Plains: 2, Cat: 1, Reply: 1, Effect: 1, Blue: 1, Variable: 1 }, second: Record<string, number> = { Other: 1, Island: 20 }) {
   const g = table(t, 'magic', phases, ['Ann', 'Bob'], {}, cards)
   const { all: [a, b], room, load } = g
   room.game.coin = () => true
   room.game.shuffle = () => {}
   load(a, { ...first, Filler: 16 })
-  load(b, { Other: 1, Island: 20 })
+  load(b, second)
   a.do({ do: 'propose', what: 'new-game', format: 'Casual / Freeform', guided: 'turns' })
   b.do({ do: 'agree', yes: true })
   act(a, 'start', 'I play')
@@ -224,4 +227,121 @@ test('canceling a response preserves the earlier pass and the original spell', t
   act(b, 'pass')
   assert.equal(game.info().guide!.priority, 0)
   assert.equal(game.info().guide!.stack.length, 0)
+})
+
+function castFree(a: Viewer, b: Viewer, name: string) {
+  act(a, 'cast', name)
+  act(a, 'confirm')
+  pair(a, b)
+}
+
+function combat(t: TestContext, lethal = false) {
+  const g = duel(t, { Large: 1, [lethal ? 'Huge' : 'Small']: 1 }, { Small: 2, Island: 18 })
+  const { a, b, game } = g
+  castFree(a, b, 'Large')
+  castFree(a, b, lethal ? 'Huge' : 'Small')
+  pair(a, b)
+  pair(a, b)
+  assert.equal(choice(a, 'toggle'), undefined)
+  act(a, 'none')
+  for (let i = 0; i < 4; i++) pair(a, b)
+  pair(b, a)
+  pair(b, a)
+  castFree(b, a, 'Small')
+  castFree(b, a, 'Small')
+  finishTurn(b, a)
+  for (let i = 0; i < 4; i++) pair(a, b)
+  assert.equal(game.data.turn.n, 3)
+  act(a, 'toggle', 'Large')
+  act(a, 'toggle', 'Large')
+  assert.ok(choice(a, 'none'))
+  act(a, 'toggle', 'Large')
+  act(a, 'toggle', lethal ? 'Huge' : 'Small')
+  assert.equal(game.info().guide!.details, undefined)
+  assert.ok(game.data.table.every(c => !c.turn))
+  act(a, 'attack')
+  assert.deepEqual(game.data.table.map(c => c.turn), [1, 1, 0, 0])
+  pair(a, b)
+  assert.equal(q(a), null)
+  assert.equal(q(b)?.title, 'Declare blockers')
+  return g
+}
+
+test('combat declarations and split damage survive reload, marked damage lasts until cleanup', t => {
+  const { a, b, game, again } = combat(t)
+  const details = game.info().guide!.details
+  act(b, 'choose', '#1')
+  act(b, 'assign', 'Small')
+  act(b, 'choose', '#1')
+  act(b, 'assign', 'Large')
+  act(b, 'choose', '#2')
+  act(b, 'assign', 'Large')
+  assert.deepEqual(game.info().guide!.details, details)
+  act(b, 'block')
+  assert.equal(game.info().guide!.priority, 0)
+  pair(a, b)
+  assert.equal(q(a)?.title, 'Assign combat damage')
+  act(a, 'point', '#2')
+  assert.equal(game.data.seats[1].stats[0], 20)
+  assert.equal(game.data.table.length, 4)
+  const room = again(), ann = new Viewer(room, 'Ann', a.key), bob = new Viewer(room, 'Bob', b.key)
+  assert.deepEqual(q(ann), q(a))
+  act(ann, 'rest', '#1')
+  const next = room.game
+  assert.equal(next.data.seats[1].stats[0], 18)
+  assert.equal(next.info().guide!.label, 'Combat damage')
+  assert.equal(next.info().guide!.priority, 0)
+  assert.deepEqual(next.data.table.map(c => c.turn), [1, 0])
+  for (const seat of [0, 1]) assert.equal(next.data.seats[seat].piles[next.rules.discard!].length, 1)
+  assert.match(next.info().guide!.details![0], /1 damage/)
+  for (let i = 0; i < 3; i++) pair(ann, bob)
+  assert.match(next.info().guide!.details![0], /1 damage/)
+  pair(ann, bob)
+  assert.equal(next.info().guide!.details, undefined)
+  assert.equal(next.data.seats[1].stats[0], 18)
+})
+
+test('unblocked lethal damage ends the game before priority while other combatants still deal damage', t => {
+  const { a, b, game } = combat(t, true)
+  act(b, 'choose')
+  act(b, 'assign', 'Huge')
+  act(b, 'choose')
+  act(b, 'remove')
+  act(b, 'choose')
+  act(b, 'assign', 'Large')
+  act(b, 'block')
+  pair(a, b)
+  assert.equal(game.info().guide!.winner, 0)
+  assert.equal(game.info().guide!.priority, undefined)
+  assert.equal(game.data.seats[1].stats[0], -1)
+  assert.equal(game.data.table.length, 3)
+})
+
+test('a blocked attacker stays blocked if its blocker leaves before damage', t => {
+  const { a, b, game } = combat(t)
+  act(b, 'choose')
+  act(b, 'assign', 'Large')
+  act(b, 'block')
+  // Simulate removal in the response window without implementing a card effect.
+  const [removed] = game.data.table.splice(2, 1)
+  removed.zone = game.rules.discard!
+  game.data.seats[1].piles[removed.zone].push(removed)
+  pair(a, b)
+  assert.equal(game.data.seats[1].stats[0], 18)
+  assert.equal(game.info().guide!.label, 'Combat damage')
+  assert.equal(game.data.table.length, 3)
+})
+
+test('declining all blocks deals full power and surviving attackers untap next turn', t => {
+  const { a, b, game } = combat(t)
+  act(b, 'block')
+  pair(a, b)
+  assert.equal(game.data.seats[1].stats[0], 15)
+  for (let i = 0; i < 4; i++) pair(a, b)
+  assert.equal(game.data.table[0].turn, 1)
+  pair(b, a)
+  pair(b, a)
+  finishTurn(b, a)
+  assert.equal(game.data.turn.n, 5)
+  assert.equal(game.data.table[0].turn, 0)
 })

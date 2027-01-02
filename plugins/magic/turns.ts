@@ -1,3 +1,4 @@
+import * as combat from './combat.ts'
 import { Gate, type Guard } from '../../server/rules/gate.ts'
 import { actions, type Casting, commit, endPayment, paymentChoices, paymentText, playLand, propose, reserve, resolve, tap } from './casting.ts'
 import type { FormatConfiguration, TurnRules, TurnTable } from '../../server/rules/formats.ts'
@@ -11,6 +12,8 @@ const steps = {
   precombat: [3, 'Precombat main'],
   beginCombat: [4, 'Beginning of combat'],
   attackers: [4, 'Declare attackers'],
+  blockers: [4, 'Declare blockers'],
+  damage: [4, 'Combat damage'],
   endCombat: [4, 'End of combat'],
   postcombat: [5, 'Postcombat main'],
   end: [6, 'End step'],
@@ -20,10 +23,10 @@ const steps = {
 type Step = keyof typeof steps
 const after: Record<Step, Step> = {
   untap: 'upkeep', upkeep: 'draw', draw: 'precombat', precombat: 'beginCombat',
-  beginCombat: 'attackers', attackers: 'endCombat', endCombat: 'postcombat',
+  beginCombat: 'attackers', attackers: 'blockers', blockers: 'damage', damage: 'endCombat', endCombat: 'postcombat',
   postcombat: 'end', end: 'cleanup', cleanup: 'untap',
 }
-interface State extends Casting {
+interface State extends Casting, combat.Combat {
   current: Step
   order: number[]
   active: number
@@ -50,6 +53,8 @@ function enter({ state: s, table }: Subject, step: Step) {
 
 function beginTurn(s: Subject) {
   const { state, table } = s
+  // Guided duels currently have no control changes. New permanents get fresh IDs.
+  state.ready = table.field(state.active).map(c => c.id)
   state.landPlayed = false
   state.number++
   enter(s, 'untap')
@@ -59,7 +64,15 @@ function beginTurn(s: Subject) {
 
 function advance(s: Subject) {
   const { state, rules, table } = s
-  const next = after[state.current]
+  const next = state.current === 'attackers' && !state.attackers?.length ? 'endCombat' : after[state.current]
+  if (state.current === 'endCombat') {
+    delete state.attackers
+    delete state.blocks
+  }
+  if (state.current === 'cleanup') {
+    delete state.marked
+    delete state.details
+  }
   if (next === 'untap') {
     state.order.push(state.order.shift()!)
     state.active = state.order[0]
@@ -95,19 +108,37 @@ const gate = new Gate<Subject>('Duel turns and priority (CR 117, 405, 500–514)
   }, choices: s => actions(s, s.state.priority === s.state.active && !s.state.stack?.length && ['precombat', 'postcombat'].includes(s.state.current)) },
   { id: 'pay', kind: 'ask', title: 'Pay for the spell', text: paymentText, choices: paymentChoices },
   { id: 'check', kind: 'pass', title: 'Count consecutive passes' },
-  { id: 'declare', kind: 'ask', title: 'Declare attackers', text: () => 'Combat with attackers requires manual play.',
-    choices: () => [{ port: 'none', label: 'Attack with no creatures' }] },
+  { id: 'declare', kind: 'ask', title: 'Declare attackers', text: () => 'Choose untapped creatures you controlled when this turn began.', choices: combat.attackChoices },
+  { id: 'block', kind: 'ask', title: 'Declare blockers', text: combat.blockText, choices: combat.blockChoices },
+  { id: 'split', kind: 'ask', title: 'Assign combat damage', text: combat.damageText, choices: combat.damageChoices },
+  { id: 'result', kind: 'pass', title: 'Check combat result' },
   { id: 'discard', kind: 'ask', title: 'Cleanup', text: s => `Discard ${excess(s)} to keep seven cards.`,
     choices: () => [{ port: 'discard', label: 'Discard' }] },
   { id: 'over', kind: 'end', title: 'Game over' },
 ], [
   { from: 'enter', port: 'on', to: 'over', when: [guard('a player has lost', s => s.state.winner !== undefined)] },
   { from: 'enter', port: 'on', to: 'declare', when: [live, guard('attackers must be declared', s => s.state.current === 'attackers')] },
+  { from: 'declare', port: 'toggle', to: 'declare', then: [{ name: 'change proposed attackers', run: combat.toggle }] },
+  { from: 'declare', port: 'attack', to: 'priority', then: [{ name: 'declare and tap attackers (508)', run: combat.attack }, give] },
+  { from: 'enter', port: 'on', to: 'block', when: [live, guard('defender must declare blocks', s => s.state.current === 'blockers')] },
+  { from: 'block', port: 'choose', to: 'block', then: [{ name: 'choose a blocker', run: combat.choose }] },
+  { from: 'block', port: 'assign', to: 'block', then: [{ name: 'propose a block', run: combat.assign }] },
+  { from: 'block', port: 'remove', to: 'block', then: [{ name: 'withdraw a proposed block', run: combat.assign }] },
+  { from: 'block', port: 'block', to: 'priority', then: [{ name: 'declare blockers (509)', run: combat.block }, give] },
+  { from: 'enter', port: 'on', to: 'split', when: [live, guard('damage needs dividing', s => s.state.current === 'damage' && !!combat.split(s))] },
+  { from: 'split', port: 'point', to: 'enter', then: [{ name: 'assign one point', run: s => combat.allocate(s, false) }] },
+  { from: 'split', port: 'rest', to: 'enter', then: [{ name: 'assign remaining power', run: s => combat.allocate(s, true) }] },
+  { from: 'enter', port: 'on', to: 'result', when: [live, guard('all damage assigned', s => s.state.current === 'damage' && !combat.split(s))],
+    then: [{ name: 'deal damage simultaneously and check losses (510, 704)', run(s) {
+      if (combat.deal(s)) finish(s, s.state.order[1], 'has no life remaining')
+    } }] },
+  { from: 'result', port: 'on', to: 'over', when: [guard('combat ended the game', s => s.state.winner !== undefined)] },
+  { from: 'result', port: 'on', to: 'priority', when: [live], then: [give] },
   { from: 'declare', port: 'none', to: 'priority', then: [{ name: 'skip blockers and damage after this window (508.8)', run: s => s.table.say(s.state.active, 'declares no attackers') }, give] },
   { from: 'enter', port: 'on', to: 'discard', when: [live, guard('cleanup requires a discard', s => s.state.current === 'cleanup' && excess(s) > 0)] },
   { from: 'discard', port: 'discard', to: 'enter', then: [{ name: 'discard down to seven (514.1)', run: s => s.table.discard(s.state.active, s.ids!) }, complete] },
   { from: 'enter', port: 'on', to: 'enter', when: [live, guard('cleanup is complete', s => s.state.current === 'cleanup' && !excess(s))], then: [complete] },
-  { from: 'enter', port: 'on', to: 'priority', when: [live, guard('an ordinary priority window begins', s => !['attackers', 'cleanup'].includes(s.state.current))], then: [give] },
+  { from: 'enter', port: 'on', to: 'priority', when: [live, guard('an ordinary priority window begins', s => !['attackers', 'blockers', 'damage', 'cleanup'].includes(s.state.current))], then: [give] },
   { from: 'priority', port: 'land', to: 'priority', then: [{ name: 'play a land without using the stack (305.1)', run: playLand }] },
   { from: 'priority', port: 'tap', to: 'priority', then: [{ name: 'resolve a mana ability immediately (605)', run: tap }] },
   { from: 'priority', port: 'cast', to: 'pay', then: [{ name: 'propose a spell and lock its cost (601.2)', run: propose }] },
@@ -136,7 +167,7 @@ export const turns: TurnRules = {
   ask(c, table, viewer) {
     const s = subject(c, table), { state } = s, place = gate.place(state)
     if (place.kind !== 'ask') return null
-    const seat = state.payment?.caster ?? state.priority ?? state.active
+    const seat = place.id === 'block' ? state.order[1] : state.payment?.caster ?? state.priority ?? state.active
     if (viewer !== seat) return { card: null, waiting: [table.name(seat)], question: null }
     return { card: null, waiting: [], question: {
       step: state.step, title: place.id === 'priority' ? state.label : place.title, text: place.text(s), choices: place.choices(s),

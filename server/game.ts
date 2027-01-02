@@ -194,6 +194,7 @@ export interface Cue { card: GameCard; kind: ActionKind; cause?: { /** The card 
 interface Before { old: { card: GameCard; was: GameCard }[]; table: Set<GameCard> }
 /** What an action did, before it is told to anyone. */
 export interface Outcome {
+  statsChanged?: boolean
   /** `{0}` stands for the name of the player in seat 0. */
   log: { text: string; sound?: string; /** Who it is about, if not whoever acted. */ seat?: number; /** The cards it names, which everybody may know. */ cards?: Print[] }[]
   moved: { card: GameCard; from: Origin; order: number }[]
@@ -398,6 +399,13 @@ export class Game {
         card.up = true
         this.put([card], this.homes(card.holder, [card], true, [], o))
       },
+      adjustStat: (seat, label, delta) => {
+        const index = this.rules.stats.findIndex(s => s.label === label)
+        if (index < 0) throw new Refused(`Missing counter: ${label}`)
+        o.statsChanged = true
+        return this.seat(seat).stats[index] += delta
+      },
+      bury: cards => this.move(cards, this.rules.discard!, (pile, chosen) => pile.push(...chosen), o, card => card.owner),
       tap: card => { card.turn = 1 },
       cast: card => {
         const hand = this.pile(card.holder, HAND)
@@ -484,7 +492,7 @@ export class Game {
     if (!state) return {}
     const { label, priority, passes, winner } = state
     const stack = (state.stack ?? []).map(c => ({ id: c.id, name: this.data.prints[c.print].name, controller: c.holder, owner: c.owner }))
-    return { guide: { label, priority, passes, winner, mana: state.mana ?? {}, stack } }
+    return { guide: { label, priority, passes, winner, details: state.details, mana: state.mana ?? {}, stack } }
   }
   info(): TableInfo { const types = this.types(); return { ...this.guideInfo(), ...(this.configuration && { format: this.configuration.format }), ...(types ? { types } : {}), ...(this.data.music && { music: { ...this.data.music } }), turn: this.data.turn, globals: this.data.globals, arrows: this.data.arrows, hidden: this.seats.filter(s => this.data.seats[s].hidden), out: this.seats.filter(s => this.data.seats[s].out), attacks: (this.data.attacks ?? 0) + (this.data.effect?.attacked ? 1 : 0), ...(this.data.effect?.attacked ? { attacking: true as const } : {}) } }
   private victory(seat: number) {

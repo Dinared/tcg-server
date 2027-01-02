@@ -132,6 +132,9 @@ Begins at `enter`.
 - `enter` Check turn-based actions (goes on by itself)
   - to `over` if a player has lost
   - to `declare` if the duel continues and attackers must be declared
+  - to `block` if the duel continues and defender must declare blocks
+  - to `split` if the duel continues and damage needs dividing
+  - to `result` if the duel continues and all damage assigned; then deal damage simultaneously and check losses (510, 704)
   - to `discard` if the duel continues and cleanup requires a discard
   - to `enter` if the duel continues and cleanup is complete; then advance to the next step (500–514)
   - to `priority` if the duel continues and an ordinary priority window begins; then give the active player priority (117.3a–b)
@@ -149,7 +152,20 @@ Begins at `enter`.
   - to `priority` if everyone passed with a spell pending; then resolve one spell (117.4), give the active player priority (117.3a–b)
   - to `enter` if everyone passed on an empty stack (117.4); then clear priority, advance to the next step (500–514)
 - `declare` Declare attackers (asks)
+  - `toggle` to `declare`; then change proposed attackers
+  - `attack` to `priority`; then declare and tap attackers (508), give the active player priority (117.3a–b)
   - `none` to `priority`; then skip blockers and damage after this window (508.8), give the active player priority (117.3a–b)
+- `block` Declare blockers (asks)
+  - `choose` to `block`; then choose a blocker
+  - `assign` to `block`; then propose a block
+  - `remove` to `block`; then withdraw a proposed block
+  - `block` to `priority`; then declare blockers (509), give the active player priority (117.3a–b)
+- `split` Assign combat damage (asks)
+  - `point` to `enter`; then assign one point
+  - `rest` to `enter`; then assign remaining power
+- `result` Check combat result (goes on by itself)
+  - to `over` if combat ended the game
+  - to `priority` if the duel continues; then give the active player priority (117.3a–b)
 - `discard` Cleanup (asks)
   - `discard` to `enter`; then discard down to seven (514.1), advance to the next step (500–514)
 - `over` Game over (the end)

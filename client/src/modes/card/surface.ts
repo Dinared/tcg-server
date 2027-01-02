@@ -154,6 +154,8 @@ export function startCardTable(
         el('span', { textContent: item.name }), el('small', { textContent: whose(item.controller) }),
         ...(i === guide.stack.length - 1 ? [el('strong', { textContent: 'Top' })] : [])))
       $('turn').replaceChildren(name, el('span', { textContent: guide.label }), el('b', { textContent: status }), ...pools,
+        ...(guide.details?.length ? [el('ul', { className: 'spellStack', ariaLabel: 'Combat' },
+          ...guide.details.map(textContent => el('li', { textContent })))] : []),
         ...(stack.length ? [el('ol', { className: 'spellStack', ariaLabel: 'Spell stack, bottom to top' }, ...stack)] : []))
       return
     }
@@ -251,7 +253,7 @@ export function startCardTable(
       el('option', { value: 'setup', textContent: 'Opening hands and mulligans' }),
       ...(m.offerTurns ? [el('option', { value: 'turns', textContent: 'Opening hands and turn practice' })] : []))
     guided.value = m.guided === 'turns' ? 'turns' : m.guided ? 'setup' : 'manual'
-    const practice = el('p', { textContent: 'Play basic lands, tap for mana and cast creatures without abilities. Use manual play for attacks or card effects.' })
+    const practice = el('p', { textContent: 'Play basic lands, cast creatures without abilities, attack and block. Use manual play for card effects.' })
     const warning = el('div', { role: 'alert' }, el('strong', { textContent: 'Some decks may not match this format.' }), ...m.warnings.map(textContent => el('p', { textContent })))
     const note = el('p', {})
     const start = el('button', { className: 'main', onclick: () => {

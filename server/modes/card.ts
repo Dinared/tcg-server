@@ -279,7 +279,7 @@ export class CardTableMode implements TableMode {
       }
       if (o.notes?.length) ctx.send(client, { t: 'log', lines: o.notes.map(text => ({ seat: null, name: '', text })) })
       this.after(seat, o, ctx)
-      if (command.do === 'stat' || command.do === 'damage' || command.do === 'restart') ctx.tellPlayers()
+      if (o.statsChanged || command.do === 'stat' || command.do === 'damage' || command.do === 'restart') ctx.tellPlayers()
       return true
     } catch (e) {
       if (!(e instanceof Refused)) this.why(ctx)

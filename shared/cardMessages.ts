@@ -140,6 +140,7 @@ export interface Arrow { seat: number; from: Point; to: Point }
 export interface TableInfo {
   guide?: {
     label: string; priority?: number; passes: number; winner?: number
+    details?: string[]
     mana: Record<number, string[]>
     /** Bottom first. Only committed spells are public. */
     stack: { id: string; name: string; controller: number; owner: number }[]
