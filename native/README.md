@@ -4,7 +4,21 @@ An experimental Rust terminal client for creating and joining TCG tables. It
 uses the same server as the browser. An embedded QuickJS runtime executes
 bundled TypeScript shared with the browser for commands and plugin actions.
 
-See the [native desktop implementation plan](PLAN.md).
+See the [native desktop implementation plan](PLAN.md), the
+[desktop client README](desktop/README.md) (CEF OSR + `wgpu` GUI, local/LAN
+sidecar hosting, `server.txt` auto-connect, and packaging), and
+[third-party licenses](THIRD_PARTY_LICENSES.md).
+
+## Packaging & `server.txt`
+
+- Linux AppImage staging: `node native/package/build-appimage.mjs`
+- Windows single-`.exe` packer: `node native/package/build-windows.mjs` (uses
+  `native/bootstrapper/` and `native/src/runtime_cache.rs` with `TTPACK01`
+  trailer + zstd payload and `TABLETOP_PORTABLE_EXE` discovery for `server.txt`)
+- Place a `server.txt` file containing an `http://` or `https://` server origin
+  or `/t/<id>` invite URL next to the executable (or `$APPIMAGE`) to
+  auto-connect on launch. Invalid or unreachable URLs open the built-in
+  Launcher error-recovery screen.
 
 ## Build
 

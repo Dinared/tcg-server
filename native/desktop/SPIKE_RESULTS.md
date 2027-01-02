@@ -57,3 +57,35 @@ Executed with `--data-dir <temp> --temp-profile --fake-audio-device --benchmark-
 2. Benchmark on an integrated GPU and at locked `1920×1080` floating window size, plus verify Windows (DX11/DX12) and macOS (IOSurface) builds.
 3. Expand `NativeTableRenderer` IPC (Milestone 3) to replace the spike placeholder raycast/picking/hand geometry and stream card textures with permission-scoped eviction.
 4. Implement real `host.close_browser` graceful quit confirmation when players are connected (Milestone 5) and wire non-mutating `desktop` hit-testing for transparent tabletop drags vs. DOM elements.
+
+## Milestone 4 & 5 Verification & Packaging Results
+
+Re-verified on Linux x86_64 (Hyprland Wayland, `AMD Radeon RX 9070 XT (RADV GFX1201)`, Vulkan, `CEF 158.0.7`, `wgpu 30.0.2`) using a freshly built `tabletop-server` Node SEA sidecar (`native/target/sidecar/tabletop-server`, 169.6 MB, 85 embedded assets, hash `6b2f99874790efd6`, built via official cached Node `v26.15.1` `--build-sea` because distro `/usr/bin/node` v24.22.3 is stripped/dynamically linked and incompatible with `postject`). All runs executed under `env -i ... PATH=""` with `--temp-profile` and exited with zero orphan `tabletop-*` processes.
+
+### WGSL / Vulkan Fixes Applied During Live Verification
+- Renamed reserved WGSL identifier `from` → `origin` in `gleam_room`, `fs_table_wood`, and `fs_figure`.
+- Replaced non-uniform fragment sampling in `sample_shadow` (`textureSampleCompareLevel` with clamped UVs) and `fs_hologram` (`textureSampleLevel`).
+- Split `shadow_camera_bind_group` (uniform bindings 0–1 only, `VERTEX` visibility) from `camera_bind_group` to eliminate the shadow depth map read/write hazard.
+
+### Live M4 & M5 Acceptance Runs (`1271×1400` tiled, `PresentMode::Immediate`, `gpu_dmabuf`)
+
+| Check | Result | Key Metrics / Output |
+| --- | --- | --- |
+| M4 6-seat / 300-card stress (`--auto-host --stress --benchmark-secs 6`) | Pass | `mean_fps: 13310.9`, `frames: 79865`, p50/p95/p99 `0.07 / 0.11 / 0.28 ms`, `render_pass` p50/p95 `0.06 / 0.11 ms`, `osr_mode: gpu_dmabuf`, `gpu_import_error: null`, `rss_mb: 415.1`, `sidecar_ready_ms: 135.25`, `cef_init_ms: 214.25`, `first_paint_ms: 437.81` |
+| M4 Live room & host UI (`--auto-host --benchmark-secs 8`, seeded `smokegame`) | Pass (room entry/join prompt) | `POST /api/rooms` → `201`, `hasHost: true`, `hostBtn: true` ("Desktop host & server"), navigated to `/t/<id>` with `canvasBg: "rgba(0, 0, 0, 0)"`, `mean_fps: 11507.36`, `ipc_messages_received: 2`, `rss_mb: 411.26`, zero wgpu/WGSL errors. Note: `/t/<id>?sit` stayed at the name entry dialog (`playing: false`) during the automated JS probe; full seated/playing shadow-pass and live toggle behavior are covered in unit tests (`test/native-m4-presentation.test.ts`). |
+| M5 Launcher (no `server.txt`, no `--auto-host`) | Pass | `document.title === "Tabletop Desktop Launcher"`, `host: true`, `startBtn: true`, `mean_fps: 10959.69`, `sidecar_ready_ms: null`, `rss_mb: 406.25` |
+| M5 Invalid `server.txt` (`file:///etc/passwd`) | Pass | No crash; opened Launcher with `#errBox` visible (`Invalid server.txt: Invalid URL in server.txt: file:///etc/passwd`) |
+| M5 Unreachable `server.txt` (`http://127.0.0.1:1`) | Pass | `on_load_error` (`-312 ERR_UNSAFE_PORT`) fell back to Launcher with `#errBox` and `#retryBtn` visible |
+| M5 Valid `server.txt` auto-connect | Pass | Loaded loopback server lobby directly (`title: "Card table"`, `hasTable: true`, `hasLobby: true`) |
+| M5 `AppDir/AppRun` (`PATH=""`, `APPIMAGE=...`, foreign cwd) | Pass | Pure POSIX shell `AppRun` discovered `server.txt` from `dirname($APPIMAGE)` and opened Launcher recovery without external `dirname`/`readlink` |
+| M5 Bootstrapper self-extract (`tabletop-bootstrapper` + `build-windows.mjs`) | Pass | Cold run extracted zstd USTAR payload via `ruzstd`, wrote `.ready`, pruned stale `0000oldhash`, passed `TABLETOP_PORTABLE_EXE` + `TABLETOP_RUNTIME_DIR` + args; warm run reused cached hash |
+
+### AppImage Staging Sizes (`node native/package/build-appimage.mjs`)
+
+| Component | Before | After |
+| --- | ---: | ---: |
+| `libcef.so` (`strip --strip-unneeded`) | 1424.30 MB | 271.63 MB |
+| `locales/` (pruned to `en-US.pak`) | 49.63 MB | 0.57 MB |
+| Total staged `AppDir` | — | 517.71 MB |
+
+`appimagetool` is not installed in this environment, so `native/package/build-appimage.mjs` staged a runnable `native/target/package/AppDir` ready for SquashFS packing. Cross-compilation and runtime testing of the Windows `.exe` and macOS bundle remain pending on those OSes.
