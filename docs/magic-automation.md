@@ -1,6 +1,6 @@
 # Automating Magic at the table
 
-Start with an opt-in, two-player game using basic lands, creatures without abilities and a few fully understood spells. The first playable milestone is a complete turn in which the opponent can respond, both players can reconnect and the server can explain every automatic move. Keep manual play as the default for existing tables. Expand supported decks only as the interactions below pass their tests.
+Start with an opt-in, two-player game. Before implementing card effects, play through setup and two turns, exercise responses with test objects, then play a duel with basic lands and creatures without abilities. Both players must be able to reconnect and the server must explain every automatic move. Keep manual play as the default for existing tables. Expand supported decks only as the interactions below pass their tests.
 
 Use a **Rulebook** to answer a question immediately, an **Event Gate** to wait for a decision, and a **shared stack** to remember unresolved spells and abilities. A gate can finish casting a spell while that spell remains on the stack for several rounds of responses.
 
@@ -8,7 +8,82 @@ Use a **Rulebook** to answer a question immediately, an **Event Gate** to wait f
 
 This plan uses the November 6, 2026 [Comprehensive Rules](https://magic.wizards.com/en/rules). To check a change, run `node tools/magicrules.ts --update`, note the effective date, then look up the rule, its exceptions and callers. For example, inspect `117.5`, `--refs 117.5`, `603.3b` and `704.3` together before changing priority. Use `703.4` as the checklist for turn-based actions. Keep the download outside the repository. Running a game or a test must never require it.
 
-### Replace the phase shortcuts in automated games
+## What carries over from Pokémon
+
+Reuse the [plugin registration pattern](../plugins/pokemon/rules.ts), gate guards, private questions, traces and [two-seat test harness](../test/course.ts). Give Magic its own game loop. In particular, distinguish **whose turn it is**, **who has priority**, and **who must answer a question**. Bob can be declaring blockers on Ann's turn while nobody has priority.
+
+| Existing implementation | Change for automated duels |
+| --- | --- |
+| [Pokémon setup](../plugins/pokemon/setup.ts) advances each seat independently, checks for a Basic, reveals failed hands and offers compensating draws. In [Game](../server/game.ts), `beginSetup` also requires a Prize zone. | Use one table-wide round of declarations followed by private bottom choices. No hand composition check, reveal, extra opponent draws, Prizes or Active placement. |
+| `nextTurn` can start with whoever pressed the button. [Pokémon phase tests](../test/phases.test.ts) draw even on turn one and run Checkup between turns. | Record the chosen starter before dealing. Drive step entry from the Magic schedule. Run cleanup inside the ending phase and check losses throughout the turn. |
+| `GameData.effect` carries a pending effect. `goOnWith` can advance the turn after an attack. | Keep a shared ordered stack plus a separate cursor for the action in progress. Combat is a phase. Even lethal damage waits for the appropriate state-based check. |
+| `flowOf` casts `saved[ours.extends]` to a flow with Prize and promotion queues. `pruneFlow` can delete it. [Magic already sets](../plugins/magic/plugin.json) `extends` to `magic`. | Before using `saved.magic`, restrict the legacy flow helpers to plugins that use that flow. Test that an ordinary command and reload preserve Magic state and a deliberate new game clears it. |
+
+## Resolve the format before dealing
+
+**Implemented for manual tables.** The host chooses a format from **New game**, defaulting to **Standard** each time. The server checks each loaded list, privately warns the host by player without card names, and offers **Start anyway**. The existing table vote still applies. Changes to decks, seats or legality data invalidate approval. A successful vote saves the configuration and sets starting life. The [format plugin](../plugins/magic/formats.ts) supplies these rules and [tests](../test/magic-formats.test.ts) cover the flow.
+
+**Still planned.** Automated setup, priority and card effects remain separate from format selection. Start automated testing with a **Casual / Freeform duel**. This skips competitive deck restrictions while retaining normal game rules and the check that the engine understands every card. Keep the existing manual mode available for unsupported decks and variants.
+
+Separate three decisions in the Magic plugin.
+
+1. **Format.** Define deck and sideboard limits, copy rules, the legality source, starting values and any commander rules in `plugins/magic/formats.ts`. Use rulebooks for exceptions such as commander zone changes. Keep format names out of the turn loop.
+2. **Table.** Record the initial participants in turn order, the selected variant and options such as attacking multiple players. Reserve team membership and shared turns for later. Validate the combination before anyone sees a hand.
+3. **Game.** Resolve these inputs once. Save the format ID and revision, legality data revision, initial seating and effective rules in `GameData.saved.magic`. Keep surviving players separate from initial seating. Reloading, a legality update or elimination down to two players must never change the game's rules.
+
+### Setup cases to test (CR 103, 800, 903)
+
+All rows start with seven cards and normally have a maximum hand size of seven. The draw column refers to the starter's first turn. Commander here uses the Comprehensive Rules, including in a duel. Brawl here means the 60-card tabletop option.
+
+| Fixture | Life per player | Free mulligans per player | Starter draws | Commander combat damage loss |
+| --- | ---: | ---: | --- | --- |
+| Casual, Constructed or Limited duel | 20 | 0 | No | None |
+| Casual free-for-all, three players | 20 | 1 | Yes | None |
+| Commander duel | 40 | 0 | No | 21 from one commander |
+| Commander free-for-all, four players | 40 | 1 | Yes | 21 from one commander |
+| Brawl duel | 25 | 1 | No | None |
+| Brawl free-for-all, three players | 30 | 1 | Yes | None |
+
+Test the first two redraws in each row. Bottom one then two in an ordinary duel, zero then one with a free mulligan. Multiplayer Brawl gets only one free mulligan. Verify the first upkeep and draw windows separately. In Commander and Brawl, move designated commanders face up to the command zone before shuffling (103.2c). Both use commander tax.
+
+### Deck validation is separate from automation support
+
+- **Standard, Pioneer, Modern, Legacy, Vintage and Pauper.** Share the Constructed validator (100.2a, 100.4a). Require at least 60 main cards, at most 15 sideboard cards and normally at most four copies by English name across both, with basic land and other applicable exceptions. Use the per-format statuses from [Magic news](../plugins/magic/news.ts) for the card pool, bans and restrictions. Test a fifth copy split across lists, a second restricted card and a legal reprint. Report missing legality data as unverified. Check both lists again after sideboarding.
+- **Draft and Sealed.** Require at least 40 cards. Check the submitted pool and permitted added basic lands. Allow duplicates from the pool and use the remainder as the individual player's sideboard (100.2b, 100.4b). Running a draft or generating boosters is separate work.
+- **Commander and Brawl.** Count commanders toward exactly 100 or 60 respectively. Validate commander eligibility, singleton exceptions, color identity and land restrictions. No sideboard (903.5, 903.12). The current news feed has no Brawl column. Specify its card pool and ban list before claiming full legality support.
+
+Return deck errors and unsupported interactions separately and privately. A format-legal deck can still require manual play. Test the validators independently of the card interpreter.
+
+### Build multiplayer into the data model (CR 800, 802, 806)
+
+Use an ordered list of eligible players for priority, consecutive passes and trigger ordering. Record owner and controller separately and store each attacker's chosen player, planeswalker or battle. In a three-seat test, Ann passes, Bob responds, then Bob and Cara pass. Ann still gets a response before resolution.
+
+On elimination apply 800.4 immediately. Remove the departing player's owned objects, end effects giving them control, remove their remaining noncard stack objects and exile anything still under their control. Reconcile pending choices and priority. Test a concession with a spell and ability pending, and an active player leaving midturn. If play continues, finish that turn without an active player (800.4j). A disconnect alone never eliminates a player.
+
+## First fixture — a Casual duel without card effects
+
+### Choose the starter and take London mulligans (CR 103)
+
+1. Determine who **chooses** by an agreed method such as a coin flip. Ask that seat who plays first before either sees a hand. In later games of a match the previous loser chooses, or the previous chooser after a drawn game. Test Ann winning the flip and choosing Bob.
+2. Set aside sideboards, shuffle the starting decks into libraries, start at 20 life and draw seven each. Keep starting hand size separate from maximum hand size, normally also seven.
+3. Starting with the starter and proceeding in turn order, ask each undecided player to keep or mulligan. Publish each declaration before the next one. A keep is final. Nobody redraws while declarations are pending.
+4. All players taking mulligans act simultaneously. Each shuffles their remaining hand into their library, draws seven and privately puts one card per counted mulligan on the bottom in their chosen order. Finish **all** bottom choices before the next round. Validate exact counts and distinct hand IDs. Save the resulting library order, round, declarations, counts and outstanding choices so a reconnect cannot reroll a hand.
+5. Repeat for undecided players only. Stop at zero cards. A normal duel has no free mulligan. Multiplayer and any Brawl game ignore the first mulligan for both the bottom count and limit (103.5c). Once all hands are final, reserve a place for opening-hand actions in turn order (103.6), then start the first turn. No priority during setup.
+
+**Regression.** Bob and Ann both mulligan. Each bottoms one. Bob keeps six, Ann mulligans again and bottoms two from a fresh seven, keeping five. Bob gets no further prompt. Restore after Ann's redraw and verify her chosen bottom order, unchanged Bob hand and no private IDs in opponent or spectator messages.
+
+### Walk two turns with no plays
+
+In a separate game both keep seven. Ann starts. Each row lists **every priority window** in order. At each window the active player passes, then the opponent passes on an empty stack. Both declare zero attackers on their own turns.
+
+| Turn | Windows | Hand sizes after cleanup (Ann, Bob) |
+| --- | --- | --- |
+| Ann, 1 | Upkeep → precombat main → beginning of combat → declare attackers → end of combat → postcombat main → end step | 7, 7 |
+| Bob, 2 | Upkeep → draw → precombat main → beginning of combat → declare attackers → end of combat → postcombat main → end step | 7, 7 after Bob discards one |
+
+Assert 14 then 16 passes, excluding declarations and discard answers. Untap runs before upkeep without a pass. Ann has no draw step at all. Bob still has seven during upkeep and eight at draw priority. Restore there and verify he still has eight. Ann draws normally on turn three. A skipped step has no entry event, actions, triggers or priority window.
+
+## Replace the phase shortcuts in automated games
 
 The installed Lackey plugin supplies the eight labels used in [the phase tests](../test/phases.test.ts). [Our plugin](../plugins/magic/plugin.json) adds actions and text matches. [The phase book](../server/rules/table.ts) fills in flags that `Game.enter` and `goOn` consume. These are useful manual shortcuts. They can skip a response window even when a player has an instant in hand.
 
@@ -27,6 +102,13 @@ Give the server stable phase and step IDs following CR 500–514. Project them o
 
 Empty unspent mana at each step or phase boundary unless an effect preserves it (500.5). Replace Next phase and Next turn with requests to pass until a chosen stop. Start with explicit passes. Later allow each seat to opt into shortcuts that break on a response, new decision or changed stack. Never treat chat “ok”, silence, a disconnected seat or the absence of matching public text as consent.
 
+### Combat with ordinary creatures (CR 302.6, 508–511)
+
+- Beginning of combat is the last priority window before attackers. The active player chooses all attackers together. Require untapped creatures controlled continuously since that player's most recent turn began. Tap attackers as part of declaring them. Allow responses before blocks.
+- The defender chooses all blocks together. An untapped creature can block the turn it entered. Blocking doesn't tap it. Normally each blocker blocks one attacker, but several can block the same attacker. Save blocked status independently of the list of surviving blockers. Give the active player priority first after blocks.
+- At damage, the active player assigns first, then the defender. Divide power freely among current blockers under 510.1c. There is no blocker ordering or lethal-first requirement. Deal all assigned damage simultaneously, off the stack. Then check state-based actions before priority. End of combat still has priority before combatants leave combat.
+- Test a 3/3 blocked by two 2/2s. A 2+1 split kills the attacker and one blocker. If both blockers instead leave after declaration, the blocked 3/3 deals nothing to the player. Also test a declared attacker leaving before blocks. The declaration happened, so 508.8 doesn't skip those steps.
+
 ### Audit the default actions before enabling them
 
 Trace each shortcut through [buttons and drops](../shared/ours.ts), [generated card scripts](../plugins/magic/card.ts), [headless controls](../tools/magic.ts) and [server commands](../server/game.ts). Test the same attempt from each entry point. The server must refuse a raw move that would bypass a pending decision.
@@ -43,7 +125,7 @@ Trace each shortcut through [buttons and drops](../shared/ours.ts), [generated c
 ## How the server should run a decision
 
 1. **Register per table.** Add `plugins/magic/rules.ts` exporting `code` through [GameCode](../server/rules/code.ts). Add an optional plugin factory for books, gates and action handling. Give it a narrow adapter for reading cards and committing moves, counters, draws and logs. Keep the Pokémon-specific setup and `desk` assumptions out of this adapter. In automated mode route commands through it before `Game.act` can execute the manual path. Only one path owns phase entry and card initialization.
-2. **Save facts.** Version `GameData.saved.magic`. Store format, turn and step, priority seat, consecutive passes, land plays, mana pools, combat assignments, pending triggers, active effects and the current decision. Give each stack item an ID, controller, source, modes, X, targets, allocations and remaining instructions. Store a physical spell card in exactly one zone. Abilities can outlive their sources. Use card ID plus zone-change generation for targets, with explicit exceptions and last-known information (400.7, 608). Derive current characteristics afresh.
+2. **Save facts.** Version `GameData.saved.magic`. Store the resolved configuration above, turn and step, priority holder, consecutive passes, land plays, mana pools, combat assignments, pending triggers, active effects and the current decision. Give each stack item an ID, controller, source, modes, X, targets, allocations and remaining instructions. Store a physical spell card in exactly one zone. Abilities can outlive their sources. Use card ID plus zone-change generation for targets, with explicit exceptions and last-known information (400.7, 608). Derive current characteristics afresh.
 3. **Ask small questions.** Give each [Rulebook](../server/rules/rulebook.ts) a contract. Legality collects refusals, cost computes a locked total, turn actions propose ordered work, replacement gathers eligible effects, triggers collect occurrences, and state-based actions propose a simultaneous batch. Checks only read. Execute writes the answer on the subject. Stop only when the contract makes the answer final. Use the same legality query for hints and command validation. Rule priority orders code, never players or continuous effects.
 4. **Wait explicitly.** Model setup, priority, casting, declarations, ordering and resolution choices as small [gates](../server/rules/gate.ts). Use `pass` places for automatic work, `ask` for decisions and `end` to return to the caller. Player Pass is an answer at an ask place. Persist gate name, `at`, `step`, chooser, draft and return point. Rebuild the subject on resume. Validate seat, a monotonically increasing question ID across gates, port, value and chosen IDs before `take`. Reuse [answer messages](../shared/messages.ts) and viewer-specific questions. Reject duplicate or stale answers without mutation. Keep private choices and traces out of public snapshots.
 5. **Bound automatic work.** Settle to the next question or end. Keep the existing gate loop guard. Detect repeated mandatory loops separately (104.4b, 733.4). Never treat a software limit as a game result. On an unsupported interaction, stop at a coherent boundary, explain what remains and offer manual continuation. Preserve committed costs, revealed information and unresolved objects. Never replay completed effects.
@@ -56,17 +138,53 @@ Trace each shortcut through [buttons and drops](../shared/ours.ts), [generated c
 - Recheck targets on resolution. If all targets are illegal the targeted spell or ability does not resolve. Otherwise follow instructions in order for remaining legal targets as applicable (608.2b). A choice during resolution suspends the instruction cursor without granting priority. Complete resolution before checking state-based actions.
 - For an event such as damage, collect replacement and prevention candidates before committing. Follow 616 ordering constraints, ask the affected player or appropriate controller or owner when required, remember applications and recompute after each change. For continuous effects use layers, sublayers, dependencies and timestamps (613). Distinguish a commander owner's graveyard or exile decision during state-based actions from hand or library replacement (903.9).
 
-### First end-to-end test
+### What can a player do now? (CR 106, 116–117, 305, 405, 605)
+
+Apply these defaults before card-specific permissions or restrictions. A prompt to choose targets, pay, block or discard accepts only that decision. Concession remains available even without priority (104.3a).
+
+| Action | When | Where it goes |
+| --- | --- | --- |
+| Play a land from hand | Active player's main phase, priority, empty stack, land play remaining (normally one per turn) | Directly onto battlefield. No response to the play itself. |
+| Cast a creature or other noninstant from hand | Own main phase, priority, empty stack | Top of the shared stack. A creature can be responded to before it enters. |
+| Cast an instant or activate an ordinary ability | Whenever that player has priority, even with something pending | Top of the stack. Costs are already paid when opponents can respond. |
+| Tap a basic land for mana | With priority or during a permitted mana payment | Resolve immediately. During payment return to the payer's suspended action without opening priority. |
+| Draw for turn, declare attackers or blockers, deal combat damage, apply state-based actions | Only when the rules call for them | Never on the stack. No response midway through the action. |
+
+Make both mana pools public, including what remains after payment and on passing. Passing or resolving a spell doesn't empty them. Test Ann passing and Bob tapping a land for mana with priority. Bob retains priority and the pass count resets even though the stack didn't change. Bob passing now gives Ann another chance to act.
+
+### Stack test before card effects
+
+Use a creature spell C and a test-only instant I with no instructions. Show the public stack **bottom to top**, including controller and object ID. Save and reload after every pass, including the first of each pair.
+
+| Ann's precombat main phase | Stack afterward | Next priority |
+| --- | --- | --- |
+| Ann plays a land, taps it and casts C with the mana | C | Ann |
+| Ann passes | C | Bob |
+| Bob casts I in response | C, I | Bob |
+| Bob passes, Ann passes | C (I in its owner's graveyard) | Ann |
+| Ann passes, Bob passes | Empty (C on the battlefield) | Ann |
+| Ann passes, Bob passes again | Empty | Ann in beginning of combat |
+
+Reject Bob casting before Ann passes, a second land in either main phase, a normal creature in response and any pass during payment. An illegal attempt changes neither passes nor mana. In a separate run let Ann respond to her own spell before passing. Exercise triggered abilities with synthetic events too. If each player has one ordinary trigger, Ann's goes on first and Bob's resolves first on Ann's turn.
+
+### Game results (CR 104, 704.5)
+
+Check life at or below zero and failed draws in the same batch as lethal damage. Drawing the last card is safe. Attempting the next draw records a failure. Finish the current resolution, then check before offering priority. If all remaining players lose together, record a draw without Pokémon's Tiebreaker Game. If only one player remains in a duel or free-for-all, that player wins. Otherwise continue with the surviving players. Stop immediately on a result, even with unresolved objects. Test concession during a choice and restore the finished game without reopening prompts.
+
+### Later regression with card effects
 
 Ann casts a spell dealing two damage to Bob's 2/2. Ann passes. Bob responds with an instant giving it +1/+1 until end of turn. Save and reload. Bob still has priority. Both pass, the pump resolves and Ann gets priority again. Both pass again. Damage resolves on a 3/3 with two damage marked. At cleanup the bonus and damage disappear together, leaving a living 2/2. Repeat without the response and verify destruction before priority. In a third run, move the target away and back before resolution. Its new identity must invalidate the original target.
 
 ## Delivery order and exit checks
 
-1. **Baseline and mode switch.** Preserve [manual phase tests](../test/phases.test.ts) and [Magic controls](../test/magic.test.ts). Add paired tests for the defaults above, scripted initialization and command bypasses. Extend [the catalog](../server/rules/catalog.ts) to list plugin books and gates. Regenerate with `node tools/rulebooks.ts`. Include CR numbers in trace names.
+1. **Format configuration and mode switch.** Resolve and persist the setup matrix above. Keep all format choices available in manual play. Enable automated play for the Casual duel initially. Preserve [manual phase tests](../test/phases.test.ts) and [Magic controls](../test/magic.test.ts). Add paired tests for the defaults above, scripted initialization and command bypasses. Extend [the catalog](../server/rules/catalog.ts) to list plugin books and gates. Regenerate with `node tools/rulebooks.ts`. Include CR numbers in trace names.
 2. **Turn skeleton.** Implement setup, saved decisions, phase projection, empty-stack priority and cleanup. Play two turns with empty boards. Restart at each prompt, compare public and private views, and prove no duplicated draws or skipped upkeep. Reject unsupported decks before dealing without revealing their contents.
-3. **Casting and responses.** Add basic mana, land limits, zone identity, stack display, payment, damage, temporary modifiers and state-based actions. Replace the headless tool's spell-slot inference with the server stack. Pass all three runs above, an invalid payment and an empty-library draw.
-4. **Playable duels.** Add declarations, combat damage, life totals, losses and draws. Run complete deterministic games with simple creatures. Then add first strike, double strike, deathtouch and indestructible with separate tests for zero toughness and destruction.
-5. **Broaden card support.** Read normalized fields with [the grammar](../server/rules/grammar.ts) into typed costs, instructions, triggers and modifiers. Start with reviewed fixtures. Accept only fully understood cards and interactions. Report unsupported text by distinct card and deck. Test simultaneous deaths, trigger ordering, competing replacements and layer dependencies before enabling affected cards.
-6. **Multiplayer and Commander.** Test three-seat priority, elimination with outstanding decisions, free mulligans, commander replacement choices, countered casts and damage from two commanders controlled by one player. Keep other variants manual until their turn rules are covered.
+3. **Casting and responses.** Add basic mana, land limits, zone identity, stack display, payment and state-based actions. Replace the headless tool's spell-slot inference with the server stack. Pass the stack test above, an invalid payment and an empty-library draw.
+4. **Playable duels.** Add declarations, combat damage, life totals, losses and draws. Run complete deterministic games with simple creatures. Cover simultaneous losses, zero toughness and lethal damage before adding abilities.
+5. **Deck validation.** Exercise the six Constructed formats and individual Limited pools against fixed legality data. Verify that restoring a game after a data update preserves the original rules.
+6. **Free-for-all.** Pass the three-seat response and elimination tests above. Test simultaneous trigger ordering, attacks on different defenders and a multiplayer game reduced to two seats.
+7. **Commander and Brawl.** Run both duel and multiplayer fixtures. Test commander replacement choices, countered casts, independent tax counts and damage from two commanders controlled by one player. Verify that 21 combat damage from one commander ends a Commander duel but does not itself end Brawl.
+8. **Broaden card support.** Add the three damage and temporary modifier runs above, then first strike, double strike, deathtouch and indestructible. Read normalized fields with [the grammar](../server/rules/grammar.ts) into typed costs, instructions, triggers and modifiers. Start with reviewed fixtures. Accept only fully understood cards and interactions. Report unsupported text by distinct card and deck. Test simultaneous deaths, trigger ordering, competing replacements and layer dependencies before enabling affected cards.
+9. **Other variants.** Keep Two-Headed Giant manual until shared turns, team priority, 30 shared life and the starting team's skipped draw step work together (805, 810). Planechase and Archenemy need supplementary decks and turn actions (901, 904).
 
 For each increment run `npm run check`, `npm test` and `npm run build`. Compare uninterrupted and restored games after every decision. Use server-only recordings with `tools/rulebooks.ts` to diagnose ordering. A regression is fixed when the resulting zones, stack, next chooser and information visible to each seat all agree.
