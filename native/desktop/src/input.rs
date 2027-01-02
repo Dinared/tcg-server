@@ -9,6 +9,11 @@ use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 const MULTI_CLICK_WINDOW: Duration = Duration::from_millis(500);
 const MULTI_CLICK_DIST: i32 = 4;
 
+#[inline]
+const fn flag_bits(flag: cef_event_flags_t) -> u32 {
+    flag.0 as u32
+}
+
 pub struct InputState {
     pub cursor_logical: (i32, i32),
     pub scale_factor: f64,
@@ -130,7 +135,7 @@ impl InputState {
         };
         let mut modifiers = self.event_modifiers();
         if event.repeat {
-            modifiers |= cef_event_flags_t::EVENTFLAG_IS_REPEAT.0;
+            modifiers |= flag_bits(cef_event_flags_t::EVENTFLAG_IS_REPEAT);
         }
 
         if event.state == ElementState::Pressed {
@@ -149,9 +154,9 @@ impl InputState {
 
             if let Some(text) = &event.text {
                 let ctrl_or_alt = (self.modifiers
-                    & (cef_event_flags_t::EVENTFLAG_CONTROL_DOWN.0
-                        | cef_event_flags_t::EVENTFLAG_ALT_DOWN.0
-                        | cef_event_flags_t::EVENTFLAG_COMMAND_DOWN.0))
+                    & (flag_bits(cef_event_flags_t::EVENTFLAG_CONTROL_DOWN)
+                        | flag_bits(cef_event_flags_t::EVENTFLAG_ALT_DOWN)
+                        | flag_bits(cef_event_flags_t::EVENTFLAG_COMMAND_DOWN)))
                     != 0;
                 if !ctrl_or_alt {
                     for ch in text.encode_utf16() {
@@ -233,16 +238,16 @@ impl InputState {
 pub fn winit_mods_to_cef(mods: ModifiersState) -> u32 {
     let mut flags = 0u32;
     if mods.shift_key() {
-        flags |= cef_event_flags_t::EVENTFLAG_SHIFT_DOWN.0;
+        flags |= flag_bits(cef_event_flags_t::EVENTFLAG_SHIFT_DOWN);
     }
     if mods.control_key() {
-        flags |= cef_event_flags_t::EVENTFLAG_CONTROL_DOWN.0;
+        flags |= flag_bits(cef_event_flags_t::EVENTFLAG_CONTROL_DOWN);
     }
     if mods.alt_key() {
-        flags |= cef_event_flags_t::EVENTFLAG_ALT_DOWN.0;
+        flags |= flag_bits(cef_event_flags_t::EVENTFLAG_ALT_DOWN);
     }
     if mods.super_key() {
-        flags |= cef_event_flags_t::EVENTFLAG_COMMAND_DOWN.0;
+        flags |= flag_bits(cef_event_flags_t::EVENTFLAG_COMMAND_DOWN);
     }
     flags
 }
@@ -251,15 +256,15 @@ pub fn map_mouse_button(button: MouseButton) -> Option<(cef::MouseButtonType, u3
     match button {
         MouseButton::Left => Some((
             cef::MouseButtonType::LEFT,
-            cef_event_flags_t::EVENTFLAG_LEFT_MOUSE_BUTTON.0,
+            flag_bits(cef_event_flags_t::EVENTFLAG_LEFT_MOUSE_BUTTON),
         )),
         MouseButton::Middle => Some((
             cef::MouseButtonType::MIDDLE,
-            cef_event_flags_t::EVENTFLAG_MIDDLE_MOUSE_BUTTON.0,
+            flag_bits(cef_event_flags_t::EVENTFLAG_MIDDLE_MOUSE_BUTTON),
         )),
         MouseButton::Right => Some((
             cef::MouseButtonType::RIGHT,
-            cef_event_flags_t::EVENTFLAG_RIGHT_MOUSE_BUTTON.0,
+            flag_bits(cef_event_flags_t::EVENTFLAG_RIGHT_MOUSE_BUTTON),
         )),
         _ => None,
     }
@@ -363,9 +368,9 @@ mod tests {
 
         let mods = ModifiersState::SHIFT | ModifiersState::CONTROL;
         let flags = winit_mods_to_cef(mods);
-        assert_ne!(flags & cef_event_flags_t::EVENTFLAG_SHIFT_DOWN.0, 0);
-        assert_ne!(flags & cef_event_flags_t::EVENTFLAG_CONTROL_DOWN.0, 0);
-        assert_eq!(flags & cef_event_flags_t::EVENTFLAG_ALT_DOWN.0, 0);
+        assert_ne!(flags & flag_bits(cef_event_flags_t::EVENTFLAG_SHIFT_DOWN), 0);
+        assert_ne!(flags & flag_bits(cef_event_flags_t::EVENTFLAG_CONTROL_DOWN), 0);
+        assert_eq!(flags & flag_bits(cef_event_flags_t::EVENTFLAG_ALT_DOWN), 0);
     }
 
     #[test]

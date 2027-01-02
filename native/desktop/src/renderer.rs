@@ -437,6 +437,7 @@ impl Renderer {
         #[cfg(not(target_os = "linux"))]
         let supports_dmabuf = false;
 
+        #[allow(unused_mut)]
         let mut required_features = wgpu::Features::empty();
         #[cfg(target_os = "linux")]
         if supports_dmabuf {
