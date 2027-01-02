@@ -282,6 +282,30 @@ fn wait_healthy(base: &Url, deadline: Instant) -> Result<()> {
     }
 }
 
+/// Updates the running local sidecar's public invite address via host-only `POST /api/admin`.
+pub fn set_sidecar_public_url(base: &Url, public_url: Option<&str>) -> Result<()> {
+    let endpoint = base.join("/api/admin")?;
+    let origin = base.origin().ascii_serialization();
+    let body = serde_json::json!({ "publicUrl": public_url }).to_string();
+    let agent: Agent = Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(3)))
+        .build()
+        .into();
+    let response = agent
+        .post(endpoint.as_str())
+        .header("Origin", &origin)
+        .header("Content-Type", "application/json")
+        .send(body.as_str())
+        .with_context(|| format!("Could not update public URL at {endpoint}"))?;
+    let status = response.status().as_u16();
+    ensure!(
+        status == 200,
+        "Expected HTTP 200 updating public URL at {endpoint}, got {status}"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
